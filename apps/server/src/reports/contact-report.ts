@@ -85,10 +85,12 @@ export interface ContactReportData {
   tickets: { created: number; closed: number; open: number; list: { number: string; subject: string; status: string; createdAt: Date }[] };
   time: { minutes: number; billableMinutes: number; list: { date: string; description: string; minutes: number; billable: boolean }[] };
   devices: { number: string; name: string; category: string }[];
+  /** MailScan (Regel 125); null = kein Postfach oder es wird nicht aussortiert */
+  mailscan: { mailboxes: number; checked: number; spam: number; phishing: number; list: { date: Date; from: string; subject: string }[] } | null;
   installation: string;
 }
 
-const hasData = (d: ContactReportData) => d.instances.length > 0 || d.servers.length > 0 || d.tickets.created + d.tickets.closed + d.tickets.open > 0 || d.time.minutes > 0 || d.devices.length > 0;
+const hasData = (d: ContactReportData) => d.instances.length > 0 || d.servers.length > 0 || d.tickets.created + d.tickets.closed + d.tickets.open > 0 || d.time.minutes > 0 || d.devices.length > 0 || !!d.mailscan?.checked;
 const on = (d: ContactReportData, x: ContactReportSection) => d.sections.includes(x);
 
 /** gewählte Abschnitte (ohne Einstellung: alle) */
@@ -105,10 +107,10 @@ export async function contactReportSettingsView(db: Queryable, contactId: string
 export async function saveContactReportSettings(db: Queryable, contactId: string, userId: string, enabled: boolean, sections: ContactReportSection[]): Promise<void> {
   const has = (x: ContactReportSection) => sections.includes(x);
   await db.query(
-    `INSERT INTO contact_report_setting (contact_id, enabled, websites, servers, tickets, hours, devices, updated_at, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
-     ON CONFLICT (contact_id) DO UPDATE SET enabled = $2, websites = $3, servers = $4, tickets = $5, hours = $6, devices = $7, updated_at = now(), updated_by = $8`,
-    [contactId, enabled, has('websites'), has('servers'), has('tickets'), has('hours'), has('devices'), userId],
+    `INSERT INTO contact_report_setting (contact_id, enabled, websites, servers, tickets, hours, devices, mailscan, updated_at, updated_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $9, now(), $8)
+     ON CONFLICT (contact_id) DO UPDATE SET enabled = $2, websites = $3, servers = $4, tickets = $5, hours = $6, devices = $7, mailscan = $9, updated_at = now(), updated_by = $8`,
+    [contactId, enabled, has('websites'), has('servers'), has('tickets'), has('hours'), has('devices'), userId, has('mailscan')],
   );
 }
 
@@ -199,6 +201,12 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
     )
   ).rows;
 
+  // MailScan: nur was wirklich in den Spam-Ordner kam
+  const boxes = want('mailscan') ? ((await db.query("SELECT count(*)::int AS n FROM spam_mailbox WHERE contact_id = $1 AND EXISTS (SELECT 1 FROM spam_settings WHERE mode = 'move')", [contactId])).rows[0].n as number) : 0;
+  const CHECKS = `FROM spam_check k JOIN spam_mailbox b ON b.id = k.mailbox_id WHERE b.contact_id = $1 AND ${inPeriod('k.created_at')}`;
+  const scan = boxes ? (await db.query(`SELECT count(*)::int AS checked, count(*) FILTER (WHERE k.action = 'moved' AND k.verdict <> 'phishing')::int AS spam, count(*) FILTER (WHERE k.action = 'moved' AND k.verdict = 'phishing')::int AS phishing ${CHECKS}`, p)).rows[0] : null;
+  const phishing = scan?.phishing ? (await db.query(`SELECT k.created_at, k.from_address, k.subject ${CHECKS} AND k.action = 'moved' AND k.verdict = 'phishing' ORDER BY k.created_at DESC LIMIT 10`, p)).rows : [];
+
   return {
     sections: CONTACT_REPORT_SECTIONS.filter(want),
     customer: c.display_name,
@@ -231,6 +239,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
       list: entries.map((e) => ({ date: typeof e.entry_date === 'string' ? e.entry_date : ymd(e.entry_date), description: lightPreview(e.description), minutes: e.minutes, billable: e.billable })),
     },
     devices: devices.map((x) => ({ number: x.inventory_number, name: x.name, category: x.category })),
+    mailscan: scan ? { mailboxes: boxes, checked: scan.checked, spam: scan.spam, phishing: scan.phishing, list: phishing.map((x) => ({ date: new Date(x.created_at), from: x.from_address, subject: x.subject })) } : null,
     installation: new URL(config.publicOrigin).host,
   };
 }
@@ -326,6 +335,7 @@ export function buildContactReportPdf(d: ContactReportData, now: Date): Buffer {
   if (on(d, 'tickets')) row('Tickets neu / erledigt / offen', `${d.tickets.created} / ${d.tickets.closed} / ${d.tickets.open}`, d.tickets.open ? WARN : OK);
   if (on(d, 'hours')) row('Geleistete Stunden', d.time.minutes ? `${hours(d.time.minutes)} (davon verrechenbar ${hours(d.time.billableMinutes)})` : 'keine');
   if (d.devices.length) row('Geräte im Einsatz', String(d.devices.length));
+  if (d.mailscan) row('Spam und Phishing abgefangen', String(d.mailscan.spam + d.mailscan.phishing));
 
   if (d.instances.length) {
     heading('Websites und Anwendungen');
@@ -374,6 +384,24 @@ export function buildContactReportPdf(d: ContactReportData, now: Date): Buffer {
     heading('Geräte im Einsatz');
     cells([{ text: 'Inventarnummer', w: 110, bold: true, color: MUTED }, { text: 'Bezeichnung', w: W - 110 - 140, bold: true, color: MUTED }, { text: 'Kategorie', w: 140, bold: true, color: MUTED }]);
     for (const x of d.devices) cells([{ text: x.number, w: 110 }, { text: x.name, w: W - 110 - 140 }, { text: x.category || '–', w: 140 }]);
+  }
+
+  if (d.mailscan) {
+    const m = d.mailscan;
+    const n = (v: number) => v.toLocaleString('de-CH');
+    heading('MailScan: Spam und Phishing');
+    row(m.mailboxes === 1 ? 'Geschütztes Postfach' : 'Geschützte Postfächer', String(m.mailboxes));
+    row('Geprüfte Mails', n(m.checked));
+    row('Spam-Mails aussortiert', n(m.spam));
+    row('Phishing-Versuche abgefangen', n(m.phishing), m.phishing ? WARN : OK);
+    if (m.list.length) {
+      y += 4;
+      para('Phishing-Mails wollen Kennwörter oder Zahlungen erschleichen. Diese liegen im Spam-Ordner, bitte nicht öffnen und keine Links anklicken:', { size: 9, color: MUTED });
+      y += 4;
+      cells([{ text: 'Datum', w: 70, bold: true, color: MUTED }, { text: 'Absender', w: 180, bold: true, color: MUTED }, { text: 'Betreff', w: W - 250, bold: true, color: MUTED }]);
+      for (const x of m.list) cells([{ text: dmy(x.date), w: 70 }, { text: x.from || '–', w: 180 }, { text: x.subject || '–', w: W - 250 }]);
+      if (m.phishing > m.list.length) para(`Die ${m.list.length} neuesten von ${m.phishing}.`, { size: 8.5, color: MUTED });
+    }
   }
 
   y += 10;

@@ -4,7 +4,8 @@ import { checkServerIdentity, connect as tlsConnect, type ConnectionOptions, typ
 /**
  * Schlanker IMAP4rev1-Client (RFC 3501) ohne Zusatzbibliothek: ausschliesslich IMAPS oder STARTTLS mit
  * Zertifikatsprüfung, Anmeldung nur über TLS. Das Postfach wird nur gelesen (EXAMINE, BODY.PEEK) –
- * keine Flags, keine Löschungen; das Original bleibt immer im Postfach.
+ * keine Flags, keine Löschungen; das Original bleibt immer im Postfach. Einzige Ausnahme ist MailScan
+ * (Regel 125): `select` und `move` verschieben einzelne Nachrichten in einen anderen Ordner desselben Postfachs.
  */
 export interface ImapConfig {
   host: string;
@@ -219,6 +220,28 @@ export class ImapSession {
     }
     if (!uidValidity) throw new ImapError('Der IMAP-Server liefert keine UIDVALIDITY.');
     return { uidValidity, uidNext, exists };
+  }
+
+  /** Zum Verschieben öffnen (nur MailScan); liefert die UIDVALIDITY */
+  async select(folder: string): Promise<number> {
+    // viele Server nennen MOVE und UIDPLUS erst nach der Anmeldung
+    await this.capability();
+    const r = await this.cmd(`SELECT ${quote(folder)}`);
+    for (const x of r) {
+      const v = /\[UIDVALIDITY (\d+)\]/i.exec(x.text);
+      if (v) return Number(v[1]);
+    }
+    throw new ImapError('Der IMAP-Server liefert keine UIDVALIDITY.');
+  }
+
+  /** Eine Nachricht des mit `select` geöffneten Ordners verschieben; Flags (ungelesen) bleiben. */
+  async move(uid: number, folder: string): Promise<void> {
+    if (this.caps.includes('MOVE')) return void (await this.cmd(`UID MOVE ${uid} ${quote(folder)}`));
+    // ohne UIDPLUS würde EXPUNGE auch andere zum Löschen markierte Nachrichten entfernen
+    if (!this.caps.includes('UIDPLUS')) throw new ImapError('Der IMAP-Server kann keine Nachrichten verschieben (MOVE/UIDPLUS fehlt).', true);
+    await this.cmd(`UID COPY ${uid} ${quote(folder)}`);
+    await this.cmd(`UID STORE ${uid} +FLAGS.SILENT (\\Deleted)`);
+    await this.cmd(`UID EXPUNGE ${uid}`);
   }
 
   /** UIDs grösser als `after` (aufsteigend) */

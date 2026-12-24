@@ -135,6 +135,7 @@ export interface DbState {
   /** 1.14 KI-Auswertungen (simuliert) */
   aiAnalyses?: (import('@cmx/contracts').AiAnalysis & { userId: string })[];
   /** KI-Mitarbeiter (Regel 117): Einstellungen und Vorschläge */
+  spam?: import('./spam').MockSpam;
   employee?: import('@cmx/contracts').EmployeeSettings;
   ticketPreps?: import('./employee').MockPrep[];
   /** KI-Assistent (simuliert) */

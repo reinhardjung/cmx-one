@@ -75,3 +75,4 @@ export * from './budget-bank';
 export * from './sla';
 export * from './sla-calendar';
 export * from './main-domain';
+export * from './spam';

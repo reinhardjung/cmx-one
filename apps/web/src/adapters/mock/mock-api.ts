@@ -347,6 +347,7 @@ import {
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { mockDisplayTiles } from './display-tiles';
 import { MOCK_AI_MODEL, mockEmployee } from './employee';
+import { mockSpam } from './spam';
 import { mockBusinessCard } from './business-card';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
 import { SIM_FLEET_HOSTS, simulatedFleetDetail, simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
@@ -5013,6 +5014,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return mockChatOut(c);
       },
     },
+    spam: mockSpam({ db, gate, user, audit, mailbox: () => mailboxOf(user().id) }),
     employee: mockEmployee({ db, gate, user, audit, api: () => api, sources: async (id) => (await mockAiSources('ticket', id)).sources }),
     ai: {
       async config() {

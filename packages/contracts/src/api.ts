@@ -114,6 +114,7 @@ import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, 
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
+import type { SpamMailboxDetail, SpamMailboxInput, SpamMode, SpamOverview, SpamStatus } from './spam';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
 import type { DayOverview, EmployeeDashboard, EmployeeInfo, EmployeeSettings, EmployeeStatus, TicketPrep, TicketPrepPart } from './employee';
 import type { AssistantChat, AssistantChatSummary } from './assistant';
@@ -764,6 +765,24 @@ export interface CmxApi {
     password(): Promise<{ address: string; password: string }>;
     /** Einmal-Adresse, die im Webmail direkt anmeldet (Bulwark-Übergabe); not_found, wenn nicht eingerichtet */
     webmailLogin(): Promise<{ url: string }>;
+  };
+  /** MailScan (Regel 125): Spamfilter mit Sperrliste und KI-Prüfung für eigene Postfächer und Postfächer von Kunden */
+  spam: {
+    /** eigenes Postfach */
+    status(): Promise<SpamStatus>;
+    /** „Kein Spam“: zurück in den Posteingang, Absender künftig nie aussortieren */
+    restore(itemId: Id): Promise<void>;
+    /** Sperre aufheben (Administration) oder „Kein Spam“ entfernen */
+    removeSender(id: Id): Promise<void>;
+    /* ab hier nur Administration */
+    overview(): Promise<SpamOverview>;
+    saveSettings(input: { mode: SpamMode; ticketOnFailure: boolean }): Promise<void>;
+    /** Adresse oder Domain für alle sperren */
+    block(value: string): Promise<void>;
+    mailbox(id: Id): Promise<SpamMailboxDetail>;
+    /** Kundenpostfach anlegen (id null) oder ändern; ein aktives wird zuerst mit dem Zugang geöffnet */
+    saveMailbox(id: Id | null, input: SpamMailboxInput & { expectedVersion: number }): Promise<{ id: Id }>;
+    removeMailbox(id: Id): Promise<void>;
   };
   /** 8.3 Systemstatus (Administration) */
   systemStatus(): Promise<SystemStatus>;
