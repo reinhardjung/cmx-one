@@ -24,6 +24,10 @@ import type { Router } from '../http/http';
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const RELEASES_URL = 'https://api.github.com/repos/reinhardjung/cmx-one/releases?per_page=50';
 const CACHE_MS = 10 * 60_000;
+/** Solange die Pakete einer Version noch fehlen, wird öfter nachgesehen */
+const PENDING_MS = 60_000;
+/** Abbilder einer Version (.github/workflows/release.yml lädt sie in dieser Reihenfolge hoch) */
+const IMAGES = ['app', 'web', 'backup'];
 const LOG_BYTES = 64 * 1024;
 /** Ein Lauf ohne Abschluss nach so langer Zeit gilt als „Ergebnis unklar“ (z. B. Server neu gestartet) */
 const STALE_MS = 3 * 3600_000;
@@ -160,6 +164,22 @@ export async function registryTags(repo: string): Promise<RegistryTag[]> {
   return tags;
 }
 
+/**
+ * Nur Versionen, deren Pakete wirklich abrufbar sind (24.12.2026: 1.0.62 war veröffentlicht, der Bau der Pakete aber
+ * fehlgeschlagen, das Update brach mit „not found“ ab). Geprüft werden nur neuere Versionen als die installierte. Ist die
+ * Registry nicht lesbar (Störung, privates Abbild), bleibt die Liste vollständig.
+ */
+export async function withPackages(releases: SystemUpdateRelease[], installed: string, registry: string): Promise<{ releases: SystemUpdateRelease[]; pending: boolean }> {
+  if (!registry || !releases.some((r) => older(installed, r.version))) return { releases, pending: false };
+  try {
+    const tags = await Promise.all(IMAGES.map(async (i) => new Set((await registryTags(`${registry}${i}`)).map((t) => t.name))));
+    const ready = releases.filter((r) => !older(installed, r.version) || tags.every((t) => t.has(r.version)));
+    return { releases: ready, pending: ready.length < releases.length };
+  } catch {
+    return { releases, pending: false };
+  }
+}
+
 const semParts = (t: string) => SEMVER_TAG.exec(t)?.slice(2, 5).map(Number) ?? null;
 
 /**
@@ -223,17 +243,17 @@ async function readTail(path: string, max: number): Promise<string> {
 const exists = (p: string) => lstat(p).then(() => true, () => false);
 
 export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): void {
-  let cache: { at: number; releases: SystemUpdateRelease[]; error: string | null } | null = null;
+  let cache: { at: number; releases: SystemUpdateRelease[]; pending: boolean; error: string | null } | null = null;
   const installed = () => (process.env.CMX_VERSION?.trim() || String(__CMX_VERSION__)).replace(/^v/, '');
 
   async function releases() {
-    if (cache && Date.now() - cache.at < CACHE_MS && !cache.error) return cache;
+    if (cache && Date.now() - cache.at < (cache.pending ? PENDING_MS : CACHE_MS) && !cache.error) return cache;
     try {
       const res = await fetch(process.env.CMX_RELEASES_URL?.trim() || RELEASES_URL, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'cmx-one' }, signal: AbortSignal.timeout(10_000) });
       if (!res.ok) throw new Error(`GitHub antwortet mit ${res.status}`);
-      cache = { at: Date.now(), releases: parseReleases(await res.json()), error: null };
+      cache = { at: Date.now(), ...(await withPackages(parseReleases(await res.json()), installed(), process.env.CMX_REGISTRY?.trim() ?? '')), error: null };
     } catch (e) {
-      cache = { at: Date.now(), releases: cache?.releases ?? [], error: `Versionen nicht abrufbar (${e instanceof Error ? e.message : 'unbekannt'}).` };
+      cache = { at: Date.now(), releases: cache?.releases ?? [], pending: false, error: `Versionen nicht abrufbar (${e instanceof Error ? e.message : 'unbekannt'}).` };
     }
     return cache;
   }
@@ -335,7 +355,7 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     if (!VERSION_RE.test(version)) throw new ApiError('validation', 'Ungültige Version (erwartet z. B. 1.2.0).');
     const cur = await overview();
     if (cur.available && version === cur.installed) throw new ApiError('conflict', `Version ${version} ist bereits installiert.`);
-    if (cur.available && !cur.releases.some((x) => x.version === version)) throw new ApiError('validation', `Version ${version} ist nicht veröffentlicht.`);
+    if (cur.available && !cur.releases.some((x) => x.version === version)) throw new ApiError('validation', `Version ${version} ist nicht veröffentlicht oder ihre Pakete stehen noch nicht bereit.`);
     await request(cur, `cmx ${version}`);
     await audit(db, actor, 'settings', 'system', 'update', `Update von CMX One ${cur.installed} auf ${version} ausgelöst`);
     return overview();
