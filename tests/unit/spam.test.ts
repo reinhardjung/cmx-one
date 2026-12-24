@@ -1,7 +1,7 @@
 import { parseSpamAnswer, spamCanMove, spamMessages, spamSenderMatches, spamSenderValue, spamSieve } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 
-describe('Spamfilter (Regel 124)', () => {
+describe('MailScan (Regel 125)', () => {
   it('Eingaben für die Sperrliste werden vereinheitlicht, Ungültiges abgelehnt', () => {
     expect(spamSenderValue(' Werbung <Info@Werbung.Example> ')).toBe('info@werbung.example');
     for (const v of ['@werbung.example', '*@werbung.example', '*.werbung.example', 'WERBUNG.example']) expect(spamSenderValue(v)).toBe('werbung.example');

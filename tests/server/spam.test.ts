@@ -6,12 +6,13 @@ import { aiQueue } from '../../apps/server/src/ai/queue';
 import { ImapSession } from '../../apps/server/src/mail/imap';
 import { provisionHooks } from '../../apps/server/src/mail/provision';
 import { runSpamTick } from '../../apps/server/src/mail/spam';
+import { buildContactReportPdf, contactReportData } from '../../apps/server/src/reports/contact-report';
 import { dashboardHooks, resetDashboardCaches } from '../../apps/server/src/routes/dashboard-info';
 import { fakeImap, testCert } from './fake-imap';
 import { startFakeOllama } from './fake-ollama';
 import { loginAs, setupOidc } from './oidc-helpers';
 
-/** Spamfilter (Regel 124): Sperrliste, KI-Prüfung, „Kein Spam“, Rechte und Verhalten bei Fehlern. */
+/** MailScan (Regel 125): Sperrliste, KI-Prüfung, „Kein Spam“, Rechte und Verhalten bei Fehlern. */
 let key: Buffer;
 let cert: Buffer;
 let cleanup = () => undefined as void;
@@ -55,13 +56,13 @@ async function setup(opts: { model?: string | null; junk?: boolean } = {}) {
   return { srv, ollama, imap, ada, ben, run, inbox: () => subjects(imap.box.messages), junk: () => subjects(imap.box.folders.Spam) };
 }
 
-describe('Spamfilter', () => {
+describe('MailScan', () => {
   it('sortiert nur neue, unbekannte und sicher erkannte Mails aus; ungelesen bleibt ungelesen', async () => {
     const { srv, ollama, imap, ada, ben, run, inbox, junk } = await setup();
     imap.add(mail('x@alt.example', 'SPAM von frueher'));
     await srv.db.query("INSERT INTO user_vip_mail (user_id, address, label, position) VALUES ($1, 'chef@vip.example', 'Chef', 0)", [ada.id]);
     imap.box.folders.Gesendet.push({ uid: 900, seen: true, raw: Buffer.from('To: kunde@bekannt.example\r\nSubject: x\r\n\r\n') });
-    await ben.api.spam.saveMode('move');
+    await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
     await run(); // setzt nur den Anfang
     expect(ollama.requests).toHaveLength(0);
 
@@ -83,10 +84,16 @@ describe('Spamfilter', () => {
     expect(JSON.stringify(ollama.requests)).toContain('dmarc=fail');
 
     const s = await ada.api.spam.status();
-    expect(s).toMatchObject({ mode: 'move', checkedWeek: 7, spamWeek: 3, blocked: [], mailbox: { configured: true, error: '' } });
+    expect(s).toMatchObject({ mode: 'move', checkedWeek: 7, spamWeek: 3, mailbox: { configured: true, error: '' } });
     expect(s.items.map((x) => [x.verdict, x.action]).sort()).toEqual([['phishing', 'moved'], ['phishing', 'moved'], ['spam', 'moved']]);
     // andere sehen davon nichts, auch nicht die Administration
     expect((await ben.api.spam.status()).items).toEqual([]);
+    const box = (await ben.api.spam.overview()).mailboxes;
+    expect(box).toMatchObject([{ own: true, name: 'Ada Muster', username: 'ada@kmu.example', checkedWeek: 7, spamWeek: 3, phishingWeek: 2 }]);
+    expect(JSON.stringify(box)).not.toContain('SPAM');
+    await expect(ben.api.spam.mailbox(box[0]!.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(ben.api.spam.removeMailbox(box[0]!.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(ada.api.spam.overview()).rejects.toMatchObject({ code: 'forbidden' });
     // von unauffälligen Mails bleibt kein Betreff gespeichert
     expect((await srv.db.query("SELECT 1 FROM spam_check WHERE verdict = 'ok' AND (subject <> '' OR from_address <> '')")).rowCount).toBe(0);
     await run();
@@ -95,15 +102,15 @@ describe('Spamfilter', () => {
 
   it('„Kein Spam“ und selbst Zurückgeholtes: Mail kommt zurück, Absender wird nie mehr aussortiert', async () => {
     const { ollama, imap, ada, ben, run, inbox, junk } = await setup();
-    await ben.api.spam.saveMode('move');
+    await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
     await run();
     imap.add(mail('a@eins.example', 'SPAM eins'));
     imap.add(mail('b@zwei.example', 'SPAM zwei'));
     await run();
     const eins = (await ada.api.spam.status()).items.find((x) => x.subject === 'SPAM eins')!;
     await expect(ben.api.spam.restore(eins.id)).rejects.toMatchObject({ code: 'not_found' });
-    const s = await ada.api.spam.restore(eins.id);
-    expect(s.allowed.map((x) => x.value)).toEqual(['a@eins.example']);
+    await ada.api.spam.restore(eins.id);
+    expect((await ada.api.spam.status()).allowed.map((x) => x.value)).toEqual(['a@eins.example']);
     // im Mailprogramm von Hand zurückgeholt
     imap.box.messages.push({ ...imap.box.folders.Spam.pop()!, uid: imap.box.nextUid++ });
     imap.add(mail('a@eins.example', 'SPAM drei'));
@@ -120,9 +127,9 @@ describe('Spamfilter', () => {
   it('Beobachten verschiebt nichts und sieht die letzten Mails an; kleines Modell darf nicht aussortieren', async () => {
     const { imap, ada, ben, run, inbox } = await setup({ model: 'qwen2.5:1.5b' });
     imap.add(mail('a@eins.example', 'SPAM eins'));
-    await expect(ben.api.spam.saveMode('move')).rejects.toMatchObject({ code: 'validation' });
-    await expect(ada.api.spam.saveMode('observe')).rejects.toMatchObject({ code: 'forbidden' });
-    await ben.api.spam.saveMode('observe');
+    await expect(ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true })).rejects.toMatchObject({ code: 'validation' });
+    await expect(ada.api.spam.saveSettings({ mode: 'observe', ticketOnFailure: true })).rejects.toMatchObject({ code: 'forbidden' });
+    await ben.api.spam.saveSettings({ mode: 'observe', ticketOnFailure: true });
     await run();
     expect(inbox()).toEqual(['SPAM eins']);
     expect((await ada.api.spam.status()).items).toMatchObject([{ subject: 'SPAM eins', verdict: 'spam', action: 'none' }]);
@@ -130,7 +137,7 @@ describe('Spamfilter', () => {
 
   it('Fehler: ohne KI, bei KI-Ausfall und ohne Spam-Ordner bleibt jede Mail im Posteingang', async () => {
     const { ollama, imap, ada, ben, run, inbox } = await setup({ junk: false });
-    await ben.api.spam.saveMode('move');
+    await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
     await run();
     imap.add(mail('a@eins.example', 'SPAM eins'));
     ollama.chatStatus = 500;
@@ -147,7 +154,7 @@ describe('Spamfilter', () => {
 
   it('Sperrliste: ohne KI wirksam, nur Administration, eigene Adressen geschützt, Übergabe an Stalwart', async () => {
     const { srv, imap, ada, ben, run, inbox, junk } = await setup({ model: null });
-    await expect(ben.api.spam.saveMode('observe')).rejects.toMatchObject({ code: 'validation' });
+    await expect(ben.api.spam.saveSettings({ mode: 'observe', ticketOnFailure: true })).rejects.toMatchObject({ code: 'validation' });
     await expect(ada.api.spam.block('werbung.example')).rejects.toMatchObject({ code: 'forbidden' });
     for (const v of ['kmu.example', 'ada@kmu.example', 'example', 'x y']) await expect(ben.api.spam.block(v)).rejects.toMatchObject({ code: 'validation' });
 
@@ -167,7 +174,8 @@ describe('Spamfilter', () => {
       return new Response(JSON.stringify({ methodResponses: [[m, out, '0']] }));
     }) as unknown as typeof fetch;
 
-    let s = await ben.api.spam.block('*@Werbung.example');
+    await ben.api.spam.block('*@Werbung.example');
+    let s = await ben.api.spam.overview();
     expect(s).toMatchObject({ server: 'active', blocked: [{ value: 'werbung.example' }] });
     await expect(ben.api.spam.block('werbung.example')).rejects.toMatchObject({ code: 'validation' });
     expect(stalwart.contents).toContain('"werbung.example"');
@@ -179,14 +187,97 @@ describe('Spamfilter', () => {
     await run();
     expect([inbox(), junk()]).toEqual([['SPAM normal'], ['Aktion']]);
     expect((await ada.api.spam.status()).items).toMatchObject([{ verdict: 'blocked', action: 'moved' }]);
-    expect((await ada.api.spam.status()).blocked).toEqual([]);
     await expect(ada.api.spam.removeSender(s.blocked[0]!.id)).rejects.toMatchObject({ code: 'forbidden' });
-    s = await ben.api.spam.removeSender(s.blocked[0]!.id);
+    await ben.api.spam.removeSender(s.blocked[0]!.id);
     expect(stalwart.script).toEqual({ match: {}, else: 'false' });
     // fremdes Skript in Stalwart wird nicht überschrieben
     stalwart.script = { match: {}, else: "'eigenes'" };
-    s = await ben.api.spam.block('werbung.example');
+    await ben.api.spam.block('werbung.example');
+    s = await ben.api.spam.overview();
     expect(s).toMatchObject({ server: 'error' });
     expect(stalwart.script.else).toBe("'eigenes'");
+  });
+
+  it('Kundenpostfach: Zugang geprüft und verschlüsselt, Ergebnisse, „Kein Spam“, Bericht', async () => {
+    const { srv, ada, ben } = await setup();
+    const box = await fakeImap(key, cert, { user: 'info@kunde.example', password: 'Kunde-Geheim-1', junk: true });
+    closers.push(() => box.close());
+    const kunde = (await srv.db.query("INSERT INTO contact (id, kind, display_name, company_name) VALUES (gen_random_uuid(), 'organization', 'Bäckerei Muster', 'Bäckerei Muster') RETURNING id::text")).rows[0].id as string;
+    const input = { contactId: kunde, imapHost: 'localhost', imapPort: box.port, imapTls: 'imaps' as const, username: 'info@kunde.example', folder: 'INBOX', active: true, expectedVersion: 0 };
+    await expect(ada.api.spam.saveMailbox(null, { ...input, password: 'Kunde-Geheim-1' })).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(ben.api.spam.saveMailbox(null, { ...input, password: 'falsch' })).rejects.toMatchObject({ code: 'validation', message: expect.stringContaining('Verbindung fehlgeschlagen') });
+    await expect(ben.api.spam.saveMailbox(null, input)).rejects.toMatchObject({ code: 'validation' });
+    expect((await ben.api.spam.overview()).mailboxes.filter((m) => !m.own)).toEqual([]);
+    const { id } = await ben.api.spam.saveMailbox(null, { ...input, password: 'Kunde-Geheim-1' });
+    await expect(ben.api.spam.saveMailbox(null, { ...input, password: 'Kunde-Geheim-1' })).rejects.toMatchObject({ code: 'validation' });
+    const raw = (await srv.db.query('SELECT password FROM spam_mailbox WHERE id = $1', [id])).rows[0].password as Buffer;
+    expect(raw.toString('latin1')).not.toContain('Kunde-Geheim');
+    // das gespeicherte Kennwort geht nicht an einen anderen Server
+    await expect(ben.api.spam.saveMailbox(id, { ...input, imapHost: 'fremd.example', expectedVersion: 1 })).rejects.toMatchObject({ code: 'validation', fieldErrors: [{ field: 'password' }] });
+
+    await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
+    const tick = async () => {
+      await srv.db.query('UPDATE spam_mailbox SET next_at = now()');
+      await runSpamTick(srv.db, srv.config);
+    };
+    await tick();
+    box.add(mail('a@eins.example', 'SPAM eins'));
+    box.add(mail('b@zwei.example', 'PHISH zwei'));
+    box.add(mail('c@drei.example', 'Bestellung'));
+    await tick();
+    expect(box.box.messages).toHaveLength(1);
+    let d = await ben.api.spam.mailbox(id);
+    expect(d).toMatchObject({ own: false, name: 'Bäckerei Muster', checkedWeek: 3, spamWeek: 2, phishingWeek: 1, error: '' });
+    expect(JSON.stringify(d)).not.toContain('Kunde-Geheim');
+    const today = new Date().toISOString().slice(0, 10);
+    const report = () => contactReportData(srv.db, srv.config, kunde, { start: '2020-01-01', end: '2999-01-01' });
+    expect((await report()).mailscan).toMatchObject({ mailboxes: 1, checked: 3, spam: 1, phishing: 1, list: [{ from: 'b@zwei.example', subject: 'PHISH zwei' }] });
+    expect(buildContactReportPdf(await report(), new Date(`${today}T12:00:00Z`)).length).toBeGreaterThan(1000);
+
+    const eins = d.items.find((x) => x.subject === 'SPAM eins')!;
+    await expect(ada.api.spam.restore(eins.id)).rejects.toMatchObject({ code: 'not_found' });
+    await ben.api.spam.restore(eins.id);
+    d = await ben.api.spam.mailbox(id);
+    expect([box.box.messages.length, d.allowed.map((x) => x.value)]).toEqual([2, ['a@eins.example']]);
+    await expect(ada.api.spam.removeSender(d.allowed[0]!.id)).rejects.toMatchObject({ code: 'forbidden' });
+    // kein Ticket für Spam oder Phishing
+    expect((await srv.db.query("SELECT 1 FROM ticket WHERE subject LIKE '[System]%'")).rowCount).toBe(0);
+    await ben.api.spam.removeMailbox(id);
+    expect((await srv.db.query('SELECT 1 FROM spam_check')).rowCount).toBe(0);
+  });
+
+  it('Ticket erst nach einer Stunde Ausfall, einmal, und Entstörung; abschaltbar', async () => {
+    const { srv, ben } = await setup();
+    const box = await fakeImap(key, cert, { user: 'info@kunde.example', password: 'Alt-Geheim-1', junk: true });
+    closers.push(() => box.close());
+    const input = { contactId: null, imapHost: 'localhost', imapPort: box.port, imapTls: 'imaps' as const, username: 'info@kunde.example', folder: 'INBOX', active: true };
+    const { id } = await ben.api.spam.saveMailbox(null, { ...input, password: 'Alt-Geheim-1', expectedVersion: 0 });
+    await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: false });
+    const tick = async (since?: string) => {
+      await srv.db.query(`UPDATE spam_mailbox SET next_at = now()${since ? `, failed_since = now() - interval '${since}'` : ''} WHERE id = $1`, [id]);
+      await runSpamTick(srv.db, srv.config);
+    };
+    const tickets = async () => (await srv.db.query("SELECT subject, description FROM ticket WHERE subject LIKE '[System]%'")).rows;
+    await tick();
+    box.box.password = 'Neu-Geheim-2';
+    await tick();
+    expect((await ben.api.spam.mailbox(id)).error).toContain('Postfach nicht erreichbar');
+    await tick('2 hours');
+    expect(await tickets()).toEqual([]); // abgeschaltet
+    await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
+    await tick('50 minutes');
+    expect(await tickets()).toEqual([]);
+    await tick('61 minutes');
+    await tick();
+    const t = await tickets();
+    expect(t).toHaveLength(1);
+    expect(t[0].subject).toBe('[System] MailScan: info@kunde.example nicht erreichbar');
+    expect(t[0].description).not.toContain('Geheim');
+    // neues Kennwort eingetragen: wird wieder geprüft, Vorfall entstört
+    await ben.api.spam.saveMailbox(id, { ...input, password: 'Neu-Geheim-2', expectedVersion: 1 });
+    await tick();
+    expect((await ben.api.spam.mailbox(id)).error).toBe('');
+    expect((await srv.db.query("SELECT state FROM alarm_incident WHERE incident_key = $1", [`mailscan:${id}`])).rows).toEqual([{ state: 'resolved' }]);
+    expect(await tickets()).toHaveLength(1);
   });
 });

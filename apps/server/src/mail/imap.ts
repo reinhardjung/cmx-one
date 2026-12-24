@@ -4,8 +4,8 @@ import { checkServerIdentity, connect as tlsConnect, type ConnectionOptions, typ
 /**
  * Schlanker IMAP4rev1-Client (RFC 3501) ohne Zusatzbibliothek: ausschliesslich IMAPS oder STARTTLS mit
  * Zertifikatsprüfung, Anmeldung nur über TLS. Das Postfach wird nur gelesen (EXAMINE, BODY.PEEK) –
- * keine Flags, keine Löschungen; das Original bleibt immer im Postfach. Einzige Ausnahme ist der Spamfilter
- * (Regel 124): `select` und `move` verschieben einzelne Nachrichten in einen anderen Ordner desselben Postfachs.
+ * keine Flags, keine Löschungen; das Original bleibt immer im Postfach. Einzige Ausnahme ist MailScan
+ * (Regel 125): `select` und `move` verschieben einzelne Nachrichten in einen anderen Ordner desselben Postfachs.
  */
 export interface ImapConfig {
   host: string;
@@ -222,7 +222,7 @@ export class ImapSession {
     return { uidValidity, uidNext, exists };
   }
 
-  /** Zum Verschieben öffnen (nur Spamfilter); liefert die UIDVALIDITY */
+  /** Zum Verschieben öffnen (nur MailScan); liefert die UIDVALIDITY */
   async select(folder: string): Promise<number> {
     // viele Server nennen MOVE und UIDPLUS erst nach der Anmeldung
     await this.capability();

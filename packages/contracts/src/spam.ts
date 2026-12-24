@@ -1,10 +1,11 @@
 /**
- * Spamfilter (Reiny 24.12.2026, Regel 124): Sperrliste für Absender und Domains (Administration, gilt für alle) und
+ * MailScan (Reiny 24.12.2026, Regel 125), der Spamfilter: Sperrliste für Absender und Domains (Administration, gilt für alle) und
  * Prüfung neuer Mails von unbekannten Absendern durch die lokale KI. Aussortiertes liegt im Spam-Ordner, gelöscht wird
  * nichts. Reine Funktionen – gemeinsam für Server, Mock und Oberfläche.
  */
 import { aiForeignText, swissSpelling } from './ai';
-import type { Id, IsoDateTime } from './common';
+import type { FieldError, Id, IsoDateTime } from './common';
+import { mailboxIssues } from './dashboard-info';
 import { employeeLevel } from './employee';
 
 export const SPAM_MODES = ['off', 'observe', 'move'] as const;
@@ -32,11 +33,6 @@ export interface SpamStatus {
   mode: SpamMode;
   /** Modell der lokalen KI; leer = nicht eingerichtet */
   model: string;
-  /** Sperrliste (für alle) – nur für die Administration gefüllt */
-  blocked: SpamSender[];
-  /** Weist der eigene Mailserver gesperrte Absender ab? none = kein eigener Mailserver */
-  server: 'none' | 'active' | 'pending' | 'error';
-  serverError: string;
   /** eigenes Postfach */
   mailbox: { configured: boolean; checkedAt: IsoDateTime | null; error: string };
   /** „Kein Spam“: Absender, die für das eigene Postfach nie aussortiert werden */
@@ -46,6 +42,55 @@ export interface SpamStatus {
   spamWeek: number;
   /** zuletzt erkannte eigene Mails, neueste zuerst */
   items: SpamItem[];
+}
+/** Zugang zu einem Kundenpostfach (System → MailScan) */
+export interface SpamMailboxInput {
+  contactId: Id | null;
+  imapHost: string;
+  imapPort: number;
+  imapTls: 'imaps' | 'starttls';
+  username: string;
+  folder: string;
+  active: boolean;
+  /** leer = gespeichertes Kennwort behalten (nur beim gleichen Server) */
+  password?: string;
+}
+export interface SpamMailbox extends Omit<SpamMailboxInput, 'password'> {
+  id: Id;
+  /** Postfach eines CMX-Benutzers: hier nur Zahlen, Zugang und Ergebnisse stehen in dessen Einstellungen */
+  own: boolean;
+  /** Kunde bzw. Benutzer; leer = nicht zugeordnet */
+  name: string;
+  version: number;
+  checkedAt: IsoDateTime | null;
+  error: string;
+  /** letzte 7 Tage */
+  checkedWeek: number;
+  spamWeek: number;
+  phishingWeek: number;
+}
+export interface SpamMailboxDetail extends SpamMailbox {
+  items: SpamItem[];
+  allowed: SpamSender[];
+}
+export interface SpamOverview {
+  mode: SpamMode;
+  model: string;
+  /** System-Ticket, wenn ein Kundenpostfach länger als eine Stunde nicht erreichbar ist */
+  ticketOnFailure: boolean;
+  /** Sperrliste, gilt für alle Postfächer */
+  blocked: SpamSender[];
+  /** Weist der eigene Mailserver gesperrte Absender ab? none = kein eigener Mailserver */
+  server: 'none' | 'active' | 'pending' | 'error';
+  serverError: string;
+  mailboxes: SpamMailbox[];
+}
+
+export function spamMailboxIssues(m: SpamMailboxInput): FieldError[] {
+  const e = mailboxIssues({ ...m, webmailUrl: '', expectedVersion: 0 });
+  if (!m.imapHost.trim()) e.push({ field: 'imapHost', message: 'Bitte den IMAP-Server angeben.' });
+  if (!m.username.trim()) e.push({ field: 'username', message: 'Bitte den Benutzernamen angeben, meist die E-Mail-Adresse.' });
+  return e;
 }
 export const SPAM_ITEMS = 50;
 export const SPAM_SENDERS_MAX = 2000;

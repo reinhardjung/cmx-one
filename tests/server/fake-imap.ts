@@ -15,9 +15,10 @@ export function testCert(): { key: Buffer; cert: Buffer; cleanup: () => void } {
 /** Minimaler IMAP-Server (IMAPS oder STARTTLS): CAPABILITY, LOGIN, EXAMINE, SELECT, LIST, UID SEARCH/FETCH/MOVE, LOGOUT */
 export async function fakeImap(key: Buffer, cert: Buffer, opts: { starttls?: boolean; user?: string; password?: string; uidValidity?: number; junk?: boolean } = {}) {
   type Msg = { uid: number; raw: Buffer; seen: boolean };
-  // weitere Ordner nur für den Spamfilter; `messages` ist immer der Posteingang
+  // weitere Ordner nur für MailScan; `messages` ist immer der Posteingang
   const folders = { Spam: [] as Msg[], Gesendet: [] as Msg[] };
   const box = {
+    password: opts.password ?? 'Imap-Geheim-7',
     folders, uidValidity: opts.uidValidity ?? 42, messages: [] as { uid: number; raw: Buffer; seen: boolean }[], nextUid: 1, commands: [] as string[] };
   const add = (raw: string | Buffer, seen = false) => box.messages.push({ uid: box.nextUid++, seen, raw: Buffer.isBuffer(raw) ? raw : Buffer.from(raw.replace(/\r?\n/g, '\r\n'), 'utf8') });
   const handle = (raw: Socket | TLSSocket, secure: boolean) => {
@@ -43,7 +44,7 @@ export async function fakeImap(key: Buffer, cert: Buffer, opts: { starttls?: boo
         t.on('data', onData);
       } else if (up.startsWith('LOGIN ')) {
         const m = /^LOGIN "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"$/i.exec(cmd);
-        authed = !!m && m[1] === (opts.user ?? 'support@example.ch') && m[2]!.replace(/\\(.)/g, '$1') === (opts.password ?? 'Imap-Geheim-7');
+        authed = !!m && m[1] === (opts.user ?? 'support@example.ch') && m[2]!.replace(/\\(.)/g, '$1') === box.password;
         out(authed ? `${tag} OK angemeldet\r\n` : `${tag} NO [AUTHENTICATIONFAILED] falsch\r\n`);
       } else if (!authed) out(`${tag} BAD nicht angemeldet\r\n`);
       else if (up === 'LIST "" "*"') out(`* LIST () "/" "INBOX"\r\n${opts.junk ? '* LIST (\\Junk) "/" "Spam"\r\n* LIST (\\Sent) "/" "Gesendet"\r\n' : ''}${tag} OK\r\n`);

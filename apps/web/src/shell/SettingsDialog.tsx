@@ -48,7 +48,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   shop: 'Online-Shop',
   sms: 'SMS und Alarmierung',
   mailbox: 'Postfach',
-  spam: 'Spamfilter',
+  spam: 'MailScan',
   signals: 'Töne und Hinweise',
   ai: 'KI-Zugang',
   employee: 'KI-Mitarbeiter',
@@ -202,7 +202,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         ) : active === 'mailbox' ? (
           <MailboxPanel />
         ) : active === 'spam' ? (
-          <SpamSettingsPanel manage={manage} />
+          <SpamSettingsPanel manage={manage} onLeave={onClose} />
         ) : active === 'signals' ? (
           <SignalSettingsPanel />
         ) : active === 'addressBooks' ? (

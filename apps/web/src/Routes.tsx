@@ -23,6 +23,7 @@ import { InventoryUsagePage } from './modules/inventory/InventoryUsage';
 import { InventoryScanPage } from './modules/inventory/InventoryScan';
 import { BackupPage } from './modules/misc/Backup';
 import { SystemDataPage } from './modules/system/SystemData';
+import { MailScanBoxPage, MailScanPage } from './modules/mail/MailScan';
 import { SystemUpdatesPage } from './modules/system/SystemUpdates';
 import { MeetingCall } from './modules/misc/MeetingCall';
 import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
@@ -115,6 +116,7 @@ const ROUTES: Record<string, RouteDef> = {
   backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
   'system-updates': { adminOnly: true, render: (id) => <SystemUpdatesPage id={id} key={id ?? 'all'} /> },
+  mailscan: { adminOnly: true, render: (id) => (id ? <MailScanBoxPage id={id} key={id} /> : <MailScanPage />) },
   ki: { render: () => <KiDashboard /> },
   assistant: { render: (id) => <AssistantPage id={id} /> },
   trash: { render: () => <TrashPage /> },

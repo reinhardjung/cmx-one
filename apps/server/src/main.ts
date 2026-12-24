@@ -102,7 +102,7 @@ async function main(): Promise<void> {
   const stopSla = config.env === 'test' ? () => undefined : startSlaWorker(db, (m) => console.log(m));
   // KI-Mitarbeiter (Regel 117): Tickets vorbereiten und Einleitungssatz des Tagesüberblicks, im Minutentakt
   const stopEmployee = config.env === 'test' ? () => undefined : startEmployeeWorker(db, config, (m) => console.log(m));
-  // Spamfilter (Regel 124): Sperrliste und neue Mails unbekannter Absender, im Minutentakt
+  // MailScan (Regel 125): Sperrliste und neue Mails unbekannter Absender, im Minutentakt
   const stopSpam = config.env === 'test' || process.env.CMX_SPAM_WORKER === '0' ? () => undefined : startSpamWorker(db, config, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren
   const stopTrash = config.env === 'test' ? () => undefined : startTrashPurgeWorker(db, config.storageDir, (m) => console.log(m));

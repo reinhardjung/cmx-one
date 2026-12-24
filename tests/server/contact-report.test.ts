@@ -138,7 +138,7 @@ describe('Kundenbericht pro Kontakt', () => {
     const c = new Client(s.url);
     await c.login();
     const get = async () => (await c.req('GET', `/api/v1/contacts/${id}/report-settings`)).json();
-    expect(await get()).toEqual({ enabled: false, sections: ['websites', 'servers', 'tickets', 'hours', 'devices'], email: 'info@baeckerei.ch' });
+    expect(await get()).toEqual({ enabled: false, sections: ['websites', 'servers', 'tickets', 'hours', 'devices', 'mailscan'], email: 'info@baeckerei.ch' });
     expect((await c.req('PUT', `/api/v1/contacts/${id}/report-settings`, { enabled: true, sections: [] })).status).toBe(422);
     expect((await c.req('PUT', `/api/v1/contacts/${id}/report-settings`, { enabled: true, sections: ['unbekannt'] })).status).toBe(422);
     const saved = await (await c.req('PUT', `/api/v1/contacts/${id}/report-settings`, { enabled: true, sections: ['tickets', 'devices'] })).json();

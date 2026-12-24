@@ -51,6 +51,10 @@ describe('Menü-Reihenfolge', () => {
     expect(moduleOfRoute('files', 'business').key).toBe('business');
   });
 
+  it('System: MailScan ist der letzte Punkt (Reiny 24.12.2026, Regel 125)', () => {
+    expect(labels('system').at(-1)).toBe('MailScan');
+  });
+
   it('Hauptobjekt folgt direkt auf das Dashboard', () => {
     expect(labels('server')).toEqual(['Dashboard', 'Server', 'Instanzen', 'Zugangsdaten', 'SSH-Keys', 'Snippets', 'Kontakte']);
     expect(labels('projects')).toEqual(['Dashboard', 'Projekte', 'Aufgaben', 'Kalender', 'Zeiterfassung', 'Kontakte']);
