@@ -75,6 +75,8 @@ autoconfig.{$CMX_BASE_DOMAIN}, autodiscover.{$CMX_BASE_DOMAIN}, mta-sts.{$CMX_BA
 # Automatische Anmeldung (16.12.2026): die Anmeldeseite leitet zu CMX (#/webmail-login); CMX stellt für das eigene
 # Postfach ein Einmal-Token aus und schickt zurück an /api/auth/impersonate. Formular mit Passwort über /login?local=1;
 # keine erneute Weiterleitung innert 30 s (keine Schleife).
+# Safari (24.12.2026): Bulwark lädt nach der Übergabe neu und bricht dabei die eigene Sitzungsabfrage ab; Safari meldet den
+# Abbruch noch der alten Seite, und diese geht trotz gültiger Sitzung zu /login. Darum einmal je Übergabe zurück auf /.
 {$CMX_WEBMAIL_HOST} {
 	import cmx_zugriffe
 	# NetBird-Sperre: nur die Verwaltung von Bulwark (/admin) aus dem NetBird-Netz
@@ -85,7 +87,7 @@ autoconfig.{$CMX_BASE_DOMAIN}, autodiscover.{$CMX_BASE_DOMAIN}, mta-sts.{$CMX_BA
 	handle /cmx-sso.js {
 		header Content-Type "text/javascript; charset=utf-8"
 		header Cache-Control "no-store"
-		respond `(function(){var k="cmxSso",go=function(){if(!/^\/([a-z]{2}(-[a-z]{2})?\/)?login\/?$/i.test(location.pathname)||/[?&](local|error)=/.test(location.search))return;var t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;sessionStorage.setItem(k,String(Date.now()));location.replace("{$CMX_PUBLIC_ORIGIN}/#/webmail-login")};["pushState","replaceState"].forEach(function(m){var o=history[m];history[m]=function(){var r=o.apply(this,arguments);go();return r}});addEventListener("popstate",go);go()})()`
+		respond `(function(){var k="cmxSso",left=false,go=function(){if(left||!/^\/([a-z]{2}(-[a-z]{2})?\/)?login\/?$/i.test(location.pathname)||/[?&](local|error)=/.test(location.search))return;var t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000){if(sessionStorage.getItem(k+"Retry")){sessionStorage.removeItem(k+"Retry");left=true;location.replace("/")}return}sessionStorage.setItem(k,String(Date.now()));sessionStorage.setItem(k+"Retry","1");left=true;location.replace("{$CMX_PUBLIC_ORIGIN}/#/webmail-login")};["pushState","replaceState"].forEach(function(m){var o=history[m];history[m]=function(){var r=o.apply(this,arguments);go();return r}});addEventListener("popstate",go);go()})()`
 	}
 	route {
 		@page not path /api/* /_next/* /cmx-sso.js *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2

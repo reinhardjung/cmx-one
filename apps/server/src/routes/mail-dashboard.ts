@@ -15,7 +15,7 @@ import { decField } from '../auth/keys';
 import type { Db } from '../db/pool';
 import { createHmac, randomUUID } from 'node:crypto';
 import { requirePerm } from '../engine/repo';
-import { loadMailProvision } from '../mail/provision';
+import { jmap, loadMailProvision, provisionMailbox, type MailProvisionConfig } from '../mail/provision';
 import type { Actor } from '../engine/types';
 import type { Router } from '../http/http';
 import { imapString, type ImapSession } from '../mail/imap';
@@ -317,14 +317,22 @@ export function registerMailDashboardRoutes(r: Router, { db, config }: AppDeps):
   });
 
   // Webmail ohne zweite Anmeldung (16.12.2026): kurzlebiges, einmaliges Übergabe-Token für Bulwark
-  // (/api/auth/impersonate). Nur für das eigene Postfach und nur auf der Domain des eigenen Mailservers.
+  // (/api/auth/impersonate). Bulwark öffnet damit jedes Postfach des Mailservers. Darum zählt nur die Adresse, die CMX dem
+  // Benutzer selbst bereitgestellt hat (app_user.mail_address) – nie der frei änderbare Benutzername aus den eigenen
+  // Postfach-Einstellungen (user_mailbox, bis 1.0.62: damit öffnete jeder Benutzer jedes Postfach der Domain, 24.12.2026).
   r.get('/api/v1/mailbox/webmail-login', async (req): Promise<{ url: string }> => {
     const actor = actorOf(req);
     const prov = await loadMailProvision(config.mailProvisionFile ?? undefined);
     if (!prov?.webmailSso) throw new ApiError('not_found', 'Automatische Webmail-Anmeldung ist nicht eingerichtet.');
-    const row = (await db.query('SELECT username FROM user_mailbox WHERE user_id = $1', [actor.user.id])).rows[0];
-    const mailbox = String(row?.username ?? '').trim().toLowerCase();
+    // noch kein Postfach (z. B. Mailserver erst nach der letzten Anmeldung eingerichtet): jetzt anlegen wie beim Login;
+    // direkt nach der ersten Anmeldung läuft das im Hintergrund noch, dann höchstens 10 s darauf warten
+    let mailbox = await ownMailbox(db, actor.user.id);
+    for (let i = 0; !mailbox && i < 20; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 500));
+      mailbox = (await provisionMailbox(db, config.instanceKey, prov, actor.user)) ?? (await ownMailbox(db, actor.user.id));
+    }
     if (!mailbox || !mailbox.endsWith(`@${prov.domain}`) || /[%:\s]/.test(mailbox)) throw new ApiError('not_found', 'Für dich ist kein Postfach auf dem eigenen Mailserver hinterlegt.');
+    await allowWebmailSessions(prov);
     return { url: `${prov.webmailUrl}/api/auth/impersonate?token=${encodeURIComponent(webmailToken(prov.webmailSso, mailbox, actor.user.id))}` };
   });
 
@@ -363,6 +371,36 @@ export function registerMailDashboardRoutes(r: Router, { db, config }: AppDeps):
     ).rows;
     return rows.map((x) => ({ id: x.id, ticketId: x.ticket_id, title: x.title, body: x.body, createdAt: new Date(x.created_at as string).toISOString() }));
   });
+}
+
+/** Von CMX bereitgestelltes Postfach des Benutzers (mail/provision.ts), klein geschrieben; null = noch keines */
+async function ownMailbox(db: Db, userId: string): Promise<string | null> {
+  const row = (await db.query('SELECT mail_address FROM app_user WHERE id = $1', [userId])).rows[0];
+  return String(row?.mail_address ?? '').trim().toLowerCase() || null;
+}
+
+/** So viele App-Passwörter darf ein Postfach haben (Vorgabe von Stalwart: 5) */
+const APP_PASSWORDS = 50;
+const sessionsAllowed = new Set<string>();
+
+/**
+ * Bulwark legt je Anmeldung ein App-Passwort für 8 Stunden an. Bei der Vorgabe von Stalwart scheitert darum die sechste
+ * Anmeldung in dieser Zeit (24.12.2026). Hebt die Grenze einmal je Start der App an; ein Fehler hält die Anmeldung nicht auf.
+ */
+async function allowWebmailSessions(prov: MailProvisionConfig): Promise<void> {
+  if (sessionsAllowed.has(prov.url)) return;
+  try {
+    const cur = ((await jmap(prov, 'x:Authentication/get', { ids: ['singleton'], properties: ['maxAppPasswords'] })).list as { maxAppPasswords?: number | null }[] | undefined)?.[0];
+    // null = unbegrenzt
+    if (typeof cur?.maxAppPasswords === 'number' && cur.maxAppPasswords < APP_PASSWORDS) {
+      await jmap(prov, 'x:Authentication/set', { update: { singleton: { maxAppPasswords: APP_PASSWORDS } } });
+      // gilt sonst erst nach einem Neustart von Stalwart
+      await jmap(prov, 'x:Action/set', { create: { a: { '@type': 'ReloadSettings' } } });
+    }
+    sessionsAllowed.add(prov.url);
+  } catch (e) {
+    console.error(`[mail] Grenze für App-Passwörter nicht angehoben: ${(e as Error).message}`);
+  }
 }
 
 /** HS256-Token für Bulwark: iss, iat, exp (≤ 300 s), jti (einmalig), mailbox */
