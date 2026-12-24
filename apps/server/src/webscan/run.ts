@@ -18,7 +18,7 @@ import type { Actor } from '../engine/types';
 import { ownServerId } from '../hostsec/actions';
 import { druckePdf, legeAb } from '../netscan/create';
 import { objectPath } from '../routes/files';
-import { remoteScan, scannerOf, scanners, type Scanner } from './remote';
+import { remoteScan, scannerOf, pendingScanners, scanners, type Scanner } from './remote';
 
 export const WEBSCAN_FOLDER = 'WebScans';
 const CHECK_MS = 90_000;
@@ -137,9 +137,17 @@ async function candidates(q: Queryable): Promise<WebscanCandidate[]> {
   });
 }
 
-export async function webscanOverview(q: Queryable, serverId: string | null = null): Promise<WebscanOverview> {
+export async function webscanOverview(q: Queryable, config: Pick<ServerConfig, 'termix'>, serverId: string | null = null): Promise<WebscanOverview> {
   const runs = (await q.query(`${SELECT} WHERE $1::uuid IS NULL OR w.target_server_id = $1 ORDER BY w.started_at DESC LIMIT 100`, [serverId])).rows.map(dto);
-  return { runs, servers: (await scanners(q)).map((s) => ({ id: s.id, name: s.name })), candidates: await candidates(q) };
+  const self = await ownServerId(q);
+  return {
+    runs,
+    servers: (await scanners(q)).map((s) => ({ id: s.id, name: s.name })),
+    // ohne den eigenen Server: der steht als „CMX One (dieser Server)“ zur Wahl
+    pending: (await pendingScanners(q)).filter((s) => s.id !== self),
+    publicKey: (config.termix?.credentialId && config.termix.publicKey) || '',
+    candidates: await candidates(q),
+  };
 }
 
 /** Scans des vorigen Prozesses laufen nicht weiter */

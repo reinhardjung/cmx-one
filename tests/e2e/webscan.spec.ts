@@ -36,7 +36,7 @@ test('WebScan: Scanner wählen, Adresse bestätigen, Fortschritt, Bericht, erneu
   let runs: unknown[] = [];
   let started: unknown;
   await page.route('**/api/v1/webscan', async (route) => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { runs, servers: [{ id: 's1', name: 'Scanner' }], candidates: [{ id: 's1', name: 'Scanner', external: false, self: false, target: '198.51.100.9', domains: [] }] } });
+    if (route.request().method() === 'GET') return route.fulfill({ json: { runs, servers: [{ id: 's1', name: 'Scanner' }], pending: [{ id: 's2', name: 'Scanner Bern', ipAddress: '198.51.100.20' }], publicKey: 'ssh-ed25519 AAAATEST cmx', candidates: [{ id: 's1', name: 'Scanner', external: false, self: false, target: '198.51.100.9', domains: [] }] } });
     started = route.request().postDataJSON();
     runs = [run];
     return route.fulfill({ json: run });
@@ -61,9 +61,29 @@ test('WebScan: Scanner wählen, Adresse bestätigen, Fortschritt, Bericht, erneu
   await dialog.getByLabel('Kennwort', { exact: true }).fill('geheim');
   if (process.env.SHOT) await page.screenshot({ path: '/tmp/ws4.png' });
   await page.getByTestId('webscan-scanner-run').click();
+  // der Terminal-Weg ist nur aufklappbar
+  await expect(dialog).toContainText('198.51.100.9');
+  await expect(page.getByTestId('webscan-fingerprint')).toBeHidden();
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/scan-a.png' });
+  await dialog.getByText('Fingerabdruck genau vergleichen').click();
   await expect(page.getByTestId('webscan-fingerprint')).toHaveText('SHA256:abc');
   await page.getByTestId('webscan-scanner-run').click();
   await expect(dialog).toHaveCount(0);
+  // eingetragener Server ohne Zugang: die Wahl führt mit Name und IP zum Verbinden, auch ohne Kennwort
+  await choose('Scanner Bern (noch nicht verbunden)');
+  await expect(dialog.getByLabel('IP-Adresse')).toHaveValue('198.51.100.20');
+  await page.getByTestId('webscan-scanner-run').click();
+  await expect(dialog).toContainText('Bitte das Kennwort eingeben.');
+  await dialog.getByTestId('webscan-scanner-login').getByRole('button').click();
+  await page.getByRole('option', { name: 'Mit SSH-Schlüssel' }).click();
+  await expect(page.getByTestId('webscan-scanner-key')).toHaveText('ssh-ed25519 AAAATEST cmx');
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/scan-b.png' });
+  const sent = page.waitForRequest('**/api/v1/webscan/scanner');
+  await page.getByTestId('webscan-scanner-run').click();
+  expect((await sent).postDataJSON()).toMatchObject({ ipAddress: '198.51.100.20', username: 'root', password: '' });
+  await expect(dialog).toContainText('Ist das dein Server?');
+  await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(page.getByTestId('webscan-scanner')).toContainText('Scanner');
   // nie von dem Server aus, der geprüft wird
   await target(page).click();
   await page.getByRole('option', { name: /^Scanner/ }).click();

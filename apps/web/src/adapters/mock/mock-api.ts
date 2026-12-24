@@ -2838,7 +2838,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           .filter((s) => !s.deletedAt && !s.archived)
           .map((s) => ({ id: s.id, name: s.name, external: !!s.external, self: false, target: s.ipAddress || s.hostname, domains: s.external && s.hostname ? [s.hostname] : [] }))
           .sort((a, b) => Number(a.external) - Number(b.external) || a.name.localeCompare(b.name, 'de-CH'));
-        return { runs: [], servers: [], candidates };
+        return { runs: [], servers: [], pending: [], publicKey: '', candidates };
       },
       async check() {
         await gate('servers.write', 'write');

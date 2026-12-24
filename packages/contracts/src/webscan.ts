@@ -66,16 +66,20 @@ export interface WebscanOverview {
   runs: WebscanRun[];
   /** Server mit geprüftem CMX-Zugang */
   servers: { id: string; name: string }[];
+  /** eigene Server ohne geprüften CMX-Zugang: stehen zur Wahl und lassen sich dabei gleich verbinden */
+  pending: { id: string; name: string; ipAddress: string }[];
+  /** öffentlicher Schlüssel von CMX One für Server ohne Kennwort-Anmeldung; '' = Termix ist nicht eingerichtet */
+  publicKey: string;
   candidates: WebscanCandidate[];
 }
 
-/** Neuen Scanner-Server einbinden: CMX trägt seinen Schlüssel mit der einmaligen Kennwort-Anmeldung selbst ein */
+/** Neuen Scanner-Server einbinden: CMX meldet sich einmal an und richtet seinen Zugang selbst ein */
 export interface WebscanScannerInput {
   name: string;
   ipAddress: string;
   /** Benutzer der Erstanmeldung (meist root) */
   username: string;
-  /** nur für die Erstanmeldung, nie gespeichert */
+  /** nur für die Erstanmeldung, nie gespeichert; '' = Anmeldung mit dem Schlüssel von CMX One, der beim Anbieter hinterlegt ist */
   password: string;
   /** bestätigter Host-Schlüssel (SHA256:…) aus der ersten Antwort */
   fingerprint?: string;

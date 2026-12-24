@@ -549,10 +549,10 @@ function hostingBase(p, keys) {
   return p;
 }
 
-/** Schritt 1–2: Kennwort-Erstanmeldung; Schlüssel für Login-Benutzer und cloudmeister eintragen (idempotent) */
+/** Schritt 1–2: Erstanmeldung mit Kennwort (null = der CMX-Schlüssel liegt schon auf dem Server); Schlüssel für Login-Benutzer und cloudmeister eintragen (idempotent) */
 export function validateKeys(p) {
   hostingBase(p, ['username', 'password', 'keys']);
-  if (!SSH_USER.test(p.username || '') || typeof p.password !== 'string' || !p.password || p.password.length > 1024) throw hbad();
+  if (!SSH_USER.test(p.username || '') || (p.password !== null && (typeof p.password !== 'string' || !p.password || p.password.length > 1024))) throw hbad();
   if (!Array.isArray(p.keys) || !p.keys.length || p.keys.length > 20 || p.keys.some((k) => typeof k !== 'string' || !PUBKEY.test(k))) throw hbad('invalid_keys');
   return p;
 }
@@ -779,7 +779,10 @@ export function createHosting(ctx, binding, router) {
         const p = validateKeys(req.body);
         const host = await hostOf(p.host_id, config);
         // einmalige Anmeldung mit Kennwort: nur im Speicher dieses Aufrufs
-        const once = { ...own(host), username: p.username, authType: 'password', password: p.password, credentialId: null, key: null, privateKey: null, keyPassword: null };
+        const once =
+          p.password === null
+            ? { ...asAdmin(host), username: p.username }
+            : { ...own(host), username: p.username, authType: 'password', password: p.password, credentialId: null, key: null, privateKey: null, keyPassword: null };
         try {
           const out = await exec(once, keysScript(p), p.fingerprint, 60_000);
           if (out.code !== 0 || !String(out.stdout).includes('CMX_KEYS_OK')) throw failure(422, 'keys_failed');
@@ -787,7 +790,7 @@ export function createHosting(ctx, binding, router) {
           if (error.reason === 'host_key_unconfirmed') return { state: 'confirm', fingerprint: error.observed };
           throw error;
         } finally {
-          once.password = '';
+          if (p.password !== null) once.password = '';
           req.body.password = '';
         }
         await ctx.audit.record({ action: 'cmx_hosting_keys', resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ keys: p.keys.length }), success: true });

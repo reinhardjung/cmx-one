@@ -39,6 +39,9 @@ export interface Scanner {
   access_fingerprint: string;
 }
 export const scanners = async (q: Queryable): Promise<Scanner[]> => (await q.query(`${SERVER} AND NOT archived ORDER BY name`)).rows as Scanner[];
+/** eigene Server, denen nur der geprüfte Zugang fehlt (Reiny 24.12.2026: eingetragener Scanner fehlte ohne Hinweis in der Auswahl) */
+export const pendingScanners = async (q: Queryable): Promise<{ id: string; name: string; ipAddress: string }[]> =>
+  (await q.query(`SELECT id::text, name, host(ip_address) AS "ipAddress" FROM server WHERE deleted_at IS NULL AND NOT archived AND NOT external AND family(ip_address) = 4 AND (access_verified_at IS NULL OR access_fingerprint IS NULL) ORDER BY lower(name)`)).rows as { id: string; name: string; ipAddress: string }[];
 export async function scannerOf(q: Queryable, id: string): Promise<Scanner> {
   const s = (await q.query(`${SERVER} AND id = $1`, [id])).rows[0] as Scanner | undefined;
   if (!s) throw new ApiError('validation', 'Bitte zuerst am Server den CMX-Zugang prüfen.', [{ field: 'serverId', message: 'Bitte zuerst am Server den CMX-Zugang prüfen.' }]);
@@ -63,8 +66,8 @@ const readable = (e: unknown) => {
 };
 
 /**
- * Scanner einbinden, ohne dort etwas von Hand zu tun (Reiny 24.12.2026): Server anlegen (dieselbe IP nur einmal), mit dem
- * Kennwort einmal anmelden und den CMX-Schlüssel eintragen. Installiert wird erst beim ersten Scan und nur, was der Scan braucht.
+ * Scanner einbinden, ohne dort etwas von Hand zu tun (Reiny 24.12.2026): Server anlegen (dieselbe IP nur einmal), einmal mit
+ * Kennwort oder dem beim Anbieter hinterlegten CMX-Schlüssel anmelden und den Zugang für cloudmeister einrichten. Installiert wird erst beim ersten Scan und nur, was der Scan braucht.
  */
 export async function addScanner(db: Db, config: Pick<ServerConfig, 'termix'>, actor: Actor, x: WebscanScannerInput): Promise<WebscanScannerResult> {
   const cfg = termixOf(config);
@@ -72,7 +75,7 @@ export async function addScanner(db: Db, config: Pick<ServerConfig, 'termix'>, a
   if (!x.name || x.name.length > 120) throw bad('name', 'Bitte einen Namen angeben, z. B. Scanner.');
   if (!isIpv4(x.ipAddress)) throw bad('ipAddress', 'Bitte die IPv4-Adresse des Servers angeben.');
   if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(x.username)) throw bad('username', 'Ungültiger Benutzer.');
-  if (!x.password || x.password.length > 1024) throw bad('password', 'Kennwort für die Erstanmeldung eingeben.');
+  if (x.password.length > 1024) throw bad('password', 'Das Kennwort ist zu lang.');
   if (x.fingerprint !== undefined && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(x.fingerprint)) throw new ApiError('validation', 'Ungültiger Fingerabdruck.');
   const find = async () =>
     (await db.query("SELECT id, name, hostname, coalesce(host(ip_address), '') AS ip_address, ssh_port, ssh_user, access_fingerprint, access_verified_at FROM server WHERE ip_address = $1::inet AND deleted_at IS NULL ORDER BY access_verified_at NULLS LAST LIMIT 1", [x.ipAddress])).rows[0] as
@@ -88,7 +91,7 @@ export async function addScanner(db: Db, config: Pick<ServerConfig, 'termix'>, a
     const hostId = await syncServer(db, cfg, { ...s, ssh_user: ADMIN_USER });
     const call = <R>(path: string, b: Record<string, unknown>) => withTermix(cfg, (api) => api<R>('POST', `/plugin-api/cmx-one/hosting/${path}`, { installation: cfg.installation, host_id: hostId, ...b }, 90_000));
     const fingerprint = x.fingerprint ?? null;
-    const r = await call<{ state: 'ok' | 'confirm'; fingerprint: string | null }>('keys', { fingerprint, username: x.username, password: x.password, keys: [cfg.publicKey!] });
+    const r = await call<{ state: 'ok' | 'confirm'; fingerprint: string | null }>('keys', { fingerprint, username: x.username, password: x.password || null, keys: [cfg.publicKey!] });
     if (r.state === 'confirm' || !fingerprint) {
       if (!r.fingerprint) throw new ApiError('unavailable', 'Termix lieferte keinen gültigen Fingerabdruck.');
       return { state: 'confirm', fingerprint: r.fingerprint };
@@ -100,7 +103,14 @@ export async function addScanner(db: Db, config: Pick<ServerConfig, 'termix'>, a
     await audit(db, actor, 'server', s.id, 'update', `Als Scanner eingebunden, CMX-Zugang geprüft (Host-Schlüssel ${fingerprint})`);
     return { state: 'ready', serverId: s.id };
   } catch (e) {
-    if ((e as { reason?: string }).reason === 'access_denied') throw bad('password', 'Anmeldung abgelehnt. Bitte Benutzer und Kennwort prüfen.');
+    const reason = (e as { reason?: string }).reason;
+    if (reason === 'access_denied') {
+      throw x.password
+        ? bad('password', 'Anmeldung abgelehnt. Bitte Benutzer und Kennwort prüfen. Erlaubt der Server keine Kennwörter, oben „Mit SSH-Schlüssel“ wählen.')
+        : bad('username', 'Anmeldung abgelehnt. Der Schlüssel von CMX One ist für diesen Benutzer noch nicht hinterlegt.');
+    }
+    if (reason === 'host_key_changed') throw new ApiError('unavailable', 'Der Server meldet sich mit einem anderen Host-Schlüssel als vorhin. Bitte die IP-Adresse prüfen und neu beginnen.');
+    if (reason === 'unreachable' || reason === 'timeout') throw new ApiError('unavailable', `Der Server ist unter ${s.hostname || s.ip_address} nicht erreichbar (SSH, Port ${s.ssh_port}). Bitte Adresse und Firewall des Anbieters prüfen.`);
     throw readable(e);
   }
 }
