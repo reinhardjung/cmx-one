@@ -40,6 +40,9 @@ const KEEP = new Set([
   'user_vip_mail',
   'user_mailbox',
   'spam_settings',
+  // Meldungen des BACS: jederzeit neu abrufbar
+  'security_notice',
+  'security_notice_check',
   // Visitenkarte gehört zum Benutzerkonto; gedruckte QR-Codes bleiben gültig
   'business_card',
   'oidc_login_state',

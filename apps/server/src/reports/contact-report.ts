@@ -8,7 +8,7 @@
  * „Kundenbericht“ am Kontakt, dort auch die Abschnitte), nicht die eigene Firma, nicht archiviert, mit Daten im Zeitraum. Ablage: Business → Dateien, Ordner „Kundenberichte“, dem Kontakt zugeordnet; Versand an die
  * Standard-E-Mail des Kontakts (SMTP-Konto der Alarme). Ohne E-Mail wird der Bericht nur abgelegt.
  */
-import { lightPreview, ApiError, CONTACT_REPORT_SECTIONS, type ContactReportSection, type ContactReportSettings } from '@cmx/contracts';
+import { lightPreview, ApiError, CONTACT_REPORT_DEFAULT_SECTIONS, CONTACT_REPORT_SECTIONS, SECURITY_NOTICE_KIND_TEXT, type ContactReportSection, type SecurityNotice, type ContactReportSettings } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,7 +18,8 @@ import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { enqueueText, notifyText } from '../documents/worker';
 import { sendMail } from '../mail/smtp';
-import { PdfDoc, wrap, type Rgb } from '../pdf/simple-pdf';
+import { noticesBetween } from '../notices';
+import { PdfDoc, textWidth, wrap, type Rgb } from '../pdf/simple-pdf';
 import { alarmHooks, systemSmtp } from '../routes/alarms';
 import { objectPath } from '../routes/files';
 
@@ -87,6 +88,8 @@ export interface ContactReportData {
   devices: { number: string; name: string; category: string }[];
   /** MailScan (Regel 125); null = kein Postfach oder es wird nicht aussortiert */
   mailscan: { mailboxes: number; checked: number; spam: number; phishing: number; list: { date: Date; from: string; subject: string }[] } | null;
+  /** Aktuelle Warnungen des BACS (Regel 126), allein kein Grund für einen Bericht */
+  warnings: SecurityNotice[];
   installation: string;
 }
 
@@ -96,7 +99,7 @@ const on = (d: ContactReportData, x: ContactReportSection) => d.sections.include
 /** gewählte Abschnitte (ohne Einstellung: alle) */
 export async function contactReportSettings(db: Queryable, contactId: string): Promise<{ enabled: boolean; sections: ContactReportSection[] }> {
   const r = (await db.query('SELECT * FROM contact_report_setting WHERE contact_id = $1', [contactId])).rows[0];
-  if (!r) return { enabled: false, sections: [...CONTACT_REPORT_SECTIONS] };
+  if (!r) return { enabled: false, sections: [...CONTACT_REPORT_DEFAULT_SECTIONS] };
   return { enabled: r.enabled, sections: CONTACT_REPORT_SECTIONS.filter((x) => r[x] === true) };
 }
 
@@ -107,10 +110,10 @@ export async function contactReportSettingsView(db: Queryable, contactId: string
 export async function saveContactReportSettings(db: Queryable, contactId: string, userId: string, enabled: boolean, sections: ContactReportSection[]): Promise<void> {
   const has = (x: ContactReportSection) => sections.includes(x);
   await db.query(
-    `INSERT INTO contact_report_setting (contact_id, enabled, websites, servers, tickets, hours, devices, mailscan, updated_at, updated_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $9, now(), $8)
-     ON CONFLICT (contact_id) DO UPDATE SET enabled = $2, websites = $3, servers = $4, tickets = $5, hours = $6, devices = $7, mailscan = $9, updated_at = now(), updated_by = $8`,
-    [contactId, enabled, has('websites'), has('servers'), has('tickets'), has('hours'), has('devices'), userId, has('mailscan')],
+    `INSERT INTO contact_report_setting (contact_id, enabled, websites, servers, tickets, hours, devices, mailscan, warnings, updated_at, updated_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $10, now(), $8)
+     ON CONFLICT (contact_id) DO UPDATE SET enabled = $2, websites = $3, servers = $4, tickets = $5, hours = $6, devices = $7, mailscan = $9, warnings = $10, updated_at = now(), updated_by = $8`,
+    [contactId, enabled, has('websites'), has('servers'), has('tickets'), has('hours'), has('devices'), userId, has('mailscan'), has('warnings')],
   );
 }
 
@@ -118,7 +121,7 @@ export async function saveContactReportSettings(db: Queryable, contactId: string
 const TICKETS_OF = `SELECT t.* FROM ticket t LEFT JOIN server s ON s.id = t.server_id
   WHERE t.deleted_at IS NULL AND (t.contact_id = $1 OR s.contact_id = $1)`;
 
-export async function contactReportData(db: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, contactId: string, period: Period, sections: readonly ContactReportSection[] = CONTACT_REPORT_SECTIONS): Promise<ContactReportData> {
+export async function contactReportData(db: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, contactId: string, period: Period, sections: readonly ContactReportSection[] = CONTACT_REPORT_DEFAULT_SECTIONS): Promise<ContactReportData> {
   const c = (await db.query('SELECT display_name, customer_number FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0];
   if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
   const p = [contactId, period.start, period.end];
@@ -240,6 +243,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
     },
     devices: devices.map((x) => ({ number: x.inventory_number, name: x.name, category: x.category })),
     mailscan: scan ? { mailboxes: boxes, checked: scan.checked, spam: scan.spam, phishing: scan.phishing, list: phishing.map((x) => ({ date: new Date(x.created_at), from: x.from_address, subject: x.subject })) } : null,
+    warnings: want('warnings') ? await noticesBetween(db, period.start, period.end) : [],
     installation: new URL(config.publicOrigin).host,
   };
 }
@@ -404,6 +408,27 @@ export function buildContactReportPdf(d: ContactReportData, now: Date): Buffer {
     }
   }
 
+  if (d.warnings.length) {
+    heading('Aktuelle Warnungen');
+    para('Davor warnte das Bundesamt für Cybersicherheit (BACS) in diesem Zeitraum. Ein Klick auf den Titel öffnet die Meldung.', { size: 9, color: MUTED });
+    y += 6;
+    for (const x of d.warnings) {
+      const lines = wrap(x.title, W - 170, 9);
+      need(lines.length * 13 + 14);
+      doc.text(M, y, dmy(x.publishedOn), { size: 9 });
+      doc.text(M + 70, y, SECURITY_NOTICE_KIND_TEXT[x.kind], { size: 9, color: MUTED });
+      lines.forEach((l, i) => {
+        doc.text(M + 170, y + i * 13, l, { size: 9, color: ACCENT });
+        doc.link(M + 170, y + i * 13 - 9, textWidth(l, 9), 12, x.url);
+      });
+      y += (lines.length - 1) * 13 + 7;
+      doc.line(M, y, M + W, y, LINE);
+      y += 13;
+    }
+    y += 4;
+    para('Unser Tipp: Öffnen Sie bei unerwarteten Nachrichten keine Links und geben Sie keine Kennwörter oder Kartendaten ein. Fragen Sie im Zweifel kurz bei uns nach.');
+  }
+
   y += 10;
   para(`Erzeugt von CMX One (${d.installation}).`, { size: 8.5, color: MUTED });
   return doc.build(now);
@@ -490,7 +515,7 @@ export async function createContactReport(db: Db, config: ServerConfig, contactI
 async function mailReport(db: Db, config: ServerConfig, d: ContactReportData, period: Period, name: string, content: Buffer, to: string): Promise<string | null> {
   const smtp = await systemSmtp(db, new KeyRing(config.instanceKey)).catch(() => null);
   if (!smtp) return 'Kein SMTP-Konto für Systemnachrichten (Absender der Alarme).';
-  const parts = [d.instances.length ? 'Websites' : '', d.servers.length ? 'Server' : '', on(d, 'tickets') ? 'Tickets' : '', d.time.minutes ? 'geleistete Stunden' : '', d.devices.length ? 'Geräte' : ''].filter(Boolean);
+  const parts = [d.instances.length ? 'Websites' : '', d.servers.length ? 'Server' : '', on(d, 'tickets') ? 'Tickets' : '', d.time.minutes ? 'geleistete Stunden' : '', d.devices.length ? 'Geräte' : '', d.warnings.length ? 'aktuelle Warnungen' : ''].filter(Boolean);
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} und ${parts[parts.length - 1]}` : (parts[0] ?? 'Übersicht');
   try {
     await (alarmHooks.transport ?? sendMail)(smtp.cfg, {

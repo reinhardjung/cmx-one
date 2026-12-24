@@ -140,6 +140,7 @@ export {
   Settings,
   Share2,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,

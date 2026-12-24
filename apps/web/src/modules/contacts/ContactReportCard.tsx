@@ -1,4 +1,4 @@
-import { CONTACT_REPORT_SECTION_TEXT, CONTACT_REPORT_SECTIONS, type ContactReportSection, type ContactReportSettings } from '@cmx/contracts';
+import { CONTACT_REPORT_DEFAULT_SECTIONS, CONTACT_REPORT_SECTION_TEXT, CONTACT_REPORT_SECTIONS, type ContactReportSection, type ContactReportSettings } from '@cmx/contracts';
 import { Button, Checkbox, FileText, notify, SectionCard } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
@@ -40,7 +40,7 @@ export function ContactReportCard({ contactId, ro }: { contactId: string; ro: bo
   return (
     <SectionCard title="Kundenbericht" icon={FileText}>
       <div data-testid="contact-report-card">
-        <Checkbox label="Monatlich am 25. erstellen" checked={value.enabled} onChange={(v) => void save(v, value.sections.length ? value.sections : [...CONTACT_REPORT_SECTIONS])} isDisabled={ro || busy} data-testid="contact-report-enabled" />
+        <Checkbox label="Monatlich am 25. erstellen" checked={value.enabled} onChange={(v) => void save(v, value.sections.length ? value.sections : [...CONTACT_REPORT_DEFAULT_SECTIONS])} isDisabled={ro || busy} data-testid="contact-report-enabled" />
         {value.enabled ? (
           <>
             <ul className="mt-2 ml-6 space-y-1.5">

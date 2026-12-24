@@ -25,6 +25,7 @@ import { startDisplayHistory } from './display/history';
 import { startDisplayWatch } from './display/watch';
 import { startFleetWorker } from './fleet/hosts';
 import { startSpamWorker } from './mail/spam';
+import { startNoticeWorker } from './notices';
 import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
 import { startTermixAutoSync } from './routes/terminal';
@@ -106,6 +107,8 @@ async function main(): Promise<void> {
   const stopEmployee = config.env === 'test' ? () => undefined : startEmployeeWorker(db, config, (m) => console.log(m));
   // MailScan (Regel 125): Sperrliste und neue Mails unbekannter Absender, im Minutentakt
   const stopSpam = config.env === 'test' || process.env.CMX_SPAM_WORKER === '0' ? () => undefined : startSpamWorker(db, config, (m) => console.log(m));
+  // Aktuelle Warnungen des BACS (Regel 126): einmal am Tag Titel, Datum und Link
+  const stopNotices = config.env === 'test' || process.env.CMX_NOTICE_WORKER === '0' ? () => undefined : startNoticeWorker(db, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren
   const stopTrash = config.env === 'test' ? () => undefined : startTrashPurgeWorker(db, config.storageDir, (m) => console.log(m));
   // Phase 6: Beszel/Uptime Kuma jede Minute abfragen (nur wenn angebunden)
@@ -130,6 +133,7 @@ async function main(): Promise<void> {
     stopSla();
     stopEmployee();
     stopSpam();
+    stopNotices();
     stopTrash();
     stopMonitoring();
     stopHost();
