@@ -771,6 +771,8 @@ test('Altversion: Kontakt-Dashboard (Termine, Belege, Infrastruktur) über der L
   await panel.getByTestId('tiles-toggle-all').click();
   await expect(page.getByTestId('contact-dashboard')).toHaveCount(0);
   for (const t of ['Kontakttermine', 'Belege', 'Infrastruktur']) await expect(panel.getByRole('checkbox', { name: t })).not.toBeChecked();
+  // sofort sichtbar, gespeichert wird der Reihe nach: vor dem Neuladen abwarten, sonst bricht es das Speichern ab
+  await expect(panel.locator('[aria-busy="true"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   // gilt für das Benutzerkonto, bleibt nach dem Neuladen
   await page.reload();
