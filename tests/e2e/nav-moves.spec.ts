@@ -6,7 +6,7 @@ test('Alarme: im Bereich Tickets unter Kontakte, nicht mehr unter Monitor; alter
   mockOnly();
   await boot(page, 'monitoring/alarms?module=monitoring');
   const nav = page.getByRole('navigation', { name: 'Tickets Navigation' });
-  await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme']);
+  await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme', 'Server', 'Instanzen']);
   await expect(nav.getByRole('link', { name: 'Alarme' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('navigation', { name: 'Brotkrumen' })).toHaveText(/Tickets.*Alarme/);
   await expect(page.getByTestId('monitor-facts')).toBeVisible();
@@ -27,6 +27,21 @@ test('Alarme: ohne Administrationsrecht weder im Menü noch über den Link', asy
   await page.goto('/#/monitoring/alarms?module=tickets');
   await expect(page.getByTestId('monitor-facts')).toHaveCount(0);
   await expect(page.getByText('diesen Bereich')).toBeVisible();
+});
+
+test('Server und Instanzen: im Bereich Tickets unter Alarme, dieselben Seiten; im Bereich Server bleiben sie (Reiny 25.12.2026)', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'support?module=tickets');
+  const nav = page.getByRole('navigation', { name: 'Tickets Navigation' });
+  for (const [name, path] of [['Server', 'servers'], ['Instanzen', 'instances']] as const) {
+    await nav.getByRole('link', { name, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#/${path}\\?module=tickets$`));
+    await expect(nav.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await expect(page.getByTestId('row').first()).toBeVisible();
+  }
+  await page.getByTestId('rail-server').click();
+  await expect(page.getByRole('navigation', { name: 'Server Navigation' }).getByRole('link')).toContainText(['Dashboard', 'Server', 'Instanzen']);
 });
 
 test('Alarme bleiben gefüllt, wenn der Bereich Monitor ausgeblendet ist', async ({ page }) => {

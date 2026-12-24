@@ -205,6 +205,13 @@ mon_patchmon() {
   else echo "PatchMon fehlgeschlagen (Installation, /var/log/cmx-patchmon-install.log)"; fi
   rm -f /tmp/cmx-patchmon-install.sh
 }
+# Grund aus einem Installationsprotokoll: letzte Fehlerzeile, sonst letzte Zeile (ohne Steuerzeichen, gekürzt)
+log_reason() {
+  local l
+  l=$(grep -E '^E: |[Ee]rror|failed' "$1" 2>/dev/null | tail -n 1)
+  [ -n "$l" ] || l=$(grep -v '^[[:space:]]*$' "$1" 2>/dev/null | tail -n 1)
+  printf %s "${l:-Grund unbekannt, $1}" | tr -d '\000-\037\177' | cut -c1-160
+}
 # Fleet (fleetd = orbit mit osquery): Paket mit fleetctl hier bauen, wie auf dem CMX-Server. Das Enroll-Secret steht nie in
 # einem Befehl (Prozessliste): das Paket bekommt einen Platzhalter, das echte kommt danach in /etc/default/orbit (0600).
 mon_fleet() {
@@ -218,7 +225,7 @@ mon_fleet() {
         || ! tar -xzf "$t/f.tgz" -C "$t" --strip-components=1; then rm -rf "$t"; echo "Fleet fehlgeschlagen (fleetctl nicht geladen)"; return; fi
       (cd "$t" && HOME="$t" ./fleetctl package --type=deb --arch="$a" --fleet-url="$FLEET_URL" --enroll-secret=platzhalter) >/var/log/cmx-fleet-install.log 2>&1
       f=$(find "$t" -name '*.deb' | head -n 1)
-      if [ -z "$f" ] || ! apt-get install -y -qq "$f" >>/var/log/cmx-fleet-install.log 2>&1; then rm -rf "$t"; echo "Fleet fehlgeschlagen (Paket, /var/log/cmx-fleet-install.log)"; return; fi
+      if [ -z "$f" ] || ! apt-get install -y -qq "$f" >>/var/log/cmx-fleet-install.log 2>&1; then rm -rf "$t"; echo "Fleet fehlgeschlagen (Paket: $(log_reason /var/log/cmx-fleet-install.log))"; return; fi
       rm -rf "$t"
     fi
     # von uns eingerichtet: Platzhalter bzw. früheres Secret ersetzen; ein fremder, noch nicht angemeldeter Agent bleibt, wie er ist

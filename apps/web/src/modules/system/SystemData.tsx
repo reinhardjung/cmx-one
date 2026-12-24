@@ -1,5 +1,5 @@
-import type { SystemDataImportResult, SystemDataSummary } from '@cmx/contracts';
-import { AlertTriangle, Button, cx, Dialog, Download, ErrorState, formatBytes, LoadingState, notify, PageHeader, SectionCard, TextField, Trash2, Upload } from '@cmx/core';
+import { dataGroups, type SystemDataImportResult, type SystemDataSummary } from '@cmx/contracts';
+import { AlertTriangle, BarList, Button, cx, Dialog, Download, ErrorState, formatBytes, LoadingState, notify, PageHeader, SectionCard, TextField, TileCard, Trash2, Upload } from '@cmx/core';
 import { useRef, useState, type DragEvent } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -89,6 +89,7 @@ export function SystemDataPage() {
     }
   };
 
+  const groups = value ? dataGroups(value.counts) : [];
   return (
     <div data-testid="page-system-data" className="space-y-4">
       <PageHeader title="Daten" iconSlot={<DashboardSettingsButton rootId="system-data" />} subtitle="Alle Arbeitsdaten sichern, löschen und wieder einspielen – z. B. zum Wechsel zwischen echten Daten und Demo-Daten." />
@@ -99,10 +100,17 @@ export function SystemDataPage() {
           scope="system-data"
           label="Daten"
           items={[
-            { key: 'rows', label: 'Datensätze', value: value.rows.toLocaleString('de-CH'), hint: `in ${value.tables} Bereichen` },
+            {
+              key: 'rows',
+              label: 'Datensätze',
+              card: (
+                <TileCard title="Datensätze" hint={`${groups.reduce((n, g) => n + g.rows, 0).toLocaleString('de-CH')} insgesamt`} testId="sysdata-tile-rows">
+                  <BarList items={groups.map((g) => ({ key: g.name, name: g.name, value: g.rows, text: g.rows.toLocaleString('de-CH') }))} />
+                </TileCard>
+              ),
+            },
             { key: 'files', label: 'Dateien', value: value.files.toLocaleString('de-CH'), hint: formatBytes(value.fileBytes), testId: 'sysdata-tile-files', onPress: () => navigate(href('files', 'business')) },
-            { key: 'contacts', label: 'Kontakte', value: (value.counts.contact ?? value.counts.contacts ?? 0).toLocaleString('de-CH'), hint: 'im aktuellen Datenbestand', testId: 'sysdata-tile-contacts', onPress: () => navigate(href('contacts', 'start')) },
-            { key: 'kept', label: 'Bleibt immer', value: 'Konten', hint: 'Benutzer, Rechte, Einstellungen, Tresore' },
+            { key: 'contacts', label: 'Kontakte', value: (value.counts.contact ?? 0).toLocaleString('de-CH'), hint: 'im aktuellen Datenbestand', testId: 'sysdata-tile-contacts', onPress: () => navigate(href('contacts', 'start')) },
           ]}
         />
       ) : null}

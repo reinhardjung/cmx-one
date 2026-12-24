@@ -101,6 +101,12 @@ describe('cmx-agents auf einem Server ohne Docker', () => {
     s.run();
     expect(s.calls().match(/^fleetctl /gm)).toHaveLength(1);
   });
+
+  it('scheitert das Fleet-Paket, steht der Grund aus dem Protokoll in der Meldung', () => {
+    const s = server();
+    writeFileSync(join(s.d, 'bin/apt-get'), `#!/bin/bash\ncase "$*" in *fleet.deb) printf 'Reading\\nE: Paket "x\\\\y"\\tkaputt\\r\\nfertig\\n'; exit 100 ;; esac\n`, { mode: 0o755 });
+    expect(s.run().of('fleet')).toMatchObject({ state: 'warn', msg: expect.stringMatching(/^Fleet fehlgeschlagen \(Paket: E: Paket .*kaputt\)$/) });
+  });
 });
 
 describe('Termix-Plugin', () => {

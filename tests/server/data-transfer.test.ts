@@ -1,4 +1,4 @@
-import { emptyContactInput, readZip, writeZip, type ContactInput, type ZipEntry } from '@cmx/contracts';
+import { DATA_GROUPS, emptyContactInput, readZip, writeZip, type ContactInput, type ZipEntry } from '@cmx/contracts';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -59,6 +59,8 @@ describe('System → Daten: Export und Import', () => {
     await s.db.query("INSERT INTO notification (id, user_id, title, kind, ref_ticket_id) SELECT gen_random_uuid(), id, 'SLA', 'sla', $1 FROM app_user LIMIT 1", [tk]);
     const unfilled = await fillEmptyTables(s.db, new Set(['schema_migration', 'audit_log']));
     const exported = Object.keys((await api.systemData.summary()).counts);
+    // Kachel „Datensätze“: jede gezählte Tabelle gibt es (sonst fiele sie nach einem Umbenennen still weg)
+    expect(DATA_GROUPS.flatMap((g) => g.tables).filter((t) => !exported.includes(t))).toEqual([]);
     expect(Object.keys(unfilled).filter((t) => exported.includes(t) && !UNFILLABLE.includes(t)), JSON.stringify(unfilled)).toEqual([]);
 
     const before = await snapshot(s.db);

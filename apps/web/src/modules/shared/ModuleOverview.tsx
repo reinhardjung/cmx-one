@@ -94,7 +94,9 @@ function StatColumn({ def, onHide }: { def: OverviewTileDef; onHide: () => void 
 export interface KpiItem {
   key: string;
   label: string;
-  value: ReactNode;
+  value?: ReactNode;
+  /** Karte mit Titel und Inhalt (TileCard) statt einer Kennzahl, doppelt so breit */
+  card?: ReactNode;
   hint?: ReactNode;
   testId?: string;
   onPress?: () => void;
@@ -110,8 +112,8 @@ export function KpiTiles({ scope, label, items, testId }: { scope: string; label
     <DashboardScope id={scope} label={label} kind="dashboard">
       <DashGrid className="mb-4" testId={testId}>
         {items.map((i) => (
-          <DashTile key={i.key} id={i.key} label={i.label}>
-            <StatTile label={i.label} value={i.value} hint={i.hint} testId={i.testId} onPress={i.onPress} tone={i.tone} />
+          <DashTile key={i.key} id={i.key} label={i.label} kind={i.card ? 'list' : undefined}>
+            {i.card ?? <StatTile label={i.label} value={i.value} hint={i.hint} testId={i.testId} onPress={i.onPress} tone={i.tone} />}
           </DashTile>
         ))}
       </DashGrid>
