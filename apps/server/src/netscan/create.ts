@@ -84,6 +84,40 @@ const dateiname = (name: string, erstellt: string) => {
   return `Netzwerkdokumentation ${sauber} ${erstellt.slice(0, 10)}.pdf`;
 };
 
+/** Datei in Dateien → <Ordner> (wird bei Bedarf angelegt) ablegen, wahlweise einem Kontakt zugeordnet; auch für WebScan */
+export async function legeAb(db: Db, config: Pick<ServerConfig, 'storageDir'>, actor: Actor, contactId: string | null, x: { folder: string; name: string; mime: string; content: Buffer; summary: string }): Promise<string> {
+  const sha = createHash('sha256').update(x.content).digest();
+  const key = randomUUID();
+  await mkdir(join(config.storageDir, 'objects', key.slice(0, 2)), { recursive: true });
+  await writeFile(objectPath(config.storageDir, key), x.content, { mode: 0o600 });
+  let fileId: string;
+  try {
+    fileId = await withTx(db, async (tx) => {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`folder:${x.folder}`]);
+      let folder = (await tx.query("SELECT id FROM folder WHERE area = 'files' AND parent_id IS NULL AND name = $1 LIMIT 1", [x.folder])).rows[0]?.id as string | undefined;
+      if (!folder) {
+        folder = randomUUID();
+        await tx.query("INSERT INTO folder (id, name, parent_id, area) VALUES ($1, $2, NULL, 'files')", [folder, x.folder]);
+      }
+      const id = randomUUID();
+      await tx.query(
+        `INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, folder_id, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, 'files', $7, $8, $8)`,
+        [id, x.name, x.mime, x.content.length, sha, key, folder, actor.user.id],
+      );
+      if (contactId) await tx.query("INSERT INTO file_link (file_id, entity_type, entity_id) VALUES ($1, 'contact', $2) ON CONFLICT DO NOTHING", [id, contactId]);
+      await audit(tx, actor, 'file', id, 'create', x.summary);
+      if (x.mime === 'application/pdf') await enqueueText(tx, id, 1);
+      return id;
+    });
+  } catch (e) {
+    await rm(objectPath(config.storageDir, key), { force: true });
+    throw e;
+  }
+  notifyText();
+  return fileId;
+}
+
 /** Dokumentation erzeugen und beim Kontakt ablegen */
 export async function createNetscanDoc(db: Db, config: ServerConfig, actor: Actor, contactId: string, raw: Buffer): Promise<NetscanDocResult> {
   const contact = (await db.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0];
@@ -92,34 +126,6 @@ export async function createNetscanDoc(db: Db, config: ServerConfig, actor: Acto
   const doku = baueDoku(inv, contact.display_name || 'Netz');
   const content = await druckePdf(doku.html);
   const name = dateiname(doku.name, inv.erstellt);
-  const sha = createHash('sha256').update(content).digest();
-  const key = randomUUID();
-  await mkdir(join(config.storageDir, 'objects', key.slice(0, 2)), { recursive: true });
-  await writeFile(objectPath(config.storageDir, key), content, { mode: 0o600 });
-  let fileId: string;
-  try {
-    fileId = await withTx(db, async (tx) => {
-      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`folder:${NETSCAN_FOLDER}`]);
-      let folder = (await tx.query("SELECT id FROM folder WHERE area = 'files' AND parent_id IS NULL AND name = $1 LIMIT 1", [NETSCAN_FOLDER])).rows[0]?.id as string | undefined;
-      if (!folder) {
-        folder = randomUUID();
-        await tx.query("INSERT INTO folder (id, name, parent_id, area) VALUES ($1, $2, NULL, 'files')", [folder, NETSCAN_FOLDER]);
-      }
-      const id = randomUUID();
-      await tx.query(
-        `INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, folder_id, created_by, updated_by)
-         VALUES ($1, $2, 'application/pdf', $3, $4, $5, 'files', $6, $7, $7)`,
-        [id, name, content.length, sha, key, folder, actor.user.id],
-      );
-      await tx.query("INSERT INTO file_link (file_id, entity_type, entity_id) VALUES ($1, 'contact', $2) ON CONFLICT DO NOTHING", [id, contactId]);
-      await audit(tx, actor, 'file', id, 'create', `${name} aus cmx-netscan erstellt (${doku.geraete} Geräte, ${doku.hinweise} Hinweise)`);
-      await enqueueText(tx, id, 1);
-      return id;
-    });
-  } catch (e) {
-    await rm(objectPath(config.storageDir, key), { force: true });
-    throw e;
-  }
-  notifyText();
+  const fileId = await legeAb(db, config, actor, contactId, { folder: NETSCAN_FOLDER, name, mime: 'application/pdf', content, summary: `${name} aus cmx-netscan erstellt (${doku.geraete} Geräte, ${doku.hinweise} Hinweise)` });
   return { fileId, name, devices: doku.geraete, findings: doku.hinweise };
 }

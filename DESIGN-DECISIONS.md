@@ -185,3 +185,9 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
    - **Fortschritt** mit denselben Live-Schritten wie „Auf Server anlegen“. Danach zeigt die Karte Link, Zusammenfassung, offene Platzhalter, Kosten und frühere Versionen.
    - **WordPress:** In WP-Admin geänderte Seiten bleiben. Ersetzen und das Zurückholen von Seiteninhalten beim „Rollback“ sind je ein Häkchen, immer zuerst leer.
    - **Einstellungen → KI-Zugang → „Claude für Websites“** (nur Administration): Vorgabe aus. Einschalten verlangt Schlüssel und Zustimmung zu den AGB; der Schlüssel wird nie wieder angezeigt.
+
+123. **WebScan unter System** (24.12.2026, Reiny: „unter System am Ende der Module als letztes“, ohne Bezug zu Kontakten): Eigene Seite, nur Administration. Man wählt den Scanner, gibt einen Namen sowie IP, Domain oder beides ein, und erhält einen Bericht als PDF. Es ist das Gegenstück zu cmx-netscan, das von innen prüft.
+   - **Scannen von:** jeder Server mit geprüftem CMX-Zugang oder CMX One selbst. Für Kunden ist ein eigener kleiner Scanner-Server gedacht, damit eine Sperre nie CMX One trifft. „Server vorbereiten“ braucht er nicht, „Zugang prüfen“ genügt.
+   - **Vor dem Start** zeigt CMX, wem die Adresse gehört und welche Scanner-Adresse in der Firewall des Kunden von der automatischen Sperre auszunehmen ist. Ändert sich die Adresse danach, wird nicht gescannt.
+   - **Sperre erkennen:** Antworten offene Ports während des Scans nicht mehr, bricht der Scan ab und der Bericht ist als unvollständig gekennzeichnet. Nie wird versucht, eine Sperre zu umgehen.
+   - **Berichte** stehen auf derselben Seite, PDF und Rohdaten zusätzlich in Dateien → „WebScans“. „Erneut scannen“ füllt das Formular; der neue Bericht vergleicht mit dem letzten Scan derselben Ziele. Der Bericht nennt keine Werkzeuge.
