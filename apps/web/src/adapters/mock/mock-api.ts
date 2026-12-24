@@ -2225,8 +2225,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (s) => s.name,
     href: (s) => `#/snippets/${s.id}?module=server`,
     searchKeys: ['name', 'content'],
-    text: (s, k, st) =>
-      k === 'scope' ? norm(SNIPPET_SCOPE_TEXT[s.scope]) : k === 'target' ? norm(s.targetId ? st.collections.servers.find((x) => x.id === s.targetId)?.name ?? st.collections.instances.find((x) => x.id === s.targetId)?.name : 'Alle Server') : norm((s as unknown as AnyRecord)[k]),
+    text: (s, k) =>
+      k === 'scope' ? norm(SNIPPET_SCOPE_TEXT[s.scope]) : norm((s as unknown as AnyRecord)[k]),
     validate: (s) => (s.name.trim() && s.content.trim() ? [] : [{ field: 'name', message: 'Name und Inhalt sind erforderlich.' }]),
     prepare: (s) => ({ contactId: s.contactId ?? null, responsibleUserId: s.responsibleUserId ?? null }),
   });
@@ -3446,11 +3446,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.persist();
         return { url: 'https://terminal.example.invalid/?view=terminal&hostId=1#cmx-server', hostId: 1 };
       },
-      async snippets(kind, id) {
+      async snippets(kind) {
         await gate('snippets.read', 'read');
         return structuredClone(
           db.state.collections.snippets
-            .filter((x) => !x.deletedAt && !x.archived && (x.scope === 'general' || (x.scope === kind && (x.targetId === id || x.targetId === null))) && snippetExecutable(x.content))
+            .filter((x) => !x.deletedAt && !x.archived && (x.scope === 'general' || x.scope === kind) && snippetExecutable(x.content))
             .sort((a, b) => a.name.localeCompare(b.name, 'de')),
         );
       },
@@ -3459,7 +3459,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('snippets.read', 'write');
         const sn = db.state.collections.snippets.find((x) => x.id === snippetId && !x.deletedAt && !x.archived);
         if (!sn) throw new ApiError('not_found', 'Snippet nicht gefunden.');
-        if (sn.scope !== 'general' && (sn.scope !== kind || (sn.targetId && sn.targetId !== id))) throw new ApiError('validation', 'Das Snippet gehört nicht zu diesem Ziel.');
+        if (sn.scope !== 'general' && sn.scope !== kind) throw new ApiError('validation', 'Das Snippet gehört nicht zu diesem Ziel.');
         if (!snippetExecutable(sn.content)) throw new ApiError('validation', 'Das Snippet ist leer, zu lang oder enthält Steuerzeichen.');
         const digest = await sha256(sn.content);
         if (digest !== contentSha256) throw new ApiError('conflict', 'Das Snippet wurde inzwischen geändert. Bitte den aktuellen Inhalt prüfen und erneut freigeben.');
@@ -3476,10 +3476,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('servers.read', 'read');
         const x = (db.state.snippetExecutions ?? []).find((e) => e.id === id);
         if (!x) throw new ApiError('not_found', 'Ausführung nicht gefunden.');
-        // Simulation: beim ersten Abfragen erfolgreich beendet (Exit-Code 0)
+        // Simulation: beim ersten Abfragen beendet; Exit-Code 0, ausser das Snippet endet mit „exit N“
         if (x.state === 'prepared' || x.state === 'running') {
-          Object.assign(x, { state: 'succeeded', exitCode: 0, startedAt: x.startedAt ?? now(), finishedAt: now() });
-          audit(x.objectType, x.objectId, 'update', `Snippet „${x.snippetName}“: succeeded (Exit-Code 0)`);
+          const exitCode = Number(/(?:^|\n)exit (\d{1,3})\s*$/.exec(db.state.collections.snippets.find((s) => s.id === x.snippetId)?.content ?? '')?.[1] ?? 0);
+          Object.assign(x, { state: exitCode ? 'failed' : 'succeeded', exitCode, startedAt: x.startedAt ?? now(), finishedAt: now() });
+          audit(x.objectType, x.objectId, 'update', `Snippet „${x.snippetName}“: ${x.state} (Exit-Code ${exitCode})`);
           db.persist();
         }
         return structuredClone(x);

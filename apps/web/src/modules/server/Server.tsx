@@ -306,7 +306,7 @@ export function ServerEditor({ id }: { id: string }) {
             </div>
           </SectionCard>
           {ed.record ? <HostSecurityCard serverId={ed.record.id} dirty={ed.dirty} onChanged={() => (ed.dirty ? undefined : void ed.reload())} /> : null}
-          {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} reloadKey={runs} /> : null}
+          {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} name={ed.record.name} dirty={ed.dirty} reloadKey={runs} /> : null}
           {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}
         </EditorAside>
       </div>
@@ -582,7 +582,7 @@ export function InstanceEditor({ id }: { id: string }) {
               {isSite ? hostingCard : null}
               {ed.record ? <ReachabilityCard instanceId={ed.record.id} /> : null}
               {ed.record ? <LinkedCredentialsCard instanceId={ed.record.id} mod={mod} /> : null}
-              {ed.record ? <ExecutionsCard kind="instance" id={ed.record.id} reloadKey={runs} /> : null}
+              {ed.record ? <ExecutionsCard kind="instance" id={ed.record.id} name={ed.record.name} dirty={ed.dirty} reloadKey={runs} /> : null}
             </EditorAside>
           </div>
         );
@@ -608,9 +608,7 @@ interface RunTarget {
 function SnippetRunCell({ snippet, targets }: { snippet: Snippet; targets: RunTarget[] }) {
   const [sel, setSel] = useState<RunTarget | null>(null);
   if (!snippetExecutable(snippet.content)) return <span className="text-xs text-[var(--muted)]">—</span>;
-  const list = snippet.targetId
-    ? targets.filter((t) => t.id === snippet.targetId)
-    : targets.filter((t) => snippet.scope === 'general' || t.kind === snippet.scope);
+  const list = targets.filter((t) => snippet.scope === 'general' || t.kind === snippet.scope);
   return (
     <span onClick={(e) => e.stopPropagation()} className="inline-flex">
       <ActionMenu
@@ -628,7 +626,7 @@ function SnippetRunCell({ snippet, targets }: { snippet: Snippet; targets: RunTa
             : [{ key: 'none', label: 'Kein passender Server / keine Instanz', isDisabled: true, onAction: () => undefined }]
         }
       />
-      {sel ? <SshButton key={`${sel.kind}:${sel.id}`} kind={sel.kind} id={sel.id} name={sel.name} hideTrigger autoRun={snippet} onDone={() => setSel(null)} /> : null}
+      {sel ? <SshButton key={`${sel.kind}:${sel.id}`} kind={sel.kind} id={sel.id} name={sel.name} hideTrigger autoRun={[snippet]} onDone={() => setSel(null)} /> : null}
     </span>
   );
 }
@@ -653,7 +651,6 @@ export function SnippetsList() {
   const columns: ColumnDef<Snippet>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'scope', label: 'Verfügbar für', width: 140, render: (s) => SNIPPET_SCOPES.find((x) => x.value === s.scope)?.label },
-    { key: 'target', label: 'Zuordnung', width: 180, render: (s) => (s.targetId ? targets.find((t) => t.id === s.targetId)?.name ?? '' : 'Alle Server') },
     { key: 'content', label: 'Inhalt', width: 280, render: (s) => <code className="text-xs whitespace-nowrap">{snippetPreview(s.content)}</code> },
     // Entscheid 14.12.2026: Ausführen als eigene Spalte (nicht im Menü) – Ziel wählen, Zugang kommt vom Server/der Instanz (Termix)
     ...(runAllowed ? [{ key: 'run', label: 'Ausführen', width: 150, filter: 'none' as const, sortable: false, render: (s: Snippet) => <SnippetRunCell snippet={s} targets={targets} /> }] : []),

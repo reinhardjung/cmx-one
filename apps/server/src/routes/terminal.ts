@@ -167,9 +167,8 @@ export function registerTerminalRoutes(r: Router, { db, config }: AppDeps): void
     const kind = kindOf(req.params.kind);
     const id = req.params.id!;
     if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Nicht gefunden.');
-    const col = kind === 'server' ? 'server_id' : 'instance_id';
-    // eigene und allgemeine Snippets („Alle Server“) wie Altversion
-    const rows = (await db.query(`SELECT id FROM snippet WHERE deleted_at IS NULL AND NOT archived AND (scope = 'general' OR (scope = $1 AND (${col} = $2 OR ${col} IS NULL))) ORDER BY lower(name)`, [kind, id])).rows;
+    // massgebend ist nur „Verfügbar für“ (Regel 128): passende und allgemeine Snippets
+    const rows = (await db.query(`SELECT id FROM snippet WHERE deleted_at IS NULL AND NOT archived AND scope IN ('general', $1) ORDER BY lower(name)`, [kind])).rows;
     return (await loadRecords<Snippet>(db, snippets as never, rows.map((x) => x.id), actorOf(req))).filter((s) => snippetExecutable(s.content));
   });
 
@@ -183,10 +182,9 @@ export function registerTerminalRoutes(r: Router, { db, config }: AppDeps): void
     const b = await req.body();
     if (!isRecord(b) || typeof b.snippetId !== 'string' || !UUID_RE.test(b.snippetId) || typeof b.contentSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(b.contentSha256)) throw new ApiError('validation', 'Erwartet { snippetId, contentSha256 }.');
     const t = await targetOf(db, kind, req.params.id!);
-    const sn = (await db.query('SELECT id, name, scope, content, server_id, instance_id FROM snippet WHERE id = $1 AND deleted_at IS NULL AND NOT archived', [b.snippetId])).rows[0];
+    const sn = (await db.query('SELECT id, name, scope, content FROM snippet WHERE id = $1 AND deleted_at IS NULL AND NOT archived', [b.snippetId])).rows[0];
     if (!sn) throw new ApiError('not_found', 'Snippet nicht gefunden.');
-    const owner = kind === 'server' ? sn.server_id : sn.instance_id;
-    if (sn.scope !== 'general' && (sn.scope !== kind || (owner && owner !== t.objectId))) throw new ApiError('validation', 'Das Snippet gehört nicht zu diesem Ziel.');
+    if (sn.scope !== 'general' && sn.scope !== kind) throw new ApiError('validation', 'Das Snippet gehört nicht zu diesem Ziel.');
     if (!snippetExecutable(sn.content)) throw new ApiError('validation', 'Das Snippet ist leer, zu lang oder enthält Steuerzeichen.');
     const digest = sha256(sn.content);
     // Freigabe gilt genau für den angezeigten Inhalt

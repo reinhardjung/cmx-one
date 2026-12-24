@@ -105,16 +105,27 @@ describe('7.1 Terminal (Termix)', () => {
     expect(f.hosts).toHaveLength(0);
   });
 
-  it('Snippets: allgemeine und eigene; Ausführung nur mit passender Prüfsumme, Ergebnis mit Exit-Code aus der Sitzung', async () => {
-    const { api, server, fake: f } = await setup();
-    const general = await api.snippets.save({ data: { name: 'Alle: ok', scope: 'general', targetId: null, content: 'echo "Hallo $CMX_SERVER_ID"\ntrue' } });
-    const own = await api.snippets.save({ data: { name: 'Eigen: Fehler', scope: 'server', targetId: server.id, content: "printf '%s\\n' \"it's\"\nexit 3" } });
-    const other = await api.snippets.save({ data: { name: 'Fremd', scope: 'server', targetId: (await api.servers.list({ page: 1, pageSize: 50 })).items.find((x) => x.id !== server.id)!.id, content: 'true' } });
+  it('Snippets: allgemeine und alle für Server, frühere Zuordnung wirkt nicht mehr (Regel 128); Ausführung nur mit passender Prüfsumme, Ergebnis mit Exit-Code aus der Sitzung', async () => {
+    const { s: { db }, api, server, fake: f } = await setup();
+    const general = await api.snippets.save({ data: { name: 'Alle: ok', scope: 'general', content: 'echo "Hallo $CMX_SERVER_ID"\ntrue' } });
+    const own = await api.snippets.save({ data: { name: 'Eigen: Fehler', scope: 'server', content: "printf '%s\\n' \"it's\"\nexit 3" } });
+    const other = await api.snippets.save({ data: { name: 'Fremd', scope: 'server', content: 'true' } });
+    // Altbestand: noch einem anderen Server zugeordnet
+    const elsewhere = (await api.servers.list({ page: 1, pageSize: 50 })).items.find((x) => x.id !== server.id)!.id;
+    await db.query('UPDATE snippet SET server_id = $2 WHERE id = $1', [other.id, elsewhere]);
+    const inst = await api.snippets.save({ data: { name: 'Nur Instanz', scope: 'instance', content: 'true' } });
     const names = (await api.terminal.snippets('server', server.id)).map((s) => s.name);
     expect(names).toContain('Alle: ok');
     expect(names).toContain('Eigen: Fehler');
-    expect(names).not.toContain('Fremd');
-    await expect(api.terminal.execute('server', server.id, other.id, sha('true'))).rejects.toMatchObject({ code: 'validation' });
+    expect(names).toContain('Fremd');
+    expect(names).not.toContain('Nur Instanz');
+    await expect(api.terminal.execute('server', server.id, inst.id, sha('true'))).rejects.toMatchObject({ code: 'validation' });
+    // Speichern lässt den Altwert stehen; beim Wechsel von „Verfügbar für“ entfällt er
+    const targetOf = async () => (await db.query('SELECT server_id FROM snippet WHERE id = $1', [other.id])).rows[0].server_id;
+    const kept = await api.snippets.save({ id: other.id, expectedVersion: other.version, data: { ...other, name: 'Fremd 2' } });
+    expect(await targetOf()).toBe(elsewhere);
+    await api.snippets.save({ id: other.id, expectedVersion: kept.version, data: { ...other, scope: 'instance' } });
+    expect(await targetOf()).toBeNull();
     // Freigabe gilt genau für den angezeigten Inhalt
     await expect(api.terminal.execute('server', server.id, general.id, sha('anders'))).rejects.toMatchObject({ code: 'conflict' });
 
@@ -146,7 +157,7 @@ describe('7.1 Terminal (Termix)', () => {
     const { api, server, fake: f } = await setup();
     const dir = await realpath(await mkdtemp(join(tmpdir(), 'cmx-inst-')));
     const inst = await api.instances.save({ data: { name: 'Shop', status: 'active', serverId: server.id, domain: 'shop.example.ch', application: 'Astro', appVersion: '5.16', contactId: null, notes: [], responsibleUserId: null, installPath: dir } });
-    const sn = await api.snippets.save({ data: { name: 'Pfad', scope: 'instance', targetId: inst.id, content: 'test "$(pwd -P)" = "$CMX_INSTANCE_PATH" && test -n "$CMX_INSTANCE_ID" || exit 9' } });
+    const sn = await api.snippets.save({ data: { name: 'Pfad', scope: 'instance', content: 'test "$(pwd -P)" = "$CMX_INSTANCE_PATH" && test -n "$CMX_INSTANCE_ID" || exit 9' } });
     expect((await api.terminal.snippets('instance', inst.id)).map((s) => s.name)).toContain('Pfad');
     const r = await api.terminal.execute('instance', inst.id, sn.id, sha(sn.content));
     expect(await runInTermix(f, api, r.url, r.execution)).toMatchObject({ state: 'succeeded', exitCode: 0 });
@@ -155,14 +166,14 @@ describe('7.1 Terminal (Termix)', () => {
 
   it('Sitzung bricht ab: Ergebnis „unklar“, kein erfundener Erfolg', async () => {
     const { api, server, fake: f } = await setup();
-    const sn = await api.snippets.save({ data: { name: 'Lang', scope: 'server', targetId: server.id, content: 'sleep 5' } });
+    const sn = await api.snippets.save({ data: { name: 'Lang', scope: 'server', content: 'sleep 5' } });
     const r = await api.terminal.execute('server', server.id, sn.id, sha(sn.content));
     expect(await runInTermix(f, api, r.url, r.execution, true)).toMatchObject({ state: 'unknown', exitCode: null });
   });
 
   it('nur Administration: Mitarbeit und Nur-lesen dürfen weder öffnen noch ausführen', async () => {
     const { c, api, server } = await setup();
-    const sn = await api.snippets.save({ data: { name: 'X', scope: 'server', targetId: server.id, content: 'true' } });
+    const sn = await api.snippets.save({ data: { name: 'X', scope: 'server', content: 'true' } });
     for (const role of ['member', 'readonly'] as const) {
       await c.login(role);
       await expect(c.api().terminal.open('server', server.id)).rejects.toMatchObject({ code: 'forbidden' });

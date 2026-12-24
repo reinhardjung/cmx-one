@@ -155,7 +155,8 @@ describe('Snippet „CMX One Doctor“', () => {
     expect(await ensureDoctorSnippet(s.db)).toBe(false);
     const list = (await api.snippets.list({ page: 1, pageSize: 50 })).items;
     const doc = list.find((x) => x.name === 'CMX One Doctor')!;
-    expect(doc).toMatchObject({ scope: 'server', targetId: own.id });
+    expect(doc).toMatchObject({ scope: 'server' });
+    expect((await s.db.query('SELECT server_id FROM snippet WHERE id = $1', [doc.id])).rows[0].server_id).toBe(own.id);
     expect(doc.content).toContain('cd /opt/cmx-one/deploy && sudo ./cmx.sh doctor');
     await api.snippets.remove(doc.id, doc.version);
     expect(await ensureDoctorSnippet(s.db)).toBe(false);

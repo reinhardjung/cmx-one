@@ -1061,8 +1061,6 @@ export type SnippetScope = 'general' | 'server' | 'instance';
 export interface Snippet extends RecordMeta {
   name: string;
   scope: SnippetScope;
-  /** Zuordnung: Server- oder Instanz-ID; null = alle. */
-  targetId: Id | null;
   content: string;
   /** Kontakt und Verantwortliche: freiwillig (22.12.2026) */
   contactId: Id | null;

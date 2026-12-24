@@ -1553,33 +1553,18 @@ export const snippets: EntityDef<Snippet, SnippetInput> = {
   entity: 'snippet',
   module: 'snippets',
   table: 'snippet',
-  cols: [text('name', 'name'), oneOf('scope', 'scope', ['general', 'server', 'instance']), text('content', 'content'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id'), { f: '_server', c: 'server_id', t: 'uuid', nullable: true, readOnly: true }, { f: '_instance', c: 'instance_id', t: 'uuid', nullable: true, readOnly: true }],
+  cols: [text('name', 'name'), oneOf('scope', 'scope', ['general', 'server', 'instance']), text('content', 'content'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id')],
   listExpr: {
     scope: labelExpr('t.scope', SNIPPET_SCOPE_TEXT),
-    target: `coalesce((SELECT s.name FROM server s WHERE s.id = t.server_id), (SELECT i.name FROM instance i WHERE i.id = t.instance_id), 'Alle Server')`,
   },
   searchKeys: ['name', 'content'],
   titleExpr: 't.name',
   title: (s) => s.name,
   href: (id) => `#/snippets/${id}?module=server`,
-  decorate(recs) {
-    for (const s of recs as unknown as Record<string, unknown>[]) {
-      s.targetId = (s._server as string | null) ?? (s._instance as string | null) ?? null;
-      delete s._server;
-      delete s._instance;
-    }
-  },
-  async validate(s, _e, { tx }) {
-    const e = s.name.trim() && s.content.trim() ? [] : [{ field: 'name', message: 'Name und Inhalt sind erforderlich.' }];
-    if (s.targetId != null && (typeof s.targetId !== 'string' || !/^[0-9a-f-]{36}$/i.test(s.targetId))) e.push({ field: 'targetId', message: 'Ungültige Zuordnung.' });
-    else if (s.targetId && s.scope === 'general') e.push({ field: 'targetId', message: 'Allgemeine Snippets haben keine Zuordnung.' });
-    else if (s.targetId) {
-      const t = await tx.query(`SELECT 1 FROM ${s.scope === 'server' ? 'server' : 'instance'} WHERE id = $1`, [s.targetId]);
-      if (!t.rowCount) e.push({ field: 'targetId', message: 'Zuordnung existiert nicht.' });
-    }
-    return e;
-  },
-  prepare: (s) => ({ server_id: s.scope === 'server' ? s.targetId : null, instance_id: s.scope === 'instance' ? s.targetId : null }),
+  validate: (s) => (s.name.trim() && s.content.trim() ? [] : [{ field: 'name', message: 'Name und Inhalt sind erforderlich.' }]),
+  // Die frühere Zuordnung (server_id/instance_id) wirkt nicht mehr (Regel 128) und bleibt beim Speichern stehen; nur beim
+  // Wechsel von „Verfügbar für“ muss sie weg, weil sie zum neuen Wert nicht passt (CHECK der Tabelle).
+  prepare: (s, existing) => (existing && existing.scope !== s.scope ? { server_id: null, instance_id: null } : {}),
 };
 
 /** Ausschliesslich öffentliche Schlüssel; Fingerprint und Typ berechnet der Server, nie vom Client übernommen. */

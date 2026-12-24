@@ -2467,6 +2467,51 @@ test('7.1 Terminal: „Per SSH öffnen“ mit Snippets, Freigabe des angezeigten
   await expect(page.getByTestId('snippet-executions')).toContainText('Erfolgreich beendet');
 });
 
+test('Server: mehrere Snippets in gewählter Reihenfolge ausführen, bei Fehler anhalten; keine Zuordnung mehr (Regel 128)', async ({ page }) => {
+  test.skip(BACKEND, 'Testserver ohne Termix');
+  for (const [name, content] of [['Schritt A', 'uptime'], ['Schritt B', 'false\nexit 3']] as const) {
+    await boot(page, 'snippets/new?module=server');
+    await page.getByTestId('snippet-name').fill(name);
+    await page.getByTestId('snippet-content').fill(content);
+    await page.getByTestId('snippet-scope').click();
+    await page.getByRole('option', { name: 'Server' }).click();
+    await expect(page.getByText('Zuordnung', { exact: true })).toHaveCount(0);
+    await page.getByTestId('editor-save').click();
+    await expect(page).not.toHaveURL(/snippets\/new/);
+  }
+  await page.goto('/#/snippets?module=server');
+  await waitList(page);
+  await expect(page.getByRole('columnheader', { name: 'Zuordnung' })).toHaveCount(0);
+  await page.goto('/#/servers?module=server');
+  await waitList(page);
+  await page.getByText('Atelier Web', { exact: true }).first().click();
+  const picker = page.getByTestId('snippet-picker');
+  await expect(picker.getByRole('listitem')).toHaveCount(4);
+  await expect(picker).not.toContainText('Build-Ausgabe');
+  await expect(picker.getByTestId('snippet-picker-run')).toBeDisabled();
+  // Reihenfolge der Auswahl, nicht der Liste
+  for (const n of ['Speicherplatz prüfen', 'Schritt A', 'Schritt B', 'Dienststatus']) await picker.getByText(n, { exact: true }).click();
+  await expect(picker.getByRole('listitem').filter({ hasText: 'Speicherplatz prüfen' }).getByTestId('snippet-position')).toHaveText('1');
+  await expect(picker.getByRole('listitem').filter({ hasText: 'Dienststatus' }).getByTestId('snippet-position')).toHaveText('4');
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/1-kachel.png` });
+  await picker.getByTestId('snippet-picker-run').click();
+  const dlg = page.getByTestId('snippet-approve');
+  await expect(dlg.getByTestId('snippet-approve-item')).toContainText(['1. Speicherplatz prüfen', '2. Schritt A', '3. Schritt B', '4. Dienststatus']);
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/2-freigabe.png` });
+  await dlg.getByTestId('snippet-approve-run').click();
+  const steps = page.getByTestId('terminal-steps').getByRole('listitem');
+  await expect(steps).toHaveText([/Speicherplatz prüfen\s*Beendet/, /Schritt A\s*Beendet/, /Schritt B\s*Fehlgeschlagen/, /Dienststatus\s*Nicht ausgeführt/]);
+  await expect(page.getByTestId('terminal-execution-status')).toContainText('Exit-Code 3');
+  // Ausgabe eines früheren Schritts ansehen
+  await steps.nth(0).getByRole('button').click();
+  await expect(page.getByTestId('terminal-execution-status')).toContainText('Speicherplatz prüfen');
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/3-ablauf.png` });
+  await page.getByTestId('terminal-session').getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(page.getByTestId('snippet-executions').getByRole('listitem')).toContainText(['Schritt B', 'Schritt A', 'Speicherplatz prüfen']);
+  await expect(page.getByTestId('snippet-executions')).not.toContainText('Dienststatus');
+  await expect(picker.getByTestId('snippet-position')).toHaveCount(0);
+});
+
 test('7.2 Plattformdienste: Dienste übernehmen, alle prüfen, Supportzugang mit einmaligem Schlüssel, Nachweise', async ({ page }) => {
   // Entscheid 14.12.2026 (DESIGN-DECISIONS Nr. 21, 1.0.2): „Prüfabläufe“ und „Begrenzter Supportzugang“ sind von der
   // SSH-Schlüssel-Seite entfernt; Platform.tsx ist nirgends mehr eingebunden – kein Einstieg in der Oberfläche.
