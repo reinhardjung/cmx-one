@@ -8,7 +8,10 @@ import {
   displayTemplateIssues,
   displayTileIssues,
   normalizeTile,
+  freeTemplateName,
+  READY_TEMPLATES,
   readyTemplate,
+  type ReadyTemplate,
   tilePreviews,
   type AvailableTileSource,
   type DashboardTile,
@@ -89,9 +92,9 @@ function validTile(b: unknown): DisplayTileInput {
   fail(displayTileIssues(b));
   return normalizeTile(b as DisplayTileInput);
 }
-async function writeTile(q: Queryable, id: string, t: DisplayTileInput, actor: Actor, isNew: boolean): Promise<void> {
+async function writeTile(q: Queryable, id: string, t: DisplayTileInput, actor: Actor | null, isNew: boolean): Promise<void> {
   const v = [id, t.name, t.title, t.source, t.metric, t.type, t.period, t.compare, t.better, t.warn, t.crit, t.target, t.text, t.dashboard];
-  if (isNew) await q.query('INSERT INTO display_tile (id, name, title, source, metric, type, period, compare, better, warn, crit, target, text, dashboard, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)', [...v, actor.user.id]);
+  if (isNew) await q.query('INSERT INTO display_tile (id, name, title, source, metric, type, period, compare, better, warn, crit, target, text, dashboard, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)', [...v, actor?.user.id ?? null]);
   else
     await q.query(
       'UPDATE display_tile SET name = $2, title = $3, source = $4, metric = $5, type = $6, period = $7, compare = $8, better = $9, warn = $10, crit = $11, target = $12, text = $13, dashboard = $14, updated_at = now(), version = version + 1 WHERE id = $1',
@@ -137,8 +140,8 @@ async function validTemplate(q: Queryable, b: unknown): Promise<DisplayTemplateI
   const o = b as DisplayTemplateInput;
   return { name: o.name.trim(), usage: o.usage, design: o.design, format: o.format, tiles: o.tiles.map(({ tileId, x, y, w, h }) => ({ tileId, x, y, w, h })) };
 }
-async function writeTemplate(q: Queryable, id: string, t: DisplayTemplateInput, actor: Actor, isNew: boolean): Promise<void> {
-  if (isNew) await q.query('INSERT INTO display_template (id, name, usage, design, format, created_by) VALUES ($1,$2,$3,$4,$5,$6)', [id, t.name, t.usage, t.design, t.format, actor.user.id]);
+async function writeTemplate(q: Queryable, id: string, t: DisplayTemplateInput, actor: Actor | null, isNew: boolean): Promise<void> {
+  if (isNew) await q.query('INSERT INTO display_template (id, name, usage, design, format, created_by) VALUES ($1,$2,$3,$4,$5,$6)', [id, t.name, t.usage, t.design, t.format, actor?.user.id ?? null]);
   else await q.query('UPDATE display_template SET name = $2, usage = $3, design = $4, format = $5, updated_at = now(), version = version + 1 WHERE id = $1', [id, t.name, t.usage, t.design, t.format]);
   await q.query('DELETE FROM display_template_tile WHERE template_id = $1', [id]);
   for (const p of t.tiles) await q.query('INSERT INTO display_template_tile (template_id, tile_id, x, y, w, h) VALUES ($1,$2,$3,$4,$5,$6)', [id, p.tileId, p.x, p.y, p.w, p.h]);
@@ -172,6 +175,48 @@ export async function deviceTemplateViews(db: Db, cfg: FactsConfig, deviceId: st
   return list.map((x) => {
     const t = templates.get(x.template_id)!;
     return { design: t.design, format: t.format, seconds: x.seconds, tiles: t.tiles.map(({ x: px, y, w, h, tileId }) => ({ x: px, y, w, h, view: views.get(`${t.usage}:${tileId}`)! })) };
+  });
+}
+/** Mitgelieferte Vorlage als eigene anlegen: gleiche Kacheln werden wiederverwendet, fehlende angelegt */
+async function insertReady(q: Queryable, ready: ReadyTemplate, actor: Actor | null): Promise<string> {
+  const same = (t: DisplayTileInput) => JSON.stringify(normalizeTile(t));
+  const known = new Map((await loadTiles(q, null)).map((t) => [same(t), t.id]));
+  const tiles: TemplatePlace[] = [];
+  for (const p of ready.tiles) {
+    let id = known.get(same(p.tile));
+    if (!id) {
+      id = randomUUID();
+      await writeTile(q, id, normalizeTile(p.tile), actor, true);
+      if (actor) await audit(q, actor, 'display_tile', id, 'create', `Kachel angelegt: ${p.tile.name}`);
+    }
+    tiles.push({ tileId: id, x: p.x, y: p.y, w: p.w, h: p.h });
+  }
+  const taken = (await q.query('SELECT name FROM display_template')).rows.map((r) => r.name as string);
+  const t = await validTemplate(q, { name: freeTemplateName(ready.name, taken), usage: ready.usage, design: ready.design, format: ready.format, tiles });
+  const id = randomUUID();
+  await writeTemplate(q, id, t, actor, true);
+  await audit(q, actor, 'display_template', id, 'create', `Vorlage angelegt: ${t.name} (mitgeliefert)`);
+  return id;
+}
+/**
+ * Beim Start: jede mitgelieferte Vorlage einmal je Installation anlegen (Regel 130). Was schon einmal angelegt war, kommt
+ * nach dem Löschen nicht wieder; gibt es bereits eine Vorlage mit dem Namen, bleibt sie, wie sie ist.
+ */
+export async function seedReadyTemplates(db: Db): Promise<number> {
+  return withTx(db, async (q) => {
+    await q.query('LOCK TABLE display_template_ready IN EXCLUSIVE MODE');
+    const done = new Set((await q.query('SELECT key FROM display_template_ready')).rows.map((r) => r.key as string));
+    const names = new Set((await q.query('SELECT lower(btrim(name)) AS name FROM display_template')).rows.map((r) => r.name as string));
+    let n = 0;
+    for (const ready of READY_TEMPLATES) {
+      if (done.has(ready.key)) continue;
+      if (!names.has(ready.name.toLowerCase())) {
+        await insertReady(q, ready, null);
+        n++;
+      }
+      await q.query('INSERT INTO display_template_ready (key) VALUES ($1)', [ready.key]);
+    }
+    return n;
   });
 }
 const copyName = (name: string) => `${name.slice(0, 72)} (Kopie)`;
@@ -295,23 +340,7 @@ export function registerDisplayTileRoutes(r: Router, { db, config }: AppDeps): v
     const ready = readyTemplate(req.params.key ?? '');
     if (!ready) throw new ApiError('not_found', 'Diese fertige Vorlage gibt es nicht.');
     return withTx(db, async (q) => {
-      const same = (t: DisplayTileInput) => JSON.stringify(normalizeTile(t));
-      const known = new Map((await loadTiles(q, null)).map((t) => [same(t), t.id]));
-      const tiles: TemplatePlace[] = [];
-      for (const p of ready.tiles) {
-        let id = known.get(same(p.tile));
-        if (!id) {
-          id = randomUUID();
-          await writeTile(q, id, normalizeTile(p.tile), actor, true);
-          await audit(q, actor, 'display_tile', id, 'create', `Kachel angelegt: ${p.tile.name}`);
-        }
-        tiles.push({ tileId: id, x: p.x, y: p.y, w: p.w, h: p.h });
-      }
-      const t = await validTemplate(q, { name: ready.name, usage: ready.usage, design: ready.design, format: ready.format, tiles });
-      const id = randomUUID();
-      await writeTemplate(q, id, t, actor, true);
-      await audit(q, actor, 'display_template', id, 'create', `Vorlage angelegt: ${t.name} (aus fertiger Vorlage)`);
-      return oneTemplate(q, id);
+      return oneTemplate(q, await insertReady(q, ready, actor));
     });
   });
   r.put('/api/v1/display-templates/:id', async (req): Promise<DisplayTemplate> => {

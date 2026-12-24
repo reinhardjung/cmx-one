@@ -13,7 +13,12 @@ export function useCompany(): string {
 export function useTileViews(ids: string[], usage: DisplayTemplateInput['usage'], deps: unknown[] = []) {
   const { api } = useApp();
   const key = [...ids].sort().join();
-  return useLoad(async () => new Map<string, TileView>((ids.length ? await api.displayTiles.views(ids, usage) : []).map((v) => [v.id, v.view])), [api, key, usage, ...deps]).value;
+  return useLoad(async () => {
+    const out = new Map<string, TileView>();
+    // der Server rechnet höchstens 100 Kacheln je Abfrage
+    for (let i = 0; i < ids.length; i += 100) for (const v of await api.displayTiles.views(ids.slice(i, i + 100), usage)) out.set(v.id, v.view);
+    return out;
+  }, [api, key, usage, ...deps]).value;
 }
 /** Vorlage verkleinert, genau wie sie der Bildschirm zeigt */
 export function TemplatePreview({ template: t }: { template: DisplayTemplate }) {

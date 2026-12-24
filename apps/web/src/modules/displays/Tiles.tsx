@@ -297,7 +297,7 @@ export function TileEditor({ id, embedded }: { id: string; embedded?: { onDone: 
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Vorschau" icon={Eye} actions={<Tabs variant="pills" label="Design der Vorschau" selected={design} onChange={setDesign} tabs={TEMPLATE_DESIGNS.map((x) => ({ key: x.key, label: x.label }))} />}>
-            <div className={`${designClass(design)} rounded-2xl p-6 grid place-items-center`} style={{ background: 'var(--t-bg)' }} data-testid="tile-preview">
+            <div className={`${designClass(design)} rounded-2xl p-6 grid place-items-center`} style={{ background: 'var(--t-scene)' }} data-testid="tile-preview">
               {message ? <p className="py-24 text-sm" style={{ color: 'var(--t-sec)' }}>{message}</p> : <Stage design={design} view={shown(chosen)} className="w-full max-w-[600px]" ratio="16 / 9" />}
             </div>
           </SectionCard>

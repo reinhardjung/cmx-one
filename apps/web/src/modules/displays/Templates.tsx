@@ -1,7 +1,8 @@
 /**
  * Vorlagen der Displays (Regel 113): Kacheln auf einem Raster (quer 12 × 6, hoch 6 × 12). Rechts anklicken setzt eine
  * Kachel auf den ersten freien Platz, auf dem Bildschirm lässt sie sich verschieben und an den Ecken ziehen. „+“ neben
- * „Kacheln“ legt direkt eine neue an. Eine neue Vorlage beginnt leer oder als Kopie einer fertigen.
+ * „Kacheln“ legt direkt eine neue an. Die mitgelieferten Vorlagen stehen als
+ * gewöhnliche in der Liste (Regel 130), das Menü neben „+“ legt sie frisch an. Die Auswahl der Kacheln zeigt echte Werte.
  */
 import {
   canPlace,
@@ -16,6 +17,7 @@ import {
   TEMPLATE_TILES_MAX,
   templateGrid,
   tileMinSize,
+  tileSource,
   tileTypeLabel,
   type AvailableTileSource,
   type DisplayTemplate,
@@ -39,7 +41,7 @@ import { NotesCard } from '../shared/NotesCard';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { TemplatePreview, useCompany, useTileViews } from './TemplatePreview';
 import { screenCell, SCREEN_GAP, TemplateScreen, type ScreenTile } from './TemplateScreen';
-import { TILE_ICONS } from './TileCard';
+import { designClass, TILE_ICONS, TileCard } from './TileCard';
 import { Choice, fieldError, TileEditor } from './Tiles';
 
 const FORMATS: { key: TemplateFormat; label: string }[] = [
@@ -117,7 +119,7 @@ function TemplatesList() {
       onNew={() => open('new')}
       addActions={[
         { key: 'empty', label: 'Leere Vorlage', icon: Plus, onAction: () => open('new') },
-        ...READY_TEMPLATES.map((r) => ({ key: r.key, label: `Fertige Vorlage „${r.name}“`, icon: LayoutTemplate, onAction: () => void copyReady(r.key) })),
+        ...READY_TEMPLATES.map((r) => ({ key: r.key, label: `Mitgelieferte „${r.name}“ frisch anlegen`, icon: LayoutTemplate, onAction: () => void copyReady(r.key) })),
       ]}
       defaultSort={{ field: 'name', direction: 'asc' }}
       defaultView="grid"
@@ -160,6 +162,7 @@ function TemplateEditor({ id }: { id: string }) {
   const tiles = useLoad<DisplayTile[]>(() => (admin ? api.displayTiles.list() : Promise.resolve([])), [api, admin, tick]);
   const sources = useLoad<AvailableTileSource[]>(() => (admin ? api.displayTiles.sources() : Promise.resolve([])), [api, admin]);
   const views = useTileViews(d.tiles.map((t) => t.tileId), d.usage, [tick]);
+  const gallery = useTileViews((tiles.value ?? []).map((t) => t.id), 'internal', [tick]);
   const company = useCompany();
   const drag = useRef<Drag | null>(null);
 
@@ -367,7 +370,8 @@ function TemplateEditor({ id }: { id: string }) {
     if (next) set({ tiles: next });
   };
   const q = search.trim().toLocaleLowerCase('de-CH');
-  const list = all.filter((t) => !q || `${t.name} ${tileTypeLabel(t.type)}`.toLocaleLowerCase('de-CH').includes(q));
+  const list = all.filter((t) => !q || `${t.name} ${tileTypeLabel(t.type)} ${tileSource(t.source)?.label ?? ''}`.toLocaleLowerCase('de-CH').includes(q));
+  const groups = [...new Set(list.map((t) => t.source))].map((key) => ({ key, label: tileSource(key)?.label ?? key, tiles: list.filter((t) => t.source === key) })).sort((a, b) => a.label.localeCompare(b.label, 'de-CH'));
   const Icon = chosen ? (TILE_ICONS[chosen.source] ?? LayoutGrid) : LayoutGrid;
   const cell = screenCell(d.format);
 
@@ -410,7 +414,7 @@ function TemplateEditor({ id }: { id: string }) {
             </div>
             {fieldError(err, 'usage') ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{fieldError(err, 'usage')}</p> : null}
           </SectionCard>
-          <SectionCard title="Bildschirm" icon={Monitor}>
+          <SectionCard title="Bildschirm" icon={Monitor} onAdd={() => setTileId('new')} addLabel="Neue Kachel anlegen">
             <div className={d.format === 'portrait' ? 'max-w-[560px] mx-auto' : undefined}>
               <TemplateScreen
                 design={d.design}
@@ -427,6 +431,11 @@ function TemplateEditor({ id }: { id: string }) {
                       .map((b) => (
                         <i key={`${b.x}-${b.y}`} className="absolute" style={{ left: b.x * cell.stepX, top: b.y * cell.stepY, width: cell.stepX - SCREEN_GAP, height: cell.stepY - SCREEN_GAP, borderRadius: 20, border: '2px dashed color-mix(in srgb, var(--t-sec) 35%, transparent)' }} />
                       ))}
+                    {!d.tiles.length && tiles.status === 'ready' ? (
+                      <p className="absolute inset-0 grid place-items-center text-center" style={{ fontSize: 34, color: 'var(--t-sec)', padding: '0 12%' }}>
+                        <span style={{ background: 'var(--t-card)', padding: '28px 44px', borderRadius: 24 }}>Kachel in der Liste antippen oder mit „+“ eine neue anlegen</span>
+                      </p>
+                    ) : null}
                   </div>
                 )}
               />
@@ -436,31 +445,6 @@ function TemplateEditor({ id }: { id: string }) {
           <NotesCard notes={d.notes ?? []} onChange={(notes) => set({ notes })} errors={err instanceof ApiError ? Object.fromEntries(err.fieldErrors.map((f) => [f.field, f.message])) : undefined} origin={`Vorlage „${d.name}“`} />
         </div>
         <EditorAside>
-          <SectionCard title="Kacheln" icon={LayoutGrid} onAdd={() => setTileId('new')} addLabel="Neue Kachel anlegen">
-            {all.length > 6 ? <TextField aria-label="Kacheln suchen" placeholder="Suchen" value={search} onChange={setSearch} className="mb-2" data-testid="tile-search" /> : null}
-            {tiles.status === 'ready' && !all.length ? <p className="text-sm text-[var(--muted)]">Noch keine Kacheln. „+“ legt die erste an.</p> : null}
-            <ul className="max-h-[420px] overflow-y-auto cmx-scrollbar-thin -mx-1 px-1" data-testid="tile-list">
-              {list.map((t) => {
-                const on = d.tiles.some((p) => p.tileId === t.id);
-                const why = d.usage === 'public' ? publicBlock(t, publicCameras) : null;
-                const TileIcon = TILE_ICONS[t.source] ?? LayoutGrid;
-                return (
-                  <li key={t.id} className="border-b border-[var(--border)] last:border-b-0">
-                    <button type="button" disabled={!!why && !on} onClick={() => (on ? setSel(t.id) : add(t))} className="flex w-full items-center gap-3 py-2 text-left cursor-pointer disabled:cursor-default disabled:opacity-60" aria-label={on ? `${t.name} auswählen` : `${t.name} hinzufügen`} data-testid="tile-option" data-on={on || undefined}>
-                      <span className="size-9 rounded-xl grid place-items-center shrink-0 bg-[var(--cmx-icon-tile)] text-[var(--accent)]" aria-hidden>
-                        <TileIcon size={16} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className={`block text-sm truncate ${sel === t.id ? 'font-semibold' : 'font-medium'}`}>{t.name}</span>
-                        <span className="block text-xs text-[var(--muted)] truncate">{why ? `Nur intern: ${why}` : tileTypeLabel(t.type)}</span>
-                      </span>
-                      {on ? <Check size={16} className="text-[var(--accent)] shrink-0" aria-hidden /> : why ? null : <Plus size={16} className="shrink-0" aria-hidden />}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </SectionCard>
           {place && chosen ? (
             <SectionCard title={chosen.name} icon={Icon}>
               <div className="grid grid-cols-2 gap-3" data-testid="tile-place">
@@ -472,6 +456,49 @@ function TemplateEditor({ id }: { id: string }) {
               </Button>
             </SectionCard>
           ) : null}
+          <SectionCard title="Kacheln" icon={LayoutGrid} onAdd={() => setTileId('new')} addLabel="Neue Kachel anlegen">
+            {all.length > 6 ? <TextField aria-label="Kacheln suchen" placeholder="Suchen" value={search} onChange={setSearch} className="mb-2" data-testid="tile-search" /> : null}
+            {tiles.status === 'ready' && !all.length ? <p className="text-sm text-[var(--muted)]">Noch keine Kacheln. „+“ legt die erste an.</p> : null}
+            <div className="max-h-[640px] overflow-y-auto cmx-scrollbar-thin -mx-2 px-2 pb-1 space-y-4" data-testid="tile-list">
+              {groups.map((g) => (
+                <section key={g.key}>
+                  <h3 className="text-xs font-semibold text-[var(--muted)] mb-2">{g.label}</h3>
+                  <ul className="grid grid-cols-2 gap-x-3 gap-y-3">
+                    {g.tiles.map((t) => {
+                      const on = d.tiles.some((p) => p.tileId === t.id);
+                      const why = d.usage === 'public' ? publicBlock(t, publicCameras) : null;
+                      const view = gallery?.get(t.id);
+                      return (
+                        <li key={t.id} className="min-w-0">
+                          <button
+                            type="button"
+                            disabled={!!why && !on}
+                            onClick={() => (on ? setSel(t.id) : add(t))}
+                            title={t.name}
+                            className="group/option relative block w-full text-left rounded-xl cursor-pointer disabled:cursor-default disabled:opacity-50"
+                            aria-label={on ? `${t.name} auswählen` : `${t.name} hinzufügen`}
+                            data-testid="tile-option"
+                            data-on={on || undefined}
+                          >
+                            <span className={`${designClass(d.design)} block rounded-xl overflow-hidden ring-2 ring-offset-2 ring-offset-[var(--surface)] ${sel === t.id ? 'ring-[var(--accent)]' : 'ring-transparent'}`} style={{ aspectRatio: '3 / 2', ['--t-shadow' as string]: 'none' }} aria-hidden>
+                              {view ? <TileCard view={view} /> : <span className="cmx-tile" />}
+                            </span>
+                            {why && !on ? null : (
+                              <span className={`absolute right-1.5 top-1.5 size-6 grid place-items-center rounded-full shadow ${on ? 'bg-[var(--accent)] text-white' : 'bg-white text-[#141a2b] sm:opacity-0 group-hover/option:opacity-100 group-focus-visible/option:opacity-100'}`} aria-hidden>
+                                {on ? <Check size={14} /> : <Plus size={14} />}
+                              </span>
+                            )}
+                            <span className={`block mt-1.5 text-xs truncate ${sel === t.id ? 'font-semibold' : 'font-medium'}`}>{t.name}</span>
+                            <span className="block text-xs text-[var(--muted)] truncate">{why ? `Nur intern: ${why}` : tileTypeLabel(t.type)}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          </SectionCard>
         </EditorAside>
       </div>
     </div>

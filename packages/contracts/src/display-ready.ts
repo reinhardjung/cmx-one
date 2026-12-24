@@ -1,6 +1,6 @@
 /**
- * Fertige Vorlagen als Ausgangspunkt (Regel 113): „Kopieren“ legt die Kacheln und die Vorlage als eigene Datensätze an,
- * danach sind sie frei änderbar. Die fertigen Bildschirme (DISPLAY_SCREENS) bleiben daneben unverändert wählbar.
+ * Mitgelieferte Vorlagen (Regeln 113 und 130): Jede Installation erhält sie einmal als gewöhnliche Vorlagen samt Kacheln,
+ * danach sind sie frei änderbar und löschbar. Das Menü neben „+“ legt sie bei Bedarf frisch an. Die fertigen Bildschirme (DISPLAY_SCREENS) bleiben daneben unverändert wählbar.
  */
 import { EMPTY_TILE, normalizeTile, tileMetric, type DisplayTileInput, type TemplateDesign, type TemplateFormat, type TemplateUsage } from './display-tiles';
 
@@ -146,7 +146,7 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
       at([4, 0, 4, 2], 'security', 'high', 'number', { warn: 1, period: 'last7' }),
       at([8, 0, 4, 2], 'security', 'agents', 'number'),
       at([0, 2, 5, 4], 'security', 'levels', 'donut'),
-      at([5, 2, 7, 4], 'security', 'rules', 'table'),
+      at([5, 2, 7, 4], 'security', 'rules', 'bars'),
     ],
   },
   {
@@ -218,3 +218,10 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
   },
 ];
 export const readyTemplate = (key: string) => READY_TEMPLATES.find((t) => t.key === key);
+/** freier Name für eine frische Vorlage: „Sicherheit“, „Sicherheit 2“ … */
+export function freeTemplateName(name: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((x) => x.trim().toLocaleLowerCase('de-CH')));
+  let n = 1;
+  while (used.has((n > 1 ? `${name} ${n}` : name).toLocaleLowerCase('de-CH'))) n++;
+  return n > 1 ? `${name} ${n}` : name;
+}

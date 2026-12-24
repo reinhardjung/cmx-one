@@ -3,6 +3,7 @@ import { can, EMPTY_TEMPLATE, EMPTY_TILE, normalizeTile, READY_TEMPLATES, TILE_S
 import { sampleDisplayHistory, thinDisplayHistory } from '../../apps/server/src/display/history';
 import { resetMonitorCache } from '../../apps/server/src/monitoring/overview';
 import { resetDisplayThrottle } from '../../apps/server/src/routes/display-devices';
+import { seedReadyTemplates } from '../../apps/server/src/routes/display-tiles';
 import { startFakeFrigate, type FakeFrigate } from './fake-frigate';
 import { Client, ORIGIN, startServer } from './helpers';
 
@@ -102,6 +103,21 @@ describe('Vorlagen', () => {
     const n = (await api.displayTiles.list()).length;
     await api.displayTemplates.copyReady(READY_TEMPLATES[0]!.key);
     expect((await api.displayTiles.list()).length).toBe(n);
+  });
+
+  it('mitgelieferte Vorlagen (Regel 130): einmal angelegt, gelöschte kommen nicht wieder, gleichnamige bleiben', async () => {
+    const { s, api } = await setup();
+    const mine = await api.displayTemplates.save(undefined, { ...EMPTY_TEMPLATE, name: 'Support' });
+    expect(await seedReadyTemplates(s.db)).toBe(READY_TEMPLATES.length - 1);
+    const list = await api.displayTemplates.list();
+    expect(list.map((t) => t.name).sort()).toEqual(READY_TEMPLATES.map((r) => r.name).sort());
+    expect(list.find((t) => t.id === mine.id)!.tiles).toEqual([]);
+    const edited = list.find((t) => t.name === 'Sicherheit')!;
+    await api.displayTemplates.save(edited.id, { ...edited, name: 'Meine Sicherheit' }, edited.version);
+    await api.displayTemplates.remove(list.find((t) => t.name === 'Patches')!.id);
+    expect(await seedReadyTemplates(s.db)).toBe(0);
+    expect((await api.displayTemplates.list()).map((t) => t.name)).not.toContain('Patches');
+    expect((await api.displayTemplates.copyReady('tickets')).name).toBe('Support 2');
   });
 
   it('Öffentlich: keine Beträge, Namen, Betreffe – beim Speichern, beim Ändern der Kachel und auf dem Display', async () => {

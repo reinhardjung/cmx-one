@@ -1,14 +1,15 @@
 /**
  * Display (Reiny 20.12.2026, ersetzt ScreenTinker): Bildschirme direkt in CMX. Ein Raspberry Pi oder TV-Browser öffnet
- * die Anzeige-Seite und zeigt einen Code; „+“ meldet ihn mit Code, Name und Vorlage an: eine eigene (Regel 113, auch
- * mehrere im Wechsel) oder eine fertige. Liste mit Status, Editor mit
+ * die Anzeige-Seite und zeigt einen Code; „+“ meldet ihn mit Code, Name und Vorlage an: eine Vorlage (Regel 113, auch
+ * mehrere im Wechsel) oder ein fester Bildschirm, der sich auf die passende Vorlage umstellen lässt (Regel 130). Liste mit Status, Editor mit
  * den Optionen des Bildschirms (Empfang: Begrüssung und WLAN, Tickets: Gruppen). „Neu laden“ lädt die Anzeige neu,
  * Abmelden sperrt das Gerät (es zeigt danach wieder einen Code). Offline-Geräte meldet der Server (Dashboard + System-Ticket).
  */
-import { ApiError, DEFAULT_DISPLAY_OPTIONS, DISPLAY_SCREENS, DEVICE_TEMPLATES_MAX, displayScreenTitle, OWN_TEMPLATES_SCREEN, TEMPLATE_SECONDS, type DisplayDevice, type DisplayDeviceInput, type DisplayScreenKey, type DisplayTemplate, type RecordMeta } from '@cmx/contracts';
+import { ApiError, DEFAULT_DISPLAY_OPTIONS, DISPLAY_ROTATION, readyTemplate, DISPLAY_SCREENS, DEVICE_TEMPLATES_MAX, displayScreenTitle, OWN_TEMPLATES_SCREEN, TEMPLATE_SECONDS, type DisplayDevice, type DisplayDeviceInput, type DisplayScreenKey, type DisplayTemplate, type RecordMeta } from '@cmx/contracts';
 import {
   ArrowDown,
   ArrowUp,
+  Button,
   Checkbox,
   EditorHeader,
   ErrorState,
@@ -19,6 +20,7 @@ import {
   Monitor,
   notify,
   NumberField,
+  Pencil,
   RefreshCw,
   Repeat,
   SectionCard,
@@ -49,7 +51,7 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 type Row = DisplayDevice & RecordMeta;
 const toRow = (d: DisplayDevice): Row => ({ ...d, createdBy: null, updatedBy: null, deletedAt: null, archived: false });
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
-const READY_OPTIONS = DISPLAY_SCREENS.map((s) => ({ value: s.key as string, label: s.title, group: 'Fertige Vorlagen' }));
+const READY_OPTIONS = DISPLAY_SCREENS.map((s) => ({ value: s.key as string, label: s.title, group: 'Feste Bildschirme' }));
 /** Bezeichnung dessen, was der Bildschirm zeigt: Namen der eigenen Vorlagen oder die fertige */
 const showsText = (d: Pick<DisplayDevice, 'screen' | 'templates'>) => (d.screen === OWN_TEMPLATES_SCREEN ? d.templates.map((t) => t.name).join(', ') : displayScreenTitle(d.screen));
 /** Adresse, die der Pi im Vollbild öffnet */
@@ -181,7 +183,8 @@ function DisplayEditor({ id }: { id: string }) {
   const admin = can('settings.manage');
   const isNew = id === 'new';
   const groups = useLookups('ticket.group');
-  const own = useLoad<DisplayTemplate[]>(() => (admin ? api.displayTemplates.list() : Promise.resolve([])), [api, admin]).value ?? [];
+  const templates = useLoad<DisplayTemplate[]>(() => (admin ? api.displayTemplates.list() : Promise.resolve([])), [api, admin]);
+  const own = templates.value ?? [];
   const [rec, setRec] = useState<DisplayDevice | null>(null);
   // Verantwortlich: Vorgabe wie bei Servern die angemeldete Person, lässt sich leeren
   const [d, setD] = useState<Draft>(() => ({ ...EMPTY, responsibleUserId: session.user.id }));
@@ -246,12 +249,25 @@ function DisplayEditor({ id }: { id: string }) {
   };
   const isOwn = d.screen === OWN_TEMPLATES_SCREEN;
   const ownOptions = own.map((t) => ({ value: t.id, label: t.name }));
-  const options = [...own.map((t) => ({ value: `own:${t.id}`, label: t.name, group: 'Eigene Vorlagen' })), ...READY_OPTIONS];
+  const options = [...own.map((t) => ({ value: `own:${t.id}`, label: t.name, group: 'Vorlagen' })), ...READY_OPTIONS];
   /** Vorlage oben im Editor: eine eigene steht an erster Stelle des Wechsels */
   const pick = (v: string) =>
     v.startsWith('own:')
       ? set({ screen: OWN_TEMPLATES_SCREEN, templates: [{ templateId: v.slice(4), seconds: d.templates[0]?.seconds ?? TEMPLATE_SECONDS.default }, ...(isOwn ? d.templates.slice(1) : [])] })
       : set({ screen: v as DisplayScreenKey, templates: [] });
+  /** Vorlagen, die dasselbe zeigen wie der feste Bildschirm; der Empfang behält WLAN und Begrüssung */
+  const ready = isOwn || d.screen === 'empfang' ? [] : (d.screen === 'it-wechsel' ? [...DISPLAY_ROTATION] : [d.screen]).flatMap((k) => readyTemplate(k) ?? []);
+  const makeEditable = async () => {
+    try {
+      const list: Draft['templates'] = [];
+      for (const r of ready) list.push({ templateId: (own.find((t) => t.name === r.name) ?? (await api.displayTemplates.copyReady(r.key))).id, seconds: TEMPLATE_SECONDS.default });
+      templates.reload();
+      set({ screen: OWN_TEMPLATES_SCREEN, templates: list });
+      notify.info('Vorlage eingesetzt', 'Mit „Speichern“ zeigt der Bildschirm sie an.');
+    } catch (e) {
+      notify.error('Nicht umgestellt', errorMessage(e));
+    }
+  };
   const setStep = (i: number, p: Partial<Draft['templates'][number]>) => set({ templates: d.templates.map((t, n) => (n === i ? { ...t, ...p } : t)) });
   const swap = (i: number, k: number) => set({ templates: d.templates.map((t, n) => (n === i ? d.templates[k]! : n === k ? d.templates[i]! : t)) });
   const addStep = () => {
@@ -310,6 +326,18 @@ function DisplayEditor({ id }: { id: string }) {
               <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={fieldError(err, 'name')} maxLength={80} hint="z. B. Empfang, Serverraum, Büro 2. OG" data-testid="display-name" />
               <SelectField searchable label="Vorlage" required allowEmpty={false} value={isOwn ? `own:${d.templates[0]?.templateId ?? ''}` : d.screen} onChange={(v) => v && pick(v)} options={options} error={fieldError(err, 'screen') ?? fieldError(err, 'templates')} data-testid="display-screen-select" />
             </FormGrid>
+            {ready.length ? (
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <Button variant="secondary" size="sm" onPress={() => void makeEditable()} data-testid="display-make-editable">
+                  <Pencil size={14} aria-hidden /> Bearbeitbare Vorlage verwenden
+                </Button>
+                <span className="text-xs text-[var(--muted)]">Der feste Bildschirm lässt sich nicht ändern, die Vorlage schon.</span>
+              </div>
+            ) : isOwn && d.templates[0] ? (
+              <Button variant="secondary" size="sm" className="mt-3" onPress={() => navigate(href(`display-templates/${d.templates[0]!.templateId}`, 'display'))} data-testid="display-edit-template">
+                <Pencil size={14} aria-hidden /> Vorlage bearbeiten
+              </Button>
+            ) : null}
             {shown.length ? (
               <div className={`mt-4 grid gap-4 items-start ${shown.length > 1 ? 'md:grid-cols-2' : ''}`} data-testid="display-preview">
                 {shown.map((t, i) => (

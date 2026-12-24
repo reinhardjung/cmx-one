@@ -1,36 +1,49 @@
 /*
  * Kacheln (Regel 113): Displays, Editoren und Dashboards zeigen dieselbe Komponente. Alle Masse hängen an --k (Grösse der
- * Kachel), alle Farben an --t-*. Kachelgrund, Titel und Zahlen bleiben ruhig, Farbe tragen Symbol, Diagramm und Schild.
+ * Kachel), alle Farben an --t-*. Titel und Zahlen bleiben ruhig, Farbe tragen Symbol, Diagramm und Schild; nur eine Kachel,
+ * die Aufmerksamkeit braucht (gelb, rot), färbt auch ihren Grund. Alles ohne Weichzeichner und Animation (Raspberry Pi).
  * Die zwei Designs stehen nur hier; wer Kacheln einbettet, setzt eine der Klassen t-dark, t-light oder eigene --t-*-Werte auf ein umgebendes Element.
  */
 @font-face { font-family: 'CMX Display Inter'; font-weight: 100 900; font-style: normal; src: url(../../display/fonts/inter.woff2) format('woff2'); }
 
 .t-dark {
-  --t-bg: #0b1020; --t-card: #151c30; --t-line: #27314d; --t-text: #f3f5fb; --t-sec: #a9b3cb; --t-dim: #8791ad; --t-track: #27314d;
+  --t-bg: #0a1022; --t-card: #161f38; --t-line: #2b3655; --t-text: #f5f7fd; --t-sec: #aeb9d3; --t-dim: #8c97b5; --t-track: #2b3655; --t-faint: #64719a;
+  --t-scene: radial-gradient(90% 80% at 0% 0%, #1c3a78 0%, transparent 62%), radial-gradient(80% 80% at 100% 100%, #43256f 0%, transparent 60%), #0a1022;
+  --t-card-bg: linear-gradient(165deg, #202b4b 0%, #151d36 70%); --t-edge: rgb(160 185 255 / 0.14);
   --t-s1: #338ced; --t-s2: #e76624; --t-s3: #00a888; --t-s4: #d28e05; --t-s5: #e24d8b; --t-s6: #9887ef;
-  --t-ok: #2fd08b; --t-warn: #ffb547; --t-crit: #ff6b6b; --t-ok-bg: #12382f;
+  --t-ok: #34d696; --t-warn: #ffb84d; --t-crit: #ff6f73; --t-ok-bg: #12382f;
   --t-c1: #4a9bf5; --t-c2: #ee6aa4; --t-c3: #f58545; --t-c4: #1fc2a4; --t-c5: #a593f5; --t-c6: #4fc777;
-  --t-shadow: none;
+  --t-shadow: 0 14px 30px -18px rgb(0 0 0 / 0.7);
 }
 .t-light {
-  --t-bg: #eef2f9; --t-card: #ffffff; --t-line: #e1e7f1; --t-text: #141a2b; --t-sec: #55607a; --t-dim: #667189; --t-track: #e6ebf5;
+  --t-bg: #edf2fb; --t-card: #ffffff; --t-line: #e1e7f1; --t-text: #141a2b; --t-sec: #55607a; --t-dim: #667189; --t-track: #e4eaf5; --t-faint: #a3aec6;
+  --t-scene: radial-gradient(90% 80% at 0% 0%, #d3e4ff 0%, transparent 62%), radial-gradient(80% 80% at 100% 100%, #e6dcfd 0%, transparent 60%), #f1f5fc;
+  --t-card-bg: #ffffff; --t-edge: rgb(60 90 160 / 0.1);
   --t-s1: #257de0; --t-s2: #f47230; --t-s3: #00b894; --t-s4: #f2a600; --t-s5: #ee7fac; --t-s6: #6a4ce2;
   --t-ok: #12803f; --t-warn: #a85b00; --t-crit: #c62828; --t-ok-bg: #e3f5ea;
   --t-c1: #2f6fe4; --t-c2: #c9347a; --t-c3: #c4500c; --t-c4: #0b8074; --t-c5: #7a4be0; --t-c6: #1c7f3f;
-  --t-shadow: 0 1px 3px rgb(30 50 90 / 0.1);
+  --t-shadow: 0 16px 34px -20px rgb(35 60 120 / 0.35);
 }
-.cmx-tile { --k: 1; --c: var(--t-c1); --fig: var(--t-text); --main: var(--c); --tone: var(--c); --hole: var(--t-card); position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; box-sizing: border-box; padding: calc(24px * var(--k)) calc(28px * var(--k)); border-radius: calc(24px * var(--k)); background: var(--t-card); box-shadow: var(--t-shadow, none); color: var(--t-text); font-family: 'CMX Display Inter', 'Inter', system-ui, sans-serif; font-size: calc(26px * var(--k)); line-height: 1.2; letter-spacing: 0; text-align: left; -webkit-font-smoothing: antialiased; }
+.cmx-tile { --k: 1; --c: var(--t-c1); --fig: var(--t-text); --main: var(--c); --tone: var(--c); --hole: var(--t-card); position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; box-sizing: border-box; padding: calc(24px * var(--k)) calc(28px * var(--k)); border-radius: calc(24px * var(--k)); background: var(--t-card-bg, var(--t-card)); border: 1px solid var(--t-edge, transparent); box-shadow: var(--t-shadow, none); color: var(--t-text); font-family: 'CMX Display Inter', 'Inter', system-ui, sans-serif; font-size: calc(26px * var(--k)); line-height: 1.2; letter-spacing: 0; text-align: left; -webkit-font-smoothing: antialiased; }
 .cmx-tile *, .cmx-tile *::before { box-sizing: border-box; margin: 0; }
 .cmx-tile[data-color='2'] { --c: var(--t-c2); } .cmx-tile[data-color='3'] { --c: var(--t-c3); } .cmx-tile[data-color='4'] { --c: var(--t-c4); } .cmx-tile[data-color='5'] { --c: var(--t-c5); } .cmx-tile[data-color='6'] { --c: var(--t-c6); }
+/* braucht Aufmerksamkeit: Grund und Rand in der Farbe des Zustands */
+.cmx-tile[data-health='warning'], .cmx-tile[data-health='critical'] { border-color: color-mix(in srgb, var(--tone) 45%, transparent); background: radial-gradient(120% 130% at 100% 0%, color-mix(in srgb, var(--tone) 26%, transparent), transparent 65%), var(--t-card-bg, var(--t-card)); }
+.cmx-tile[data-health='warning'] { --hole: #2b2316; } .cmx-tile[data-health='critical'] { --hole: #fff; }
+/* Uhr, Wetter, eigener Text: farbiger Grund */
+.cmx-tile[data-feature] { --t-text: #fff; --t-sec: rgb(255 255 255 / 0.88); --fig: #fff; border-color: transparent; background: linear-gradient(135deg, #2458cf, #5a37b8); }
+.cmx-tile[data-type='weather'][data-feature] { background: linear-gradient(135deg, #1a55b4, #0f7490); } .cmx-tile[data-type='text'][data-feature] { background: linear-gradient(135deg, #5a35b4, #a02c78); }
 /* Farbe von Verlauf und Tacho nach den Grenzwerten */
 .cmx-tile[data-health='ok'] { --tone: var(--t-ok); } .cmx-tile[data-health='warning'] { --tone: var(--t-warn); } .cmx-tile[data-health='critical'] { --tone: var(--t-crit); }
 
 .cmx-tile .tile-head { display: flex; align-items: center; gap: 0.5em; flex: none; height: calc(40px * var(--k)); min-width: 0; }
-.cmx-tile .tile-icon { flex: none; display: grid; place-items: center; width: calc(40px * var(--k)); height: calc(40px * var(--k)); border-radius: calc(12px * var(--k)); background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+.cmx-tile .tile-icon { flex: none; display: grid; place-items: center; width: calc(40px * var(--k)); height: calc(40px * var(--k)); border-radius: calc(12px * var(--k)); background: linear-gradient(145deg, color-mix(in srgb, var(--c) 88%, #000), color-mix(in srgb, var(--c) 58%, #101a3a)); color: #fff; }
+.cmx-tile[data-feature] .tile-sky { color: #fff; } .cmx-tile[data-feature]:not([data-flat]) .tile-sub { font-size: 1.3em; }
+.cmx-tile[data-feature] .tile-icon { background: rgb(255 255 255 / 0.2); }
 .cmx-tile .tile-icon svg { width: 58%; height: 58%; }
 .cmx-tile .tile-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 650; }
 .cmx-tile .tile-state { flex: none; display: inline-flex; align-items: center; gap: 0.35em; padding: 0.22em 0.5em 0.22em 0.3em; border-radius: 0.5em; font-size: 0.82em; font-weight: 700; background: var(--t-ok-bg); color: var(--t-ok); }
-.cmx-tile .tile-state[data-short] { padding: 0.25em; }
+.cmx-tile .tile-state[data-short] { padding: 0; background: none !important; }
 .cmx-tile[data-health='warning'] .tile-state { background: color-mix(in srgb, var(--t-warn) 20%, transparent); color: var(--t-warn); } .cmx-tile[data-health='critical'] .tile-state { background: color-mix(in srgb, var(--t-crit) 20%, transparent); color: var(--t-crit); }
 .cmx-tile .tile-mark { flex: none; width: calc(28px * var(--k)); height: calc(28px * var(--k)); }
 .cmx-tile .tile-legend { flex: none; display: flex; gap: 0.9em; font-size: 0.82em; color: var(--t-sec); white-space: nowrap; }
@@ -49,7 +62,12 @@
 .cmx-tile .tile-short { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 0.8em; }
 .cmx-tile .tile-short .tile-sub { margin: 0; }
 .cmx-tile .tile-bar { height: calc(12px * var(--k)); border-radius: 99px; background: var(--t-track); overflow: hidden; margin-top: 0.45em; flex: none; }
-.cmx-tile .tile-bar i { display: block; height: 100%; border-radius: 99px; background: var(--main); }
+.cmx-tile .tile-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, color-mix(in srgb, var(--main) 65%, transparent), var(--main)); }
+.cmx-tile .tile-share { flex: none; display: flex; gap: calc(6px * var(--k)); height: calc(10px * var(--k)); margin-top: calc(18px * var(--k)); }
+.cmx-tile .tile-share i { flex: 1 1 0; border-radius: 99px; background: color-mix(in srgb, var(--tone) 35%, var(--t-track)); } .cmx-tile .tile-share i[data-on] { background: var(--t-ok); }
+.cmx-tile .tile-spark { flex: none; margin: 0 calc(-28px * var(--k)) calc(-24px * var(--k)); }
+.cmx-tile .tile-meter { display: block; width: 62%; height: calc(5px * var(--k)); margin-top: calc(4px * var(--k)); border-radius: 99px; background: var(--t-track); overflow: hidden; } .cmx-tile .tile-meter i { display: block; height: 100%; border-radius: 99px; background: var(--c); }
+.cmx-tile .tile-quiet { display: block; width: calc(52px * var(--k)); height: calc(52px * var(--k)); margin: 0 auto calc(10px * var(--k)); color: var(--t-ok); opacity: 0.85; }
 .cmx-tile .tile-goal { margin-top: 0.35em; font-size: 0.82em; color: var(--t-sec); white-space: nowrap; }
 
 .cmx-tile .tile-chart { flex: 1 1 auto; min-height: 0; margin-top: calc(12px * var(--k)); }
@@ -87,7 +105,7 @@
 
 /* Bildschirm: feste Zeichenfläche 1920 × 1080 bzw. 1080 × 1920, als Ganzes skaliert */
 .cmx-screen { position: relative; overflow: hidden; }
-.cmx-screen > .screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: flex; flex-direction: column; gap: 24px; padding: 36px 48px 40px; box-sizing: border-box; overflow: hidden; background: var(--t-bg); color: var(--t-text); font-family: 'CMX Display Inter', 'Inter', system-ui, sans-serif; line-height: 1.2; text-align: left; -webkit-font-smoothing: antialiased; }
+.cmx-screen > .screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: flex; flex-direction: column; gap: 24px; padding: 36px 48px 40px; box-sizing: border-box; overflow: hidden; background: var(--t-scene, var(--t-bg)); color: var(--t-text); font-family: 'CMX Display Inter', 'Inter', system-ui, sans-serif; line-height: 1.2; text-align: left; -webkit-font-smoothing: antialiased; }
 .cmx-screen .screen-head { flex: none; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 40px; }
 .cmx-screen .screen-head .who { display: flex; align-items: center; gap: 22px; min-width: 0; font-size: 40px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cmx-screen .screen-head img { height: 50px; width: auto; }
