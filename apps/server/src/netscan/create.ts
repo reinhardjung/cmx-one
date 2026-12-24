@@ -3,7 +3,7 @@
  * CMX druckt das PDF mit Chromium und legt es in Business → Dateien, Ordner „Netzwerkdokumentationen“, dem Kontakt
  * zugeordnet ab.
  */
-import { ApiError, readZip, type NetscanDocResult } from '@cmx/contracts';
+import { ApiError, readZip, type NetscanDocResult, type NetscanReport } from '@cmx/contracts';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { audit } from '../audit';
 import type { ServerConfig } from '../config';
-import { withTx, type Db } from '../db/pool';
+import { withTx, type Db, type Queryable } from '../db/pool';
 import { enqueueText, notifyText } from '../documents/worker';
 import type { Actor } from '../engine/types';
 import { objectPath } from '../routes/files';
@@ -84,36 +84,30 @@ const dateiname = (name: string, erstellt: string) => {
   return `Netzwerkdokumentation ${sauber} ${erstellt.slice(0, 10)}.pdf`;
 };
 
-/** Dokumentation erzeugen und beim Kontakt ablegen */
-export async function createNetscanDoc(db: Db, config: ServerConfig, actor: Actor, contactId: string, raw: Buffer): Promise<NetscanDocResult> {
-  const contact = (await db.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0];
-  if (!contact) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
-  const inv = await ladeInventur(raw);
-  const doku = baueDoku(inv, contact.display_name || 'Netz');
-  const content = await druckePdf(doku.html);
-  const name = dateiname(doku.name, inv.erstellt);
-  const sha = createHash('sha256').update(content).digest();
+/** Datei in Dateien → <Ordner> (wird bei Bedarf angelegt) ablegen, wahlweise einem Kontakt zugeordnet; auch für WebScan */
+export async function legeAb(db: Db, config: Pick<ServerConfig, 'storageDir'>, actor: Actor, contactId: string | null, x: { folder: string; name: string; mime: string; content: Buffer; summary: string }): Promise<string> {
+  const sha = createHash('sha256').update(x.content).digest();
   const key = randomUUID();
   await mkdir(join(config.storageDir, 'objects', key.slice(0, 2)), { recursive: true });
-  await writeFile(objectPath(config.storageDir, key), content, { mode: 0o600 });
+  await writeFile(objectPath(config.storageDir, key), x.content, { mode: 0o600 });
   let fileId: string;
   try {
     fileId = await withTx(db, async (tx) => {
-      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`folder:${NETSCAN_FOLDER}`]);
-      let folder = (await tx.query("SELECT id FROM folder WHERE area = 'files' AND parent_id IS NULL AND name = $1 LIMIT 1", [NETSCAN_FOLDER])).rows[0]?.id as string | undefined;
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`folder:${x.folder}`]);
+      let folder = (await tx.query("SELECT id FROM folder WHERE area = 'files' AND parent_id IS NULL AND name = $1 LIMIT 1", [x.folder])).rows[0]?.id as string | undefined;
       if (!folder) {
         folder = randomUUID();
-        await tx.query("INSERT INTO folder (id, name, parent_id, area) VALUES ($1, $2, NULL, 'files')", [folder, NETSCAN_FOLDER]);
+        await tx.query("INSERT INTO folder (id, name, parent_id, area) VALUES ($1, $2, NULL, 'files')", [folder, x.folder]);
       }
       const id = randomUUID();
       await tx.query(
         `INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, folder_id, created_by, updated_by)
-         VALUES ($1, $2, 'application/pdf', $3, $4, $5, 'files', $6, $7, $7)`,
-        [id, name, content.length, sha, key, folder, actor.user.id],
+         VALUES ($1, $2, $3, $4, $5, $6, 'files', $7, $8, $8)`,
+        [id, x.name, x.mime, x.content.length, sha, key, folder, actor.user.id],
       );
-      await tx.query("INSERT INTO file_link (file_id, entity_type, entity_id) VALUES ($1, 'contact', $2) ON CONFLICT DO NOTHING", [id, contactId]);
-      await audit(tx, actor, 'file', id, 'create', `${name} aus cmx-netscan erstellt (${doku.geraete} Geräte, ${doku.hinweise} Hinweise)`);
-      await enqueueText(tx, id, 1);
+      if (contactId) await tx.query("INSERT INTO file_link (file_id, entity_type, entity_id) VALUES ($1, 'contact', $2) ON CONFLICT DO NOTHING", [id, contactId]);
+      await audit(tx, actor, 'file', id, 'create', x.summary);
+      if (x.mime === 'application/pdf') await enqueueText(tx, id, 1);
       return id;
     });
   } catch (e) {
@@ -121,5 +115,30 @@ export async function createNetscanDoc(db: Db, config: ServerConfig, actor: Acto
     throw e;
   }
   notifyText();
+  return fileId;
+}
+
+/** Dokumentation erzeugen und ablegen, wahlweise beim Kontakt (contactId null = Seite „NetScan“) */
+export async function createNetscanDoc(db: Db, config: ServerConfig, actor: Actor, contactId: string | null, raw: Buffer): Promise<NetscanDocResult> {
+  const contact = contactId ? (await db.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0] : null;
+  if (contactId && !contact) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+  const inv = await ladeInventur(raw);
+  const doku = baueDoku(inv, contact?.display_name || 'Netz');
+  const content = await druckePdf(doku.html);
+  const name = dateiname(doku.name, inv.erstellt);
+  const fileId = await legeAb(db, config, actor, contactId, { folder: NETSCAN_FOLDER, name, mime: 'application/pdf', content, summary: `${name} aus cmx-netscan erstellt (${doku.geraete} Geräte, ${doku.hinweise} Hinweise)` });
   return { fileId, name, devices: doku.geraete, findings: doku.hinweise };
+}
+
+/** alle Netzwerkdokumentationen, auch die am Kontakt erstellten */
+export async function netscanReports(q: Queryable): Promise<NetscanReport[]> {
+  const rows = (
+    await q.query(
+      `SELECT f.id, f.name, f.created_at FROM file f JOIN folder d ON d.id = f.folder_id
+       WHERE d.area = 'files' AND d.parent_id IS NULL AND d.name = $1 AND f.mime_type = 'application/pdf' AND f.deleted_at IS NULL AND NOT f.archived
+       ORDER BY f.created_at DESC LIMIT 100`,
+      [NETSCAN_FOLDER],
+    )
+  ).rows;
+  return rows.map((r) => ({ id: r.id, name: r.name, createdAt: new Date(r.created_at).toISOString() }));
 }

@@ -3,9 +3,11 @@ import {
   Activity,
   Cctv,
   CircleArrowUp,
+  Network,
   Newspaper,
   Laptop,
   Terminal,
+  Radar,
   RefreshCw,
   ShieldCheck,
   Siren,
@@ -243,7 +245,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration; Updates seit 17.12.2026
-  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan' }] },
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files' }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'servers' }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan' }] },
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */

@@ -696,10 +696,11 @@ export function jobBody(p) {
 const envText = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}\n`).join('');
 export const jobStdin = (p) => (p.setup ? envText(p.setup) : undefined);
 /** losgelöster Auftrag als root; mit input kommt <auftrag>.in aus der Standardeingabe und ist nach dem Lauf weg */
-function detached(id, body, input) {
+const detached = (id, body, input) => `sudo -n bash -c ${shQuote(detachedInner(id, body, input))}`;
+function detachedInner(id, body, input) {
   const f = `${JOB_DIR}/${id}`;
   // läuft derselbe Auftrag noch, nicht doppelt starten (Neustart nach Abbruch setzt fort)
-  const runner = [
+  return [
     `mkdir -p ${JOB_DIR}; chmod 700 ${JOB_DIR}`,
     `if [ -f ${f}.pid ] && kill -0 "$(cat ${f}.pid)" 2>/dev/null; then echo CMX_JOB_RUNNING; exit 0; fi`,
     ...(input ? [`rm -f ${f}.in; (umask 077; cat > ${f}.in)`] : []),
@@ -707,7 +708,6 @@ function detached(id, body, input) {
     `setsid bash -c ${shQuote(`echo $$ > ${f}.pid; ( ${body}\n) >> ${f}.log 2>&1; rc=$?; ${input ? `rm -f ${f}.in; ` : ''}echo $rc > ${f}.rc; : > ${f}.pid`)} </dev/null >/dev/null 2>&1 &`,
     'echo CMX_JOB_STARTED',
   ].join('\n');
-  return `sudo -n bash -c ${shQuote(runner)}`;
 }
 export function jobScript(p) {
   const body = jobBody(p);
@@ -719,9 +719,10 @@ export function validatePoll(p) {
   if (!/^(bootstrap|(create|deploy|promote|rollback|backup|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
   return p;
 }
-export const pollScript = (p) => {
+export const pollScript = (p) => `sudo -n bash -c ${shQuote(pollInner(p))}`;
+const pollInner = (p) => {
   const f = `${JOB_DIR}/${p.job}`;
-  return `sudo -n bash -c ${shQuote(`if [ -s ${f}.pid ] && kill -0 "$(cat ${f}.pid)" 2>/dev/null; then echo "@@STATE running"; elif [ -s ${f}.rc ]; then echo "@@STATE done $(cat ${f}.rc)"; else echo "@@STATE none"; fi; tail -c +${p.offset + 1} ${f}.log 2>/dev/null | head -c 262144`)}`;
+  return `if [ -s ${f}.pid ] && kill -0 "$(cat ${f}.pid)" 2>/dev/null; then echo "@@STATE running"; elif [ -s ${f}.rc ]; then echo "@@STATE done $(cat ${f}.rc)"; else echo "@@STATE none"; fi; tail -c +${p.offset + 1} ${f}.log 2>/dev/null | head -c 262144`;
 };
 /** erste Zeile „@@STATE …“, danach die neue Ausgabe */
 export function parsePoll(text, offset) {
@@ -834,6 +835,85 @@ export function createHosting(ctx, binding, router) {
   );
 
   createWordPress(ctx, router, { connector, respond, hostOf, exec, asAdmin, failure });
+
+  // WebScan braucht keinen vorbereiteten Hosting-Server: Anmeldung mit dem Benutzer, der am Server eingetragen ist
+  for (const [path, validate, script, timeoutMs] of [
+    ['/webscan/start', validateWebscan, webscanScript, 60_000],
+    ['/webscan/stop', validateWebscanRun, webscanStopScript, 30_000],
+  ])
+    router.post(path, ctx.rbac.require('execute'), (req, res) =>
+      respond(
+        res,
+        connector(req, async (config) => {
+          const p = validate(req.body);
+          const out = await exec(own(await hostOf(p.host_id, config)), script(p), p.fingerprint, timeoutMs, p.script);
+          await ctx.audit.record({ action: 'cmx_' + path.slice(1).replace('/', '_'), resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ exit_code: out.code }), success: out.code === 0 });
+          if (out.code !== 0) throw failure(422, 'webscan_failed');
+          return { ok: true };
+        }),
+      ),
+    );
+  router.post('/webscan/poll', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateWebscanRun(req.body, ['offset']);
+        const out = await exec(own(await hostOf(p.host_id, config)), asRoot(pollInner({ job: webscanJob(p), offset: p.offset })), p.fingerprint, 30_000);
+        const r = parsePoll(String(out.stdout), p.offset);
+        if (!r) throw failure(503, 'poll_failed');
+        return r;
+      }),
+    ),
+  );
+}
+
+// WebScan (Reiny 24.12.2026): cmx-webscan.py läuft auf einem gewählten Server (z. B. eigener Scanner-VPS). Das Skript kommt
+// über die Standardeingabe, Ziele und Name sind geprüft und einzeln quotiert, das Ergebnis (ZIP) steht als Base64 im Protokoll.
+const RUN_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const SCAN_TARGET = /^(?=.{2,45}$)[0-9a-fA-F:.]+$/;
+const strings = (v, re) => Array.isArray(v) && v.length <= 32 && v.every((x) => typeof x === 'string' && x.length <= 253 && re.test(x));
+export function validateWebscanRun(p, keys = []) {
+  hostingBase(p, ['run', ...keys]);
+  if (!RUN_ID.test(p.run || '')) throw hbad();
+  if (keys.includes('offset') && (!Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9)) throw hbad();
+  return p;
+}
+export function validateWebscan(p) {
+  validateWebscanRun(p, ['name', 'targets', 'domains', 'script']);
+  if (typeof p.name !== 'string' || !p.name || p.name.length > 200 || /[\x00-\x1f\x7f]/.test(p.name)) throw hbad();
+  if (!strings(p.targets, SCAN_TARGET) || !strings(p.domains, DOMAIN) || !(p.targets.length + p.domains.length)) throw hbad();
+  if (typeof p.script !== 'string' || !p.script.startsWith('#!/usr/bin/env python3\n') || p.script.length > 200_000) throw hbad();
+  return p;
+}
+const webscanJob = (p) => 'webscan-' + p.run;
+/** root braucht kein sudo (kleine Abbilder haben keines) */
+const asRoot = (inner) => `S="sudo -n"; [ "$(id -u)" = 0 ] && S=; $S bash -c ${shQuote(inner)}`;
+/** Läufe samt nmap beenden und ihre Dateien entfernen: Kundendaten bleiben nicht auf dem Scanner */
+const webscanClean = (job) =>
+  [
+    `for f in ${JOB_DIR}/${job}.pid; do [ -s "$f" ] && kill -KILL -- "-$(cat "$f")" 2>/dev/null; done`,
+    `rm -f ${['pid', 'in', 'log', 'rc'].map((x) => `${JOB_DIR}/${job}.${x}`).join(' ')}`,
+    `rm -rf /var/tmp/cmx-${job}`,
+  ].join('\n');
+export const webscanStopScript = (p) => asRoot(webscanClean(webscanJob(p)));
+export function webscanScript(p) {
+  const job = webscanJob(p);
+  const w = `/var/tmp/cmx-${job}`;
+  const args = [`--name=${p.name}`, ...p.targets.map((t) => `--ziel=${t}`), ...p.domains.map((d) => `--domain=${d}`)].map(shQuote).join(' ');
+  const body = [
+    'if ! { command -v python3 && command -v nmap && command -v dig && command -v openssl; } >/dev/null; then',
+    '  echo "Werkzeuge werden auf dem Scanner installiert …"',
+    '  command -v apt-get >/dev/null || { echo "Abbruch: Der Scanner braucht Debian oder Ubuntu."; exit 3; }',
+    '  export DEBIAN_FRONTEND=noninteractive',
+    '  { apt-get -o DPkg::Lock::Timeout=300 update && apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends python3 nmap bind9-dnsutils openssl ca-certificates; } >/dev/null 2>&1 || { echo "Abbruch: Die Werkzeuge liessen sich auf dem Scanner nicht installieren."; exit 3; }',
+    'fi',
+    `umask 077; mkdir -p ${w}`,
+    `python3 -I ${JOB_DIR}/${job}.in --ja --ausgabe=${w} ${args}; rc=$?`,
+    `for z in ${w}/*.zip; do [ -f "$z" ] && { printf "CMX_WEBSCAN_ZIP:"; base64 -w0 "$z"; echo; }; done`,
+    `rm -rf ${w}; exit $rc`,
+  ].join('\n');
+  // höchstens ein Lauf je Scanner: Reste eines unterbrochenen Laufs zuerst beenden
+  return asRoot([webscanClean('webscan-*'), detachedInner(job, body, true)].join('\n'));
 }
 
 // WordPress-Wartung (20.12.2026, Ersatz für WP Remote): /srv/cmx/bin/cmx-wp mit festen Befehlen und geprüften Werten.

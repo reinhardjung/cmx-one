@@ -65,6 +65,7 @@ export * from './site-backups';
 export * from './agreements';
 export * from './fleet';
 export * from './netscan';
+export * from './webscan';
 export * from './shop';
 export * from './contact-report';
 export * from './knowledge';
