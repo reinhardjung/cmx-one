@@ -48,13 +48,8 @@ else
     if [[ "$a" =~ ^[jJyY] ]]; then cp -p /etc/hosts "/etc/hosts.cmx-$(date +%Y%m%d%H%M%S)"; echo "$fix" >> /etc/hosts; ok "/etc/hosts ergänzt (Sicherung daneben)"; fi
   fi
 fi
-# CMX-Server arbeiten nur mit IPv4 (Entscheid): Abbilder und Zertifikate nie über abbrechende IPv6-Verbindungen laden
-if [[ "$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo 1)" != "1" ]]; then
-  printf 'net.ipv6.conf.all.disable_ipv6=1\nnet.ipv6.conf.default.disable_ipv6=1\nnet.ipv6.conf.lo.disable_ipv6=1\n' > /etc/sysctl.d/90-cmx-ipv4-only.conf
-  sysctl -q -p /etc/sysctl.d/90-cmx-ipv4-only.conf >/dev/null 2>&1 || true
-  grep -q '^precedence ::ffff:0:0/96 100' /etc/gai.conf 2>/dev/null || echo 'precedence ::ffff:0:0/96 100' >> /etc/gai.conf
-  ok "Netz: nur IPv4 (IPv6 abgeschaltet, /etc/sysctl.d/90-cmx-ipv4-only.conf)"
-else ok "Netz: nur IPv4"; fi
+# CMX-Server arbeiten nur mit IPv4 (Entscheid)
+bash services/ipv4-only.sh
 # dig für die DNS-Prüfung am Zwischenspeicher vorbei (ältere Installationen haben es nicht)
 command -v dig >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bind9-dnsutils >/dev/null 2>&1 || true
 # IPv4 eines Namens frisch vom zuständigen Nameserver der Domain (an jedem Zwischenspeicher vorbei: lokaler Resolver,

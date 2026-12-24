@@ -45,7 +45,8 @@ Ablauf und Robustheit von `services/setup.sh`:
 - **Vorabprüfung:** RAM (≥ 8 GB), freier Speicher (≥ 20 GB), CPU (≥ 4 Kerne), Docker, Auflösung des Hostnamens.
   Ist der Hostname nicht auflösbar, zeigt das Skript die Zeile für `/etc/hosts`. Es trägt sie nur nach Bestätigung
   ein und legt dann eine Sicherung daneben. Der Server arbeitet nur mit IPv4
-  (`/etc/sysctl.d/90-cmx-ipv4-only.conf`).
+  (`/etc/sysctl.d/90-cmx-ipv4-only.conf`, `services/ipv4-only.sh`). `cmx.sh update` stellt das auch auf Servern um, die
+  vor dieser Regel eingerichtet wurden (24.12.2026); ohne IPv4-Standardroute bleibt IPv6 an.
 - **Abbilder vor dem Start laden** (`./cmx.sh pull-images`): drei gleichzeitig, je Abbild bis zu 5 Versuche mit
   wachsender Pause. Fehlt danach ein Abbild, wird nur der betroffene Dienst in diesem Lauf übersprungen
   (`deploy/.cmx-missing-images`). Fehlt ein Abbild der Grundinstallation, bricht das Skript ab.

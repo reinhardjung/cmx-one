@@ -698,6 +698,7 @@ case "${1:-}" in
     # 1. Abbilder zuerst laden – fehlt die Version in der Registry, ist noch nichts verändert
     imgs=(app web); if [[ "${CMX_KOPIA:-0}" == "1" ]]; then imgs+=(backup); fi
     echo "1/4 Abbilder von Version $new laden …"
+    [[ -f services/ipv4-only.sh ]] && bash services/ipv4-only.sh | sed 's/^/    /' || true   # nie über IPv6 laden (24.12.2026)
     # Lokal gebaute Abbilder (deploy/cmx.sh build, ohne Pipeline) werden direkt verwendet
     for i in "${imgs[@]}"; do docker image inspect "${CMX_REGISTRY}$i:$new" >/dev/null 2>&1 || pull_image "${CMX_REGISTRY}$i:$new" || { echo "Abbild ${CMX_REGISTRY}$i:$new nicht ladbar – abgebrochen, nichts verändert." >&2; exit 1; }; done
     # 2. Sicherung des laufenden Stands (inkl. Export der Zusatzdienste, dauert einige Minuten)
@@ -779,6 +780,7 @@ case "${1:-}" in
   _finish-update)
     load_env; need_env
     old="${2:?}"; new="${3:?}"; bak="${4:?}"
+    [[ -f services/ipv4-only.sh ]] && bash services/ipv4-only.sh | sed 's/^/    /' || true   # auch beim Update von einer Version ohne diesen Schritt
     # Zusatzdienste auf die mit $new getesteten Versionen (Release = getestetes Paket): überholte Handwahl entfernen,
     # Dienste mit neuer Version anhalten und ihre Daten sichern; der Start folgt unten zusammen mit CMX One
     svc_ok=1
