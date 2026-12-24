@@ -86,3 +86,12 @@ for (const mode of ['hell', 'dunkel'])
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), r).toBeLessThanOrEqual(0);
     }
   });
+
+test('Business: Modul-Kacheln stehen vor Umsatz und Diagrammen (24.12.2026)', async ({ page }) => {
+  await boot(page, 'dashboard?module=business');
+  const top = async (id: string) => (await page.getByTestId(id).first().boundingBox())!.y;
+  for (const t of ['tile-contacts', 'tile-files', 'kpi-income', 'chart-cash']) await expect(page.getByTestId(t).first(), t).toBeVisible();
+  expect(await top('tile-contacts')).toBeLessThan(await top('kpi-income'));
+  expect(await top('tile-files')).toBeLessThan(await top('kpi-income'));
+  expect(await top('kpi-income')).toBeLessThan(await top('chart-cash'));
+});
