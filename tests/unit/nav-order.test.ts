@@ -53,8 +53,8 @@ describe('Menü-Reihenfolge', () => {
 
   it('Hauptobjekt folgt direkt auf das Dashboard', () => {
     expect(labels('server')).toEqual(['Dashboard', 'Server', 'Instanzen', 'Zugangsdaten', 'SSH-Keys', 'Snippets', 'Kontakte']);
-    // WebScan als letzter Punkt (Reiny 24.12.2026, Regel 123)
-    expect(labels('system')).toEqual(['Daten', 'Backup', 'Video', 'Updates', 'WebScan']);
+    // NetScan direkt über WebScan (Reiny 24.12.2026, Regeln 123 und 124)
+    expect(labels('system')).toEqual(['Daten', 'Backup', 'Video', 'Updates', 'NetScan', 'WebScan']);
     expect(labels('projects')).toEqual(['Dashboard', 'Projekte', 'Aufgaben', 'Kalender', 'Zeiterfassung', 'Kontakte']);
     expect(labels('meeting')).toEqual(['Dashboard', 'Mail', 'Meetings', 'Kalender', 'Projekte', 'Dateien', 'Tresor', 'Zugangsdaten', 'Newsletter', 'Kontakte']);
     expect(labels('shop')).toEqual(['Dashboard', 'Artikel', 'Server', 'Instanzen', 'Meetings', 'Kontakte']);

@@ -3,7 +3,7 @@
  * CMX druckt das PDF mit Chromium und legt es in Business → Dateien, Ordner „Netzwerkdokumentationen“, dem Kontakt
  * zugeordnet ab.
  */
-import { ApiError, readZip, type NetscanDocResult } from '@cmx/contracts';
+import { ApiError, readZip, type NetscanDocResult, type NetscanReport } from '@cmx/contracts';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { audit } from '../audit';
 import type { ServerConfig } from '../config';
-import { withTx, type Db } from '../db/pool';
+import { withTx, type Db, type Queryable } from '../db/pool';
 import { enqueueText, notifyText } from '../documents/worker';
 import type { Actor } from '../engine/types';
 import { objectPath } from '../routes/files';
@@ -118,14 +118,27 @@ export async function legeAb(db: Db, config: Pick<ServerConfig, 'storageDir'>, a
   return fileId;
 }
 
-/** Dokumentation erzeugen und beim Kontakt ablegen */
-export async function createNetscanDoc(db: Db, config: ServerConfig, actor: Actor, contactId: string, raw: Buffer): Promise<NetscanDocResult> {
-  const contact = (await db.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0];
-  if (!contact) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+/** Dokumentation erzeugen und ablegen, wahlweise beim Kontakt (contactId null = Seite „NetScan“) */
+export async function createNetscanDoc(db: Db, config: ServerConfig, actor: Actor, contactId: string | null, raw: Buffer): Promise<NetscanDocResult> {
+  const contact = contactId ? (await db.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0] : null;
+  if (contactId && !contact) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
   const inv = await ladeInventur(raw);
-  const doku = baueDoku(inv, contact.display_name || 'Netz');
+  const doku = baueDoku(inv, contact?.display_name || 'Netz');
   const content = await druckePdf(doku.html);
   const name = dateiname(doku.name, inv.erstellt);
   const fileId = await legeAb(db, config, actor, contactId, { folder: NETSCAN_FOLDER, name, mime: 'application/pdf', content, summary: `${name} aus cmx-netscan erstellt (${doku.geraete} Geräte, ${doku.hinweise} Hinweise)` });
   return { fileId, name, devices: doku.geraete, findings: doku.hinweise };
+}
+
+/** alle Netzwerkdokumentationen, auch die am Kontakt erstellten */
+export async function netscanReports(q: Queryable): Promise<NetscanReport[]> {
+  const rows = (
+    await q.query(
+      `SELECT f.id, f.name, f.created_at FROM file f JOIN folder d ON d.id = f.folder_id
+       WHERE d.area = 'files' AND d.parent_id IS NULL AND d.name = $1 AND f.mime_type = 'application/pdf' AND f.deleted_at IS NULL AND NOT f.archived
+       ORDER BY f.created_at DESC LIMIT 100`,
+      [NETSCAN_FOLDER],
+    )
+  ).rows;
+  return rows.map((r) => ({ id: r.id, name: r.name, createdAt: new Date(r.created_at).toISOString() }));
 }

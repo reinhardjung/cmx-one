@@ -1,6 +1,6 @@
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
-import type { NetscanDocResult } from './netscan';
+import type { NetscanDocResult, NetscanReport } from './netscan';
 import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
@@ -181,6 +181,12 @@ export interface CmxApi {
     setReportSettings(contactId: Id, input: { enabled: boolean; sections: ContactReportSection[] }): Promise<ContactReportSettings>;
     /** Test: Bericht (letzter 25. bis heute) sofort an die Standard-E-Mail senden; zählt nicht als Monatsbericht (22.12.2026) */
     sendReport(contactId: Id): Promise<{ fileId: Id; name: string; sentTo: string }>;
+  };
+  /** NetScan (24.12.2026): Seite unter System, Dokumentation ohne Bezug zu einem Kontakt; nur Administration */
+  netscan: {
+    reports(): Promise<NetscanReport[]>;
+    /** ZIP bzw. inventur.json hochladen → PDF in Dateien → „Netzwerkdokumentationen“ */
+    create(file: File): Promise<NetscanDocResult>;
   };
   /** WebScan (24.12.2026): Internetanschluss und Domains eines Kunden von aussen prüfen; nur Administration, nur mit dem echten Server */
   webscan: {

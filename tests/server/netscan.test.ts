@@ -74,6 +74,23 @@ describe('Netzwerkdokumentation aus cmx-netscan', () => {
     expect((await err(api.contacts.netscan(crypto.randomUUID(), new File([INVENTUR], 'inventur.json')))).code).toBe('not_found');
   });
 
+  it('Seite NetScan: Bericht ohne Kontakt, Liste mit allen Berichten, nur Administration', async () => {
+    netscanHooks.pdf = async () => Buffer.from('%PDF');
+    const { s, api, contact } = await setup();
+    expect(await api.netscan.reports()).toEqual([]);
+    const r = await api.netscan.create(new File([INVENTUR], 'inventur.json', { type: 'application/json' }));
+    expect((await s.db.query('SELECT 1 FROM file_link WHERE file_id = $1', [r.fileId])).rowCount).toBe(0);
+    const c = await api.contacts.netscan(contact.id, new File([INVENTUR], 'inventur.json'));
+    expect((await api.netscan.reports()).map((x) => x.id)).toEqual([c.fileId, r.fileId]);
+    await s.db.query('UPDATE file SET deleted_at = now() WHERE id = $1', [c.fileId]);
+    expect((await api.netscan.reports()).map((x) => x.name)).toEqual([r.name]);
+    expect((await err(api.netscan.create(new File(['hallo'], 'x.txt')))).message).toMatch(/weder eine ZIP-Datei/);
+    const m = new Client(s.url);
+    await m.login('member');
+    expect((await err(m.api().netscan.reports())).code).toBe('forbidden');
+    expect((await err(m.api().netscan.create(new File([INVENTUR], 'inventur.json')))).code).toBe('forbidden');
+  });
+
   it('Nur-Lesen darf keine Dokumentation erstellen', async () => {
     netscanHooks.pdf = async () => Buffer.from('%PDF');
     const { api, contact } = await setup('readonly');

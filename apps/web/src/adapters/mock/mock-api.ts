@@ -2812,6 +2812,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return { model: claudeState().model };
       },
     },
+    netscan: {
+      async reports() {
+        await gate('files.read', 'read');
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        return [];
+      },
+      async create() {
+        await gate('files.write', 'write');
+        throw new ApiError('unavailable', 'Die Netzwerkdokumentation entsteht nur mit dem echten Server.');
+      },
+    },
     webscan: {
       async overview() {
         await gate('servers.read', 'read');

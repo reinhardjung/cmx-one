@@ -248,6 +248,10 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       saveSettings: (input) => call('PUT', '/claude/settings', input),
       check: () => call('POST', '/claude/check'),
     },
+    netscan: {
+      reports: () => call('GET', '/netscan'),
+      create: (file) => rawUpload(`${BASE}/netscan`, file),
+    },
     webscan: {
       overview: () => call('GET', '/webscan'),
       check: (input) => call('POST', '/webscan/check', input),
