@@ -535,7 +535,7 @@ export const ADMIN_USER = 'cloudmeister';
 const PUBKEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]{40,1000}={0,2}( [^\x00-\x1f\x7f]{0,200})?$/;
 const SSH_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 const FP = /^SHA256:[A-Za-z0-9+/]{43}$/;
-export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-agents', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
+export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-agents', 'cmx-haertung', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
 const JOB_DIR = '/var/lib/cmx-jobs';
 const UP_DIR = '/tmp/cmx-hosting';
 export const HELPER_FILES = ['cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];

@@ -383,6 +383,14 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   wurde, installiert `cmx.sh` es genau so nach. Nicht angetastet werden ein angehaltenes, ein selbst eingerichtetes und ein
   bewusst entferntes CrowdSec (`deploy/hostsec/crowdsec` merkt sich die Einrichtung). Ganz abschalten: `CMX_NO_CROWDSEC=1`
   in `deploy/.env`. Ein Fehler hält das Update nicht auf; der nächste Lauf versucht es erneut.
+- **Grundhärtung** (`hosting/cmx-haertung`, 24.12.2026): läuft bei `up` (auch Neuinstallation), nach jedem Update und auf
+  Hosting-Servern bei „Server vorbereiten“. Sie sperrt die unbenutzten Netzwerkmodule dccp, tipc, rds und sctp, macht
+  Zeitplan-Dateien nur für root lesbar, schaltet Speicherabbilder (Core Dumps, apport) ab, lehnt ICMP-Umleitungen und
+  Source-Routing ab und ergänzt SSH (`/etc/ssh/sshd_config.d/20-cmx-haertung.conf`, mit `sshd -t` geprüft, sonst zurück).
+  Anmeldung, Ports, Weiterleitung (`ip_forward`) und `rp_filter` bleiben unberührt, damit sich niemand aussperrt und
+  Docker und NetBird laufen. Abschalten: `CMX_NO_HAERTUNG=1` in `deploy/.env`; bereits Eingerichtetes steht in Dateien
+  namens `cmx-haertung` unter `/etc` und lässt sich dort löschen. Wer den Inhalt der SSH-Datei ändert, passt auch die
+  Prüfsumme in `services/wazuh/alarms.py` an (sonst meldet Alarmregel W2 die eigene Datei).
 - **Reparatur-Dienst** (`host-security/cmx-hostsec.sh`, wie der Update-Dienst): CMX One legt nur einen Auftrag in
   `deploy/hostsec/inbox/request` ab; `cmx-hostsec.path` startet das Skript als root, es kennt nur feste Aktionen
   (CrowdSec installieren/starten, Firewall einschalten, Wazuh-Agent starten, Fehlendes einrichten, Neustart, Doctor) und

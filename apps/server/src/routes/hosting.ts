@@ -54,7 +54,7 @@ const PLUGIN = '/plugin-api/cmx-one';
 const FP_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
 const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 export const ADMIN_USER = 'cloudmeister';
-export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-agents', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'] as const;
+export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-agents', 'cmx-haertung', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'] as const;
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
 /** Testersatz: Abfrage-Pause und Skriptordner */
