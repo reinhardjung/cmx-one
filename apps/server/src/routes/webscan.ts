@@ -9,6 +9,7 @@ import { requirePerm } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
+import { addScanner } from '../webscan/remote';
 import { checkTargets, startWebscan, webscanOverview } from '../webscan/run';
 
 function admin(actor: Actor, write: boolean): Actor {
@@ -48,6 +49,14 @@ export function registerWebscanRoutes(r: Router, { db, config }: AppDeps): void 
   r.post('/api/v1/webscan/check', async (req) => {
     admin(actorOf(req), true);
     return checkTargets(db, input(await req.body()));
+  });
+
+  r.post('/api/v1/webscan/scanner', async (req) => {
+    const actor = admin(actorOf(req), true);
+    const b = await req.body();
+    if (!isRecord(b)) throw new ApiError('validation', 'Ungültige Angaben.');
+    const text = (v: unknown) => (typeof v === 'string' ? v : '');
+    return addScanner(db, config, actor, { name: text(b.name).trim(), ipAddress: text(b.ipAddress).trim(), username: text(b.username).trim(), password: text(b.password), fingerprint: typeof b.fingerprint === 'string' ? b.fingerprint : undefined });
   });
 
   r.post('/api/v1/webscan', async (req) => {

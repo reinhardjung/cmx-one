@@ -52,6 +52,19 @@ export interface WebscanOverview {
   servers: { id: string; name: string }[];
 }
 
+/** Neuen Scanner-Server einbinden: CMX trägt seinen Schlüssel mit der einmaligen Kennwort-Anmeldung selbst ein */
+export interface WebscanScannerInput {
+  name: string;
+  ipAddress: string;
+  /** Benutzer der Erstanmeldung (meist root) */
+  username: string;
+  /** nur für die Erstanmeldung, nie gespeichert */
+  password: string;
+  /** bestätigter Host-Schlüssel (SHA256:…) aus der ersten Antwort */
+  fingerprint?: string;
+}
+export type WebscanScannerResult = { state: 'confirm'; fingerprint: string } | { state: 'ready'; serverId: string };
+
 export const WEBSCAN_MAX_ENTRIES = 10;
 
 /** Eingabe mit Komma, Leerzeichen oder Zeilenumbruch getrennt → Liste ohne Doppelte */

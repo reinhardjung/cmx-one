@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot, mockOnly, selectOption } from './helpers';
+import { BACKEND, boot, mockOnly } from './helpers';
 
 /** WebScan (24.12.2026, Regel 123): eigene Seite unter System, ohne Bezug zu Kontakten */
 test('WebScan: Formular, Pflichtangaben und Hinweis auf den eigenen Scanner', async ({ page }) => {
@@ -37,9 +37,25 @@ test('WebScan: Scanner wählen, Adresse bestätigen, Fortschritt, Bericht, erneu
   await boot(page, 'webscan?module=system');
   // der einzige eingebundene Scanner ist vorgewählt
   await expect(page.getByTestId('webscan-own-hint')).toHaveCount(0);
-  await selectOption(page, 'webscan-scanner', 'CMX One (dieser Server)');
+  // im Feld steht zuerst der Link „Neuer Scanner“, darum hier ohne selectOption
+  const choose = async (label: string) => {
+    await page.getByTestId('webscan-scanner').getByRole('button', { name: /Scannen von/ }).click();
+    await page.getByRole('option', { name: label, exact: true }).click();
+  };
+  await choose('CMX One (dieser Server)');
   await expect(page.getByTestId('webscan-own-hint')).toBeVisible();
-  await selectOption(page, 'webscan-scanner', 'Scanner');
+  await choose('Scanner');
+  // neuen Scanner einbinden: IP und Kennwort, Fingerabdruck bestätigen
+  await page.route('**/api/v1/webscan/scanner', (route) => route.fulfill({ json: route.request().postDataJSON().fingerprint ? { state: 'ready', serverId: 's1' } : { state: 'confirm', fingerprint: 'SHA256:abc' } }));
+  await page.getByTestId('webscan-add-scanner').click();
+  const dialog = page.getByTestId('webscan-scanner-dialog');
+  await dialog.getByLabel('IP-Adresse').fill('198.51.100.9');
+  await dialog.getByLabel('Kennwort', { exact: true }).fill('geheim');
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/ws4.png' });
+  await page.getByTestId('webscan-scanner-run').click();
+  await expect(page.getByTestId('webscan-fingerprint')).toHaveText('SHA256:abc');
+  await page.getByTestId('webscan-scanner-run').click();
+  await expect(dialog).toHaveCount(0);
   await page.getByLabel('Name', { exact: true }).fill('Muster AG');
   await page.getByLabel('Öffentliche IP oder Hostname').fill('203.0.113.10');
   await page.getByLabel('Domain').fill('muster.ch');

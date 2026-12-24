@@ -252,6 +252,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       overview: () => call('GET', '/webscan'),
       check: (input) => call('POST', '/webscan/check', input),
       start: (input) => call('POST', '/webscan', input),
+      addScanner: (input) => call('POST', '/webscan/scanner', input),
     },
     sms: {
       settings: () => call('GET', '/sms/settings'),
