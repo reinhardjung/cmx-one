@@ -89,19 +89,21 @@ export async function jmap(cfg: MailProvisionConfig, method: string, args: Recor
   return out;
 }
 
-async function stalwartNames(cfg: MailProvisionConfig): Promise<{ names: Set<string>; domainId: string }> {
+type Aliases = Record<string, { name: string; domainId?: string }>;
+
+async function stalwartNames(cfg: MailProvisionConfig): Promise<{ names: Set<string>; domainId: string; accounts: { id: string; name: string; aliases?: Aliases }[] }> {
   const dq = (await jmap(cfg, 'x:Domain/query', {})).ids as string[] | undefined;
   const domains = dq?.length ? ((await jmap(cfg, 'x:Domain/get', { ids: dq, properties: ['id', 'name'] })).list as { id: string; name: string }[]) : [];
   const domainId = domains.find((d) => d.name?.toLowerCase() === cfg.domain)?.id;
   if (!domainId) throw new Error(`Domain ${cfg.domain} fehlt in Stalwart`);
   const aq = (await jmap(cfg, 'x:Account/query', {})).ids as string[] | undefined;
-  const accounts = aq?.length ? ((await jmap(cfg, 'x:Account/get', { ids: aq, properties: ['id', 'name', 'aliases'] })).list as { name: string; aliases?: Record<string, { name: string }> }[]) : [];
+  const accounts = aq?.length ? ((await jmap(cfg, 'x:Account/get', { ids: aq, properties: ['id', 'name', 'aliases'] })).list as { id: string; name: string; aliases?: Aliases }[]) : [];
   const names = new Set<string>();
   for (const a of accounts) {
     if (a.name) names.add(a.name.toLowerCase().split('@')[0]!);
     for (const al of Object.values(a.aliases ?? {})) if (al?.name) names.add(al.name.toLowerCase());
   }
-  return { names, domainId };
+  return { names, domainId, accounts };
 }
 
 /** Postfächer in Stalwart (für die Monitoring-Seite „Stalwart“) */
@@ -146,18 +148,22 @@ async function provisionOnce(db: Db, instanceKey: Buffer, cfg: MailProvisionConf
   const base = mailboxLocalPart(u.displayName, u.email, cfg.scheme);
   if (!base) return null;
 
-  const { names, domainId } = await stalwartNames(cfg);
+  const { names, domainId, accounts } = await stalwartNames(cfg);
   let local = base;
   let password: string;
-  let adopted = false;
-  if (names.has(base) && u.role === 'admin' && cfg.adopt[base]) {
-    // Postfach des Administrators aus der Installation übernehmen statt ein zweites anzulegen
-    password = cfg.adopt[base]!;
-    adopted = true;
+  let createdId: string | undefined;
+  // Postfach des Administrators aus der Installation übernehmen statt ein zweites anzulegen. Es heisst wie seine E-Mail
+  // vor dem @ (z. B. info@), nicht unbedingt wie sein Name.
+  const adopt = u.role === 'admin' ? await adoptableMailbox(db, cfg, names, [installMailboxName(u.email), base]) : null;
+  if (adopt) {
+    local = adopt;
+    password = cfg.adopt[adopt]!;
+    // Die Adresse nach dem Schema soll trotzdem ankommen; ein Fehler hier hält die Übernahme nicht auf
+    if (!names.has(base)) await addAlias(cfg, domainId, accounts, adopt, base).catch(() => undefined);
   } else {
     for (let n = 2; names.has(local); n++) local = `${base}${n}`;
     password = newPassword();
-    await jmap(cfg, 'x:Account/set', {
+    const out = await jmap(cfg, 'x:Account/set', {
       create: {
         u: {
           '@type': 'User', name: local, domainId, description: u.displayName.slice(0, 200),
@@ -167,10 +173,11 @@ async function provisionOnce(db: Db, instanceKey: Buffer, cfg: MailProvisionConf
         },
       },
     });
+    createdId = (out.created as Record<string, { id?: string }> | undefined)?.u?.id;
   }
   const address = `${local}@${cfg.domain}`;
   const keys = new KeyRing(instanceKey);
-  await withTx(db, async (tx) => {
+  const save = () => withTx(db, async (tx) => {
     const k = await keys.userKey(tx, u.id);
     await tx.query('UPDATE app_user SET mail_address = $2, updated_at = now() WHERE id = $1', [u.id, address]);
     // „Ungelesen“ im Dashboard: nur verbinden, wenn der Benutzer noch kein eigenes Postfach eingetragen hat
@@ -192,9 +199,36 @@ async function provisionOnce(db: Db, instanceKey: Buffer, cfg: MailProvisionConf
     await tx.query('INSERT INTO vault_item (id, owner_user_id, kind, title_enc, body_enc, e2e) VALUES ($1, $2, $3, $4, $5, false)', [
       id, u.id, 'note', encField(k, 'vault_item', 'title', id, `Postfach ${address}`), encField(k, 'vault_item', 'body', id, text),
     ]);
-    await audit(tx, null, 'settings', u.id, 'create', adopted ? `Bestehendes Postfach ${address} übernommen` : `Postfach ${address} automatisch angelegt`);
+    await audit(tx, null, 'settings', u.id, 'create', adopt ? `Bestehendes Postfach ${address} übernommen` : `Postfach ${address} automatisch angelegt`);
   });
+  try {
+    await save();
+  } catch (e) {
+    // Niemand kennt das Passwort des neuen Kontos: wieder entfernen, sonst entstünde beim nächsten Versuch „name2“
+    if (createdId) await jmap(cfg, 'x:Account/set', { destroy: [createdId] }).catch(() => undefined);
+    throw e;
+  }
   return address;
+}
+
+/** Name des Postfachs, das deploy/services/mail/stalwart.py aus der Admin-E-Mail bildet */
+const installMailboxName = (email: string) => email.split('@')[0]!.toLowerCase().replace(/[^a-z0-9._-]/g, '');
+
+/** Erstes übernehmbares Postfach der Installation; nie eines, das schon einem anderen CMX-Benutzer gehört */
+async function adoptableMailbox(db: Db, cfg: MailProvisionConfig, names: Set<string>, candidates: string[]): Promise<string | null> {
+  for (const name of candidates) {
+    if (!name || !names.has(name) || !cfg.adopt[name]) continue;
+    const taken = await db.query('SELECT 1 FROM app_user WHERE lower(mail_address) = $1', [`${name}@${cfg.domain}`]);
+    if (!taken.rows.length) return name;
+  }
+  return null;
+}
+
+async function addAlias(cfg: MailProvisionConfig, domainId: string, accounts: { id: string; name: string; aliases?: Aliases }[], account: string, alias: string): Promise<void> {
+  const a = accounts.find((x) => x.name?.toLowerCase().split('@')[0] === account);
+  if (!a) return;
+  const list = [...Object.values(a.aliases ?? {}).map((x) => ({ name: x.name, domainId: x.domainId ?? domainId })), { name: alias, domainId }];
+  await jmap(cfg, 'x:Account/set', { update: { [a.id]: { aliases: Object.fromEntries(list.map((x, i) => [String(i), x])) } } });
 }
 
 /**
