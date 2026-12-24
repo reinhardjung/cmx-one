@@ -6,10 +6,10 @@ const save = async (page: Page) => {
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
 };
-const copyReady = async (page: Page, name: string) => {
+/** mitgelieferte Vorlagen stehen in der Liste (Regel 130) */
+const openReady = async (page: Page, name: string) => {
   await boot(page, 'display-templates?module=display');
-  await page.getByTestId('page-add-menu').click();
-  await page.getByRole('menuitem', { name: `Fertige Vorlage „${name}“` }).click();
+  await page.getByTestId('card').getByText(name, { exact: true }).first().click();
   await expect(page.getByTestId('template-editor').getByTestId('placed-tile').first()).toBeVisible();
 };
 
@@ -17,7 +17,7 @@ test('Kachel in vier Schritten: Datenquelle, welche, was, Typ; für Dashboards f
   await boot(page, 'display-tiles?module=display');
   await page.getByTestId('page-add').click();
   const ed = page.getByTestId('tile-editor');
-  await page.getByTestId('tile-name').fill('Überfälliges');
+  await page.getByTestId('tile-name').fill('Aktuell überfällig');
   await selectOption(page, 'tile-source', 'Belege');
   await selectOption(page, 'tile-metric', 'Überfällige Rechnungen');
   // nur passende Typen, je mit Vorschau
@@ -31,12 +31,12 @@ test('Kachel in vier Schritten: Datenquelle, welche, was, Typ; für Dashboards f
   await ed.getByTestId('tile-dashboard').getByText('Für Dashboards freigeben').click();
   await save(page);
   await page.goto('/#/display-tiles?module=display');
-  const card = page.getByTestId('card').filter({ hasText: 'Überfälliges' }).first();
+  const card = page.getByTestId('card').filter({ hasText: 'Aktuell überfällig' }).first();
   await expect(card.locator('.cmx-tile[data-type="number"]')).toBeVisible();
 });
 
-test('Vorlage: fertige kopieren, Kachel dazu, verschieben, Grösse ändern, entfernen', async ({ page }) => {
-  await copyReady(page, 'IT-Lage');
+test('Vorlage: mitgelieferte öffnen, Kachel dazu, verschieben, Grösse ändern, entfernen', async ({ page }) => {
+  await openReady(page, 'IT-Lage');
   const ed = page.getByTestId('template-editor');
   const tiles = ed.getByTestId('placed-tile');
   const before = await tiles.count();
@@ -45,7 +45,7 @@ test('Vorlage: fertige kopieren, Kachel dazu, verschieben, Grösse ändern, entf
   await expect(ed.getByTestId('tile-size')).toBeVisible();
   await tile.getByTestId('remove-tile').click();
   await expect(tiles).toHaveCount(before - 1);
-  await ed.getByTestId('tile-option').filter({ hasText: 'Offene Vorfälle' }).click();
+  await ed.getByRole('button', { name: 'Offene Vorfälle hinzufügen' }).click();
   await expect(tiles).toHaveCount(before);
   // Ziehen an der Ecke verkleinert die Kachel
   const chart = tiles.filter({ hasText: 'Antwortzeit' });
@@ -65,8 +65,7 @@ test('Vorlage: fertige kopieren, Kachel dazu, verschieben, Grösse ändern, entf
 });
 
 test('Vorlage «Öffentlich» nimmt keine Beträge; «+» legt direkt eine Kachel an', async ({ page }) => {
-  await copyReady(page, 'Buchhaltung');
-  await page.goto('/#/display-templates/new?module=display');
+  await boot(page, 'display-templates/new?module=display');
   const ed = page.getByTestId('template-editor');
   await expect(ed.getByTestId('placed-tile')).toHaveCount(0);
   const amount = ed.getByTestId('tile-option').filter({ hasText: 'Grösste offene Posten' });
@@ -86,18 +85,13 @@ test('Vorlage «Öffentlich» nimmt keine Beträge; «+» legt direkt eine Kache
 
 test('Display: eigene Vorlagen zuweisen und im Wechsel zeigen', async ({ page }) => {
   mockOnly();
-  await copyReady(page, 'IT-Lage');
-  await page.goto('/#/display-templates?module=display');
-  await page.getByTestId('page-add-menu').click();
-  await page.getByRole('menuitem', { name: 'Fertige Vorlage „Support“' }).click();
-  await expect(page.getByTestId('template-name')).toHaveValue('Support');
-  await page.goto('/#/displays?module=display');
+  await boot(page, 'displays?module=display');
   await waitList(page);
   await page.getByTestId('row').filter({ hasText: 'Empfang' }).getByRole('link').first().click();
   await page.getByTestId('display-screen-select').getByRole('combobox').click();
   const own = page.getByRole('listbox');
-  await expect(own).toContainText('Eigene Vorlagen');
-  await expect(own).toContainText('Fertige Vorlagen');
+  await expect(own).toContainText('Vorlagen');
+  await expect(own).toContainText('Feste Bildschirme');
   await page.getByRole('option', { name: 'Support', exact: true }).click();
   await expect(page.getByTestId('display-preview').locator('.cmx-screen')).toHaveCount(1);
   await page.getByRole('button', { name: 'Weitere Vorlage im Wechsel zeigen' }).last().click();
@@ -107,7 +101,24 @@ test('Display: eigene Vorlagen zuweisen und im Wechsel zeigen', async ({ page })
   await steps.nth(1).getByRole('button', { name: 'Früher zeigen' }).last().click();
   await save(page);
   await page.goto('/#/displays?module=display');
-  await expect(page.getByTestId('row').filter({ hasText: 'Empfang' })).toContainText('IT-Lage, Support');
+  await expect(page.getByTestId('row').filter({ hasText: 'Empfang' })).toContainText('Buchhaltung, Support');
+});
+
+test('Mitgelieferte Vorlage: vom festen Bildschirm umstellen, bearbeiten, frisch anlegen', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'displays?module=display');
+  await waitList(page);
+  await page.getByTestId('row').filter({ hasText: 'Empfang' }).getByRole('link').first().click();
+  await selectOption(page, 'display-screen-select', 'Tickets');
+  await page.getByTestId('display-make-editable').click();
+  await expect(page.getByTestId('display-preview').locator('.cmx-screen')).toHaveCount(1);
+  await save(page);
+  await page.getByTestId('display-edit-template').click();
+  await expect(page.getByTestId('template-name')).toHaveValue('Support');
+  await page.goto('/#/display-templates?module=display');
+  await page.getByTestId('page-add-menu').click();
+  await page.getByRole('menuitem', { name: 'Mitgelieferte „Support“ frisch anlegen' }).click();
+  await expect(page.getByTestId('template-name')).toHaveValue('Support 2');
 });
 
 test('Kamera: Freigabe für öffentliche Displays ist standardmässig aus und bleibt gespeichert', async ({ page }) => {

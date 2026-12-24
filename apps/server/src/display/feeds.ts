@@ -37,10 +37,13 @@ function tile(label: string, figure: string, caption: string, health: DisplayHea
   return { label: txt(label), figure: txt(figure), caption: txt(caption), health };
 }
 
+/** Spalten mit dem eigentlichen Inhalt; ohne solche zählt die erste Spalte */
+const MAIN_COLUMNS = ['description', 'title', 'subject'];
+
 /** Monitoring-Detail → Kacheln (Hauptkachel + Kennwerte) und die erste Tabelle mit Zeilen */
 function fromMonitor(d: MonitorDetail): Pick<DisplayFeed, 'subtitle' | 'health' | 'tiles' | 'table'> {
   const t = d.tile;
-  const tiles = [tile(t.label, t.figure, t.caption || t.headline, t.health), ...d.facts.map((f) => tile(f.label, f.value, '', f.health ?? 'unknown'))];
+  const tiles: DisplayFeedTile[] = [{ ...tile(t.label, t.figure, t.caption || t.headline, t.health), main: true }, ...d.facts.map((f) => tile(f.label, f.value, '', f.health ?? 'unknown'))];
   const src = d.tables.find((x) => x.rows.length && !x.besideFacts) ?? d.tables.find((x) => x.rows.length) ?? d.tables[0];
   const table: DisplayFeedTable = src
     ? {
@@ -48,6 +51,7 @@ function fromMonitor(d: MonitorDetail): Pick<DisplayFeed, 'subtitle' | 'health' 
         columns: src.columns.slice(0, L.columns).map((c) => txt(c.label)),
         rows: src.rows.slice(0, L.rows).map((r) => ({ cells: src.columns.slice(0, L.columns).map((c) => txt(r.cells[c.key])), health: r.health ?? 'unknown' })),
         empty: txt(src.empty),
+        main: Math.max(0, src.columns.slice(0, L.columns).findIndex((c) => MAIN_COLUMNS.includes(c.key))),
       }
     : NO_TABLE;
   return { subtitle: txt(t.note ? `${t.name} · ${t.note}` : t.name), health: t.health, tiles: tiles.slice(0, L.tiles), table };
@@ -58,7 +62,7 @@ async function itLage(db: Db, cfg: Cfg): Promise<Pick<DisplayFeed, 'subtitle' | 
   const used = o.tiles.filter((t) => t.health !== 'off' && ['uptime-kuma', 'beszel', 'wazuh', 'patchmon', 'backup', 'alarms', 'fleet'].includes(t.key));
   const tickets = await ticketCounts(db);
   const tiles = [
-    ...used.map((t) => tile(`${t.label} · ${t.name}`, t.figure, t.caption || t.headline, t.health)),
+    ...used.map((t) => tile(t.label, t.figure, t.caption || t.headline, t.health)),
     tile('Tickets', num(tickets.open), tickets.overdue ? `offen · ${num(tickets.overdue)} über der Frist` : 'offen', tickets.overdue ? 'warning' : 'ok'),
   ];
   return { subtitle: 'CMX One · Monitoring', health: worstMonitorHealth(tiles.map((t) => t.health)), tiles: tiles.slice(0, L.tiles), table: NO_TABLE };
@@ -119,6 +123,7 @@ async function tickets(db: Db, groups: string[]): Promise<Pick<DisplayFeed, 'sub
         health: t.late ? 'critical' : t.priority === 'urgent' || t.priority === 'high' ? 'warning' : 'ok',
       })),
       empty: 'Keine offenen Tickets',
+      main: 1,
     },
   };
 }

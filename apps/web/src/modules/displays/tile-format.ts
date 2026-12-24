@@ -57,15 +57,17 @@ export function tileTrend(d: Pick<TileData, 'value' | 'compare' | 'compareText' 
   const share = d.unit === 'money' && d.compare > 0 ? Math.round((Math.abs(delta) / d.compare) * 100) : null;
   return { dir: delta > 0 ? ('up' as const) : ('down' as const), good: delta > 0 === (better === 'more'), amount: share ? `${share}\u00a0%` : tileText(Math.abs(delta), d), text: `${delta > 0 ? 'mehr' : 'weniger'} ${d.compareText}` };
 }
-/** runde Achse: höchster Wert und zwei bis vier Schritte; `whole` = nur ganze Zahlen (Anzahlen) */
-export function tileScale(values: number[], whole = false): { lo: number; hi: number; ticks: number[] } {
+/** runde Achse: höchster Wert und zwei bis vier Schritte; `whole` = nur ganze Zahlen (Anzahlen), `tight` = Linien, die weit über null liegen, beginnen nahe am kleinsten Wert */
+export function tileScale(values: number[], whole = false, tight = false): { lo: number; hi: number; ticks: number[] } {
   const hi0 = Math.max(0, ...values);
-  const lo0 = Math.min(0, ...values);
+  const min = Math.min(...values);
+  const near = tight && values.length > 1 && min > hi0 / 2 && min < hi0;
+  const lo0 = near ? min - (hi0 - min) * 0.4 : Math.min(0, ...values);
   const span = hi0 - lo0 || 1;
   const base = 10 ** Math.floor(Math.log10(span / 3));
   const steps = [1, 2, 2.5, 5, 10].map((k) => k * base).filter((k) => !whole || Number.isInteger(k));
   const step = steps.find((k) => span / k <= 4) ?? Math.max(whole ? 1 : 0, base * 10);
-  const lo = Math.floor(lo0 / step + 1e-9) * step;
+  const lo = Math.max(near ? 0 : -Infinity, Math.floor(lo0 / step + 1e-9) * step);
   const hi = Math.max(Math.ceil(hi0 / step - 1e-9) * step, lo + step);
   const ticks: number[] = [];
   for (let t = lo; t <= hi + step / 1e6; t += step) ticks.push(Math.round(t * 1e6) / 1e6);

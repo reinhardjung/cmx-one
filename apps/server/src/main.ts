@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
 import { ConfigError, loadConfig } from './config';
 import { migrate } from './db/migrate';
+import { seedReadyTemplates } from './routes/display-tiles';
 import { createPool } from './db/pool';
 import { KeyRing } from './auth/keys';
 import { startDeliveryWorker } from './mail/delivery';
@@ -58,6 +59,11 @@ async function main(): Promise<void> {
     await db.end();
     return;
   }
+  // Fehlt etwas an den Vorlagen, soll der Server trotzdem starten; der nächste Start versucht es wieder
+  await seedReadyTemplates(db).then(
+    (n) => n && console.log(`[display] ${n} mitgelieferte Vorlagen angelegt`),
+    (e: unknown) => console.error(`[display] Mitgelieferte Vorlagen nicht angelegt: ${e instanceof Error ? e.message : String(e)}`),
+  );
   if (config.devLogin) console.warn('[warn] CMX_DEV_LOGIN aktiv – Entwicklungsanmeldung ohne Identitätsanbieter. Niemals produktiv verwenden.');
   const app = createApp({ db, config });
   // Frist für den ganzen Empfang einer Anfrage: Grosse Uploads (Datensicherung bis 3.5 GB) brauchen bei üblichen

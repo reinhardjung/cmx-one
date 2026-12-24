@@ -13,6 +13,8 @@ import {
   OWN_TEMPLATES_SCREEN,
   PART_STATUS_TEXT,
   periodMonths,
+  freeTemplateName,
+  READY_TEMPLATES,
   readyTemplate,
   simulatedCameras,
   simulatedReachability,
@@ -169,8 +171,16 @@ function facts(st: DbState, source: string, d: Deps, cameras: string[]): TileFac
 
 export function mockDisplayTiles(d: Deps): Pick<CmxApi, 'displayTiles' | 'displayTemplates' | 'dashboardTiles'> & { deviceTemplates: (i: DisplayDeviceInput) => DisplayDevice['templates'] } {
   const { db, gate, user, audit, stampNotes } = d;
-  const tiles = () => (db.state.displayTiles ??= []);
-  const templates = () => (db.state.displayTemplates ??= []);
+  // wie im Server beim ersten Start: mitgelieferte Vorlagen einmal anlegen (Regel 130)
+  const seeded = () => {
+    if (db.state.displayTemplates) return;
+    db.state.displayTiles ??= [];
+    db.state.displayTemplates = [];
+    for (const r of READY_TEMPLATES) addReady(r.key, false);
+    db.persist();
+  };
+  const tiles = () => (seeded(), (db.state.displayTiles ??= []));
+  const templates = () => (seeded(), (db.state.displayTemplates ??= []));
   const publicCameras = () => new Set(db.state.publicCameras ?? []);
   const fail = (issues: FieldError[]) => {
     if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
@@ -191,20 +201,27 @@ export function mockDisplayTiles(d: Deps): Pick<CmxApi, 'displayTiles' | 'displa
   const factsOf = (t: DisplayTileInput) => facts(db.state, t.source, d, t.source === 'cameras' ? t.subjects.map((x) => x.id) : []);
   const view = (t: DisplayTileInput, isPublic: boolean) => tileView(t, factsOf(t), { now: now(), isPublic });
   const stamp = () => ({ id: uuid(), createdAt: now(), updatedAt: now(), version: 1 });
-  const addTile = (input: DisplayTileInput, notes: Note[] = []) => {
+  const addTile = (input: DisplayTileInput, notes: Note[] = [], log = true) => {
     const t = { ...normalizeTile(input), notes: stampNotes(notes, []), ...stamp() };
     tiles().push(t);
-    audit('display_tile', t.id, 'create', `Kachel angelegt: ${t.name}`);
+    if (log) audit('display_tile', t.id, 'create', `Kachel angelegt: ${t.name}`);
     return t;
   };
   const checkTemplate = (i: DisplayTemplateInput) => fail(displayTemplateIssues(i, (id) => tiles().find((x) => x.id === id), publicCameras()));
-  const addTemplate = (i: DisplayTemplateInput) => {
+  const addTemplate = (i: DisplayTemplateInput, log = true) => {
     checkTemplate(i);
     const t = { ...EMPTY_TEMPLATE, name: i.name.trim(), usage: i.usage, design: i.design, format: i.format, tiles: structuredClone(i.tiles), notes: stampNotes(i.notes ?? [], []), ...stamp() };
     templates().push(t);
-    audit('display_template', t.id, 'create', `Vorlage angelegt: ${t.name}`);
+    if (log) audit('display_template', t.id, 'create', `Vorlage angelegt: ${t.name}`);
     return t;
   };
+  function addReady(key: string, log = true) {
+    const ready = readyTemplate(key);
+    if (!ready) throw new ApiError('not_found', 'Diese fertige Vorlage gibt es nicht.');
+    const same = (t: DisplayTileInput) => JSON.stringify(normalizeTile(t));
+    const places = ready.tiles.map((p) => ({ tileId: (tiles().find((t) => same(t) === same(p.tile)) ?? addTile(p.tile, [], log)).id, x: p.x, y: p.y, w: p.w, h: p.h }));
+    return addTemplate({ name: freeTemplateName(ready.name, templates().map((t) => t.name)), usage: ready.usage, design: ready.design, format: ready.format, tiles: places }, log);
+  }
   const copyName = (name: string) => `${name.slice(0, 72)} (Kopie)`;
   const conflict = (what: string) => new ApiError('conflict', `${what} wurde inzwischen geändert. Bitte neu laden.`);
 
@@ -319,13 +336,7 @@ export function mockDisplayTiles(d: Deps): Pick<CmxApi, 'displayTiles' | 'displa
       },
       async copyReady(key) {
         await gate('settings.manage', 'write');
-        const ready = readyTemplate(key);
-        if (!ready) throw new ApiError('not_found', 'Diese fertige Vorlage gibt es nicht.');
-        return db.transaction(() => {
-          const same = (t: DisplayTileInput) => JSON.stringify(normalizeTile(t));
-          const places = ready.tiles.map((p) => ({ tileId: (tiles().find((t) => same(t) === same(p.tile)) ?? addTile(p.tile)).id, x: p.x, y: p.y, w: p.w, h: p.h }));
-          return templateOut(addTemplate({ name: ready.name, usage: ready.usage, design: ready.design, format: ready.format, tiles: places }));
-        });
+        return db.transaction(() => templateOut(addReady(key)));
       },
     },
   };
