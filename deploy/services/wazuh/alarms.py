@@ -78,9 +78,15 @@ def text(v, n):
     return ' '.join(str(v or '').split())[:n]
 
 
-def event(eid, key, resource, summary, message, severity, at):
+def doc(pattern, h):
+    """Pfad im Wazuh-Dashboard, der genau dieses Dokument zeigt („View single document“). Das Dashboard legt seine
+    Index-Muster mit dem Namen als ID an (wazuh-dashboard-plugins 5.0.0, health-check/index-patterns.ts)."""
+    return f"/app/discover#/doc/{pattern}/{h.get('_index', '')}?id={urllib.parse.quote(str(h.get('_id', '')), safe='')}"
+
+
+def event(eid, key, resource, summary, message, severity, at, link=''):
     return {'schema': 1, 'event_id': eid[:200], 'incident_key': key[:200], 'resource': resource[:200], 'summary': summary[:200],
-            'message': message[:5000], 'state': 'firing', 'severity': severity, 'occurred_at': int(at.timestamp())}
+            'message': message[:5000], 'state': 'firing', 'severity': severity, 'occurred_at': int(at.timestamp()), 'link': link}
 
 
 def when(v):
@@ -122,7 +128,7 @@ def main():
         title = text(get(s, 'wazuh.rule.title'), 180) or 'Wazuh-Meldung'
         events.append(event(f"wazuh:{h['_id']}", f'rule:{rid}:{agent}', agent, f'{title} ({agent})',
                             f"{text(s.get('message') or get(s, 'event.original'), 4000)}\n\nWazuh-Regel {rid}, Stufe {level}".strip(),
-                            'critical' if level == 'critical' else 'warning', when(s.get('@timestamp'))))
+                            'critical' if level == 'critical' else 'warning', when(s.get('@timestamp')), doc('wazuh-findings-v5*', h)))
         newest = max(newest, when(s.get('@timestamp')))
     # W2 – sicherheitskritische Dateien (Dateiüberwachung)
     files = {'bool': {'filter': [rng(), {'term': {'event.dataset': 'wazuh.fim'}}],
@@ -135,7 +141,7 @@ def main():
             continue
         action = {'added': 'angelegt', 'modified': 'geändert', 'deleted': 'gelöscht'}.get(get(s, 'event.action'), text(get(s, 'event.action'), 30))
         events.append(event(f"wazuh:{h['_id']}", f'rule:cmx-critical-file:{agent}', agent, f'CMX: Änderung an sicherheitskritischer Datei ({agent})',
-                            f"{path} {action}\n\n{text(get(s, 'event.reason'), 3000)}".strip(), 'critical', when(s.get('@timestamp'))))
+                            f"{path} {action}\n\n{text(get(s, 'event.reason'), 3000)}".strip(), 'critical', when(s.get('@timestamp')), doc('wazuh-events-v5*', h)))
         newest = max(newest, when(s.get('@timestamp')))
     # W5 – neue kritische/hohe Schwachstellen
     vq = {'bool': {'filter': [rng('state.modified_at'), {'terms': {'vulnerability.severity': ['Critical', 'High', 'critical', 'high']}}]}}
@@ -147,7 +153,7 @@ def main():
         day = NOW.strftime('%Y-%m-%d')
         events.append(event(f"wazuh:{h['_id']}:{get(s, 'state.modified_at')}", f'vuln:{agent}:{day}', agent, f'Schwachstellen auf {agent}',
                             f"{text(get(s, 'vulnerability.id'), 40)} ({text(get(s, 'vulnerability.severity'), 20)}) in {text(get(s, 'package.name'), 100)} "
-                            f"{text(get(s, 'package.version'), 60)}", 'warning', when(get(s, 'state.modified_at'))))
+                            f"{text(get(s, 'package.version'), 60)}", 'warning', when(get(s, 'state.modified_at')), doc('wazuh-states-vulnerabilities*', h)))
         newest = max(newest, when(get(s, 'state.modified_at')))
     # W3 – neue Benutzer (Inventar); je Server zuerst nur den Stand merken
     known = state.setdefault('users', {})
@@ -157,13 +163,13 @@ def main():
         agent = text(get(s, 'wazuh.agent.name'), 150)
         name = text(get(s, 'user.name'), 100)
         if agent and name:
-            current.setdefault(agent, set()).add(name)
+            current.setdefault(agent, {})[name] = doc('wazuh-states-inventory-users*', h)
     for agent, names in current.items():
         if agent in known:
-            for n in sorted(names - set(known[agent])):
+            for n in sorted(set(names) - set(known[agent])):
                 events.append(event(f'wazuh:user:{agent}:{n}', f'rule:cmx-new-user:{agent}', agent, f'CMX: Neuer Benutzer auf dem Server ({agent})',
-                                    f'Neuer Benutzer: {n}', 'warning', NOW))
-        known[agent] = sorted(set(known.get(agent, [])) | names)
+                                    f'Neuer Benutzer: {n}', 'warning', NOW, names[n]))
+        known[agent] = sorted(set(known.get(agent, [])) | set(names))
     # W4 – Agent ohne Verbindung (Wazuh-API)
     down = state.setdefault('down', {})
     try:
@@ -171,7 +177,7 @@ def main():
                                        headers=basic('cmx-reader', open('/run/api_password').read().strip()))
         with urllib.request.urlopen(login, timeout=30, context=CTX) as res:
             tok = res.read().decode().strip()
-        agents = http('GET', f'{API}/agents?select=name,status,lastKeepAlive&limit=500', None, {'Authorization': f'Bearer {tok}'})
+        agents = http('GET', f'{API}/agents?select=id,name,status,lastKeepAlive&limit=500', None, {'Authorization': f'Bearer {tok}'})
         for a in get(agents, 'data.affected_items', []) or []:
             name = text(a.get('name'), 150)
             if not name or a.get('status') == 'never_connected':
@@ -182,7 +188,8 @@ def main():
                 down[name] = NOW.isoformat()
                 if not first_run:
                     events.append(event(f'wazuh:agent:{name}:{down[name]}', f'agent:{name}', name, f'CMX: Server meldet sich nicht ({name})',
-                                        f'Wazuh-Agent ohne Verbindung seit {last:%d.%m.%Y %H:%M} UTC' if last else 'Wazuh-Agent ohne Verbindung', 'warning', NOW))
+                                        f'Wazuh-Agent ohne Verbindung seit {last:%d.%m.%Y %H:%M} UTC' if last else 'Wazuh-Agent ohne Verbindung', 'warning', NOW,
+                                        f"/app/endpoints-summary#/agents?tab=welcome&agent={a.get('id', '')}"))
             elif not gone:
                 down.pop(name, None)
     except (urllib.error.URLError, OSError, ValueError) as e:

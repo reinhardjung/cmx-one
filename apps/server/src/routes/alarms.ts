@@ -219,10 +219,11 @@ export function alarmIntake(db: Db, config: ServerConfig) {
     // Link zum Ereignis im auslösenden Dienst (Footer-Dienst), sonst zur Alarmübersicht in CMX
     const svc = ({ 'uptime-kuma': 'uptime', beszel: 'servers', wazuh: 'security', patchmon: 'patch' } as const)[source as 'patchmon'];
     const base = svc ? config.serviceLinks[svc]?.replace(/\/$/, '') : undefined;
-    // möglichst genau auf das auslösende Objekt (15.12.2026): Monitor in Uptime Kuma, Host in PatchMon
+    // möglichst genau auf das auslösende Objekt (15.12.2026): Monitor in Uptime Kuma, Host in PatchMon, das Ereignis selbst in Wazuh (24.12.2026)
     let exact: string | null = null;
     const mon = /^monitor:(\d{1,9})$/.exec(ev.incidentKey);
     if (base && source === 'uptime-kuma' && mon) exact = `${base}/dashboard/${mon[1]}`;
+    if (base && ev.link) exact = base + ev.link;
     if (base && source === 'patchmon' && ev.resource) {
       const h = (await tx.query('SELECT host_id FROM monitor_patch_host WHERE lower(name) = lower($1) LIMIT 1', [ev.resource])).rows[0]?.host_id as string | undefined;
       if (h && /^[A-Za-z0-9-]{1,64}$/.test(h)) exact = `${base}/hosts/${h}`;
