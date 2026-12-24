@@ -11,7 +11,8 @@ export interface ParsedNotice {
 
 const MONTHS = ['januar', 'februar', 'märz', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'dezember'];
 const NAMED: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', shy: '', laquo: '«', raquo: '»', ndash: '–', mdash: '—', hellip: '…', auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', eacute: 'é', egrave: 'è', agrave: 'à' };
-const decode = (s: string) =>
+/** HTML-Zeichen (&nbsp; &amp; &#8211;) als normale Zeichen */
+export const decode = (s: string) =>
   s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(\w{2,8}));/gi, (all, dec?: string, hex?: string, name?: string) => {
     if (name) return NAMED[name] ?? all;
     const cp = dec ? Number(dec) : parseInt(hex!, 16);

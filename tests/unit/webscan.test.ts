@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { titelAusWeb } from '../../apps/server/src/netscan/doku';
 import { scriptDir } from '../../apps/server/src/webscan/run';
 // @ts-expect-error – Plugin-Modul ohne Typen
 import { validateWebscan, validateWebscanRun, webscanScript, webscanStopScript } from '../../deploy/termix-plugin/backend.mjs';
@@ -66,5 +67,26 @@ describe('WebScan – Lauf auf dem Scanner', () => {
     expect(sh(webscanStopScript({ ...base })).status).toBe(0);
     expect(readdirSync(jobs)).toEqual([]);
     expect(readdirSync(d).sort()).toEqual(['bin', 'jobs']);
+  });
+});
+
+describe('WebScan-Bericht', () => {
+  it('zeigt HTML-Zeichen aus fremden Seitentiteln als normale Zeichen, ohne Markup durchzulassen', () => {
+    const d = mkdtempSync(join(tmpdir(), 'cmx-webscan-doku-'));
+    const dienst = {
+      port: 443, proto: 'tcp', status: 'open', dienst: 'http', erkannt: true, tls: true, produkt: 'nginx', version: null, info: null,
+      skripte: { 'http-title': 'M\\xC3\\xBCller&nbsp;&amp;&nbsp;S&ouml;hne &#8211; &lt;b&gt;Portal&lt;/b&gt;' },
+    };
+    const ziel = { ip: '203.0.113.10', ptr: '', netz: {}, bekannt: { abgefragt: true, ports: [], vulns: [] }, dienste: [dienst], fehler: [], hinweis: '', gesperrt: false, udp_geprueft: true };
+    writeFileSync(join(d, 'webscan.json'), JSON.stringify({ format: 'cmx-webscan/1', erstellt_von: 'cmx-webscan 1.3', name: 'Muster AG', erstellt: '2026-12-24T23:08:00+01:00', dauer_sekunden: 360, umfang: 'alle 65535 TCP-Ports', scanner: { rechner: 'x', oeffentliche_ip: '198.51.100.7' }, ziele: [ziel], domains: [] }));
+    const r = spawnSync('python3', ['deploy/webscan/webscan_doku.py', join(d, 'webscan.json'), '--nur-html', `--html=${join(d, 'x.html')}`, `--schriften=${d}`], { encoding: 'utf8' });
+    expect(r.stderr).toBe('');
+    expect(readFileSync(join(d, 'x.html'), 'utf8')).toContain('nginx · Müller &amp; Söhne – &lt;b&gt;Portal&lt;/b&gt;');
+  });
+});
+
+describe('NetScan-Bericht', () => {
+  it('liest den Gerätenamen aus einem Seitentitel mit HTML-Zeichen', () => {
+    expect(titelAusWeb({ dienste: [{ port: 80, skripte: { 'http-title': 'Xerox&nbsp;B230 &amp; Co' } }] } as never)).toBe('Xerox B230 & Co');
   });
 });
