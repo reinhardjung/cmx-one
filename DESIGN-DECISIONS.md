@@ -11,7 +11,7 @@
 ## Verbindliche UI-Regeln (Entscheide 14.12.2026, gelten für alle Module und jede neue Version)
 
 8. **Kein Bestand-Auswahlfeld über Listen** („Aktive …/Archivierte …“). Der Bestand ist ein Spaltenfilter „Bestand“ in der Tabelle (leer = Aktiv, Archiviert, Alle) – zentral in `ResourceListPage`.
-9. **Keine zusätzlichen Neu-/Hochladen-Knöpfe in der Werkzeugleiste.** Neu anlegen/hochladen geschieht nur über das „+“ neben dem Seitentitel.
+9. **Keine zusätzlichen Neu-/Hochladen-Knöpfe in der Werkzeugleiste.** Neu anlegen/hochladen geschieht nur über das „+“ neben dem Seitentitel. Es sitzt überall gleich nah am Titel (10 px) in einem kleinen runden Knopf mit feinem Rand, passend zu den runden Knöpfen über den Listen; die Tippfläche am Handy bleibt mindestens 40 px (25.12.2026, Reiny).
 10. **„+“ legt immer einen Eintrag des aktuellen Bereichs an.** Auf bereichsübergreifenden Seiten (Dashboards) öffnet „+“ eine Auswahl der Bereiche, in denen etwas angelegt werden kann.
 11. **Dashboard-Schloss (Sperren/Entsperren) steht ganz rechts** im Seitenkopf, nicht neben dem Titel.
 12. **Ungespeicherte Änderungen:** Beim Verlassen eines Editors (Zurück, Menü, Link, Browser-Zurück) fragt CMX One nach, ob verworfen werden soll – in allen Modulen (`useUnsavedGuard` / `LeaveConfirmHost`).
