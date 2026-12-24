@@ -123,7 +123,7 @@ Ausschliesslich über Umgebungsvariablen (`apps/server/src/config.ts`), im Betri
 | Backup | `CMX_KOPIA=1` (S3-Zugang und Repository-Passwort werden in der Anwendung unter Backup eingerichtet) |
 | Plattformdienste | keine eigenen Variablen (Dienste aus der übrigen Konfiguration), `CMX_PLATFORM_WORKER=0` schaltet den Plattform-Worker ab |
 | Serveraufträge | `CMX_HOST_WORKER=0` schaltet den Worker für Host-Sicherheit ab, `CMX_WEBSITE_WORKER=0` den für Website-Auslieferungen |
-| Websites | `CMX_FORGEJO_URL`, `CMX_FORGEJO_TOKEN(_FILE)`, `CMX_FORGEJO_DEPLOY_TOKEN(_FILE)` (nur read:package), `CMX_FORGEJO_TEMPLATE` (Standard `cmx/astro-starter`) |
+| Websites | `CMX_FORGEJO_URL`, `CMX_FORGEJO_TOKEN(_FILE)`, `CMX_FORGEJO_DEPLOY_TOKEN(_FILE)` (nur read:package), `CMX_FORGEJO_TEMPLATE` (Standard `cmx/astro-starter`), `CMX_FORGEJO_TEMPLATE_WORDPRESS` (Standard `cmx/wordpress-starter`) |
 | Terminal | `CMX_TERMIX=1`, `CMX_TERMIX_HOST` (eigene Adresse), danach `deploy/cmx.sh termix-setup`; die App liest den Connector aus `CMX_TERMIX_CONFIG_FILE` |
 
 Produktion startet nur mit Pocket ID (https) und Instanzschlüssel; `CMX_DEV_LOGIN` ist dort gesperrt. E-Mail-Konten,

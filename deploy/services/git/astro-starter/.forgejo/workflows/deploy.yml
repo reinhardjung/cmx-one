@@ -1,31 +1,78 @@
-# CMX One: bei jedem Push auf main bauen, Build in die Forgejo-Registry laden und CMX melden.
+# CMX One: bei jedem Push auf main oder cmx-entwurf bauen, Build in die Forgejo-Registry laden und CMX melden.
 # CMX setzt je Repo: Geheimnisse CMX_HOOK_SECRET, CMX_PACKAGE_TOKEN; Variable CMX_HOOK_URL.
-# CMX liefert danach selbst über den CMX-Zugang aus: statisch per cmx-instance auf den Hosting-Server (immer statisch, 20.12.2026).
+# Zwei getrennte Jobs (23.12.2026): „bauen“ führt den Code der Website aus und sieht keine Geheimnisse; „melden“ kennt
+# die Geheimnisse, übernimmt aber nur das fertige Archiv und führt nichts aus dem Repo aus.
+# CMX aktualisiert diese Datei selbst, solange sie unverändert ist (Website mit Claude generieren).
 name: cmx-deploy
 on:
   push:
-    branches: [main]
+    branches: [main, cmx-entwurf]
   workflow_dispatch:
-env:
-  PKG_USER: cmx-admin
 jobs:
-  static:
+  bauen:
     runs-on: docker
     container: node:22-bookworm
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund
-      - run: npm run build
-      - name: Build hochladen
+        with:
+          persist-credentials: false
+      - name: Bauen (als Benutzer node, ohne Umgebung des Jobs)
         run: |
+          chmod -R go-rwx /var/run/act 2>/dev/null || true
+          mkdir -p /tmp/ergebnis /tmp/heim
+          chown -R node:node . /tmp/heim
           command -v zstd >/dev/null || { apt-get update -qq && apt-get install -y -qq zstd >/dev/null; }
-          tar --zstd -cf site.tar.zst -C dist .
-          curl -fsS --user "$PKG_USER:${{ secrets.CMX_PACKAGE_TOKEN }}" --upload-file site.tar.zst \
-            "${{ github.server_url }}/api/packages/${{ github.repository_owner }}/generic/${{ github.event.repository.name }}/${{ github.sha }}/site.tar.zst"
-      - name: CMX melden
+          rc=0
+          runuser -u node -- env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp/heim CI=true ASTRO_TELEMETRY_DISABLED=1 \
+            sh -c 'npm install --no-audit --no-fund && npm run build' >/tmp/ergebnis/build.log 2>&1 || rc=$?
+          pkill -KILL -u node || true
+          cat /tmp/ergebnis/build.log
+          [ "$rc" -eq 0 ] || exit "$rc"
+          tar --zstd -cf /tmp/ergebnis/site.tar.zst -C dist .
+      - name: Archiv und Protokoll weitergeben
+        if: always()
+        uses: actions/upload-artifact@v3
+        with:
+          name: ergebnis
+          path: /tmp/ergebnis
+  melden:
+    needs: bauen
+    if: always()
+    runs-on: docker
+    container: node:22-bookworm
+    steps:
+      - uses: actions/download-artifact@v3
+        continue-on-error: true
+        with:
+          name: ergebnis
+          path: ergebnis
+      - name: Hochladen und CMX melden
+        env:
+          PKG_USER: cmx-admin
+          PKG_TOKEN: ${{ secrets.CMX_PACKAGE_TOKEN }}
+          HOOK_SECRET: ${{ secrets.CMX_HOOK_SECRET }}
+          HOOK_URL: ${{ vars.CMX_HOOK_URL }}
+          BAUEN: ${{ needs.bauen.result }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          PAKET: ${{ github.server_url }}/api/packages/${{ github.repository_owner }}/generic/${{ github.event.repository.name }}/${{ github.sha }}/site.tar.zst
         run: |
+          mkdir -p ergebnis
+          touch ergebnis/build.log
+          result=failure
+          if [ "$BAUEN" = success ] && [ -f ergebnis/site.tar.zst ]; then
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --user "$PKG_USER:$PKG_TOKEN" --upload-file ergebnis/site.tar.zst "$PAKET") || code=000
+            # 409: dieser Commit liegt schon in der Registry (Lauf wiederholt oder Entwurf nach main übernommen)
+            case "$code" in
+              2*|409) result=success ;;
+              *) echo "Hochladen in die Forgejo-Registry fehlgeschlagen (HTTP $code)." >>ergebnis/build.log ;;
+            esac
+          fi
+          log=$(tail -c 8192 ergebnis/build.log | base64 -w0)
           ts=$(date +%s)
-          sig=$(printf '%s' "${{ github.repository }}:${{ github.sha }}:$ts" | openssl dgst -sha256 -hmac "${{ secrets.CMX_HOOK_SECRET }}" -hex | sed 's/^.* //')
-          curl -fsS -H 'Content-Type: application/json' \
-            -d "{\"repo\":\"${{ github.repository }}\",\"commit\":\"${{ github.sha }}\",\"ts\":$ts,\"sig\":\"$sig\"}" \
-            "${{ vars.CMX_HOOK_URL }}"
+          logsum=$(printf '%s' "$log" | sha256sum | cut -d' ' -f1)
+          sig=$(printf '%s' "v2:$REPO:$COMMIT:$ts:$result:$BRANCH:$logsum" | openssl dgst -sha256 -hmac "$HOOK_SECRET" -hex | sed 's/^.* //')
+          curl -fsS --retry 3 -H 'Content-Type: application/json' \
+            -d "{\"repo\":\"$REPO\",\"commit\":\"$COMMIT\",\"ts\":$ts,\"result\":\"$result\",\"branch\":\"$BRANCH\",\"log\":\"$log\",\"sig\":\"$sig\"}" "$HOOK_URL"
+          [ "$result" = success ]

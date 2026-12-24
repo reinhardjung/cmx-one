@@ -61,4 +61,22 @@ describe('Forgejo-Runner – Betrieb', () => {
     expect(run('gate uptime')).toBe('CMX_SERVICES="gate uptime"');
     expect(run('gate git', 'CMX_NO_RUNNER=1')).toBe('CMX_SERVICES="gate git"');
   });
+
+  it('Website-Vorlagen werden bei up und Update nachgeführt, nicht nur bei der Neuinstallation (23.12.2026)', () => {
+    expect(cmx.match(/^ +templates_finish \|\| true$/gm)).toHaveLength(2);
+    expect(readFileSync('deploy/services/git/setup.sh', 'utf8')).toContain('bash services/git/templates.sh');
+    const run = (script: string, services = 'gate git') => {
+      const dir = mkdtempSync(join(tmpdir(), 'cmx-templates-'));
+      for (const d of ['services/git', 'secrets']) mkdirSync(join(dir, d), { recursive: true });
+      writeFileSync(join(dir, 'secrets/forgejo_token'), 'x');
+      writeFileSync(join(dir, 'services/git/templates.sh'), script);
+      const body = fn('templates_finish').replace('$EUID', '0');
+      return spawnSync('bash', ['-uc', `${body}\nexport CMX_SERVICES="${services}"\ntemplates_finish`], { cwd: dir, encoding: 'utf8' });
+    };
+    expect(run('echo abgeglichen').stdout.trim()).toBe('abgeglichen');
+    expect(run('echo abgeglichen', 'gate').stdout.trim()).toBe('');
+    // ein Fehler hält das Update nicht auf
+    expect(run('exit 1')).toMatchObject({ status: 0, stderr: expect.stringContaining('WARNUNG') });
+    for (const t of ['astro-starter', 'wordpress-starter']) expect(readFileSync('deploy/services/git/templates.sh', 'utf8')).toContain(`--template ${t}=services/git/${t}`);
+  });
 });

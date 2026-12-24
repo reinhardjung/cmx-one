@@ -72,6 +72,12 @@ import {
   SMS_NUMBER_RE,
   smsSendIssues,
   smsSettingsIssues,
+  claudeSettingsIssues,
+  BRIEF_LANGUAGE,
+  claudeModelLabel,
+  siteBriefIssues,
+  type SiteBriefImage,
+  type SiteGenerationInfo,
   htmlText,
   officeText,
   readZip,
@@ -580,8 +586,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         domains: inst.domain ? [inst.domain] : [],
         version: 1,
         builds: [
-          { commit: b2, builtAt: new Date(t + 86_400_000).toISOString() },
-          { commit: b1, builtAt: new Date(t).toISOString() },
+          { commit: b2, builtAt: new Date(t + 86_400_000).toISOString(), result: 'success', log: '' },
+          { commit: b1, builtAt: new Date(t).toISOString(), result: 'success', log: '' },
         ],
         deploys: inst.serverId
           ? [{ id: uuid(), instanceId, commit: b1, trigger: 'build', state: 'succeeded', label: `${DEPLOY_TRIGGER_TEXT.build} · ${b1.slice(0, 8)}`, exitCode: 0, output: `CMX_SITE_LIVE:${b1}`, error: null, actorName: 'CI (Forgejo)', createdAt: new Date(t + 60_000).toISOString(), startedAt: new Date(t + 61_000).toISOString(), finishedAt: new Date(t + 75_000).toISOString(), actorId: null, requestKey: null }]
@@ -589,6 +595,54 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       };
     }
     return all[instanceId]!;
+  };
+  /* Website mit Claude generieren (simuliert): Anthropic, Forgejo und Server werden nie angesprochen */
+  const siteGen = (instanceId: string) => {
+    const i = db.state.collections.instances.find((x) => x.id === instanceId && !x.deletedAt);
+    const kind = capabilityOf(i?.application ?? '');
+    if (!i || !['astro', 'wordpress'].includes(kind)) throw new ApiError('not_found', 'Website nicht gefunden.');
+    const g = ((db.state.siteGeneration ??= {})[instanceId] ??= { brief: { description: '', pages: '', style: '', language: BRIEF_LANGUAGE, contact: '', images: [], version: 0 }, runs: [] });
+    return { i, kind: kind as 'astro' | 'wordpress', g };
+  };
+  const mockImages = new Map<string, { url: string; meta: SiteBriefImage }>();
+  const generationCost = () => Object.values(db.state.siteGeneration ?? {}).reduce((n, g) => n + g.runs.reduce((m, r) => m + r.costUsd, 0), 0);
+  /** je Abruf ein Schritt, wie bei den Hosting-Läufen */
+  const advanceGeneration = (instanceId: string) => {
+    const { i, g } = siteGen(instanceId);
+    const r = g.runs[0];
+    if (r?.state !== 'running') return;
+    const cur = r.steps.at(-1);
+    if (cur?.state === 'running') cur.state = 'ok';
+    else if (r.pending.length) r.steps.push({ ...r.pending.shift()!, state: 'running' });
+    if (r.steps.at(-1)?.step === 'gen_design') Object.assign(r, { costUsd: 1.37, servedModel: r.model });
+    if (!r.pending.length && r.steps.at(-1)?.state === 'ok') {
+      const commit = fakeCommit(r.id);
+      Object.assign(r, { state: 'succeeded', finishedAt: now(), commit, versionNo: g.runs.filter((x) => x.versionNo).length + 1, summary: 'Startseite, Angebot und Kontakt in hellen Farben, dazu Impressum und Datenschutz als Gerüst.', placeholders: ['Telefonnummer', 'Angaben im Impressum'] });
+      const w = siteState(instanceId);
+      w?.builds.unshift({ commit, builtAt: now(), result: 'success', log: '' });
+      w?.deploys.unshift({ id: uuid(), instanceId, commit, trigger: 'build', state: 'succeeded', label: `${DEPLOY_TRIGGER_TEXT.build} · ${commit.slice(0, 8)}`, exitCode: 0, output: '', error: null, actorName: 'CI (Forgejo)', createdAt: now(), startedAt: now(), finishedAt: now(), actorId: null, requestKey: null });
+      audit('instance', i.id, 'update', `Website mit Claude generiert (Version ${r.versionNo})`);
+    }
+    db.persist();
+  };
+  const generationInfo = (instanceId: string): SiteGenerationInfo => {
+    const { i, kind, g } = siteGen(instanceId);
+    const h = hostingState();
+    const c = claudeState();
+    const stage = h.stages?.[instanceId]?.domain ?? null;
+    const sh = i.serverId ? h.servers[i.serverId] : undefined;
+    const done = h.runs.filter((r) => r.instanceId === instanceId && ['create', 'remove'].includes(r.kind) && r.state === 'ok').at(-1);
+    const blocker: SiteGenerationInfo['blocker'] =
+      g.runs[0]?.state === 'running' ? { text: 'Es läuft gerade eine Generierung.', where: null }
+      : !i.serverId ? { text: 'Zuerst einen Server wählen und speichern.', where: 'server' }
+      : sh?.state !== 'ready' || !sh.capabilities.includes(kind) ? { text: 'Der Server ist noch nicht vorbereitet („Server vorbereiten“ im Server).', where: 'server' }
+      : done?.kind !== 'create' ? { text: 'Die Website ist auf dem Server noch nicht angelegt („Auf Server anlegen“).', where: 'hosting' }
+      : !stage ? { text: 'Diese Website hat keine Temp-Domain. Neue Fassungen kommen immer zuerst dorthin, darum geht es hier nicht.', where: 'hosting' }
+      : lightEmpty(g.brief.description) ? { text: 'Zuerst eine Beschreibung eintragen und speichern.', where: 'brief' }
+      : !c.enabled || !c.apiKeyConfigured || !c.termsAccepted ? { text: 'Claude ist noch nicht eingerichtet (Einstellungen → KI-Zugang).', where: 'settings' }
+      : generationCost() >= c.monthLimitUsd ? { text: 'Die Höchstkosten für diesen Monat sind erreicht (Einstellungen → KI-Zugang).', where: 'settings' }
+      : null;
+    return { kind, blocker, model: claudeModelLabel(c.model), runLimitUsd: c.runLimitUsd, monthLimitUsd: c.monthLimitUsd, monthUsedUsd: generationCost(), stageDomain: stage, runs: structuredClone(g.runs).map(({ pending: _, ...r }) => r) };
   };
   const siteWork = () => {
     for (const [instanceId, w] of Object.entries(db.state.websites ?? {})) {
@@ -784,6 +838,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
   const shopState = () => (db.state.shop ??= { settings: { enabled: false, url: `${location.origin}/shop`, senderUserId: null, paymentDays: 30, payrexxConfigured: false, payrexxInstance: '', payrexxWebhookUrl: `${location.origin}/api/v1/payrexx/webhook`, version: 1 } });
+  const claudeState = () => (db.state.claude ??= { enabled: false, apiKeyConfigured: false, model: 'claude-opus-5-6', runLimitUsd: 5, monthLimitUsd: 50, termsAccepted: null, version: 0 });
+  const claudeGate = async (kind: 'read' | 'write') => {
+    await gate(null, kind);
+    if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+  };
   const smsState = () => (db.state.sms ??= { settings: { sender: '', apiKeyConfigured: false, configured: false, version: 0 }, messages: [] });
   const audit = (entity: string, entityId: Id, action: AuditEntry['action'], summary: string) => {
     const u = user();
@@ -2728,6 +2787,29 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         audit('file', id, 'update', forceOcr ? 'Texterkennung erzwungen' : 'Erneut verarbeiten');
         db.persist();
         return mockProcessing(f);
+      },
+    },
+    /* Claude für Websites (simuliert): Anthropic wird nie angesprochen */
+    claude: {
+      async settings() {
+        await claudeGate('read');
+        return { ...claudeState(), monthUsedUsd: generationCost() };
+      },
+      async saveSettings(input) {
+        await claudeGate('write');
+        const st = claudeState();
+        if (st.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        const errs = claudeSettingsIssues(input, st.apiKeyConfigured, !!st.termsAccepted);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        db.state.claude = { enabled: input.enabled, apiKeyConfigured: input.clearApiKey ? false : !!input.apiKey || st.apiKeyConfigured, model: input.model, runLimitUsd: input.runLimitUsd, monthLimitUsd: input.monthLimitUsd, termsAccepted: st.termsAccepted ?? (input.acceptTerms ? { at: now(), by: user().displayName } : null), version: st.version + 1 };
+        audit('settings', '00000000-0000-0000-0000-000000000004', 'update', 'Claude für Websites gespeichert');
+        db.persist();
+        return { ...claudeState(), monthUsedUsd: generationCost() };
+      },
+      async check() {
+        await claudeGate('write');
+        if (!claudeState().apiKeyConfigured) throw new ApiError('validation', 'Zuerst einen API-Schlüssel speichern.');
+        return { model: claudeState().model };
       },
     },
     /* 8.5 SMS (simuliert): SMSly wird nie angesprochen; Regeln wie Backend (Versandkennung, Tätigkeit beim Kontakt) */
@@ -5086,6 +5168,63 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         throw new ApiError('not_found', 'Kein offener Konflikt für diesen Kontakt.');
       },
     },
+    siteGeneration: {
+      async brief(id) {
+        await gate('instances.read', 'read');
+        return structuredClone(siteGen(id).g.brief);
+      },
+      async saveBrief(id, input) {
+        await gate('instances.write', 'write');
+        const { g } = siteGen(id);
+        if (g.brief.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Beschreibung wurde inzwischen geändert. Bitte neu laden.');
+        const errs = siteBriefIssues(input);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const known = new Map([...g.brief.images.map((x) => [x.id, x] as const), ...[...mockImages].map(([k, v]) => [k, v.meta] as const)]);
+        const { expectedVersion, images, ...text } = input;
+        g.brief = { ...text, images: images.filter((x) => known.has(x.id)).map((x) => ({ ...known.get(x.id)!, alt: x.alt })), version: expectedVersion + 1 };
+        db.persist();
+        return structuredClone(g.brief);
+      },
+      async uploadImage(id, file) {
+        await gate('instances.write', 'write');
+        siteGen(id);
+        const meta = { id: uuid(), name: file.name, mime: file.type, size: file.size, alt: '' };
+        mockImages.set(meta.id, { url: URL.createObjectURL(file), meta });
+        return { ...meta };
+      },
+      imageUrl: (_id, image) => mockImages.get(image)?.url ?? 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg"/%3E',
+      async info(id) {
+        await gate('instances.read', 'read');
+        advanceGeneration(id);
+        return generationInfo(id);
+      },
+      async preview(id) {
+        await hsAdmin('instances.write');
+        siteGen(id);
+        return { manualCommits: 0 };
+      },
+      async start(id, { changeRequest }) {
+        await hsAdmin('instances.write');
+        const x = generationInfo(id);
+        if (x.blocker) throw new ApiError('validation', x.blocker.text);
+        const step = (s: string, msg: string) => ({ step: s, state: 'ok' as const, msg });
+        const model = claudeState().model;
+        siteGen(id).g.runs.unshift({ id: uuid(), state: 'running', versionNo: null, model, servedModel: '', changeRequest, costUsd: 0, commit: null, summary: '', placeholders: [], error: null, actorName: user().displayName, startedAt: now(), finishedAt: null, steps: [], pending: [step('gen_prepare', 'Dateien gelesen'), step('gen_design', '14 Dateien geschrieben'), step('gen_check', 'Regeln eingehalten'), step('gen_save', 'Ein Commit'), step('gen_build', 'Gebaut'), step('gen_deliver', x.stageDomain ?? ''), step('gen_done', 'Fertig')] });
+        db.persist();
+        return generationInfo(id);
+      },
+      async cancel(id) {
+        await hsAdmin('instances.write');
+        const r = siteGen(id).g.runs[0];
+        if (r?.state === 'running') {
+          const cur = r.steps.at(-1);
+          if (cur?.state === 'running') cur.state = 'fail';
+          Object.assign(r, { state: 'cancelled', finishedAt: now(), error: 'Abgebrochen. Die Website ist unverändert.', pending: [] });
+        }
+        db.persist();
+        return generationInfo(id);
+      },
+    },
     websites: {
       async list() {
         await gate('instances.read', 'read');
@@ -5302,7 +5441,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const h = hostingState();
         const run = advanceRun(h.runs.filter((r) => r.instanceId === id).at(-1));
         const st = h.stages?.[id];
-        return { serverReady: !!i.serverId && h.servers[i.serverId]?.state === 'ready', run: run ? hostingRunOut(run) : null, removalRequestedAt: h.removals[id] ?? null, stageDomain: st?.domain ?? null, liveAt: st?.liveAt ?? null };
+        return { serverReady: !!i.serverId && h.servers[i.serverId]?.state === 'ready', run: run ? hostingRunOut(run) : null, removalRequestedAt: h.removals[id] ?? null, stageDomain: st?.domain ?? null, liveAt: st?.liveAt ?? null, rollback: capabilityOf(i.application) === 'astro' || (db.state.siteGeneration?.[id]?.runs ?? []).filter((x) => x.versionNo).length > 1 };
       },
       async provision(id, options) {
         await hsAdmin('instances.write');
@@ -5349,11 +5488,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.persist();
         return this.instance(id);
       },
-      async rollback(id) {
+      async rollback(id, input) {
         await hsAdmin('instances.write');
         const { i, h } = instanceTarget(id);
-        if (capabilityOf(i.application) !== 'astro') throw new ApiError('validation', 'Rollback nur für Astro-Instanzen.');
-        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'rollback', target: i.domain, state: 'ok', steps: [{ step: 'rollback', state: 'ok', msg: 'Aktiv: früheres Release (simuliert)' }], pending: [], error: null, startedAt: now(), finishedAt: now() });
+        const pages = capabilityOf(i.application) === 'wordpress' && input?.content ? [{ step: 'content', state: 'ok' as const, msg: 'Seiten zurückgeholt' }] : [];
+        h.runs.push({ id: uuid(), serverId: i.serverId!, instanceId: id, kind: 'rollback', target: i.domain, state: 'ok', steps: [{ step: 'rollback', state: 'ok', msg: 'Aktiv: früheres Release (simuliert)' }, ...pages], pending: [], error: null, startedAt: now(), finishedAt: now() });
         db.persist();
         return this.instance(id);
       },

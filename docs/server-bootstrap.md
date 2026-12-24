@@ -71,7 +71,8 @@ CMX-Schlüssel eingetragen ist. Läuft auf dem VPS noch ein Lauf, startet kein z
   atomarem Symlink.
 - **WordPress**: gemeinsame MariaDB (`mariadb:11.4`) nur im internen Netz `cmx-db`, Root-Kennwort in
   `/srv/cmx/db/.env` (600). Image `cmx/wordpress:<WP>-php<PHP>` mit PHP-FPM und WP-CLI, Versionen zentral oben im
-  Skript (`versions.env`). Es wird noch keine Instanz angelegt.
+  Skript (`versions.env`), deutsche Sprachdateien (de_CH, de_DE) sind seit Bootstrap 1.2.3 im Image, weil die Container kein
+  Internet haben; ältere Images baut „Erneut vorbereiten“ neu. Es wird noch keine Instanz angelegt.
 - **Isolation**: je WordPress-Instanz eigener Container, eigenes internes Netz `cmx-wp-<slug>` (nur Caddy hängt
   zusätzlich daran), eigene DB mit eigenem Benutzer, `cpus: 1.0`, `mem_limit: 768m`, `pids_limit`,
   `no-new-privileges`. Kein Zugriff auf andere Instanzen, Astro oder das DB-Root.
@@ -100,6 +101,20 @@ sudo cmx-instance deploy astro kunde.ch /var/tmp/site.tar.zst
 ```bash
 sudo cmx-instance rollback astro kunde.ch
 ```
+
+```bash
+sudo cmx-instance deploy wordpress blog.kunde.ch /var/tmp/site.tar.zst
+```
+
+```bash
+sudo cmx-instance rollback wordpress blog.kunde.ch
+```
+
+WordPress bekommt Theme und Seiten aus dem Repo (`theme/`, `content/`), mit Temp-Domain immer auf Stage: Sicherung, Theme
+tauschen, Seiten einspielen, Website prüfen; bei einem Fehler ist danach der alte Stand aktiv. Seiten tragen eine
+CMX-Kennung und eine Prüfsumme. In WP-Admin geänderte Seiten bleiben stehen und werden gemeldet, ausser mit
+`--overwrite-pages`. `rollback` setzt das Theme zurück, die Seiten nur mit `--content`. Beide Archivformate (`.tar.zst`,
+`.tar.gz`) gehen.
 
 ```bash
 sudo cmx-instance status
@@ -143,14 +158,15 @@ bleiben ohne Stage.
 richtet Live ein und übernimmt alles (Dateien, Uploads, Datenbank; Adressen per `wp search-replace` von der Temp-Domain
 auf die Domain). Danach (Entscheid Reiny 20.12.2026) nur noch Dateien: WordPress-Kern, Themes, Plugins, mu-plugins,
 Sprachen – vorher Sicherung von Live, danach `wp core update-db`. Datenbank und Uploads von Live bleiben unangetastet
-(Kommentare, Bestellungen, Formulare). Darum: neue Plugins nach dem Übernehmen auf Live in wp-admin aktivieren,
+(Kommentare, Bestellungen, Formulare). Ausnahme sind die Seiten aus dem Repo (23.12.2026): „Auf Live übernehmen“ spielt sie
+auf Live ein, auf Live geänderte Seiten bleiben. Für alles andere gilt: neue Plugins nach dem Übernehmen auf Live in wp-admin aktivieren,
 Einstellungen und Inhalte auf Live pflegen.
 
 
 - **Modul Server** → Server öffnen → Karte „Hosting“ → „Server vorbereiten“. Nur die Administration.
 - **Modul Instanzen**: Typ aus der Nachschlagetabelle „Instanztypen“. Bei Astro oder WordPress zeigt die
   Server-Auswahl nur Server mit Status „Bereit“, die den Typ in den capabilities haben. Speichern, dann in der Karte
-  „Auf dem Server“ → „Auf Server anlegen“ (Live-Fortschritt). Dort auch „Rollback“ (Astro) und
+  „Auf dem Server“ → „Auf Server anlegen“ (Live-Fortschritt). Dort auch „Rollback“ (Astro; WordPress mit Theme aus dem Repo) und
   „Vom Server entfernen“ (Domain zur Bestätigung eingeben, mit Backup).
 - **Astro ausliefern**: Push → Forgejo-Build auf dem CMX-Server → CMX holt das Artefakt (`.tar.zst` aus der
   Forgejo-Registry, nur lesendes Paket-Token in einer Datei mit Rechten 600) → `cmx-instance deploy`.
@@ -186,7 +202,7 @@ jeweiligen Oberfläche anlegen, Name „Domain · Typ“.
 | 5 | „Erneut vorbereiten“ ohne Kennwort | CMX | alle Schritte grün, nichts doppelt (`grep -c cmx /etc/fstab`, `sudo crontab -l`, `docker ps` unverändert) |
 | 6 | Lauf mitten in „Docker“ abbrechen (z. B. CMX neu starten), dann erneut vorbereiten | CMX | „Unterbrochen“, danach Fortsetzung bis „Bereit“ |
 | 7 | Astro-Instanz `astro.test.example.ch` (DNS zeigt auf den VPS) anlegen | CMX | HTTPS-Seite „Bald online“, Header `Strict-Transport-Security` (`curl -sI https://astro.test.example.ch` auf dem Mac) |
-| 8 | WordPress-Instanz `wp.test.example.ch` anlegen | CMX | WordPress-Installationsseite per HTTPS |
+| 8 | WordPress-Instanz `wp.test.example.ch` anlegen | CMX | fertig installiertes WordPress auf der Temp-Domain per HTTPS, Zugangsdaten im Tresor der Instanz; `/wp-admin/install.php` antwortet mit 403 |
 | 9 | Isolation: `sudo docker exec cmx-wp-wp_test_example_ch getent hosts cmx-caddy cmx-wp-<andere>` und DB-Zugriff mit dem Instanz-Benutzer auf eine fremde DB | VPS | andere Instanz nicht erreichbar, fremde DB verweigert, DB-Root unbekannt |
 | 10 | Deploy: zwei Releases nacheinander ausliefern; dabei auf dem Mac `while true; do curl -so /dev/null -w '%{http_code}\n' https://astro.test.example.ch; sleep 0.2; done` | Mac + CMX | durchgehend 200 |
 | 11 | Rollback | CMX | vorheriges Release aktiv, weiterhin 200 |

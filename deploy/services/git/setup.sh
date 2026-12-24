@@ -4,7 +4,7 @@
 # - Administrator cmx-admin (Notfallzugang; Passwort nur in secrets/forgejo_admin_password, kommt in die Installationsnotizen)
 # - Anmeldung über Pocket ID: cmx_admin wird Forgejo-Admin, Kunden kommen in die Gruppe cmx_git
 # - Tokens für CMX (Organisationen/Repos/Actions), Hosting-Server (read:package) und CI-Upload (write:package)
-# - Vorlage cmx/astro-starter aus services/git/astro-starter (bei Änderungen neu hochgeladen)
+# - Vorlagen cmx/astro-starter und cmx/wordpress-starter aus services/git/ (bei Änderungen neu hochgeladen)
 # - Runner (Dienst „gitrunner“, services/gitrunner/setup.sh) nur für die Organisation cmx-websites: Kunden-Repos bekommen keine Builds
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -55,9 +55,7 @@ else
   echo "– Forgejo: Pocket-ID-Anmeldung fehlt (services/setup.sh mit Dienst „git“ ausführen)"
 fi
 
-ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(./cmx.sh compose ps -q forgejo)" | awk '{print $1}')"
-python3 services/git/forgejo-setup.py --api "http://$ip:3000/api/v1" --token-file secrets/forgejo_token --admin "$ADMIN" --starter services/git/astro-starter
-ok "Forgejo: Vorlage cmx/astro-starter aktuell"
+bash services/git/templates.sh
 
 # Runner (Dienst „gitrunner“, Standard seit 22.12.2026): eigenes Skript, läuft auch bei up/Update (cmx.sh runner_finish)
 if [[ " ${CMX_SERVICES:-} " == *" gitrunner "* ]]; then

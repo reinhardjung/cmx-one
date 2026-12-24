@@ -1,0 +1,5 @@
+{
+  "locale": "de_CH",
+  "home": "start",
+  "pages": [{ "slug": "start", "title": "Start", "description": "Hier entsteht eine neue Website." }]
+}

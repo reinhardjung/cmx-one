@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -223,6 +224,16 @@ describe('WordPress fertig einrichten – Plugin-Auftrag wp_setup (20.12.2026)',
     expect(readFileSync(join(d, 'seen'), 'utf8')).toBe('ADMIN_USER=cmx-1a2b3c4d\n');
     expect(readFileSync(join(d, 'mode'), 'utf8').trim()).toBe('600');
     expect(existsSync(join(d, 'jobs/create-blog_kunde_ch.in'))).toBe(false);
+  });
+  it('übertragenes Skript kommt unverändert an (gepackt)', async () => {
+    // @ts-expect-error – Plugin-Modul ohne Typen
+    const m = await import('../../deploy/termix-plugin/backend.mjs');
+    const d = mkdtempSync(join(tmpdir(), 'cmx-up-'));
+    const want = readFileSync('deploy/hosting/cmx-instance');
+    const dir = /mkdir -p (\S+);/.exec(m.uploadScript({ file: 'cmx-instance', content: 'YQ==' }))![1]!;
+    const r = spawnSync('sh', ['-c', (m.uploadScript(m.validateUpload({ ...base, file: 'cmx-instance', content: want.toString('base64') })) as string).replaceAll(dir, d)], { encoding: 'utf8' });
+    expect(readFileSync(join(d, 'cmx-instance')).equals(want)).toBe(true);
+    expect(r.stdout.trim()).toBe(createHash('sha256').update(want).digest('hex'));
   });
   it('jedes Skript passt in einen Termix-Befehl (höchstens 64 KB)', async () => {
     // @ts-expect-error – Plugin-Modul ohne Typen

@@ -31,10 +31,12 @@ import { registerSystemUpdateRoutes } from './routes/system-updates';
 import { registerGeoRoutes } from './routes/geo';
 import { registerServerAccessRoutes } from './routes/server-access';
 import { registerHostingRoutes } from './routes/hosting';
+import { registerSiteGenerationRoutes } from './routes/site-generation';
 import { registerWebsiteRoutes } from './routes/websites';
 import { registerAppPasswordRoutes } from './dav/app-passwords';
 import { createDavHandler } from './dav/webdav';
 import { registerFileRoutes } from './routes/files';
+import { registerClaudeRoutes } from './routes/claude';
 import { registerSmsRoutes } from './routes/sms';
 import { registerAlarmRoutes } from './routes/alarms';
 import { registerMonitorRoutes } from './routes/monitor';
@@ -100,6 +102,7 @@ export function createApp(deps: AppDeps) {
   registerServerAccessRoutes(router, deps);
   registerHostingRoutes(router, deps);
   registerWebsiteRoutes(router, deps);
+  registerSiteGenerationRoutes(router, { ...deps, log });
   registerAddressBookRoutes(router, deps);
   registerCalendarSyncRoutes(router, deps);
   registerMeetingRoutes(router, deps);
@@ -117,6 +120,7 @@ export function createApp(deps: AppDeps) {
   registerSystemRoutes(router, deps);
   registerAppPasswordRoutes(router, deps);
   registerApiKeyRoutes(router, deps);
+  registerClaudeRoutes(router, deps);
   registerSmsRoutes(router, deps);
   registerAlarmRoutes(router, deps);
   registerMonitorRoutes(router, deps);

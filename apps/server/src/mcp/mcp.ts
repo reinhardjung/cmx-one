@@ -325,8 +325,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'rollback_instance',
-    title: 'Astro-Instanz zurücksetzen',
-    description: 'Schaltet auf das vorherige der letzten 5 Releases zurück (cmx-instance rollback). Nur nach Freigabe durch den Menschen.',
+    title: 'Astro- oder WordPress-Instanz zurücksetzen',
+    description: 'Schaltet auf das vorherige der letzten 5 Releases zurück (cmx-instance rollback). WordPress: nur das Theme, Inhalte der Seiten bleiben. Nur nach Freigabe durch den Menschen.',
     scope: 'deploy',
     annotations: { destructiveHint: true },
     inputSchema: { type: 'object', properties: { instanceId: { type: 'string' } }, required: ['instanceId'], additionalProperties: false },

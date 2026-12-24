@@ -104,6 +104,16 @@ Server „Bereit“ mit Fähigkeit `astro` und die Instanz ist dort angelegt (�
 **13.12.2026:** Alle Website-Repos liegen in der Organisation `cmx-websites` (Name `<kunde>-<website>`, seit 20.12.2026 die Domain, z. B. `cmx-websites/www.kunde.ch`), nicht mehr je Kunde,
 weil der Runner nur dort registriert ist; Forgejo dient zugleich Kunden für eigene Repos (ohne Builds). Kein Werkstatt-VPS.
 
+**23.12.2026 – Website mit Claude generieren (Regel 122):** Karte „Website erstellen“ in jeder Astro- und WordPress-Instanz.
+- **Lauf:** Repo lesen → Claude ändert Dateien im Arbeitsspeicher → CMX prüft → ein Commit auf `cmx-entwurf` → CI baut
+  (höchstens zwei Reparaturen) → Übernahme nach `main` nur als Fast-Forward → Auslieferung auf die Temp-Domain. Live geht es mit
+  „Auf Live übernehmen“. Hat sich `main` inzwischen geändert, bricht der Lauf ab.
+- **CI:** Zwei Jobs, der Bau-Job ohne Geheimnisse. Die Meldung enthält zusätzlich Ergebnis, Branch und bis zu 8 KB Protokoll,
+  alles signiert; Meldungen im alten Format gelten weiter. CMX aktualisiert eine unveränderte CI-Datei vor dem ersten Lauf selbst.
+- **WordPress:** Vorlage `cmx/wordpress-starter` (Block-Theme und Seiten als Blockmarkup). Das Repo `cmx-websites/<domain>`
+  entsteht beim ersten Lauf; ausgeliefert wird mit `cmx-instance deploy wordpress` (`docs/server-bootstrap.md`).
+- Beide Vorlagen führt `services/git/templates.sh` bei der Einrichtung und bei jedem Update nach.
+
 ### Live-Abnahme (offen)
 Ablauf mit Befehlen: `docs/GO-LIVE.md`. Forgejo, Tokens (inkl. `CMX_FORGEJO_PACKAGE_TOKEN`, das CMX je Repo als
 `CMX_PACKAGE_TOKEN` setzt) und die Vorlage richtet `services/git/setup.sh` ein; die Vorlage liegt in

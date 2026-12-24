@@ -60,6 +60,18 @@ Websites sind immer statisch (20.12.2026).
 4. Einstellungen → KI-Zugang → Schlüssel „deploy“ erstellen, in die Claude-App eintragen, dann in Claude:
    „Welche Websites gibt es?“, „Leg für Kunde X eine Rechnung über 1 Stunde Betreuung als Entwurf an“.
 
+## 5. Abnahme „Mit Claude generieren“ (23.12.2026)
+
+1. Installation über die Oberfläche aktualisieren. Dabei entstehen die Vorlagen `cmx/astro-starter` (neue CI) und
+   `cmx/wordpress-starter` in Forgejo.
+2. Server → Hosting-Server → „Erneut vorbereiten“ (baut das WordPress-Image mit deutschen Sprachdateien).
+3. In der Claude Console Workspace, Schlüssel und Ausgabenlimit anlegen, dann Einstellungen → KI-Zugang → „Claude für Websites“
+   ausfüllen, zustimmen, einschalten, „Zugang prüfen“.
+4. Astro-Instanz mit Testdomain: auf dem Server anlegen, Beschreibung speichern, „Mit Claude generieren“, Temp-Domain ansehen,
+   Änderungswunsch als zweite Version, „Auf Live übernehmen“, „Rollback“.
+5. Dasselbe mit einer WordPress-Testdomain. Zusätzlich eine Seite in WP-Admin ändern und nochmals generieren: Sie bleibt und
+   steht als Hinweis im Lauf.
+
 ## Bekannte Grenzen
 
 - Keystatic arbeitet lokal (`npm run cms`) und schreibt ins Repo; ein `/admin` auf der Live-Site gibt es mit Forgejo

@@ -57,6 +57,17 @@ const STEP_TEXT: Record<string, string> = {
   unpack: 'Auspacken',
   switch: 'Umschalten',
   rollback: 'Rollback',
+  theme: 'Theme',
+  content: 'Seiten',
+  templates: 'Vorlagen',
+  check: 'Website prüfen',
+  gen_prepare: 'Vorbereiten',
+  gen_design: 'Claude gestaltet',
+  gen_check: 'Prüfen',
+  gen_save: 'Speichern im Repo',
+  gen_build: 'Bauen',
+  gen_deliver: 'Ausliefern',
+  gen_done: 'Fertig',
   error: 'Fehler',
   done: 'Abschluss',
 };
@@ -71,7 +82,7 @@ const LED_LABEL: Record<HostingStep['state'] | 'pending', string> = { pending: '
 
 /** Fortschritt eines Laufs: pro Schritt eine Zeile mit LED; läuft = Spinner */
 /** narrow: schmale rechte Spalte (Regel 90) – Meldung unter dem Schritt statt daneben */
-export function HostingSteps({ run, narrow = false }: { run: HostingRun; narrow?: boolean }) {
+export function HostingSteps({ run, narrow = false }: { run: { state: string; steps: HostingStep[] }; narrow?: boolean }) {
   const steps = run.steps.filter((s) => s.step !== 'done');
   return (
     <ul className="text-sm" data-testid="hosting-steps" aria-live="polite">
@@ -416,17 +427,23 @@ function DnsPanel({ instanceId, disabled, narrow }: { instanceId: string; disabl
 }
 
 /** Instanz auf dem Server anlegen (cmx-instance create) und entfernen (mit Backup, Bestätigung über die Domain) */
-export function InstanceHostingCard({ instanceId, domain, type, dirty, narrow = false }: { instanceId: string; domain: string; type: string; dirty: boolean; narrow?: boolean }) {
+export function InstanceHostingCard({ instanceId, domain, type, dirty, narrow = false, reloadKey = 0 }: { instanceId: string; domain: string; type: string; dirty: boolean; narrow?: boolean; reloadKey?: number }) {
   const { api, session } = useApp();
   const can = useCan();
   const admin = session.user.role === 'admin' && can('instances.write');
-  const [h, reload] = usePolling<InstanceHosting>(() => api.hosting.instance(instanceId), [api, instanceId]);
+  // reloadKey: nach „Mit Claude generieren“ gibt es eine neue Fassung (Rollback, letzter Lauf)
+  const [h, reload] = usePolling<InstanceHosting>(() => api.hosting.instance(instanceId), [api, instanceId, reloadKey]);
   const [busy, setBusy] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
+  const [rollbackOpen, setRollbackOpen] = useState(false);
+  const [rollbackPages, setRollbackPages] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   // WordPress-Vorlage (20.12.2026): Plugins und Grundeinstellungen getrennt wählbar, ohne Auswahl nackt
   const [wpTemplate, setWpTemplate] = useState({ plugins: false, settings: false });
   const cap = type.trim().toLowerCase();
+  // „Website erstellen“ prüft seine Voraussetzungen neu, sobald sich auf dem Server etwas geändert hat
+  const runKey = h?.run ? `${h.run.id} ${h.run.state}` : '';
+  useEffect(() => void window.dispatchEvent(new CustomEvent('cmx:site-changed')), [runKey]);
   if (!h || !['astro', 'wordpress'].includes(cap)) return null;
   const running = h.run?.state === 'running';
   const act = async (fn: () => Promise<InstanceHosting>, done: string) => {
@@ -501,8 +518,8 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty, narrow = 
                 Auf Live übernehmen
               </Button>
             ) : null}
-            {cap === 'astro' ? (
-              <Button size="sm" isPending={busy} isDisabled={dirty || running || !h.serverReady} onPress={() => void act(() => api.hosting.rollback(instanceId), 'Rollback ausgeführt')} data-testid="instance-rollback">
+            {h.rollback ? (
+              <Button size="sm" isPending={busy} isDisabled={dirty || running || !h.serverReady} onPress={() => (cap === 'wordpress' ? (setRollbackPages(false), setRollbackOpen(true)) : void act(() => api.hosting.rollback(instanceId), 'Rollback ausgeführt'))} data-testid="instance-rollback">
                 Rollback
               </Button>
             ) : null}
@@ -512,6 +529,29 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty, narrow = 
           </div>
         ) : null}
       </div>
+      <Dialog
+        open={rollbackOpen}
+        onClose={() => setRollbackOpen(false)}
+        title="Vorherige Fassung"
+        testId="instance-rollback-dialog"
+        footer={
+          <>
+            <Button variant="ghost" onPress={() => setRollbackOpen(false)}>
+              Abbrechen
+            </Button>
+            <Button variant="primary" isPending={busy} onPress={() => void act(() => api.hosting.rollback(instanceId, { content: rollbackPages }), 'Rollback gestartet').then(() => setRollbackOpen(false))} data-testid="instance-rollback-run">
+              Zurücksetzen
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <p>
+            {h.liveAt ? domain : (h.stageDomain ?? domain)} bekommt wieder das vorherige Theme. Vorher wird eine Sicherung gemacht.
+          </p>
+          <Checkbox label="Auch die Inhalte der Seiten zurückholen" checked={rollbackPages} onChange={setRollbackPages} data-testid="instance-rollback-pages" />
+        </div>
+      </Dialog>
       <Dialog
         open={removeOpen}
         onClose={() => setRemoveOpen(false)}

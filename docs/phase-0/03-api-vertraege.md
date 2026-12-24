@@ -25,7 +25,7 @@
 | Kopia | Backup-Übersicht, Auslösen | simuliert |
 | Beszel / Uptime Kuma / PatchMon / Wazuh / CrowdSec | Monitoring/Sicherheit (Footer, Server) | simuliert, Zuordnung vorläufig (O8) |
 | Stalwart | E-Mail-Versand Belege; Kontaktsynchronisierung (lokales CRUD unabhängig) | simuliert |
-| Ollama + Qwen | KI, ausschliesslich selbst betrieben | nicht begonnen; keine externen KI-APIs |
+| Ollama + Qwen | KI, ausschliesslich selbst betrieben | nicht begonnen; keine externen KI-APIs (seit 23.12.2026 eine Ausnahme: Websites mit Claude generieren, ADR-05) |
 | NetBird, Caddy, Meilisearch, Nextcloud, LibreChat, WordPress, FreePBX | genannt, Umfang unbestätigt | offen |
 
 Jeder Adapter: Zeitlimit, Fehlerabbildung auf `unavailable`, kein Blockieren unbeteiligter UI (nachgewiesen für Backup per E2E).

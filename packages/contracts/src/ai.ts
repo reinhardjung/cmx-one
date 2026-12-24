@@ -1,6 +1,7 @@
 /**
  * 1.14 KI-Auswertung wie CMX One: ausschliesslich selbst betriebenes Ollama mit einem ausdrücklich freigegebenen
  * Qwen-Modell (Name + SHA-256-Digest der Installation), keine externen KI-Dienste (SECURITY.md).
+ * Einzige Ausnahme ausserhalb dieses Moduls: Websites mit Claude generieren (claude.ts, site-generation.ts).
  * Quellen werden mit den Rechten des Benutzers gelesen, begrenzt und von Zugangsdaten freigehalten; die Antwort
  * ist nur ein Vorschlag (strikter Antwortvertrag, keine Aktionen, keine automatischen Änderungen).
  */
