@@ -137,6 +137,7 @@ function AreaCards({ mod }: { mod: ModuleDef }) {
     contacts: ['contacts', api.contacts],
     articles: ['articles', api.articles],
     receipts: ['receipts', api.receipts],
+    agreements: ['receipts', api.agreements],
     payments: ['payments', api.transactions],
     budget: ['budget', api.budgetItems],
     inventory: ['inventory', api.inventory],
@@ -297,9 +298,19 @@ export function Dashboard() {
             </>
           ) : (
             <>
-              {mod.key === 'business' ? <BusinessTiles mod={mod.key} /> : null}
-              {released}
-              <AreaCards mod={mod} />
+              {/* Business: Modul-Kacheln zuoberst, danach Umsatz usw. (24.12.2026, Reiny) */}
+              {mod.key === 'business' ? (
+                <>
+                  <AreaCards mod={mod} />
+                  <BusinessTiles mod={mod.key} />
+                  {released}
+                </>
+              ) : (
+                <>
+                  {released}
+                  <AreaCards mod={mod} />
+                </>
+              )}
               <ExtraPanels keys={mod.key === 'business' ? ['revenue', 'lentInventory'] : mod.key === 'projects' ? ['overdueTasks', 'weekTasks', 'projectDeadlines'] : mod.key === 'meeting' ? ['meetingToday', 'meetingNext', 'recentCalls'] : []} />
             </>
           )
