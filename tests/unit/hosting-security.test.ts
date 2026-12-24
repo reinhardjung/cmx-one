@@ -13,6 +13,7 @@ import { loadConfig } from '../../apps/server/src/config';
 
 const ROOT = resolve(__dirname, '../..');
 const BOOT = readFileSync(join(ROOT, 'deploy/hosting/cmx-host-bootstrap.sh'), 'utf8');
+const AGENTS = readFileSync(join(ROOT, 'deploy/hosting/cmx-agents'), 'utf8');
 const INST = readFileSync(join(ROOT, 'deploy/hosting/cmx-instance'), 'utf8');
 const base = { installation: 'x', host_id: 1, fingerprint: null };
 /** Abschnitt eines Skripts von der Zeile mit `from` bis vor die Zeile mit `to` */
@@ -29,7 +30,7 @@ describe('Hosting – Bootstrap', () => {
   // Rückfall 21.12.2026: WAZUH_AGENT_NAME war der Servername „blumio.ch · Hosting“; Wazuh 5 lehnt Namen mit anderen
   // Zeichen als A–Z, 0–9, „.“, „_“, „-“ ab (OS_IsValidName) und meldet „the enrollment request could not be built“.
   it('Wazuh: Agentenname aus dem Servernamen ist für Wazuh gültig; Anmeldung erst mit client.keys „ok“', () => {
-    const fn = part(BOOT, 'wazuh_agent_name() {', '\n}\n') + '\n}\n';
+    const fn = part(AGENTS, 'wazuh_agent_name() {', '\n}\n') + '\n}\n';
     const valid = (n: string) => n.length >= 2 && n.length <= 128 && !n.startsWith('.') && /^[A-Za-z0-9._-]+$/.test(n);
     const cases: Record<string, string> = { 'blumio.ch · Hosting': 'blumio.ch-Hosting', 'web-1': 'web-1', 'Kunde AG (Zürich)': 'Kunde-AG-Z-rich', '.x · y': 'x-y' };
     for (const [input, want] of Object.entries(cases)) {
@@ -37,7 +38,7 @@ describe('Hosting – Bootstrap', () => {
       expect(out).toBe(want);
       expect(valid(out)).toBe(true);
     }
-    const mon = part(BOOT, 'mon_wazuh() {', '\nmon_patchmon()');
+    const mon = part(AGENTS, 'mon_wazuh() {', '\nmon_patchmon()');
     expect(mon).toContain('WAZUH_AGENT_NAME="$wname"');
     expect(mon).not.toContain('WAZUH_AGENT_NAME="$NAME"');
     expect(mon).toContain('[ ! -s /var/ossec/etc/client.keys ]');
@@ -87,7 +88,7 @@ describe('Hosting – Bootstrap', () => {
       join(dir, 'monitor.env'),
       ['BESZEL_KEY=ssh-ed25519 AAAAbeszel', 'BESZEL_TOKEN=$(touch boese)', 'EVIL=1', 'PATCHMON_URL=https://patch.example.ch', 'kaputt'].join('\n'),
     );
-    const fn = part(BOOT, 'MON_KEYS=', 'mon_beszel()');
+    const fn = part(AGENTS, 'MON_KEYS=', 'mon_beszel()');
     const out = bash(`MONITOR_ENV=monitor.env\n${fn}\nread_monitor_env\nprintf '%s|%s|%s|%s' "$BESZEL_KEY" "$BESZEL_TOKEN" "\${EVIL:-}" "$PATCHMON_URL"`, dir);
     expect(out).toBe('ssh-ed25519 AAAAbeszel|$(touch boese)||https://patch.example.ch');
     expect(() => readFileSync(join(dir, 'boese'))).toThrow();
@@ -172,11 +173,13 @@ describe('Hosting – Agenten-Werte aus der Konfiguration', () => {
       CMX_HOSTING_PATCHMON_URL: 'https://patch.example.ch',
       CMX_HOSTING_PATCHMON_ENROLL_KEY_FILE: f('pk', 'patchmon_ae_ab12'),
       CMX_HOSTING_PATCHMON_ENROLL_SECRET_FILE: f('ps', 'cd34'),
+      CMX_HOSTING_FLEET_URL: 'https://fleet.example.ch',
+      CMX_HOSTING_FLEET_ENROLL_SECRET_FILE: f('fl', '0123456789abcdef'),
       CMX_HOSTING_NETBIRD_URL: 'https://vpn.example.ch',
       CMX_HOSTING_NETBIRD_SETUP_KEY_FILE: f('nb', 'A1B2C3D4-1111-2222-3333-444455556666'),
       CMX_HOSTING_SSH_ALLOW: '',
     } as never);
-    expect(c.hostingMonitor).toEqual(['BESZEL_URL=https://beszel.example.ch', 'BESZEL_KEY=ssh-ed25519 AAAAhub', 'BESZEL_TOKEN=0a1b2c3d-1111-2222-3333-444455556666', 'PATCHMON_URL=https://patch.example.ch', 'PATCHMON_ENROLL_KEY=patchmon_ae_ab12', 'PATCHMON_ENROLL_SECRET=cd34', 'NETBIRD_URL=https://vpn.example.ch', 'NETBIRD_SETUP_KEY=A1B2C3D4-1111-2222-3333-444455556666']);
+    expect(c.hostingMonitor).toEqual(['BESZEL_URL=https://beszel.example.ch', 'BESZEL_KEY=ssh-ed25519 AAAAhub', 'BESZEL_TOKEN=0a1b2c3d-1111-2222-3333-444455556666', 'PATCHMON_URL=https://patch.example.ch', 'PATCHMON_ENROLL_KEY=patchmon_ae_ab12', 'PATCHMON_ENROLL_SECRET=cd34', 'FLEET_URL=https://fleet.example.ch', 'FLEET_ENROLL_SECRET=0123456789abcdef', 'NETBIRD_URL=https://vpn.example.ch', 'NETBIRD_SETUP_KEY=A1B2C3D4-1111-2222-3333-444455556666']);
     // jede Zeile besteht die Prüfung im Termix-Plugin
     expect(() => validateJob({ installation: 'x', host_id: 1, fingerprint: null, action: 'bootstrap', name: 'kunde.ch · Hosting', hostname: 'kunde.ch', monitor: c.hostingMonitor })).not.toThrow();
   });

@@ -24,7 +24,7 @@
 #                     Pocket ID startet dafür kurz mit einem einmaligen API-Schlüssel neu)
 #   tool-groups       (CMX_POCKETID=1) Gruppe je Tool (Regel 97, tool-groups.txt) in Pocket ID anlegen und bei den Clients
 #                     erlauben, Mitgliederlisten für NetBird (läuft bei up/update, wenn sich etwas geändert hat)
-#   hosting-agents    Anmeldung der Beszel- und PatchMon-Agenten für Hosting-Server bereitstellen (läuft bei up/update)
+#   hosting-agents    Anmeldung der Beszel-, PatchMon- und Fleet-Agenten für andere Server bereitstellen (läuft bei up/update)
 #   newsletter-smtp   Passwort des Newsletter-Versanddienstes (Amazon SES) verdeckt setzen, Listmonk neu einrichten
 #                     (Einrichtung samt AWS: sudo python3 services/newsletter/ses.py)
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
@@ -286,12 +286,12 @@ fleet_reader() {
   if [[ $rc == 10 ]]; then compose restart app >/dev/null 2>&1 || true
   elif [[ $rc != 0 ]]; then echo "WARNUNG: FleetDM-Lesezugang für CMX nicht angelegt (sudo bash services/fleet/reader.sh)." >&2; fi
 }
-# Hosting-Server (20.12.2026): Anmeldedaten für deren Beszel- und PatchMon-Agenten und den NetBird-Client bereitstellen, damit „Server
-# vorbereiten“ beide ohne Handarbeit einrichtet – bei Neuinstallation, up und nach jedem Update. Neue Werte liest die
+# Andere Server (20.12.2026, Regel 131): Anmeldedaten für deren Beszel-, PatchMon- und Fleet-Agenten und den NetBird-Client
+# bereitstellen, damit CMX sie ohne Handarbeit einrichtet – bei Neuinstallation, up und nach jedem Update. Neue Werte liest die
 # App erst nach einem Neustart.
 hosting_agents() {
   local rc new=0
-  for sv in beszel patchmon vpn; do
+  for sv in beszel patchmon fleet vpn; do
     [[ " ${CMX_SERVICES:-} " == *" $sv "* && " ${CMX_SKIP_SERVICES:-} " != *" $sv "* && -f services/$sv/hosting.sh ]] || continue
     rc=0; bash services/$sv/hosting.sh </dev/null || rc=$?
     if [[ $rc == 10 ]]; then new=1
@@ -431,8 +431,8 @@ compose() {
     if [[ "$svc" == "mail" && ! -e secrets/stalwart_provision.json && -d secrets ]]; then (umask 077; : > secrets/stalwart_provision.json); fi
     # Newsletter: Platzhalter für das Token des API-Benutzers (von services/newsletter/listmonk.py gefüllt)
     if [[ "$svc" == "newsletter" && ! -e secrets/listmonk_api_token && -d secrets ]]; then (umask 077; : > secrets/listmonk_api_token); fi
-    # FleetDM: Platzhalter für das Token des Lesebenutzers (von services/fleet/reader.sh gefüllt)
-    if [[ "$svc" == "fleet" && ! -e secrets/fleet_api_token && -d secrets ]]; then (umask 077; : > secrets/fleet_api_token); fi
+    # FleetDM: Platzhalter für das Token des Lesebenutzers und die Anmeldung anderer Server (services/fleet/reader.sh, hosting.sh)
+    if [[ "$svc" == "fleet" && -d secrets ]]; then for f in fleet_api_token fleet_hosting_enroll_secret; do [[ -e secrets/$f ]] || (umask 077; : > secrets/$f); done; fi
     # Hosting-Server: Platzhalter für die Anmeldung ihrer Agenten (von services/beszel|patchmon/hosting.sh gefüllt)
     if [[ "$svc" == "beszel" && -d secrets ]]; then for f in beszel_hosting_key beszel_hosting_token; do [[ -e secrets/$f ]] || (umask 077; : > secrets/$f); done; fi
     if [[ "$svc" == "patchmon" && -d secrets ]]; then for f in patchmon_hosting_enroll_key patchmon_hosting_enroll_secret; do [[ -e secrets/$f ]] || (umask 077; : > secrets/$f); done; fi

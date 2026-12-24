@@ -54,7 +54,7 @@ const PLUGIN = '/plugin-api/cmx-one';
 const FP_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
 const DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 export const ADMIN_USER = 'cloudmeister';
-export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'] as const;
+export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-agents', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'] as const;
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
 /** Testersatz: Abfrage-Pause und Skriptordner */
@@ -127,13 +127,21 @@ export function parseLines(text: string): { steps: HostingStep[]; result: Record
   return { steps, result };
 }
 
-async function setStep(db: Db, runId: string, s: HostingStep) {
+export async function setStep(db: Db, runId: string, s: HostingStep) {
   await db.query(
     `INSERT INTO hosting_run_step (run_id, step, position, state, msg)
      VALUES ($1, $2, (SELECT coalesce(max(position) + 1, 0) FROM hosting_run_step WHERE run_id = $1), $3, $4)
      ON CONFLICT (run_id, step) DO UPDATE SET state = $3, msg = $4`,
     [runId, s.step, s.state, s.msg],
   );
+}
+/** Lauf beenden, der nicht aus diesem Modul stammt (Überwachungs-Agenten, monitoring/agents.ts) */
+export async function endRun(db: Db, runId: string, state: 'ok' | 'fail', error: string | null) {
+  try {
+    await finishRun(db, runId, state, error);
+  } finally {
+    active.delete(runId);
+  }
 }
 async function finishRun(db: Db, runId: string, state: 'ok' | 'fail', error: string | null) {
   await db.query('UPDATE hosting_run SET state = $2, error = $3, finished_at = now() WHERE id = $1', [runId, state, error?.slice(0, 2000) ?? null]);
@@ -160,16 +168,16 @@ export async function hostingBusy(db: Db, serverId: string): Promise<boolean> {
   return (await runOf(db, 'server_id', serverId))?.state === 'running';
 }
 
-async function startRun(db: Db, actor: Actor, serverId: string, instanceId: string | null, kind: HostingRunKind, target: string): Promise<string> {
+export async function startRun(db: Db, actor: Actor | null, serverId: string, instanceId: string | null, kind: HostingRunKind, target: string): Promise<string> {
   const id = randomUUID();
   try {
-    await db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state, actor_id) VALUES ($1, $2, $3, $4, $5, 'running', $6)", [id, serverId, instanceId, kind, target, actor.user.id]);
+    await db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state, actor_id) VALUES ($1, $2, $3, $4, $5, 'running', $6)", [id, serverId, instanceId, kind, target, actor?.user.id ?? null]);
   } catch (e) {
     if ((e as { code?: string }).code === '23505') {
       // läuft im Prozess wirklich noch? sonst als unterbrochen markieren und neu starten
       await runOf(db, 'server_id', serverId);
       try {
-        await db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state, actor_id) VALUES ($1, $2, $3, $4, $5, 'running', $6)", [id, serverId, instanceId, kind, target, actor.user.id]);
+        await db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state, actor_id) VALUES ($1, $2, $3, $4, $5, 'running', $6)", [id, serverId, instanceId, kind, target, actor?.user.id ?? null]);
       } catch {
         throw new ApiError('conflict', 'Auf diesem Server läuft bereits ein Auftrag.');
       }

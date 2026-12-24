@@ -535,7 +535,7 @@ export const ADMIN_USER = 'cloudmeister';
 const PUBKEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]{40,1000}={0,2}( [^\x00-\x1f\x7f]{0,200})?$/;
 const SSH_USER = /^[a-z_][a-z0-9_-]{0,31}$/;
 const FP = /^SHA256:[A-Za-z0-9+/]{43}$/;
-export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
+export const HOSTING_FILES = ['cmx-host-bootstrap.sh', 'cmx-agents', 'cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
 const JOB_DIR = '/var/lib/cmx-jobs';
 const UP_DIR = '/tmp/cmx-hosting';
 export const HELPER_FILES = ['cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
@@ -588,7 +588,7 @@ export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup
 /** Rücknahme bei WordPress sichert vorher und prüft danach, läuft darum auch losgelöst */
 export const isLong = (p) => LONG_ACTIONS.includes(p.action) || (p.action === 'rollback' && p.type === 'wordpress');
 const MONITOR_ANY = /^[A-Z][A-Z0-9_]{0,40}=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
-const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
+const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|FLEET_URL|FLEET_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
   hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup', 'overwrite_pages', 'content']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();
@@ -836,6 +836,33 @@ export function createHosting(ctx, binding, router) {
 
   createWordPress(ctx, router, { connector, respond, hostOf, exec, asAdmin, failure });
 
+  // Überwachungs-Agenten auf jedem verwalteten Server (Regel 131): Anmeldung mit dem Benutzer, der am Server eingetragen ist
+  router.post('/agents/start', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateAgents(req.body);
+        const out = await exec(own(await hostOf(p.host_id, config)), agentsScript(p), p.fingerprint, 60_000, agentsStdin(p));
+        await ctx.audit.record({ action: 'cmx_agents', resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ exit_code: out.code }), success: out.code === 0 });
+        if (out.code !== 0) throw failure(422, 'agents_failed');
+        return { ok: true };
+      }),
+    ),
+  );
+  router.post('/agents/poll', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = hostingBase(req.body, ['offset']);
+        if (!Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
+        const out = await exec(own(await hostOf(p.host_id, config)), asRoot(pollInner({ job: 'agents', offset: p.offset })), p.fingerprint, 30_000);
+        const r = parsePoll(String(out.stdout), p.offset);
+        if (!r) throw failure(503, 'poll_failed');
+        return r;
+      }),
+    ),
+  );
+
   // WebScan braucht keinen vorbereiteten Hosting-Server: Anmeldung mit dem Benutzer, der am Server eingetragen ist
   for (const [path, validate, script, timeoutMs] of [
     ['/webscan/start', validateWebscan, webscanScript, 60_000],
@@ -865,6 +892,28 @@ export function createHosting(ctx, binding, router) {
       }),
     ),
   );
+}
+
+// Überwachungs-Agenten (Regel 131): cmx-agents losgelöst als root. Anmeldedaten (erste Zeile, Base64) und Skript kommen nur
+// über die Standardeingabe, der Befehl selbst enthält ausser dem Servernamen nichts.
+export function validateAgents(p) {
+  hostingBase(p, ['name', 'monitor', 'script']);
+  if (!NAME_RE.test(p.name || '')) throw hbad();
+  if (!Array.isArray(p.monitor) || !p.monitor.length || p.monitor.length > 24 || p.monitor.some((x) => typeof x !== 'string' || !MONITOR_ANY.test(x))) throw hbad();
+  p.monitor = p.monitor.filter((x) => MONITOR_LINE.test(x));
+  if (typeof p.script !== 'string' || !p.script.startsWith('#!/usr/bin/env bash\n') || p.script.length > 200_000) throw hbad();
+  return p;
+}
+export const agentsStdin = (p) => Buffer.from(p.monitor.join('\n') + '\n').toString('base64') + '\n' + p.script;
+export function agentsScript(p) {
+  const f = `${JOB_DIR}/agents`;
+  const body = [
+    'umask 077',
+    `head -n 1 ${f}.in | base64 -d > ${f}.env; tail -n +2 ${f}.in > ${f}.sh; rm -f ${f}.in`,
+    `bash ${f}.sh --name ${shQuote(p.name)} --monitor-env ${f}.env; rc=$?`,
+    `rm -f ${f}.env ${f}.sh; exit $rc`,
+  ].join('\n');
+  return asRoot(detachedInner('agents', body, true));
 }
 
 // WebScan (Reiny 24.12.2026): cmx-webscan.py läuft auf einem gewählten Server (z. B. eigener Scanner-VPS). Das Skript kommt
