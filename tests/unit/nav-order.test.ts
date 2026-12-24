@@ -55,6 +55,11 @@ describe('Menü-Reihenfolge', () => {
     expect(labels('system').at(-1)).toBe('MailScan');
   });
 
+  it('System: Trennlinie nur zwischen Updates und NetScan (Reiny 24.12.2026, Regel 101)', () => {
+    const lines = MODULES.flatMap((m) => m.items.filter((i, at) => at > 0 && i.group !== m.items[at - 1]!.group).map((i) => `${m.key}:${i.key}`));
+    expect(lines).toEqual(['system:netscan']);
+  });
+
   it('Hauptobjekt folgt direkt auf das Dashboard', () => {
     expect(labels('server')).toEqual(['Dashboard', 'Server', 'Instanzen', 'Zugangsdaten', 'SSH-Keys', 'Snippets', 'Kontakte']);
     // NetScan direkt über WebScan (Reiny 24.12.2026, Regeln 123 und 124)

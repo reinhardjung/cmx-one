@@ -292,13 +292,15 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
       <nav aria-label={`${mod.heading} Navigation`} className="flex-1 overflow-y-auto px-3 py-4 cmx-scrollbar-thin">
         <div className="px-3 mb-3 text-[10px] font-semibold tracking-[0.2em] uppercase text-[var(--muted)]">{mod.heading}</div>
         <ul className="space-y-1">
-          {items.map((i) => {
+          {items.map((i, at) => {
             const active = current === i.path;
+            // Trennlinie vor der zweiten Gruppe, gleich wie in der Bereichsliste (Rail)
+            const divider = at > 0 && i.group !== items[at - 1]!.group ? 'border-t border-[var(--border)] pt-3 mt-3' : undefined;
             const ext = i.external ? i.external() : undefined;
             // externes Ziel ohne Adresse (Vorschau ohne Domain): normale Seite des Eintrags
             if (ext)
               return (
-                <li key={i.key}>
+                <li key={i.key} className={divider}>
                   <a
                     href={ext}
                     target={WEBMAIL_TAB}
@@ -313,7 +315,7 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
                 </li>
               );
             return (
-              <li key={i.key}>
+              <li key={i.key} className={divider}>
                 <a
                   href={href(i.path, mod.key)}
                   onClick={onPick}

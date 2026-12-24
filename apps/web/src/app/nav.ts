@@ -68,6 +68,8 @@ export interface NavItem {
   external?: () => string | null;
   /** nur für die Administration sichtbar (z. B. Newsletter, 16.12.2026) */
   adminOnly?: boolean;
+  /** zweite Gruppe im Bereich: davor steht eine feine Trennlinie wie in der Bereichsliste (Regel 101) */
+  group?: 2;
 }
 
 /** Webmail der Installation: webmail.<Basisdomain> (one.example.ch → webmail.example.ch); lokal ohne Domain keine Angabe */
@@ -245,7 +247,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration; Updates seit 17.12.2026
-  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files' }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'servers' }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan' }] },
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files', group: 2 }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'servers', group: 2 }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan', group: 2 }] },
 ];
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
