@@ -32,6 +32,17 @@ release_file() {
   sum=$(curl -fsSL --retry 2 --max-time 60 "$1/$2" | awk -v f="$3" '$2 == f {print $1}')
   [ -n "$sum" ] && printf '%s  %s\n' "$sum" "$4" | sha256sum -c --status
 }
+# Fehlalarm „Rootkit“ in Wazuh (24.12.2026): Cron-Dateien mit Windows-Zeilenenden, z. B. /etc/cron.d/staticroute aus der
+# Servervorlage von Contabo, legen bei jedem Start eine leere Datei „/dev/null“ mit angehängtem Wagenrücklauf an. Nur die
+# Zeilenenden berichtigen und diese Datei entfernen, nie /dev/null selbst (wie cmx-haertung).
+fix_cron_cr() {
+  local f hit="" cr=/dev/null$'\r'
+  for f in /etc/cron.d/*; do
+    [ -f "$f" ] && [ ! -L "$f" ] && grep -qF "/dev/null"$'\r' "$f" && sed -i 's/\r$//' "$f" && hit=1
+  done
+  [ -n "$hit" ] && [ -f "$cr" ] && [ ! -L "$cr" ] && [ ! -s "$cr" ] && rm -f "$cr"
+  return 0
+}
 mon_arch() { case "$(uname -m)" in x86_64) echo amd64 ;; aarch64) echo arm64 ;; *) return 1 ;; esac; }
 BESZEL_BIN=/usr/local/lib/cmx/beszel-agent
 BESZEL_ENV=/etc/cmx/beszel-agent.env
@@ -245,6 +256,7 @@ agents_main() {
   [ -s /etc/ssl/certs/ca-certificates.crt ] || need="$need ca-certificates"
   # shellcheck disable=SC2086
   if [ -n "$need" ] && ! { apt-get update -qq && apt-get install -y -qq --no-install-recommends $need; } >/dev/null 2>&1; then say os fail "Hilfspakete nicht installierbar:$need"; return 1; fi
+  fix_cron_cr
   for x in beszel wazuh patchmon fleet; do
     out=$(mon_$x 2>/dev/null)
     case "$out" in *übersprungen*) ;; *" ok"*) say $x ok "$out" ;; *) say $x warn "${out:-$x fehlgeschlagen}" ;; esac

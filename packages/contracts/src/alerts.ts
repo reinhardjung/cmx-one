@@ -92,8 +92,8 @@ export interface AlarmIncident {
 export class AlarmPayloadError extends Error {}
 
 const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max) : '');
-/** Pfade, die services/wazuh/alarms.py meldet: ein einzelnes Dokument oder ein Agent im Wazuh-Dashboard */
-const WAZUH_LINK = /^\/app\/(?:discover#\/doc\/[\w.*-]{1,120}\/[\w.-]{1,200}\?id=[\w.~%-]{1,300}|endpoints-summary#\/agents\?tab=welcome&agent=\d{1,6})$/;
+/** Pfade aus services/wazuh/alarms.py: ein einzelnes Ereignis oder ein Agent; site.caddy leitet zum Dashboard weiter */
+const WAZUH_LINK = /^\/cmx\/(?:ereignis\/wazuh-[a-z0-9-]{1,60}\/[A-Za-z0-9._-]{1,200}\/[A-Za-z0-9._:-]{1,300}|agent\/\d{1,6})$/;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** Stabiler, kurzer Schlüssel aus beliebigem Text (FNV-1a 64 Bit, hex) – ohne Kryptografie, nur zur Gruppierung */

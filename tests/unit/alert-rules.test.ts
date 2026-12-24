@@ -59,13 +59,19 @@ describe('Alarmregeln (Wazuh-Meldungen)', () => {
   });
   it('Pfad zum Ereignis: nur die Formen des Wazuh-Dashboards, nie eine fremde Adresse', () => {
     const link = (l: unknown, source: 'wazuh' | 'system' = 'wazuh') => normalizeAlarm(source, { ...ev('wazuh:1', 'k', 'warning'), link: l }, 0).link;
-    // so baut ihn alarms.py; Zeichen wie „/“ in der ID sind umschrieben
-    const script = `import runpy;print(runpy.run_path('deploy/services/wazuh/alarms.py')['doc']('wazuh-findings-v5*', {'_index': '.ds-wazuh-findings-v5-security-000001', '_id': 'a/b_c='}))`;
-    const doc = execFileSync('python3', ['-c', script], { encoding: 'utf8' }).trim();
-    expect(doc).toBe('/app/discover#/doc/wazuh-findings-v5*/.ds-wazuh-findings-v5-security-000001?id=a%2Fb_c%3D');
-    for (const ok of [doc, '/app/endpoints-summary#/agents?tab=welcome&agent=004']) expect(link(ok)).toBe(ok);
-    for (const bad of ['https://x.ch/app/discover', '//x.ch', '@x.ch/app', '/app/discover#/doc/a/b?id=1 x', '/app/other', '/app/endpoints-summary#/agents?tab=welcome&agent=', 5, undefined]) expect(link(bad), String(bad)).toBe('');
-    expect(link(doc, 'system')).toBe('');
+    const doc = (id: string) =>
+      execFileSync('python3', ['-c', `import runpy,sys;print(runpy.run_path('deploy/services/wazuh/alarms.py')['doc']('wazuh-findings-v5', {'_index': '.ds-wazuh-findings-v5-security-000001', '_id': sys.argv[1]}))`, id], { encoding: 'utf8' }).trim();
+    const ok = doc('SBgM_x-1');
+    expect(ok).toBe('/cmx/ereignis/wazuh-findings-v5/.ds-wazuh-findings-v5-security-000001/SBgM_x-1');
+    expect(doc('a/../b?c')).toBe('');
+    for (const l of [ok, '/cmx/agent/004']) expect(link(l)).toBe(l);
+    for (const bad of ['https://x.ch/cmx/agent/1', '//x.ch', '@x.ch/app', `${ok} x`, `${ok}/..`, '/cmx/agent/', '/app/other', 5, undefined]) expect(link(bad), String(bad)).toBe('');
+    // dieselben Pfade nimmt die Weiterleitung an, und zwar nach der Anmeldung (handle steht hinter forward_auth)
+    const caddy = read('deploy/services/wazuh/site.caddy');
+    const re = (n: string) => new RegExp(new RegExp(`path_regexp ${n} (\\S+)`).exec(caddy)![1]!);
+    expect(re('e').test(ok) && re('a').test('/cmx/agent/004')).toBe(true);
+    expect(caddy).toMatch(/handle @ereignis \{\s+redir \* "\/app\/discover#\/doc\/\{re\.e\.1\}\*/);
+    expect(link(ok, 'system')).toBe('');
   });
   it('altes Wazuh-4-Format wird abgelehnt', () => {
     expect(() => normalizeAlarm('wazuh', { id: '1', rule: { id: '5712', level: 10 }, agent: { name: 'web1' } }, 0)).toThrow();

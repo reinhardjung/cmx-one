@@ -101,6 +101,18 @@ describe('Grundhärtung', () => {
     expect(existsSync(join(s.root, 'dev/null\r'))).toBe(true);
   });
 
+  it('berichtigt die Cron-Datei aus der Servervorlage und entfernt nur die falsch benannte Datei', () => {
+    const s = server();
+    s.put('dev/null', 'x');
+    s.put('dev/null\r', '');
+    s.put('etc/cron.d/staticroute', '@reboot root ip route add 10.0.0.0/8 via 10.0.0.1 &>/dev/null\r\n');
+    expect(s.run().out).toContain('✓ Windows-Zeilenenden berichtigt: /etc/cron.d/staticroute');
+    expect(readFileSync(join(s.root, 'etc/cron.d/staticroute'), 'utf8')).not.toContain('\r');
+    expect(existsSync(join(s.root, 'dev/null\r'))).toBe(false);
+    expect(existsSync(join(s.root, 'dev/null'))).toBe(true);
+    expect(s.run().out).not.toContain('Windows');
+  });
+
   it('läuft bei up, nach dem Update und auf Hosting-Servern; Übertragung in CMX und Plugin gleich', () => {
     const cmx = readFileSync('deploy/cmx.sh', 'utf8');
     expect(cmx.match(/^ {6}haertung_ensure \|\| true$/gm)).toHaveLength(2);

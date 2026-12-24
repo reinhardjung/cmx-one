@@ -38,7 +38,7 @@ case "$u" in *checksums.txt) for f in "beszel-agent_linux_amd64.tar.gz:b" "besze
   v=\${u%/checksums.txt}; v=\${v##*fleet-}; for a in amd64 arm64; do echo "$(sha256sum ${d}/dl/f.tgz | cut -d' ' -f1)  fleetctl_\${v}_linux_$a.tar.gz"; done ;;
 *beszel-agent*) cp ${d}/dl/b.tgz "$o" ;; *fleetctl*) cp ${d}/dl/f.tgz "$o" ;; *) exit 22 ;; esac`);
   for (const [f, c] of Object.entries(opts.files ?? {})) (mkdirSync(join(d, f, '..'), { recursive: true }), writeFileSync(join(d, f), c));
-  const script = SRC.replace(/(?<![\w.:}])\/(etc|opt|srv|usr\/local|usr\/share|var\/(?:log|ossec)|root|run)\//g, `${d}/$1/`);
+  const script = SRC.replaceAll("cr=/dev/null$'", () => `cr=${d}/dev/null$'`).replace(/(?<![\w.:}])\/(etc|opt|srv|usr\/local|usr\/share|var\/(?:log|ossec)|root|run)\//g, `${d}/$1/`);
   writeFileSync(join(d, 'cmx-agents'), script);
   writeFileSync(join(d, 'env'), (opts.env ?? ALL).join('\n') + '\n');
   const run = () => {
@@ -67,6 +67,14 @@ describe('cmx-agents auf einem Server ohne Docker', () => {
     expect(s.calls()).not.toMatch(/^docker |docker-ce/m);
   });
 
+  it('berichtigt Cron-Dateien mit Windows-Zeilenenden, damit Wazuh kein „Rootkit“ meldet', () => {
+    const route = '@reboot root ip route add 10.0.0.0/8 via 10.0.0.1 &>/dev/null';
+    const s = server({ files: { 'etc/cron.d/staticroute': `${route}\r\n`, 'etc/cron.d/fremd': 'x\r\n', 'dev/null\r': '' } });
+    s.run();
+    expect(s.read('etc/cron.d/staticroute')).toBe(`${route}\n`);
+    expect(s.read('etc/cron.d/fremd')).toBe('x\r\n');
+    expect(existsSync(join(s.d, 'dev/null\r'))).toBe(false);
+  });
   it('lehnt der Hub die Anmeldung ab, ist das ein Fehler und nicht „ok“', () => {
     const r = server({ journal: 'WARN WebSocket connection failed err="unexpected status code: 401"' }).run();
     expect(r.of('beszel')).toMatchObject({ state: 'warn', msg: 'Beszel fehlgeschlagen (Anmeldung am Hub)' });

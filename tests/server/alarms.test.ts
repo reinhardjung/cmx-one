@@ -135,7 +135,7 @@ describe('8.5 Alarmierung', () => {
     // so meldet deploy/services/wazuh/alarms.py (Wazuh 5) – kanonische Ereignisse
     const alert = (id: string, severity: string, agent = 'web1', ruleId = 'a1b2') => ({ schema: 1, event_id: `wazuh:${id}`, incident_key: `rule:${ruleId}:${agent}`, resource: agent, summary: `sshd: Brute-Force-Versuch (${agent})`, message: `Versuch ${id}`, state: 'firing', severity });
     s.config.serviceLinks.security = 'https://secure.example.ch/';
-    const link = '/app/discover#/doc/wazuh-findings-v5*/.ds-wazuh-findings-v5-security-000001?id=aB_c-1';
+    const link = '/cmx/ereignis/wazuh-findings-v5/.ds-wazuh-findings-v5-security-000001/aB_c-1';
     const a = await post('wazuh', wKey, { ...alert('1', 'warning'), link });
     const b = await post('wazuh', wKey, alert('2', 'warning'));
     const c = await post('wazuh', wKey, alert('3', 'warning', 'web2'));
