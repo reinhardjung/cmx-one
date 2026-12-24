@@ -14,8 +14,6 @@ import {
   weatherKind,
   weatherText,
   type DisplayFeed,
-  type DisplayFeedTable,
-  type DisplayFeedTile,
   type DisplayPairStart,
   type DisplayView,
   type Weather,
@@ -26,6 +24,7 @@ import { useEffect, useRef, useState } from 'react';
 import { QrSvg } from '../modules/inventory/InventoryLabels';
 import { designClass } from '../modules/displays/TileCard';
 import { TemplateScreen } from '../modules/displays/TemplateScreen';
+import { Dashboard } from './Dashboard';
 import './display.css';
 
 type Ready = Extract<DisplayView, { state: 'ready' }>;
@@ -120,11 +119,13 @@ function useNow(ms = 15_000) {
   }, [ms]);
   return now;
 }
-function usePortrait() {
-  const get = () => window.innerHeight > window.innerWidth;
-  const [p, setP] = useState(get);
+/** Handy im Hochformat: grössere Schrift, Seite scrollt; Bildschirme an der Wand füllen immer genau eine Seite */
+const PHONE_MAX_WIDTH = 500;
+const layoutNow = () => (window.innerHeight <= window.innerWidth ? 'landscape' : window.innerWidth <= PHONE_MAX_WIDTH ? 'phone' : 'portrait');
+function useLayout() {
+  const [p, setP] = useState(layoutNow);
   useEffect(() => {
-    const f = () => setP(get());
+    const f = () => setP(layoutNow());
     window.addEventListener('resize', f);
     return () => window.removeEventListener('resize', f);
   }, []);
@@ -161,58 +162,10 @@ function Footer({ at, offline, label }: { at: number; offline: boolean; label: s
     </footer>
   );
 }
-function Tile({ t }: { t: DisplayFeedTile }) {
-  return (
-    <div className={`t ${t.health}`}>
-      <h3>{t.label}</h3>
-      <div className="fig">{t.figure || '—'}</div>
-      {t.caption ? <div className="cap">{t.caption}</div> : null}
-    </div>
-  );
-}
-function Table({ t, portrait }: { t: DisplayFeedTable; portrait: boolean }) {
-  // Hochformat: höchstens drei Spalten, damit nichts abgeschnitten wird
-  const n = portrait ? Math.min(3, t.columns.length) : t.columns.length;
-  return (
-    <section className="tb">
-      <h3>{t.title}</h3>
-      {!t.rows.length ? (
-        <div className="empty-row">{t.empty || '—'}</div>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th />
-              {t.columns.slice(0, n).map((c, i) => (
-                <th key={i}>{c}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {t.rows.map((r, i) => (
-              <tr key={i}>
-                <td className="dot">
-                  <i className={r.health} />
-                </td>
-                {r.cells.slice(0, n).map((c, k) => (
-                  <td key={k}>{c}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </section>
-  );
-}
-const columnsFor = (n: number, portrait: boolean, row: boolean) => (row ? Math.min(n, portrait ? 2 : 6) : portrait ? (n <= 3 ? 1 : 2) : n <= 4 ? n : n <= 6 ? 3 : 4);
-
-function Dashboard({ feed, company, portrait }: { feed: DisplayFeed; company: string; portrait: boolean }) {
-  const table = feed.table.title ? feed.table : null;
-  const tiles = table && !portrait ? feed.tiles.slice(0, 6) : feed.tiles;
+function FeedScreen({ feed, company, portrait }: { feed: DisplayFeed; company: string; portrait: boolean }) {
   return (
     <>
-      <header className="hd">
+      <header className="hd feed">
         <div>
           <Brand company={company} />
           <h1>{feed.title}</h1>
@@ -220,14 +173,7 @@ function Dashboard({ feed, company, portrait }: { feed: DisplayFeed; company: st
         </div>
         <Clock />
       </header>
-      {tiles.length ? (
-        <main className={table ? 'tiles row' : 'tiles'} style={{ gridTemplateColumns: `repeat(${columnsFor(tiles.length, portrait, !!table)}, minmax(0, 1fr))` }}>
-          {tiles.map((t, i) => (
-            <Tile key={i} t={t} />
-          ))}
-        </main>
-      ) : null}
-      {table ? <Table t={table} portrait={portrait} /> : null}
+      <Dashboard feed={feed} portrait={portrait} />
     </>
   );
 }
@@ -353,7 +299,7 @@ function Screen({ v, portrait }: { v: Ready; portrait: boolean }) {
   if (v.screen === 'wetter') return <WeatherScreen v={v} />;
   const feed = v.feeds[i % Math.max(1, n)];
   if (!feed) return <div className="msg">Keine Daten.</div>;
-  return <Dashboard feed={feed} company={v.company} portrait={portrait} />;
+  return <FeedScreen feed={feed} company={v.company} portrait={portrait} />;
 }
 
 /** Eigene Vorlagen (Regel 113): eine oder mehrere im Wechsel, jede so lange wie eingestellt; füllt den Bildschirm */
@@ -416,14 +362,15 @@ function useDesktopBrowser() {
 
 export function DisplayApp() {
   const s = useDisplay();
-  const portrait = usePortrait();
+  const layout = useLayout();
+  const portrait = layout !== 'landscape';
   useDesktopBrowser();
   useEffect(() => {
     document.title = s.kind === 'ready' ? `${s.view.name} · CMX One` : 'Bildschirm · CMX One';
     document.documentElement.classList.add('cmx-display-root');
   }, [s]);
   return (
-    <div className={portrait ? 'cmx-display portrait' : 'cmx-display'} data-testid="display-screen">
+    <div className={`cmx-display t-dark${portrait ? ' portrait' : ''}${layout === 'phone' ? ' phone' : ''}`} data-testid="display-screen">
       <div className="app">
         {s.kind === 'start' ? null : s.kind === 'pairing' ? (
           <Pairing code={s.code} />

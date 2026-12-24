@@ -36,6 +36,8 @@ export interface DisplayFeedTile {
   figure: string;
   caption: string;
   health: DisplayHealth;
+  /** Hauptwert: steht als Satz neben der Lage, nicht als eigene Kachel */
+  main?: boolean;
 }
 export interface DisplayFeedRow {
   cells: string[];
@@ -46,6 +48,8 @@ export interface DisplayFeedTable {
   columns: string[];
   rows: DisplayFeedRow[];
   empty: string;
+  /** Spalte mit dem Inhalt der Zeile (z. B. Meldung, Betreff); sonst die erste */
+  main?: number;
 }
 export interface DisplayFeed {
   schema: 1;
