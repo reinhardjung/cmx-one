@@ -18,13 +18,17 @@ ENV NODE_ENV=production \
     CMX_HOST=0.0.0.0 \
     CMX_PORT=8080 \
     CMX_TRUST_PROXY=true \
-    CMX_STORAGE_DIR=/data/storage
+    CMX_STORAGE_DIR=/data/storage \
+    NMAP_PRIVILEGED=1
 WORKDIR /app
 # 6.4 Texterkennung wie Altversion: Poppler (pdfinfo/pdftotext/pdftoppm) und Tesseract mit Deutsch/Englisch aus den
 # Debian-Paketquellen; Prüfung von Werkzeugen und Sprachdaten beim Bauen.
+# WebScan (24.12.2026): Python, nmap, dig und openssl; nmap darf als Benutzer „node“ rohe Pakete senden (UDP-Ports).
 # WordPress-Wartung (20.12.2026): Chromium (headless) für den Bildvergleich der wichtigsten Seiten vor/nach Updates.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng chromium fonts-liberation \
+    python3 nmap bind9-dnsutils openssl ca-certificates libcap2-bin \
+ && setcap cap_net_raw+ep /usr/bin/nmap \
  && rm -rf /var/lib/apt/lists/* \
  && pdfinfo -v >/dev/null 2>&1 && pdftoppm -v >/dev/null 2>&1 \
  && tesseract --list-langs 2>/dev/null | grep -qx deu && tesseract --list-langs 2>/dev/null | grep -qx eng \
@@ -33,6 +37,9 @@ COPY --from=build /src/apps/server/dist ./dist
 COPY --from=build /src/apps/server/migrations ./migrations
 # Hosting-Server: Skripte, die CMX beim Vorbereiten über das Termix-Plugin auf den VPS überträgt
 COPY --from=build /src/deploy/hosting ./hosting
+# WebScan: Skripte und die Schriften der Netzwerkdokumentation
+COPY --from=build /src/deploy/webscan ./webscan
+COPY --from=build /src/apps/server/src/netscan/fonts ./webscan/schriften
 # Hilfeseite: Startdatei des Frontends, in die der Server Titel und Vorschaubild für weitergeleitete Links einsetzt
 COPY --from=build /src/apps/web/dist/index.html ./web/index.html
 COPY --from=build /src/package.json /tmp/root-package.json

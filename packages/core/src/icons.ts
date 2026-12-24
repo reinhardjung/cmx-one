@@ -177,6 +177,7 @@ export {
   X,
   // Bereich Inventar (17.12.2026): QR-Etiketten und Scanner
   QrCode,
+  Radar,
   ScanLine,
   ScanBarcode,
   UserCheck,

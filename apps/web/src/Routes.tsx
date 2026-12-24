@@ -23,6 +23,7 @@ import { InventoryUsagePage } from './modules/inventory/InventoryUsage';
 import { InventoryScanPage } from './modules/inventory/InventoryScan';
 import { BackupPage } from './modules/misc/Backup';
 import { SystemDataPage } from './modules/system/SystemData';
+import { WebscanPage } from './modules/server/Webscan';
 import { SystemUpdatesPage } from './modules/system/SystemUpdates';
 import { MeetingCall } from './modules/misc/MeetingCall';
 import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
@@ -108,6 +109,7 @@ const ROUTES: Record<string, RouteDef> = {
   websites: { perm: 'instances', render: () => <InstancesList /> },
   snippets: { perm: 'snippets', render: (id) => (id ? <SnippetEditor id={id} key={id} /> : <SnippetsList />) },
   keys: { perm: 'sshkeys', render: (id) => (id ? <SshKeyEditor id={id} key={id} /> : <SshKeysPage />) },
+  webscan: { perm: 'servers', adminOnly: true, render: () => <WebscanPage /> },
   credentials: { perm: 'credentials', render: (id) => (id ? <CredentialEditor id={id} key={id} /> : <CredentialsPage />) },
   // aus den Einstellungen geöffnet (Regel 111)
   'address-books': { perm: 'contacts', render: (id) => <AddressBookEditor id={id ?? 'new'} key={id} /> },

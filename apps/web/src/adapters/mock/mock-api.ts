@@ -2812,6 +2812,21 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return { model: claudeState().model };
       },
     },
+    webscan: {
+      async overview() {
+        await gate('servers.read', 'read');
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        return { runs: [], servers: [] };
+      },
+      async check() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+      },
+      async start() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+      },
+    },
     /* 8.5 SMS (simuliert): SMSly wird nie angesprochen; Regeln wie Backend (Versandkennung, Tätigkeit beim Kontakt) */
     sms: {
       async settings() {
