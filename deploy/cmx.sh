@@ -772,6 +772,7 @@ case "${1:-}" in
   update-watch)
     load_env
     update_dirs
+    [[ -f services/ipv4-only.sh ]] && bash services/ipv4-only.sh >/dev/null || true   # nach einem Neustart kann IPv6 wieder an sein
     [[ -f update-catalog.json ]] || exit 0
     python3 update-services.py watch >> update/watch.log 2>&1 </dev/null || true
     tail -n 500 update/watch.log > update/watch.log.tmp 2>/dev/null && mv -f update/watch.log.tmp update/watch.log; chmod 644 update/watch.log 2>/dev/null || true
@@ -780,7 +781,7 @@ case "${1:-}" in
   _finish-update)
     load_env; need_env
     old="${2:?}"; new="${3:?}"; bak="${4:?}"
-    [[ -f services/ipv4-only.sh ]] && bash services/ipv4-only.sh | sed 's/^/    /' || true   # auch beim Update von einer Version ohne diesen Schritt
+    [[ -f services/ipv4-only.sh ]] && bash services/ipv4-only.sh | sed 's/^/    /' || true   # auch beim Update von einer älteren Version
     # Zusatzdienste auf die mit $new getesteten Versionen (Release = getestetes Paket): überholte Handwahl entfernen,
     # Dienste mit neuer Version anhalten und ihre Daten sichern; der Start folgt unten zusammen mit CMX One
     svc_ok=1
