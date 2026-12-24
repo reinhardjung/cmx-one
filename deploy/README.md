@@ -21,6 +21,8 @@ Schlüssels) und sperrt erst dann root-, Passwort- und alle anderen SSH-Anmeldun
 (`/etc/ssh/sshd_config.d/00-cmx-bootstrap.conf`, `AllowUsers`) sowie die Passwörter von root und ubuntu; danach läuft
 die Installation im ersten Fenster weiter. Klappt die Anmeldung nicht, wird nichts gesperrt (`n` = anderen Schlüssel
 eingeben, `q` = abbrechen, nach 15 Minuten Abbruch); erneut starten mit `sudo cmx-install` oder dem Skript.
+Den Namen der Schlüsseldatei muss niemand kennen: Bleibt die Frage leer (oder steht dort die Bezeichnung aus dem Schlüssel,
+z. B. «CMX One»), sucht der angezeigte Anmeldebefehl die passende Datei in `~/.ssh` selbst.
 Überspringen für automatisierte Bereitstellung: `CMX_YES=1` oder `CMX_SKIP_BOOTSTRAP=1`.
 
 `install.sh` prüft System, Ports und DNS, härtet den Server (automatische Sicherheitsupdates, Firewall mit SSH/80/443,
@@ -28,7 +30,8 @@ SSH nur mit Schlüssel falls einer hinterlegt ist, Swap bei wenig RAM), installi
 holt `deploy/` der neuesten Version nach `/opt/cmx-one` und startet CMX One im Release-Betrieb mit Pocket ID und
 TLS durch Caddy. Danach führt es durch die Anlage des ersten Administrators (Passkey unter `https://login…/setup`),
 richtet die tägliche Sicherung ein (`/etc/cron.d/cmx-one`) und zeigt den Instanzschlüssel zum Sichern an.
-Erneut ausführbar; vorhandene `.env` und Secrets bleiben. Ohne Rückfragen:
+Erneut ausführbar; vorhandene `.env` und Secrets bleiben. Brach die Einrichtung vor den Secrets ab, kommen die Fragen nochmals
+(alte Datei: `.env.unvollstaendig`). Ohne Rückfragen:
 `CMX_BASE_DOMAIN=beispiel.ch CMX_YES=1 bash install.sh` (optional `CMX_VERSION`, `CMX_DIR`). Die Adressen sind fest:
 `one.<Hauptdomain>` (App), `login.<Hauptdomain>` (Anmeldung), `<dienst>.<Hauptdomain>` (Zusatzdienste); DNS am einfachsten
 `*.<Hauptdomain>` auf den Server.

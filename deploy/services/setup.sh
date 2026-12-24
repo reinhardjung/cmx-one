@@ -527,7 +527,7 @@ ok "Eigener Server $BASE · ONE ($HOSTNAME_FQDN) in CMX"
 # Entscheid 14.12.2026: der eigene Server bekommt den CMX-Zugang automatisch – CMX-Schlüssel beim SSH-Benutzer der
 # Installation eintragen (root ist gesperrt) und den Host-Schlüssel bestätigen (er stammt von diesem Server selbst).
 # CMX trägt den Server danach automatisch in Termix ein (Ordner <Domain>), ohne Klick.
-own_user="$(sed -n 1p /etc/cmx-bootstrap-user 2>/dev/null)"; own_user="${own_user:-${SUDO_USER:-}}"
+own_user="$(sed -n 1p /etc/cmx-bootstrap-user 2>/dev/null || true)"; own_user="${own_user:-${SUDO_USER:-}}"
 if [[ -n "$own_user" && "$own_user" != root && -s secrets/termix_ssh_key.pub ]] && id "$own_user" >/dev/null 2>&1; then
   own_home="$(getent passwd "$own_user" | cut -d: -f6)"; own_key="$(cut -d' ' -f1,2 secrets/termix_ssh_key.pub)"
   install -d -m 700 -o "$own_user" -g "$(id -gn "$own_user")" "$own_home/.ssh"

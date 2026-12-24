@@ -171,6 +171,18 @@ set_env() {  # set_env <datei> <schlüssel> <wert>
   if grep -q "^$2=" "$1"; then sed -i "s|^$2=.*|$2=$3|" "$1"; else printf '%s=%s\n' "$2" "$3" >> "$1"; fi
 }
 
+env_line() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -n 1; }  # env_line <datei> <schlüssel> → Wert
+# Adresse, von der aus die laufende SSH-Sitzung kommt (leer = keine). sudo entfernt SSH_CLIENT/SSH_CONNECTION aus der
+# Umgebung (Abbruch am 24.12.2026), darum bei den Elternprozessen nachsehen: die Shell der Anmeldung kennt sie noch.
+ssh_source() {
+  local pp=$$ v
+  while [[ "$pp" =~ ^[0-9]+$ ]] && ((pp > 1)); do
+    v="$({ tr '\0' '\n' <"/proc/$pp/environ" | sed -n 's/^SSH_\(CLIENT\|CONNECTION\)=\([^ ]*\).*/\2/p'; } 2>/dev/null || true)"
+    if [[ -n "$v" ]]; then echo "${v%%$'\n'*}"; return 0; fi
+    pp="$(awk '/^PPid:/ {print $2}' "/proc/$pp/status" 2>/dev/null || true)"
+  done
+}
+
 # ---------------------------------------------------------------------------------------------------------
 banner
 step "System prüfen"
@@ -209,6 +221,15 @@ ok "Freier Speicher $(thou "$disk_gb") GB ${grey}· mindestens 150 GB, empfohlen
 #   Erneuter Aufruf (sudo cmx-install oder das Skript) setzt dort fort.
 # Überspringen (automatisierte Bereitstellung): CMX_YES=1 oder CMX_SKIP_BOOTSTRAP=1.
 BOOT_STATE=/etc/cmx-bootstrap-user
+# Skript als Befehl ablegen (erneuter Aufruf ohne Download: sudo cmx-install)
+save_installer() {
+  local src="${BASH_SOURCE[0]:-}" dst=/usr/local/bin/cmx-install
+  if [[ -f "$src" ]]; then [[ "$(readlink -f -- "$src")" == "$dst" ]] || install -m 755 -- "$src" "$dst"
+  elif curl -fsSL "$RAW/main/install.sh" -o "$dst.neu"; then chmod 755 "$dst.neu"; mv -f "$dst.neu" "$dst"
+  else rm -f "$dst.neu"; warn "Befehl »sudo cmx-install« nicht gespeichert (GitHub nicht erreichbar)"; fi
+}
+# Schon abgelegt: auf den Stand dieses Aufrufs bringen, sonst behielte »sudo cmx-install« alte Fehler
+[[ ! -f /usr/local/bin/cmx-install ]] || save_installer
 BOOT_SSHD=/etc/ssh/sshd_config.d/00-cmx-bootstrap.conf
 if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]; then
   [[ -r /dev/tty ]] || die "Interaktives Terminal nötig (Public Key per Copy & Paste)."
@@ -243,18 +264,23 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
       warn "Das ist kein gültiger öffentlicher Schlüssel (er beginnt mit ssh-ed25519 …, nicht mit -----BEGIN). Bitte nochmals."
     done
   }
-  read_keyfile() {  # read_keyfile [vorgabe] → key_file ('' = Standard, sonst Pfad auf dem Rechner des Partners)
-    local def="${1:-}" v
-    while :; do
-      tty_read v "    ${cyan}?${off} Wie heisst die Datei deines privaten Schlüssels? ${grey}(Name des .pub ohne Endung, z. B. cmx-one · nachsehen: ls ~/.ssh)${off} ${grey}[${def:-leer = id_ed25519}]${off}: "
-      v="${v:-$def}"; v="${v%.pub}"
-      if [[ -z "$v" ]]; then key_file=''; return 0; fi
-      if [[ "$v" =~ ^[A-Za-z0-9._@~/+-]{1,200}$ ]]; then
-        [[ "$v" == */* ]] && key_file="$v" || key_file="~/.ssh/$v"; return 0
-      fi
-      warn "Nur den Dateinamen (z. B. cloudmeister) oder den Pfad (z. B. ~/.ssh/cloudmeister) angeben."
-    done
+  # Name der Schlüsseldatei auf dem Rechner des Partners. Leer, der Name aus dem Schlüssel selbst (z. B. «CMX One») oder
+  # etwas, das kein Dateiname sein kann: key_file='' – der Anmeldebefehl sucht die Datei dann selbst (24.12.2026)
+  read_keyfile() {  # read_keyfile → key_file ('' = selbst suchen, sonst Pfad auf dem Rechner des Partners)
+    local v comment
+    comment="$(sed -E 's/^[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]*//; s/[[:space:]]+$//' <<< "$pub_key")"
+    note "Wie heisst die Datei deines Schlüssels auf deinem Rechner? Du weisst es nicht? Einfach Enter, sie wird gesucht."
+    tty_read v "    ${cyan}?${off} Dateiname in ~/.ssh ${grey}(z. B. cmx-one)${off} ${grey}[leer = selbst suchen]${off}: "
+    v="$(sed -E "s/^[[:space:]\"']+//; s/[[:space:]\"']+$//" <<< "$v")"; v="${v%.pub}"
+    key_file=''
+    [[ -n "$v" ]] || return 0
+    if [[ "${v,,}" == "${comment,,}" || ! "$v" =~ ^[A-Za-z0-9._@~/+-]{1,200}$ ]]; then
+      note "»$v« ist kein Dateiname, sondern vermutlich die Bezeichnung im Schlüssel. Kein Problem: Die Datei wird gesucht."
+      return 0
+    fi
+    if [[ "$v" == */* ]]; then key_file="$v"; else key_file="~/.ssh/$v"; fi
   }
+  key_mark() { local b; b="$(awk '{print $2}' <<< "$1")"; [[ ${#b} -gt 40 ]] && b="${b: -40}"; echo "$b"; }  # eindeutiges Ende des Schlüssels
   add_key() {  # add_key <user> <schlüssel>
     local home_dir grp ak blob
     home_dir="$(getent passwd "$1" | cut -d: -f6)"; grp="$(id -gn "$1")"
@@ -313,26 +339,19 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     rbrc=/root/.bashrc; touch "$rbrc"
     sed -i '/^# BEGIN CMX BOOTSTRAP PROMPT$/,/^# END CMX BOOTSTRAP PROMPT$/d' "$rbrc"
     printf '# BEGIN CMX BOOTSTRAP PROMPT\nPS1='\''\\u@\\H %s \\w\\$ '\''\n# END CMX BOOTSTRAP PROMPT\n' "$ip" >> "$rbrc"
-    printf '%s\n%s\n%s\n' "$boot_user" "$(key_fp "$pub_key")" "$key_file" > "$BOOT_STATE"; chmod 600 "$BOOT_STATE"
-    # Skript als Befehl ablegen (erneuter Aufruf ohne Download: sudo cmx-install)
-    src="${BASH_SOURCE[0]:-}"
-    if [[ -f "$src" && "$(readlink -f -- "$src")" != /usr/local/bin/cmx-install ]]; then install -m 755 -- "$src" /usr/local/bin/cmx-install
-    elif [[ ! -f "$src" ]]; then curl -fsSL "$RAW/main/install.sh" -o /usr/local/bin/cmx-install && chmod 755 /usr/local/bin/cmx-install; fi
+    printf '%s\n%s\n%s\n%s\n' "$boot_user" "$(key_fp "$pub_key")" "$key_file" "$(key_mark "$pub_key")" > "$BOOT_STATE"; chmod 600 "$BOOT_STATE"
+    save_installer
   else
     step "Zugang absichern"
   fi
 
-  boot_user="$(sed -n 1p "$BOOT_STATE")"; boot_fp="$(sed -n 2p "$BOOT_STATE")"; key_file="$(sed -n 3p "$BOOT_STATE")"
+  boot_user="$(sed -n 1p "$BOOT_STATE")"; boot_fp="$(sed -n 2p "$BOOT_STATE")"; key_file="$(sed -n 3p "$BOOT_STATE")"; mark_key="$(sed -n 4p "$BOOT_STATE")"
   ip="${ip:-$(public_ip)}"
 
   # Bereits per Schlüssel als dieser Benutzer hier (sudo cmx-install aus einer SSH-Sitzung)? Dann ist der Nachweis erbracht.
   proven=0
   if [[ "${SUDO_USER:-}" == "$boot_user" ]]; then
-    pp=$PPID
-    for ((i=0; i<8 && pp>1; i++)); do
-      if [[ -r "/proc/$pp/environ" ]] && tr '\0' '\n' < "/proc/$pp/environ" | grep -q '^SSH_CONNECTION='; then proven=1; break; fi
-      pp="$(awk '{print $4}' "/proc/$pp/stat" 2>/dev/null || echo 1)"
-    done
+    [[ -z "$(ssh_source)" ]] || proven=1
   fi
 
   if ((proven == 0)); then
@@ -340,18 +359,32 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
     note "Jetzt prüfen wir, ob dein Schlüssel funktioniert – erst danach werden root und Passwörter gesperrt."
     note "Öffne auf deinem Rechner ein ${bold}zweites Terminal${off} und melde dich an:"
     show_login() {
-      local alias; alias="$(hostname -s 2>/dev/null || echo cmx)"
-      box "ssh ${key_file:+-i $key_file }$boot_user@$ip"
+      local alias find='' idf="$key_file"
+      alias="$(hostname -s 2>/dev/null || echo cmx)"
+      # Dateiname unbekannt: auf dem Rechner des Partners die .pub-Datei mit genau diesem Schlüssel suchen (bash und zsh)
+      [[ -n "$key_file" || -z "$mark_key" ]] || find="grep -lF '$mark_key' ~/.ssh/*.pub | head -1 | sed 's/\\.pub\$//'"
+      # Ohne Rahmen/Einrückung, damit Copy & Paste 1:1 funktioniert
+      if [[ -n "$find" ]]; then
+        echo; echo "ssh -i \"\$($find)\" $boot_user@$ip"; echo
+        note "Kopiere die ganze Zeile, sie findet deinen Schlüssel selbst. ${grey}(Windows: ssh -i ~/.ssh/DATEINAME $boot_user@$ip)${off}"
+      else
+        box "ssh ${key_file:+-i $key_file }$boot_user@$ip"
+      fi
+      note "Fragt ssh nach einem Passwort, passt der Schlüssel nicht: dort mit Ctrl+C abbrechen und hier ${bold}n${off} drücken."
       note "${grey}Dauerhaft bequemer – diesen Block komplett kopieren und auf deinem Rechner ins Terminal einfügen,${off}"
       note "${grey}danach reicht »ssh $alias«:${off}"
       echo
-      # Ohne Rahmen/Einrückung, damit Copy & Paste 1:1 funktioniert
-      echo "cat >> ~/.ssh/config <<'EOF'"
+      if [[ -n "$find" ]]; then
+        idf="\"\$k\""
+        echo "k=\"\$($find)\"; [ -n \"\$k\" ] && cat >> ~/.ssh/config <<EOF || echo 'Schlüssel nicht gefunden'"
+      else
+        echo "cat >> ~/.ssh/config <<'EOF'"
+      fi
       echo ""
       echo "Host $alias"
       echo "  HostName $ip"
       echo "  User $boot_user"
-      if [[ -n "$key_file" ]]; then echo "  IdentityFile $key_file"; echo "  IdentitiesOnly yes"; fi
+      if [[ -n "$idf" ]]; then echo "  IdentityFile $idf"; echo "  IdentitiesOnly yes"; fi
       echo "EOF"
       echo
     }
@@ -372,8 +405,8 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
       case "$k" in
         n|N)
           cursor_on; printf '\r\e[2K'
-          read_key; read_keyfile "$key_file"; add_key "$boot_user" "$pub_key"; boot_fp="$(key_fp "$pub_key")"
-          printf '%s\n%s\n%s\n' "$boot_user" "$boot_fp" "$key_file" > "$BOOT_STATE"
+          read_key; read_keyfile; add_key "$boot_user" "$pub_key"; boot_fp="$(key_fp "$pub_key")"; mark_key="$(key_mark "$pub_key")"
+          printf '%s\n%s\n%s\n%s\n' "$boot_user" "$boot_fp" "$key_file" "$mark_key" > "$BOOT_STATE"
           ok "Neuer Schlüssel eingetragen – bitte im zweiten Terminal nochmals anmelden"
           show_login
           [[ $FANCY == 1 ]] && printf '\e[?25l' ;;
@@ -407,12 +440,18 @@ if [[ "$YES" != "1" && "${CMX_SKIP_BOOTSTRAP:-0}" != "1" && ! -f "$BOOT_SSHD" ]]
   note "Bestehende Sitzungen bleiben offen – die Installation läuft hier weiter."
 fi
 
-fresh=1; [[ -f "$DIR/deploy/.env" ]] && fresh=0
+# Bestehende Installation = Konfiguration und Secrets vorhanden. Nur eine .env ohne Secrets heisst: Die Einrichtung brach
+# mitten in den Fragen ab (24.12.2026). Dann gilt der Server als neu, sonst fehlten Einstellungen ohne Hinweis.
+fresh=1; half=0
+if [[ -f "$DIR/deploy/.env" ]]; then
+  if [[ -s "$DIR/deploy/secrets/instance_key" || -s "$DIR/deploy/secrets/db_password" ]]; then fresh=0; else half=1; fi
+fi
 if [[ $fresh -eq 1 ]]; then
   for p in 80 443; do
     if ss -Hltn "sport = :$p" | grep -q .; then die "Port $p ist schon belegt (anderer Webserver?). CMX One braucht 80 und 443."; fi
   done
   ok "Ports 80 und 443 frei"
+  [[ $half -eq 0 ]] || warn "Die letzte Einrichtung wurde nicht fertig – die Fragen kommen nochmals, danach geht es normal weiter."
 else
   warn "Bestehende Installation in $DIR gefunden – Konfiguration und Secrets bleiben erhalten."
 fi
@@ -440,6 +479,7 @@ if [[ $fresh -eq 1 ]]; then
   # Vorgabe aus dem Hostnamen: cloudmeister.one → cloudmeister.one, srv1.cloudmeister.one → cloudmeister.one
   host_def="$(hostnamectl --static 2>/dev/null || hostname)"; host_def="$(echo "$host_def" | tr 'A-Z' 'a-z')"; host_def="${host_def#one.}"
   [[ "$host_def" == *.*.* ]] && host_def="${host_def#*.}"
+  if [[ $half -eq 1 ]]; then old_base="$(env_line "$DIR/deploy/.env" CMX_BASE_DOMAIN)"; host_def="${old_base:-$host_def}"; fi
   valid_domain "$host_def" || host_def=""
   while ! valid_domain "${base:-}"; do
     ask "Hauptdomain" "$host_def"; base="$(echo "$REPLY" | tr 'A-Z' 'a-z')"; base="${base#one.}"
@@ -572,28 +612,41 @@ ok "Version $version in $DIR"
 
 # ---------------------------------------------------------------------------------------------------------
 step "Konfiguration"
+# NetBird (VPN, 20.12.2026): Verwaltung und SSH nur noch über vpn.<Domain>. Notzugang: feste IP-Adressen, die trotzdem
+# immer durchkommen (falls NetBird ausfällt). Vorgabe: die Adresse, von der diese Installation läuft.
+ask_notzugang() {  # ask_notzugang <env-datei>
+  local nz="${CMX_NOTZUGANG_IPS:-}" ok_ips="" ip v4='^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$'
+  if [[ -z "$nz" ]]; then nz="$(ssh_source)"; [[ "$nz" =~ $v4 ]] || nz=""; fi
+  if [[ "$YES" != "1" ]]; then
+    note "Verwaltung und SSH sind später nur über das VPN (vpn.$(env_line "$1" CMX_BASE_DOMAIN)) erreichbar. Notzugang ohne VPN für feste IP-Adressen"
+    note "${grey}(z. B. Büro mit fester IP; mehrere mit Leerzeichen; - = kein Notzugang)${off}"
+    ask "Notzugang (IPv4)" "$nz"; nz="$REPLY"; [[ "$nz" != "-" ]] || nz=""
+  fi
+  for ip in $nz; do if [[ "$ip" =~ $v4 ]]; then ok_ips+=" $ip"; else warn "Notzugang: $ip ist keine IPv4-Adresse – ausgelassen"; fi; done
+  set_env "$1" CMX_NOTZUGANG_IPS "\"${ok_ips# }\""
+}
 cd "$DIR/deploy"
 if [[ $fresh -eq 1 ]]; then
-  cp .env.example .env
-  set_env .env CMX_REGISTRY "$REGISTRY"
-  set_env .env CMX_VERSION "$version"
-  set_env .env CMX_PUBLIC_ORIGIN "https://$domain"
-  set_env .env CMX_PUBLIC_HOST "$domain"
-  set_env .env CMX_SITE_ADDRESS "$domain"
-  set_env .env CMX_TLS 1
-  set_env .env CMX_POCKETID 1
-  set_env .env CMX_LOGIN_HOST "$login"
-  set_env .env CMX_LOGIN_SITE_ADDRESS "$login"
-  set_env .env CMX_OIDC_ISSUER "https://$login"
-  set_env .env CMX_OIDC_CLIENT_ID cmx-one
-  set_env .env CMX_ORBSTACK 0
+  install -m 600 .env.example .env.neu
+  set_env .env.neu CMX_REGISTRY "$REGISTRY"
+  set_env .env.neu CMX_VERSION "$version"
+  set_env .env.neu CMX_PUBLIC_ORIGIN "https://$domain"
+  set_env .env.neu CMX_PUBLIC_HOST "$domain"
+  set_env .env.neu CMX_SITE_ADDRESS "$domain"
+  set_env .env.neu CMX_TLS 1
+  set_env .env.neu CMX_POCKETID 1
+  set_env .env.neu CMX_LOGIN_HOST "$login"
+  set_env .env.neu CMX_LOGIN_SITE_ADDRESS "$login"
+  set_env .env.neu CMX_OIDC_ISSUER "https://$login"
+  set_env .env.neu CMX_OIDC_CLIENT_ID cmx-one
+  set_env .env.neu CMX_ORBSTACK 0
   # Kundenstandard: alle Dienste (deploy/services) unter <dienst>.<Basisdomain>, dazu Terminal und KI
-  set_env .env CMX_BASE_DOMAIN "$base"
+  set_env .env.neu CMX_BASE_DOMAIN "$base"
   # Betreiber-Adresse (ausserhalb dieses Servers): erhält die Übersicht nach der Einrichtung, nie Passwörter
   op="${CMX_OPERATOR_EMAIL:-}"
   if [[ -z "$op" && "$YES" != "1" ]]; then ask "Betreiber-E-Mail für die Übersicht (bei einem anderen Anbieter, leer = keine)" ""; op="$(echo "$REPLY" | tr 'A-Z' 'a-z')"; fi
   [[ -z "$op" || "$op" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[a-z]{2,}$ ]] || { warn "Ungültige E-Mail – keine Übersicht"; op=""; }
-  set_env .env CMX_OPERATOR_EMAIL "$op"
+  set_env .env.neu CMX_OPERATOR_EMAIL "$op"
   # Postfach je Benutzer (15.12.2026): jeder CMX-Benutzer erhält bei der ersten Anmeldung automatisch ein Postfach
   scheme="${CMX_MAIL_ADDRESS_SCHEME:-}"
   if [[ -z "$scheme" && "$YES" != "1" ]]; then
@@ -603,32 +656,28 @@ if [[ $fresh -eq 1 ]]; then
     case "$REPLY" in 2) scheme=vorname.nachname ;; 3) scheme=nachname ;; *) scheme=vorname ;; esac
   fi
   [[ "$scheme" =~ ^(vorname|vorname\.nachname|nachname)$ ]] || scheme=vorname
-  set_env .env CMX_MAIL_ADDRESS_SCHEME "$scheme"
+  set_env .env.neu CMX_MAIL_ADDRESS_SCHEME "$scheme"
   # öffentlicher Wiederherstellungsschlüssel des Betreibers (age1…), siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md
   rec="${CMX_RECOVERY_RECIPIENTS:-}"
   if [[ -z "$rec" && "$YES" != "1" ]]; then note "Optional: Hast du einen Betreiber-Schlüssel (age1…)? Damit wird der Instanzschlüssel automatisch verschlüsselt gesichert."; note "${grey}Keinen? Einfach Enter – der Instanzschlüssel wird dir am Schluss angezeigt, dann im Passwort-Manager sichern.${off}"; ask "Betreiber-Schlüssel (age1…, leer = selbst sichern)" ""; rec="$REPLY"; fi
   [[ -z "$rec" || "$rec" =~ ^(age1[0-9a-z]+[[:space:]]*)+$ ]] || { warn "Kein gültiger age-Schlüssel – wird nicht verwendet"; rec=""; }
-  set_env .env CMX_RECOVERY_RECIPIENTS "\"$rec\""
-  set_env .env CMX_OLLAMA 1
-  set_env .env CMX_TERMIX 1
-  set_env .env CMX_TERMIX_HOST "term.$base"
-  set_env .env CMX_TERMIX_SITE_ADDRESS "term.$base"
-  set_env .env CMX_RUSTDESK 1
-  set_env .env CMX_KOPIA 1   # verschlüsselte Sicherung auf eigenem S3 (Einstellungen in CMX unter Backup)
-  set_env .env CMX_RUSTDESK_HOST "remote.$base"
-  # NetBird (VPN, 20.12.2026): Verwaltung und SSH nur noch über vpn.<Domain>. Notzugang: feste IP-Adressen, die trotzdem
-  # immer durchkommen (falls NetBird ausfällt). Vorgabe: die Adresse, von der diese Installation läuft.
-  nz="${CMX_NOTZUGANG_IPS:-}"
-  if [[ -z "$nz" ]]; then nz="${SSH_CLIENT%% *}"; [[ -n "$nz" ]] || nz="$(who -m 2>/dev/null | sed -n 's/.*(\([0-9.]*\)).*/\1/p')"; fi
-  if [[ "$YES" != "1" ]]; then
-    note "Verwaltung und SSH sind später nur über das VPN (vpn.$base) erreichbar. Notzugang ohne VPN für feste IP-Adressen"
-    note "${grey}(z. B. Büro mit fester IP; mehrere mit Leerzeichen; leer = kein Notzugang)${off}"
-    ask "Notzugang (IPv4)" "$nz"; nz="$REPLY"
-  fi
-  nz_ok=""; for ip in $nz; do [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]] && nz_ok+=" $ip" || warn "Notzugang: $ip ist keine IPv4-Adresse – ausgelassen"; done
-  set_env .env CMX_NOTZUGANG_IPS "\"${nz_ok# }\""
-  chmod 600 .env
+  set_env .env.neu CMX_RECOVERY_RECIPIENTS "\"$rec\""
+  set_env .env.neu CMX_OLLAMA 1
+  set_env .env.neu CMX_TERMIX 1
+  set_env .env.neu CMX_TERMIX_HOST "term.$base"
+  set_env .env.neu CMX_TERMIX_SITE_ADDRESS "term.$base"
+  set_env .env.neu CMX_RUSTDESK 1
+  set_env .env.neu CMX_KOPIA 1   # verschlüsselte Sicherung auf eigenem S3 (Einstellungen in CMX unter Backup)
+  set_env .env.neu CMX_RUSTDESK_HOST "remote.$base"
+  ask_notzugang .env.neu
+  # Erst die vollständige Datei zählt: Ein Abbruch in den Fragen oben lässt keine halbe .env zurück
+  [[ $half -eq 0 ]] || mv -f .env .env.unvollstaendig
+  mv -f .env.neu .env
   ok "deploy/.env angelegt"
+elif ! grep -q '^CMX_NOTZUGANG_IPS=' .env; then
+  # Nie gefragt: ältere Installation oder von einem früheren Installer als halbe Einrichtung fortgesetzt
+  if [[ "$YES" != "1" || -n "${CMX_NOTZUGANG_IPS:-}" ]]; then ask_notzugang .env; ok "Notzugang eingetragen"
+  else warn "Kein Notzugang eingetragen (CMX_NOTZUGANG_IPS in $DIR/deploy/.env) – Verwaltung und SSH später nur über das VPN."; fi
 fi
 # Reparatur (16.12.2026): frühere Installer setzten die Termix-Site-Adresse nicht; Caddy holte dann ein Zertifikat
 # für die Vorlage term.cloudmeister.one statt für term.<Basisdomain>.
