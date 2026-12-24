@@ -12,8 +12,8 @@ declare const __CMX_VERSION__: string;
 
 /**
  * System → Updates (Entscheid 17.12.2026, nur Administration): CMX One und alle Zusatzdienste.
- * Übersicht: Kacheln (CMX One), laufender bzw. letzter Lauf, Liste aller Dienste → Klick öffnet die Seite des
- * Dienstes mit seinen Versionen (Spalte „Installieren“). Kachel „Neueste“ = CMX One auf die neueste Version.
+ * Übersicht: Kacheln (CMX One), Liste aller Dienste (Klick öffnet die Seite des Dienstes mit seinen Versionen,
+ * Spalte „Installieren“), darunter der laufende bzw. letzte Lauf. Kachel „Neueste“ = CMX One auf die neueste Version.
  * Der Server sichert vorher, prüft danach, geht bei Absturz sofort zurück und überwacht eine Stunde (Fallback).
  * Kein automatisches Ausrollen – jedes Update löst die Administration selbst aus.
  */
@@ -147,10 +147,9 @@ export function SystemUpdatesPage({ id }: { id?: string }) {
             </div>
           ) : null}
           {!id ? <Overview v={v} free={free} onAsk={setAsk} /> : id === 'cmx' ? <CmxTiles v={v} free={free} onAsk={setAsk} /> : svc ? <ServiceTiles s={svc} free={free} onAsk={setAsk} /> : null}
+          {!id ? <ServiceList v={v} /> : null}
           {v.run && (!id || v.run.target === id) ? <RunCard run={v.run} v={v} offline={offline} running={running} /> : null}
-          {!id ? (
-            <ServiceList v={v} />
-          ) : id === 'cmx' ? (
+          {!id ? null : id === 'cmx' ? (
             <CmxVersions v={v} free={free} onAsk={setAsk} />
           ) : svc ? (
             <ServiceVersions s={svc} free={free} onAsk={setAsk} />
