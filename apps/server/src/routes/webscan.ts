@@ -52,7 +52,7 @@ export function registerWebscanRoutes(r: Router, { db, config }: AppDeps): void 
 
   r.post('/api/v1/webscan/check', async (req) => {
     admin(actorOf(req), true);
-    return checkTargets(db, input(await req.body()));
+    return checkTargets(db, config, input(await req.body()));
   });
 
   r.post('/api/v1/webscan/scanner', async (req) => {

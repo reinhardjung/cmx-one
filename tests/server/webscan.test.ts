@@ -163,7 +163,7 @@ describe('WebScan', () => {
 
   it('zeigt eingetragene Server ohne Zugang und verbindet sie ohne Kennwort mit dem hinterlegten CMX-Schlüssel', async () => {
     fake = await startFakeTermix({ connector: CONNECTOR, installation: 'one.example.ch' });
-    const { api } = await setup({ url: fake.url, publicUrl: 'https://term.example.ch', username: CONNECTOR.username, password: CONNECTOR.password, userId: CONNECTOR.userId, shareRoleId: 7, installation: 'one.example.ch', credentialId: 5, publicKey: PUB });
+    const { s, api } = await setup({ url: fake.url, publicUrl: 'https://term.example.ch', username: CONNECTOR.username, password: CONNECTOR.password, userId: CONNECTOR.userId, shareRoleId: 7, installation: 'one.example.ch', credentialId: 5, publicKey: PUB });
     fake.execHandler.fn = (cmd) => ({ stdout: cmd.includes('authorized_keys') ? 'CMX_KEYS_OK\n' : 'CMX_SUDO_OK\n', code: 0 });
     const saved = await api.servers.save({ data: serverInput({ name: 'CMX · Scanner', ipAddress: '198.51.100.9' }) });
     await api.servers.save({ data: serverInput({ name: 'Kunde', ipAddress: '198.51.100.10', external: true }) });
@@ -185,6 +185,10 @@ describe('WebScan', () => {
     expect(await api.webscan.addScanner({ ...x, fingerprint })).toEqual({ state: 'ready', serverId: saved.id });
     expect(fake.execUsers).toEqual(['root', 'cloudmeister']);
     expect(fake.loginPassword.seen).toEqual([]);
+    // der Server von CMX One selbst steht nur als „CMX One (dieser Server)“ zur Wahl, nicht zusätzlich mit seinem Namen
+    await s.db.query('UPDATE server SET hostname = $2 WHERE id = $1', [saved.id, new URL(s.config.publicOrigin).hostname]);
+    expect((await api.webscan.overview()).servers).toEqual([]);
+    await s.db.query("UPDATE server SET hostname = '' WHERE id = $1", [saved.id]);
     const after = await api.webscan.overview();
     expect(after.servers).toEqual([{ id: saved.id, name: 'CMX · Scanner' }]);
     expect(after.pending.map((p) => p.id)).not.toContain(saved.id);
