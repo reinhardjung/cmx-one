@@ -13,7 +13,7 @@
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
-BOOTSTRAP_VERSION="1.3.0"
+BOOTSTRAP_VERSION="1.4.0"
 CMX=/srv/cmx
 ADMIN_USER=cloudmeister
 # Zentral festgelegte Versionen (nur hier ändern)
@@ -224,6 +224,13 @@ s_firewall() {
   if [ -e "$CMX/netbird/ssh-vpn-only" ]; then echo "ufw: 80, 443; SSH nur über NetBird"; else echo "ufw: nur 22, 80, 443"; fi
 }
 step firewall "Firewall" s_firewall
+
+# Grundhärtung (24.12.2026): dasselbe Skript wie auf dem CMX-Server, von CMX neben dieses übertragen. Hinweise sind Warnungen.
+s_haertung() {
+  local out; out=$(bash "$(dirname "$(readlink -f "$0")")/cmx-haertung" 2>&1) || true
+  case "$out" in "✓ "*) echo "${out#✓ }" ;; "! "*) echo "WARN:$(printf '%s' "$out" | sed 's/^! //')" ;; *) echo "WARN:Grundhärtung nicht ausgeführt" ;; esac
+}
+step haertung "Grundhärtung" s_haertung
 
 # ---------------------------------------------------------------------------------------------------- Grundeinrichtung
 s_basics() {

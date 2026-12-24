@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseReleases, parseRequest, parseState, pickVersions, registryHooks, registryOf, registryTags, resetTagCache } from '../../apps/server/src/routes/system-updates';
+import { parseReleases, parseRequest, parseState, pickVersions, registryHooks, registryOf, registryTags, resetTagCache, withPackages } from '../../apps/server/src/routes/system-updates';
 import { Client, startServer } from './helpers';
 
 /** System → Updates (17.12.2026): Versionen von GitHub, Auftrag an den Update-Dienst des Servers */
@@ -32,7 +32,17 @@ async function fakeGitHub(): Promise<string> {
   return `http://127.0.0.1:${(s.address() as AddressInfo).port}/releases`;
 }
 
+/** Registry mit den Paketen von CMX One: je Abbild die vorhandenen Versionen */
+function cmxPackages(tags: Record<string, string[]>) {
+  registryHooks.fetch = (async (input: string | URL | Request) => {
+    const image = /cmx-one\/(\w+)\/tags/.exec(String(input))?.[1] ?? '';
+    return new Response(JSON.stringify({ tags: tags[image] ?? [] }), { status: 200 });
+  }) as typeof fetch;
+}
+const ALL = ['1.0.22', '1.0.23', '1.0.24'];
+
 async function setup(ready = true) {
+  if (!registryHooks.fetch) cmxPackages({ app: ALL, web: ALL, backup: ALL });
   const dir = await mkdtemp(join(tmpdir(), 'cmx-update-'));
   dirs.push(dir);
   await mkdir(join(dir, 'inbox'));
@@ -91,6 +101,24 @@ describe('System → Updates', () => {
     await expect(api.systemUpdates.start('1.0.23')).rejects.toMatchObject({ code: 'conflict' });
     await expect(api.systemUpdates.start('1.0.26')).rejects.toMatchObject({ code: 'validation' });
     await expect(api.systemUpdates.start('1.0.24; rm -rf /')).rejects.toMatchObject({ code: 'validation' });
+  });
+
+  it('bietet eine Version erst an, wenn alle ihre Pakete bereitstehen (24.12.2026)', async () => {
+    cmxPackages({ app: ALL, web: ALL, backup: ['1.0.22', '1.0.23'] });
+    const { admin } = await setup();
+    const o = await admin.api().systemUpdates.overview();
+    expect(o.latest).toBe('1.0.23');
+    expect(o.releases.map((x) => x.version)).toEqual(['1.0.23', '1.0.22']);
+    await expect(admin.api().systemUpdates.start('1.0.24')).rejects.toMatchObject({ code: 'validation' });
+  });
+
+  it('Pakete: ältere Versionen bleiben, bei einer Störung der Registry bleibt alles', async () => {
+    const all = parseReleases(RELEASES);
+    const reg = 'ghcr.io/reinhardjung/cmx-one/';
+    cmxPackages({});
+    expect(await withPackages(all, '1.0.23', reg)).toMatchObject({ pending: true, releases: [{ version: '1.0.23' }, { version: '1.0.22' }] });
+    registryHooks.fetch = (async () => new Response('', { status: 503 })) as typeof fetch;
+    expect(await withPackages(all, '1.0.23', reg)).toEqual({ releases: all, pending: false });
   });
 
   it('ohne eingerichteten Dienst nur Anzeige', async () => {

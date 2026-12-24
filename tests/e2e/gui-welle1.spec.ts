@@ -1010,7 +1010,8 @@ test('Altversion: Aufgabe mit Zeitbuchungen, Abhängigkeit, Meilenstein und Unte
   await page.getByTestId('task-title').fill('Bilder übertragen');
   await expect(page.getByTestId('task-title')).toHaveValue('Bilder übertragen');
   await page.getByTestId('editor-save').click();
-  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  // nicht auf „Gespeichert“ warten: die Meldung der Aufgabe von vorhin kann noch stehen, „Zurück“ käme dann vor dem Speichern
+  await expect(page).not.toHaveURL(/tasks\/new/);
   await page.getByRole('button', { name: 'Zurück zur Liste' }).first().click();
   await expect(page.getByTestId('task-title')).toHaveValue('Inhalte migrieren');
   await expect(page.getByTestId('task-children')).toContainText('Bilder übertragen');

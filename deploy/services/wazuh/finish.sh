@@ -29,6 +29,8 @@ printf '%s\n' "$out"; [[ "$out" == *"✗"* ]] && rc=1
 # neues Hosting-Token: CMX liest es beim Start
 [[ "$(cat secrets/wazuh5/hosting_enrollment_token 2>/dev/null)" != "$tok_before" ]] && ./cmx.sh compose up -d --force-recreate app >/dev/null 2>&1
 
+bash services/wazuh/banner.sh </dev/null || true
+
 # Wazuh 5 hat keine Integrationen mehr: CMX holt die Meldungen jede Minute selbst ab (Alarmregeln W1–W5)
 if command -v systemctl >/dev/null 2>&1 && [[ $EUID -eq 0 ]]; then
   cat > /etc/systemd/system/cmx-wazuh-alarms.service <<UNIT

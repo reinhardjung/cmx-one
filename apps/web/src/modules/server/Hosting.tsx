@@ -27,6 +27,7 @@ const STEP_TEXT: Record<string, string> = {
   geoip: 'GeoIP und WAF-Layout',
   caddyimage: 'Caddy-Image (WAF, GeoIP)',
   basics: 'Zeitzone und Hostname',
+  haertung: 'Grundhärtung',
   swap: 'Swap',
   docker: 'Docker',
   dirs: 'Verzeichnisse',

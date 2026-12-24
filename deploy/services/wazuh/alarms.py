@@ -26,6 +26,8 @@ API = 'https://wazuh.manager:55000'
 CMX = 'http://app:8080/api/v1/monitoring/wazuh'
 STATE = '/state/wazuh-alarms.json'
 CRITICAL_FILES = ('/etc/ssh/', '/etc/sudoers', '/etc/passwd', '/etc/shadow')
+# SSH-Ergänzung der Grundhärtung (hosting/cmx-haertung): Nur mit genau diesem Inhalt kein Alarm, jede Abweichung schon
+HAERTUNG = ('/etc/ssh/sshd_config.d/20-cmx-haertung.conf', '8af7297a156b543bbf9e3e8272e2aa641087d6861c1cd77cd6951ab839b66577')
 DISCONNECTED_MIN = 10
 PAGE = 500
 NOW = dt.datetime.now(dt.timezone.utc)
@@ -129,6 +131,8 @@ def main():
         s = h['_source']
         agent = text(get(s, 'wazuh.agent.name'), 150) or 'unbekannt'
         path = text(get(s, 'file.path'), 300)
+        if (path, get(s, 'file.hash.sha256')) == HAERTUNG and get(s, 'event.action') in ('added', 'modified'):
+            continue
         action = {'added': 'angelegt', 'modified': 'geändert', 'deleted': 'gelöscht'}.get(get(s, 'event.action'), text(get(s, 'event.action'), 30))
         events.append(event(f"wazuh:{h['_id']}", f'rule:cmx-critical-file:{agent}', agent, f'CMX: Änderung an sicherheitskritischer Datei ({agent})',
                             f"{path} {action}\n\n{text(get(s, 'event.reason'), 3000)}".strip(), 'critical', when(s.get('@timestamp'))))

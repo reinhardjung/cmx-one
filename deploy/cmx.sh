@@ -395,6 +395,12 @@ crowdsec_ensure() {
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] && command -v systemctl >/dev/null 2>&1 || return 0
   CMX_NO_CROWDSEC="${CMX_NO_CROWDSEC:-0}" timeout 600 bash host-security/cmx-hostsec.sh ensure-crowdsec </dev/null || true
 }
+# Grundhärtung des CMX-Servers (24.12.2026), dasselbe Skript wie auf Hosting-Servern. Abschalten mit CMX_NO_HAERTUNG=1.
+haertung_ensure() {
+  release_mode || return 0
+  [[ "$(uname -s)" == "Linux" && $EUID -eq 0 && -f hosting/cmx-haertung ]] || return 0
+  CMX_NO_HAERTUNG="${CMX_NO_HAERTUNG:-0}" timeout 300 bash hosting/cmx-haertung </dev/null || true
+}
 
 compose() {
   own_secrets
@@ -638,6 +644,7 @@ case "${1:-}" in
       update_service
       hostsec_service
       crowdsec_ensure || true
+      haertung_ensure || true
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
       newsletter_no_pkce || true
@@ -811,6 +818,7 @@ case "${1:-}" in
       update_service
       hostsec_service
       crowdsec_ensure || true
+      haertung_ensure || true
       bash services/own-server.sh || true   # eigener Server: IP, Betriebssystem, SSH-Keys (wenn leer)
       retire_screentinker || true
       newsletter_no_pkce || true
