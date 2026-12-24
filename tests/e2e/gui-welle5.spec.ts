@@ -138,6 +138,7 @@ test('G33: Papierkorb zeigt „Wird gelöscht am“ (90 Tage), filtert nach Art;
   await page.getByRole('row', { name: /Kim Berger/ }).getByTestId('row-menu').click();
   await page.getByRole('menuitem', { name: 'In Papierkorb' }).click();
   await page.getByTestId('confirm-ok').click();
+  await expect(page.getByRole('row', { name: /Kim Berger/ })).toHaveCount(0);
   await page.goto('/#/files-business?module=files');
   await waitList(page);
   await page.getByRole('row', { name: /Angebotsentwurf/ }).getByTestId('row-menu').click();
@@ -163,6 +164,8 @@ test('G33: Mitglieder sehen „Papierkorb leeren“ nicht', async ({ page }) => 
   await page.getByRole('row', { name: /Kim Berger/ }).getByTestId('row-menu').click();
   await page.getByRole('menuitem', { name: 'In Papierkorb' }).click();
   await page.getByTestId('confirm-ok').click();
+  // erst weitergehen, wenn der Kontakt gelöscht ist, sonst lädt der Papierkorb zu früh
+  await expect(page.getByRole('row', { name: /Kim Berger/ })).toHaveCount(0);
   await page.goto('/#/trash?module=files');
   await expect(page.getByTestId('trash-row')).toHaveCount(1);
   await expect(page.getByTestId('trash-empty')).toHaveCount(0);
