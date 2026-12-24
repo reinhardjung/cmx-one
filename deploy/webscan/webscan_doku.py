@@ -14,6 +14,11 @@ import argparse, base64, datetime, html, json, math, os, re, sys, zipfile
 HIER = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HIER, "schriften")
 FIRMA = "CLOUD Meister OÜ"
+def klartext(s):
+    """HTML-Zeichen (&nbsp; &amp; &#8211;) und die Umlaut-Schreibweise von nmap (\\xC3\\xBC) aus fremden Seitentiteln als normale Zeichen"""
+    s = re.sub(r"(?:\\x[0-9A-Fa-f]{2})+", lambda m: bytes.fromhex(m[0].replace("\\x", "")).decode("utf-8", "replace"), str(s))
+    return re.sub(r"[ \u00a0\u202f\u2007]+", " ", html.unescape(s).replace("\u00ad", "")).strip()
+
 e = lambda s: html.escape(str(s)) if s is not None else ""
 
 def lade(pfad):
@@ -382,8 +387,8 @@ def baue(d, alt=None):
         zeilen = []
         for z, p in ports:
             c = p.get("zertifikat") or {}
-            soft = " ".join(x for x in (p.get("produkt"), p.get("version")) if x)
-            titel = (p.get("skripte") or {}).get("http-title", "").split("\n")[0]
+            soft = klartext(" ".join(x for x in (p.get("produkt"), p.get("version")) if x))
+            titel = klartext((p.get("skripte") or {}).get("http-title", "").split("\n")[0])
             k = klasse(p)
             zeilen.append([z["ip"], "%d/%s" % (p["port"], p["proto"]), dienstname(p), " · ".join(x for x in (soft, titel) if x),
                            "bis " + datetime.date.fromisoformat(c["gueltig_bis"]).strftime("%d.%m.%Y") if c.get("gueltig_bis") else "",

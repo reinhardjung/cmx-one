@@ -134,11 +134,16 @@ describe('8.5 Alarmierung', () => {
     const post = (source: string, k: string, body: unknown) => fetch(`${s.url}/api/v1/monitoring/${source}`, { method: 'POST', headers: { Authorization: `Bearer ${k}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
     // so meldet deploy/services/wazuh/alarms.py (Wazuh 5) – kanonische Ereignisse
     const alert = (id: string, severity: string, agent = 'web1', ruleId = 'a1b2') => ({ schema: 1, event_id: `wazuh:${id}`, incident_key: `rule:${ruleId}:${agent}`, resource: agent, summary: `sshd: Brute-Force-Versuch (${agent})`, message: `Versuch ${id}`, state: 'firing', severity });
-    const a = await post('wazuh', wKey, alert('1', 'warning'));
+    s.config.serviceLinks.security = 'https://secure.example.ch/';
+    const link = '/cmx/ereignis/wazuh-findings-v5/.ds-wazuh-findings-v5-security-000001/aB_c-1';
+    const a = await post('wazuh', wKey, { ...alert('1', 'warning'), link });
     const b = await post('wazuh', wKey, alert('2', 'warning'));
     const c = await post('wazuh', wKey, alert('3', 'warning', 'web2'));
     expect(a.ticket_id).toBe(b.ticket_id);
     expect(c.ticket_id).not.toBe(a.ticket_id);
+    // „Ereignis öffnen“ führt zum Ereignis selbst; ohne oder mit fremdem Pfad wie bisher zur Startseite des Dienstes
+    expect((await api.tickets.get(a.ticket_id)).description).toContain(`Ereignis öffnen: https://secure.example.ch${link}\n`);
+    expect((await api.tickets.get(c.ticket_id)).description).toContain('Ereignis öffnen: https://secure.example.ch\n');
     expect(await api.tickets.get(a.ticket_id)).toMatchObject({ subject: '[System] sshd: Brute-Force-Versuch (web1)', priority: 'high' });
     await flushAlarmDeliveries();
     expect(mails).toHaveLength(2);

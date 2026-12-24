@@ -39,6 +39,8 @@ export interface AlarmEvent {
   priority: TicketPriority;
   /** Benachrichtigung (ohne Angabe: SMS nur bei dringend, sonst E-Mail; leer = keine) */
   channels: AlarmChannel[];
+  /** genau dieses Ereignis im auslösenden Dienst: Pfad ohne Adresse (nur Wazuh); '' = keiner */
+  link?: string;
 }
 
 export interface AlarmSettings {
@@ -90,6 +92,8 @@ export interface AlarmIncident {
 export class AlarmPayloadError extends Error {}
 
 const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max) : '');
+/** Pfade aus services/wazuh/alarms.py: ein einzelnes Ereignis oder ein Agent; site.caddy leitet zum Dashboard weiter */
+const WAZUH_LINK = /^\/cmx\/(?:ereignis\/wazuh-[a-z0-9-]{1,60}\/[A-Za-z0-9._-]{1,200}\/[A-Za-z0-9._:-]{1,300}|agent\/\d{1,6})$/;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** Stabiler, kurzer Schlüssel aus beliebigem Text (FNV-1a 64 Bit, hex) – ohne Kryptografie, nur zur Gruppierung */
@@ -120,7 +124,7 @@ export function normalizeAlarm(source: AlarmSource, p: unknown, now: number): Al
     const sev = severity(o.severity);
     const prio = o.priority === 'low' || o.priority === 'normal' || o.priority === 'high' || o.priority === 'urgent' ? o.priority : alarmPriority(sev);
     const channels = Array.isArray(o.channels) ? (['email', 'sms'] as const).filter((c) => (o.channels as unknown[]).includes(c)) : defaultChannels(sev);
-    return { eventId, incidentKey, resource: str(o.resource, 200), summary, message: str(o.message, 5000), state, occurredAt: occurred ?? now, sequence: num(o.sequence) ?? 0, severity: sev, priority: prio, channels };
+    return { eventId, incidentKey, resource: str(o.resource, 200), summary, message: str(o.message, 5000), state, occurredAt: occurred ?? now, sequence: num(o.sequence) ?? 0, severity: sev, priority: prio, channels, link: source === 'wazuh' && typeof o.link === 'string' && WAZUH_LINK.test(o.link) ? o.link : '' };
   }
   if (source === 'uptime-kuma' && o.monitor && typeof o.monitor === 'object') {
     const m = o.monitor as Record<string, unknown>;

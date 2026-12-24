@@ -114,8 +114,17 @@ CONF
 fi
 
 # 6. Datei „/dev/null“ mit angehängtem Wagenrücklauf (24.12.2026 auf zwei Servern, von Wazuh als Rootkit gemeldet): Ein
-# Skript mit Windows-Zeilenenden legt sie an. Nicht löschen, sondern das Skript nennen, auch im Systemprotokoll.
-cr="$R/dev/null"$'\r'
+# Skript mit Windows-Zeilenenden legt sie an. Bei den Servern von Contabo ist es /etc/cron.d/staticroute (@reboot, aus der
+# Servervorlage): In Cron-Dateien nur die Zeilenenden berichtigen und die leere Datei entfernen, nie /dev/null selbst.
+# Jeden anderen Ursprung nur nennen, auch im Systemprotokoll. Dasselbe tut cmx-agents auf den übrigen Servern.
+cr="$R/dev/null"$'\r'; fixed=""
+for f in "$R"/etc/cron.d/*; do
+  [[ -f "$f" && ! -L "$f" ]] && grep -qF "/dev/null"$'\r' "$f" && sed -i 's/\r$//' "$f" && fixed+=" ${f#"$R"}"
+done
+if [[ -n "$fixed" ]]; then
+  [[ -f "$cr" && ! -L "$cr" && ! -s "$cr" ]] && rm -f "$cr"
+  echo "✓ Windows-Zeilenenden berichtigt:$fixed (Fehlalarm „Rootkit“ in Wazuh)"; changed=1
+fi
 if [[ -f "$cr" ]]; then
   src=""
   for d in /etc /usr/local /usr/lib/systemd /var/lib/cloud /opt /root; do

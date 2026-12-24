@@ -17,6 +17,16 @@
 				redir * /oauth2/start?rd={scheme}://{host}{uri} 302
 			}
 		}
+		# Links aus Tickets (services/wazuh/alarms.py): Die Ziele des Dashboards stehen hinter „#“ und gingen beim Anmelden
+		# verloren. Darum ein Pfad ohne „#“, umgeleitet erst nach der Schranke (handle kommt nach forward_auth, redir davor).
+		@ereignis path_regexp e ^/cmx/ereignis/(wazuh-[a-z0-9-]+)/([A-Za-z0-9._-]+)/([A-Za-z0-9._:-]+)$
+		handle @ereignis {
+			redir * "/app/discover#/doc/{re.e.1}*/{re.e.2}?id={re.e.3}" 302
+		}
+		@agent path_regexp a ^/cmx/agent/([0-9]+)$
+		handle @agent {
+			redir * "/app/endpoints-summary#/agents?tab=welcome&agent={re.a.1}" 302
+		}
 		# Nach der Schranke meldet Caddy den Wazuh-Administrator per Basic-Kopf an (Passwort nur in secrets/wazuh/web.env);
 		# die Anmeldeseite des Dashboards wird übersprungen.
 		@login path /app/login

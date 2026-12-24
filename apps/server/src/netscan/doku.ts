@@ -12,6 +12,7 @@ import monow400 from './fonts/jetbrains-mono-latin-400-normal.woff2?inline';
 import monow500 from './fonts/jetbrains-mono-latin-500-normal.woff2?inline';
 import groteskw500 from './fonts/space-grotesk-latin-500-normal.woff2?inline';
 import groteskw700 from './fonts/space-grotesk-latin-700-normal.woff2?inline';
+import { decode } from '../notices/parse';
 
 export const FIRMA = 'CLOUD Meister OÜ';
 
@@ -132,7 +133,7 @@ const stripChars = (s: string, chars: string) => {
 /** Gerätename aus Weboberfläche oder SNMP, z. B. „Xerox B230“ */
 export function titelAusWeb(d: Geraet): string {
   for (const k of ['snmp-sysdescr', 'http-title']) {
-    let t = skript(d, k).split('\n')[0]!.split(';')[0]!.trim();
+    let t = decode(skript(d, k)).split('\n')[0]!.split(';')[0]!.trim();
     if (!t || /^(\d{3}\b|Site doesn|.::Welcome|Index of|Login|Bad Request)/i.test(t)) continue;
     t = t.replace(/\(R\)|\(TM\)|®|™/g, '');
     t = t.replace(/\b(Printer|Network Utility|Web Image Monitor|Home Page|Embedded Web Server)\b/gi, '');
