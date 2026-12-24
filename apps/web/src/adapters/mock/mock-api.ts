@@ -4673,8 +4673,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async summary() {
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         const cols = db.state.collections as unknown as Record<string, unknown[]>;
-        const counts = Object.fromEntries(Object.entries(cols).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.length]));
-        return { tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, b) => a + b, 0), files: counts.files ?? 0, fileBytes: 0, counts };
+        // Tabellennamen wie der Server: timeEntries → time_entry, sonst abweichende Namen
+        const names: Record<string, string> = { knowledge: 'knowledge_entry', transactions: 'payment_transaction', inventory: 'inventory_item', devices: 'inventory_device', handovers: 'inventory_handover', sshKeys: 'ssh_public_key' };
+        const table = (k: string) => names[k] ?? k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`).replace(/ies$/, 'y').replace(/s$/, '');
+        const counts = Object.fromEntries(Object.entries(cols).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [table(k), v.length]));
+        return { tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, b) => a + b, 0), files: counts.file ?? 0, fileBytes: 0, counts };
       },
       async exportZip() {
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
