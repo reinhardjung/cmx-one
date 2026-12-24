@@ -3,8 +3,10 @@ import { webscanEntries } from '@cmx/contracts';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { scriptDir } from '../../apps/server/src/webscan/run';
 // @ts-expect-error – Plugin-Modul ohne Typen
 import { validateWebscan, validateWebscanRun, webscanScript, webscanStopScript } from '../../deploy/termix-plugin/backend.mjs';
 
@@ -22,6 +24,19 @@ describe('WebScan – Eingaben', () => {
     for (const bad of [{ targets: ['--script=x'] }, { targets: ['203.0.113.0/8'] }, { targets: ['a.ch'] }, { targets: ['1;id'] }, { domains: ['-x.ch'] }, { domains: ['a b.ch'] }, { targets: [], domains: [] }, { name: 'a\nb' }, { name: '' }, { run: '../x' }, { script: 'id' }, { extra: 1 }])
       expect(() => validateWebscan({ ...job, ...bad }), JSON.stringify(bad)).toThrow();
     expect(() => validateWebscanRun({ ...base, offset: -1 }, ['offset'])).toThrow();
+  });
+});
+
+describe('WebScan – Skripte finden', () => {
+  it('im Abbild neben dist, auch wenn der Build den Code nach dist/assets legt', () => {
+    const app = mkdtempSync(join(tmpdir(), 'webscan-app-'));
+    mkdirSync(join(app, 'dist/assets'), { recursive: true });
+    const at = (p: string) => pathToFileURL(join(app, p)).href;
+    expect(() => scriptDir(at('dist/main.js'))).toThrow(/nicht installiert/);
+    mkdirSync(join(app, 'webscan'));
+    writeFileSync(join(app, 'webscan/cmx-webscan.py'), '');
+    for (const p of ['dist/main.js', 'dist/assets/backup-x.js']) expect(scriptDir(at(p))).toBe(join(app, 'webscan') + sep);
+    expect(existsSync(join(scriptDir(), 'cmx-webscan.py'))).toBe(true);
   });
 });
 

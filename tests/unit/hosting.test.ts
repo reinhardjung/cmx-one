@@ -53,6 +53,8 @@ describe('Hosting – Termix-Plugin', () => {
     expect(s).toContain('CMX_KEYS_OK');
     expect(s).not.toContain('sudo -n');
     expect(keysScript(validateKeys({ ...p, username: 'ubuntu' }))).toContain('sudo -n sh -c');
+    // null = Anmeldung mit dem CMX-Schlüssel, der beim Anbieter hinterlegt wurde
+    expect(validateKeys({ ...p, password: null }).password).toBeNull();
     syntax(s);
     for (const bad of [{ keys: ['ssh-ed25519 AAAA; rm -rf /'] }, { username: 'root;id' }, { password: '' }, { keys: [] }, { extra: 1 }]) expect(() => validateKeys({ ...p, ...bad })).toThrow();
   });

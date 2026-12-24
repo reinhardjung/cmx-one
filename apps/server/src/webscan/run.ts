@@ -18,7 +18,7 @@ import type { Actor } from '../engine/types';
 import { ownServerId } from '../hostsec/actions';
 import { druckePdf, legeAb } from '../netscan/create';
 import { objectPath } from '../routes/files';
-import { remoteScan, scannerOf, scanners, type Scanner } from './remote';
+import { remoteScan, scannerOf, pendingScanners, scanners, type Scanner } from './remote';
 
 export const WEBSCAN_FOLDER = 'WebScans';
 const CHECK_MS = 90_000;
@@ -30,10 +30,13 @@ type Result = { code: number | null; stdout: string; stderr: string };
 /** Testersatz für die Python-Skripte; `done` wartet im Test auf das Ende des Hintergrundlaufs */
 export const webscanHooks: { run?: (script: string, args: string[], onLine: (l: string) => void) => Promise<Result>; done?: Promise<void> } = {};
 
-/** im Abbild /app/webscan (neben dist), in der Entwicklung deploy/webscan */
-function scriptDir(): string {
-  for (const p of ['../webscan/', '../../../../deploy/webscan/', '../../../deploy/webscan/']) {
-    const dir = fileURLToPath(new URL(p, import.meta.url));
+/**
+ * Im Abbild /app/webscan neben /app/dist, in der Entwicklung deploy/webscan. Der Build legt gemeinsamen Code nach
+ * dist/assets, darum beide Tiefen (24.12.2026: auf dem Server hiess es sonst „nicht installiert“).
+ */
+export function scriptDir(from: string = import.meta.url): string {
+  for (const p of ['../webscan/', '../../webscan/', '../../../../deploy/webscan/', '../../../deploy/webscan/']) {
+    const dir = fileURLToPath(new URL(p, from));
     if (existsSync(join(dir, 'cmx-webscan.py'))) return dir;
   }
   throw new ApiError('unavailable', 'WebScan ist auf diesem Server nicht installiert.');
@@ -75,12 +78,20 @@ function failure(r: Result): string {
 
 const scanArgs = (x: Pick<WebscanInput, 'targets' | 'domains'>) => [...x.targets.map((t) => `--ziel=${t}`), ...x.domains.map((d) => `--domain=${d}`)];
 
-export async function checkTargets(q: Queryable, x: WebscanInput): Promise<WebscanCheck> {
+/** Eintrag des Servers, auf dem CMX One läuft: der selbst angelegte, sonst der mit der Adresse von CMX One als Hostname */
+async function selfId(q: Queryable, config: Pick<ServerConfig, 'publicOrigin'>): Promise<string | null> {
+  const id = await ownServerId(q);
+  if (id) return id;
+  const host = new URL(config.publicOrigin).hostname.toLowerCase();
+  return ((await q.query('SELECT id::text FROM server WHERE lower(btrim(hostname)) = $1 AND deleted_at IS NULL AND NOT external ORDER BY created_at LIMIT 1', [host])).rows[0]?.id as string | undefined) ?? null;
+}
+
+export async function checkTargets(q: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, x: WebscanInput): Promise<WebscanCheck> {
   if (x.targetServerId && !(await q.query('SELECT 1 FROM server WHERE id = $1 AND deleted_at IS NULL', [x.targetServerId])).rowCount) throw new ApiError('validation', 'Dieser Server ist nicht mehr eingetragen. Bitte neu auswählen.');
   // von sich aus sieht ein Server mehr offen als das Internet: Der Bericht wäre falsch
   const self = 'Ein Server kann sich nicht selbst von aussen prüfen. Bitte einen anderen Scanner wählen.';
   const selfScan = () => new ApiError('validation', self, [{ field: 'serverId', message: self }]);
-  if (x.targets.length && x.targetServerId && x.targetServerId === (x.serverId ?? (await ownServerId(q)))) throw selfScan();
+  if (x.targets.length && x.targetServerId && x.targetServerId === (x.serverId ?? (await selfId(q, config)))) throw selfScan();
   const scanner = x.serverId ? await scannerOf(q, x.serverId) : null;
   const r = await python('cmx-webscan.py', ['--name=Prüfung', '--nur-ziel', ...(scanner ? ['--fern'] : []), ...scanArgs(x)], CHECK_MS);
   if (r.code !== 0) throw new ApiError('validation', failure(r));
@@ -121,8 +132,7 @@ const FQDN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-
 const PRIVATE = /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./;
 
 /** alle eingetragenen Server mit dem, was CMX über sie weiss */
-async function candidates(q: Queryable): Promise<WebscanCandidate[]> {
-  const self = await ownServerId(q);
+async function candidates(q: Queryable, self: string | null): Promise<WebscanCandidate[]> {
   const rows = (
     await q.query(
       `SELECT s.id::text, s.name, s.external, lower(btrim(s.hostname)) AS hostname, coalesce(host(s.ip_address), '') AS ip,
@@ -137,9 +147,17 @@ async function candidates(q: Queryable): Promise<WebscanCandidate[]> {
   });
 }
 
-export async function webscanOverview(q: Queryable, serverId: string | null = null): Promise<WebscanOverview> {
+export async function webscanOverview(q: Queryable, config: Pick<ServerConfig, 'termix' | 'publicOrigin'>, serverId: string | null = null): Promise<WebscanOverview> {
   const runs = (await q.query(`${SELECT} WHERE $1::uuid IS NULL OR w.target_server_id = $1 ORDER BY w.started_at DESC LIMIT 100`, [serverId])).rows.map(dto);
-  return { runs, servers: (await scanners(q)).map((s) => ({ id: s.id, name: s.name })), candidates: await candidates(q) };
+  const self = await selfId(q, config);
+  return {
+    runs,
+    // ohne den eigenen Server: der steht schon als „CMX One (dieser Server)“ zur Wahl
+    servers: (await scanners(q)).filter((s) => s.id !== self).map((s) => ({ id: s.id, name: s.name })),
+    pending: (await pendingScanners(q)).filter((s) => s.id !== self),
+    publicKey: (config.termix?.credentialId && config.termix.publicKey) || '',
+    candidates: await candidates(q, self),
+  };
 }
 
 /** Scans des vorigen Prozesses laufen nicht weiter */
@@ -147,9 +165,9 @@ export async function closeWebscansAtStart(db: Db): Promise<void> {
   await db.query("UPDATE web_scan SET state = 'failed', step = '', error = 'Durch einen Neustart von CMX One unterbrochen. Bitte erneut starten.', finished_at = now() WHERE state = 'running'");
 }
 
-export async function startWebscan(db: Db, config: Pick<ServerConfig, 'storageDir' | 'termix'>, actor: Actor, x: WebscanInput, confirmed: string[]): Promise<WebscanRun> {
+export async function startWebscan(db: Db, config: Pick<ServerConfig, 'storageDir' | 'termix' | 'publicOrigin'>, actor: Actor, x: WebscanInput, confirmed: string[]): Promise<WebscanRun> {
   // erneut auflösen: gescannt wird nur, was bestätigt wurde (dynamische Adressen wechseln)
-  const ips = (await checkTargets(db, x)).targets.map((t) => t.ip);
+  const ips = (await checkTargets(db, config, x)).targets.map((t) => t.ip);
   if (ips.length !== confirmed.length || ips.some((ip) => !confirmed.includes(ip))) throw new ApiError('validation', 'Die Adresse hat sich seit der Prüfung geändert. Bitte erneut prüfen.');
   const scanner = x.serverId ? await scannerOf(db, x.serverId) : null;
   const id = randomUUID();

@@ -47,12 +47,12 @@ export function registerWebscanRoutes(r: Router, { db, config }: AppDeps): void 
     admin(actorOf(req), false);
     const server = req.query.get('server');
     if (server !== null && !UUID_RE.test(server)) throw new ApiError('not_found', 'Server nicht gefunden.');
-    return webscanOverview(db, server);
+    return webscanOverview(db, config, server);
   });
 
   r.post('/api/v1/webscan/check', async (req) => {
     admin(actorOf(req), true);
-    return checkTargets(db, input(await req.body()));
+    return checkTargets(db, config, input(await req.body()));
   });
 
   r.post('/api/v1/webscan/scanner', async (req) => {

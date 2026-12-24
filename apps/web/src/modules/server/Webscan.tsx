@@ -6,9 +6,11 @@ import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { HostKeyCheck } from './CmxAccess';
 import { saveBlob } from '../files/FileContent';
+import { CopyField } from '../shared/CopyField';
 
 const HERE = 'cmx';
 const FREE = 'free';
+type PendingScanner = WebscanOverview['pending'][number];
 const DOMAIN = /^([\p{L}\p{N}]([\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}$/u;
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
 
@@ -32,7 +34,8 @@ export function WebscanPage() {
   const [found, setFound] = useState<WebscanCheck | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
-  const [adding, setAdding] = useState(false);
+  /** Dialog „Neuer Scanner“; mit Eintrag für einen Server, dem nur der Zugang fehlt */
+  const [adding, setAdding] = useState<Partial<PendingScanner> | null>(null);
   const wasRunning = useRef(false);
   const top = useRef<HTMLDivElement>(null);
   const allowed = can('servers.write') && can('files.write');
@@ -69,6 +72,8 @@ export function WebscanPage() {
   const others = all.filter((o) => !chosen || (o.value !== chosen.id && !(o.value === HERE && chosen.self)));
   const scannerOptions = others.length ? others : all;
   const from = scannerOptions.some((o) => o.value === scanner) ? scanner : scannerOptions[0]!.value;
+  // eingetragen, aber ohne geprüften Zugang: steht mit in der Liste, die Wahl führt direkt zum Verbinden
+  const pending = allowed ? (data?.pending ?? []).filter((s) => s.id !== chosen?.id) : [];
   const input = { name: name.trim(), targetServerId: chosen?.id ?? null, serverId: from === HERE ? null : from, targets: webscanEntries(targets), domains: webscanEntries(domains) };
   const reset = () => (setFound(null), setErr(null));
   const edit = (set: (v: string) => void) => (v: string) => (set(v), reset());
@@ -169,14 +174,19 @@ export function WebscanPage() {
                     <SelectField
                       label="Gescannt wird von"
                       value={from}
-                      onChange={(v) => (setScanner(v ?? HERE), reset())}
-                      options={scannerOptions}
+                      onChange={(v) => {
+                        const p = pending.find((s) => s.id === v);
+                        if (p) return setAdding(p);
+                        setScanner(v ?? HERE);
+                        reset();
+                      }}
+                      options={[...scannerOptions, ...pending.map((s) => ({ value: s.id, label: `${s.name} (noch nicht verbunden)` }))]}
                       allowEmpty={false}
                       isDisabled={busy}
                       error={fieldError(err, 'serverId')}
                       labelAction={
                         allowed ? (
-                          <button type="button" className="text-xs text-[var(--accent)] hover:underline" onClick={() => setAdding(true)} data-testid="webscan-add-scanner">
+                          <button type="button" className="text-xs text-[var(--accent)] hover:underline" onClick={() => setAdding({})} data-testid="webscan-add-scanner">
                             Neuer Scanner
                           </button>
                         ) : undefined
@@ -233,9 +243,11 @@ export function WebscanPage() {
           </SectionCard>
           {adding ? (
             <ScannerDialog
-              onClose={() => setAdding(false)}
+              server={adding}
+              publicKey={data.publicKey}
+              onClose={() => setAdding(null)}
               onReady={(id) => {
-                setAdding(false);
+                setAdding(null);
                 notify.success('Scanner eingebunden', 'Er ist unter „Gescannt wird von“ gewählt.');
                 void load().then(() => (setScanner(id), reset()), (e) => notify.error('Nicht geladen', errorMessage(e)));
               }}
@@ -389,19 +401,21 @@ function ExternalServerDialog({ text, candidates, onClose, onSaved }: { text: st
   );
 }
 
-/** Neuen Server als Scanner einbinden: nur IP und Kennwort, auf dem Server selbst ist nichts zu tun */
-function ScannerDialog({ onClose, onReady }: { onClose: () => void; onReady: (serverId: string) => void }) {
+/** Server als Scanner einbinden: IP und einmalige Anmeldung, auf dem Server selbst ist nichts zu tun */
+function ScannerDialog({ server, publicKey, onClose, onReady }: { server: Partial<PendingScanner>; publicKey: string; onClose: () => void; onReady: (serverId: string) => void }) {
   const { api } = useApp();
-  const [form, setForm] = useState({ name: 'Scanner', ipAddress: '', username: 'root', password: '' });
+  const [form, setForm] = useState({ name: server.name ?? 'Scanner', ipAddress: server.ipAddress ?? '', username: 'root', password: '' });
+  const [login, setLogin] = useState<'password' | 'key'>('password');
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const set = (k: keyof typeof form) => (v: string) => (setForm((f) => ({ ...f, [k]: v })), setErr(null));
   const run = async (fingerprint?: string) => {
+    if (login === 'password' && !form.password) return setErr(new ApiError('validation', 'Bitte das Kennwort eingeben.', [{ field: 'password', message: 'Bitte das Kennwort eingeben.' }]));
     setBusy(true);
     setErr(null);
     try {
-      const r = await api.webscan.addScanner({ ...form, fingerprint });
+      const r = await api.webscan.addScanner({ ...form, password: login === 'password' ? form.password : '', fingerprint });
       if (r.state === 'confirm') setConfirm(r.fingerprint);
       else onReady(r.serverId);
     } catch (e) {
@@ -415,7 +429,7 @@ function ScannerDialog({ onClose, onReady }: { onClose: () => void; onReady: (se
     <Dialog
       open
       onClose={onClose}
-      title={confirm ? 'Host-Schlüssel bestätigen' : 'Neuer Scanner'}
+      title={confirm ? 'Ist das dein Server?' : server.id ? 'Scanner verbinden' : 'Neuer Scanner'}
       testId="webscan-scanner-dialog"
       footer={
         <>
@@ -423,26 +437,55 @@ function ScannerDialog({ onClose, onReady }: { onClose: () => void; onReady: (se
             Abbrechen
           </Button>
           <Button variant="primary" isPending={busy} onPress={() => void run(confirm ?? undefined)} data-testid="webscan-scanner-run">
-            {confirm ? 'Fingerabdruck stimmt' : 'Verbinden'}
+            {confirm ? 'Ja, das ist mein Server' : 'Verbinden'}
           </Button>
         </>
       }
     >
       {confirm ? (
         <div className="space-y-2 text-sm">
-          <p>Erster Kontakt mit diesem Server. Stimmt der Fingerabdruck mit dem Host-Schlüssel des Servers überein?</p>
-          <code className="block break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid="webscan-fingerprint">
-            {confirm}
-          </code>
-          <HostKeyCheck hostname="" ipAddress={form.ipAddress} sshPort={22} testId="webscan-hostkey" />
+          <p>
+            Unter <strong>{form.ipAddress}</strong> antwortet ein Server. Vergleiche die IP-Adresse mit der Anzeige bei deinem Anbieter und bestätige nur, wenn sie gleich ist. CMX One merkt sich danach diesen Server und verbindet sich mit keinem anderen, der sich für ihn ausgibt.
+          </p>
+          <details>
+            <summary className="cursor-pointer text-[var(--muted)]">Fingerabdruck genau vergleichen</summary>
+            <div className="mt-2 space-y-2">
+              <code className="block break-all rounded-lg bg-[var(--default)] p-2 text-xs" data-testid="webscan-fingerprint">
+                {confirm}
+              </code>
+              <HostKeyCheck hostname="" ipAddress={form.ipAddress} sshPort={22} testId="webscan-hostkey" />
+            </div>
+          </details>
         </div>
       ) : (
         <div className="space-y-3">
-          <p className="text-sm text-[var(--muted)]">Ein leerer Server mit Debian oder Ubuntu genügt. CMX One richtet ihn aus der Ferne ein, er bekommt keine eigene Oberfläche.</p>
-          <TextField label="Name" value={form.name} onChange={set('name')} error={fieldError(err, 'name')} data-testid="webscan-scanner-name" />
-          <TextField label="IP-Adresse" value={form.ipAddress} onChange={set('ipAddress')} placeholder="203.0.113.20" error={fieldError(err, 'ipAddress')} data-testid="webscan-scanner-ip" />
+          <p className="text-sm text-[var(--muted)]">
+            {server.id ? 'Der Server ist eingetragen, CMX One hat aber noch keinen Zugang. Einmal anmelden genügt, den Rest richtet CMX One selbst ein.' : 'Ein leerer Server mit Debian oder Ubuntu genügt. CMX One richtet ihn aus der Ferne ein, er bekommt keine eigene Oberfläche.'}
+          </p>
+          <TextField label="Name" value={form.name} onChange={set('name')} disabled={!!server.id} error={fieldError(err, 'name')} data-testid="webscan-scanner-name" />
+          <TextField label="IP-Adresse" value={form.ipAddress} onChange={set('ipAddress')} disabled={!!server.id} placeholder="203.0.113.20" error={fieldError(err, 'ipAddress')} data-testid="webscan-scanner-ip" />
+          <SelectField
+            label="Anmeldung"
+            value={login}
+            onChange={(v) => (setLogin(v ?? 'password'), setErr(null))}
+            options={[
+              { value: 'password', label: 'Mit Kennwort' },
+              { value: 'key', label: 'Mit SSH-Schlüssel' },
+            ]}
+            allowEmpty={false}
+            data-testid="webscan-scanner-login"
+          />
           <TextField label="Benutzer" value={form.username} onChange={set('username')} hint="Meist root." error={fieldError(err, 'username')} data-testid="webscan-scanner-user" />
-          <TextField label="Kennwort" type="password" value={form.password} onChange={set('password')} hint="Nur für die Erstanmeldung, wird nie gespeichert." autoComplete="new-password" error={fieldError(err, 'password')} data-testid="webscan-scanner-password" />
+          {login === 'password' ? (
+            <TextField label="Kennwort" type="password" value={form.password} onChange={set('password')} hint="Nur für die Erstanmeldung, wird nie gespeichert." autoComplete="new-password" error={fieldError(err, 'password')} data-testid="webscan-scanner-password" />
+          ) : publicKey ? (
+            <div className="space-y-1">
+              <p className="text-sm text-[var(--muted)]">Diesen Schlüssel von CMX One bei deinem Anbieter als SSH-Schlüssel des Servers hinterlegen, am besten schon beim Bestellen. Ein Kennwort braucht es dann nicht.</p>
+              <CopyField value={publicKey} label="Schlüssel kopieren" testId="webscan-scanner-key" />
+            </div>
+          ) : (
+            <p className="text-sm text-[var(--danger)]">Das Terminal von CMX One ist noch nicht eingerichtet, darum gibt es noch keinen Schlüssel.</p>
+          )}
           {err && !(err instanceof ApiError && err.fieldErrors.length) ? (
             <p role="alert" className="text-sm text-[var(--danger)]">
               {errorMessage(err)}
