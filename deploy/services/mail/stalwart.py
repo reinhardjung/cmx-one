@@ -38,6 +38,10 @@ IMAPSYNC_IMAGE = 'gilleslamiral/imapsync:latest'
 # Docker-Netze: Anfragen von Bulwark (Server-Teil) und CMX kommen über Caddy mit der Gateway-Adresse an;
 # ohne Ausnahme würde die Sperre nach Fehlversuchen sie alle aussperren.
 PRIVATE_NETS = ['172.16.0.0/12', '10.0.0.0/8', '192.168.0.0/16']
+# Adressen, die jede Domain haben muss, und Namen, die CMX One selbst belegt (nie das Postfach des Administrators:
+# dessen Passwort passte sonst nicht zum Systemkonto)
+ROLE_ADDRESSES = ('postmaster', 'abuse')
+SYSTEM_NAMES = ('cmx', 'newsletter', *ROLE_ADDRESSES)
 
 
 def env():
@@ -144,6 +148,10 @@ def bootstrap():
     """Nur auf einem frischen Stalwart (kein config.json): Einrichtung per x:Bootstrap/set, danach Neustart ohne
     Wiederherstellungs-Administrator. Liefert True, wenn der Server danach eingerichtet ist."""
     if read('stalwart_admin_password') and read('stalwart_admin_user'):
+        if (S / 'stalwart_restart_open').exists():
+            # Lauf nach der Einrichtung, aber vor dem Neustart abgebrochen: Der Server steht noch im Bootstrap-Modus und
+            # kennt nur den Wiederherstellungs-Administrator – Neustart nachholen
+            return finish_bootstrap()
         return True
     rec = read('stalwart_recovery_password') or password()
     write('stalwart_recovery_password', rec)
@@ -174,14 +182,24 @@ def bootstrap():
         fail('x:Bootstrap/set lieferte keinen Administrator')
         return False
     # sofort sichern: Stalwart zeigt das Passwort nur dieses eine Mal
+    write('stalwart_restart_open', '1')
     write('stalwart_admin_user', admin['username'])
     write('stalwart_admin_password', admin['secret'])
+    if not finish_bootstrap():
+        return False
+    ok(f"eingerichtet ({HOST}, Domain {BASE}), Administrator {admin['username']} in secrets/stalwart_admin_password")
+    return True
+
+
+def finish_bootstrap():
+    """Neustart ohne Wiederherstellungs-Administrator. secrets/stalwart_restart_open bleibt, bis er gelungen ist: Daran
+    erkennt der nächste Lauf nach einem Abbruch, dass der Neustart noch fehlt."""
     write('stalwart.env', '')
     compose('up', '-d', '--force-recreate', 'stalwart')
     if not wait_http(LOCAL + '/'):
         fail('antwortet nach der Einrichtung nicht')
         return False
-    ok(f"eingerichtet ({HOST}, Domain {BASE}), Administrator {admin['username']} in secrets/stalwart_admin_password")
+    (S / 'stalwart_restart_open').unlink(missing_ok=True)
     return True
 
 
@@ -262,6 +280,31 @@ def ensure_user(j, existing, did, name, secret, description, aliases=()):
     return True
 
 
+def address_names(existing):
+    """Alle vergebenen Namen vor dem @: Konten und Aliase."""
+    names = set()
+    for name, a in existing.items():
+        names.add(str(name).split('@')[0])
+        names.update(x.get('name') for x in (a.get('aliases') or {}).values())
+    return names
+
+
+def ensure_role_addresses(j, did, owner):
+    """postmaster@ und abuse@ müssen immer ankommen (RFC 2142; DMARC- und TLS-Berichte gehen an postmaster@): Was noch
+    fehlt, wird Alias von owner, sonst vom Administratorkonto von Stalwart. Liefert die Namen, die neu dazukamen."""
+    # nur Konten dieser Domain: postmaster@ einer Kundendomain zählt nicht
+    existing = {n: a for n, a in accounts(j).items() if a.get('domainId') in (None, did)}
+    missing = [n for n in ROLE_ADDRESSES if n not in address_names(existing)]
+    if not missing:
+        return []
+    boot_user = read('stalwart_admin_user').split('@')[0]
+    target = next(a for name in (owner, boot_user) for k, a in existing.items() if name and str(k).split('@')[0] == name)
+    aliases = [{'name': x['name'], 'domainId': x['domainId']} for x in (target.get('aliases') or {}).values()]
+    aliases += [{'name': n, 'domainId': did} for n in missing]
+    j.call('x:Account/set', {'update': {target['id']: {'aliases': {str(i): a for i, a in enumerate(aliases)}}}})
+    return missing
+
+
 def zone_lines(zone):
     """Zonendatei von Stalwart → Zeilen „TYP name inhalt“ (für services/install-report.py)."""
     types = {'A', 'AAAA', 'MX', 'TXT', 'CNAME', 'SRV', 'TLSA', 'CAA'}
@@ -327,17 +370,27 @@ def setup():
     admin_email = E.get('CMX_ADMIN_EMAIL', '')
     user = re.sub(r'[^a-z0-9._-]', '', admin_email.split('@')[0].lower()) if admin_email else ''
     boot_user = read('stalwart_admin_user').split('@')[0]
+    if user in SYSTEM_NAMES:
+        # z. B. Admin-E-Mail cmx@…: kein eigenes Postfach hier, CMX legt es bei der ersten Anmeldung nach dem Namen an
+        ok(f'{user}@{BASE} ist ein Systemname – Postfach des Administrators entsteht bei der ersten Anmeldung in CMX')
+        user = ''
     if user and user != boot_user:
         pf = f'stalwart_mail_{user}_password'
         if not read(pf):
             write(pf, password())
         try:
-            new = ensure_user(j, existing, did, user, read(pf), 'CMX Administrator', ('postmaster', 'abuse'))
-            ok(f'Postfach {user}@{BASE} (auch postmaster@, abuse@){" angelegt" if new else ""}, Passwort in secrets/{pf}')
+            new = ensure_user(j, existing, did, user, read(pf), 'CMX Administrator')
+            ok(f'Postfach {user}@{BASE}{" angelegt" if new else ""}, Passwort in secrets/{pf}')
         except JmapError as e:
             fail(f'Postfach {user}@{BASE} nicht angelegt: {e}'); errors += 1
     elif user:
         ok(f'Postfach {user}@{BASE} ist das Administratorkonto von Stalwart (secrets/stalwart_admin_password)')
+
+    try:
+        ensure_role_addresses(j, did, user)
+        ok(f'postmaster@{BASE} und abuse@{BASE} kommen an')
+    except (JmapError, StopIteration) as e:
+        fail(f'postmaster@{BASE} und abuse@{BASE} nicht eingerichtet: {e}'); errors += 1
 
     # Systemkonto cmx@<Domain> für Benachrichtigungen (Installationsübersicht, später Warnungen)
     if not read('stalwart_cmx_password'):

@@ -237,6 +237,10 @@ fi
 pid_users="$(curl -fsS -H "X-API-Key: $key" "$pid/api/admin/users?pagination%5Blimit%5D=100" 2>/dev/null || curl -fsS -H "X-API-Key: $key" "$pid/api/users?pagination%5Blimit%5D=100")"
 ADMIN_EMAIL="$(printf '%s' "$pid_users" | js '[u["email"] for u in d.get("data",[]) if u.get("isAdmin") and u.get("email")][0]')"
 [[ -n "$ADMIN_EMAIL" ]] || { echo "✗ Kein Pocket-ID-Administrator mit E-Mail gefunden"; exit 1; }
+# Auf diese Adresse lauten die Administratoren von Beszel und FleetDM und das erste Postfach: Sie bleibt nach der ersten
+# Einrichtung gleich, auch wenn sich in Pocket ID die E-Mail ändert oder ein weiterer Administrator dazukommt. Sonst
+# scheitert der nächste Lauf an der Anmeldung bei diesen Diensten.
+ADMIN_EMAIL="${CMX_ADMIN_EMAIL:-$ADMIN_EMAIL}"
 set_env CMX_ADMIN_EMAIL "$ADMIN_EMAIL"
 # Pocket ID meldet email_verified=false, solange niemand die Adresse bestätigt hat; manche Dienste lehnen die Anmeldung
 # dann ab. Die Administratoren (Gruppe cmx_admin) legt der Betreiber selbst an – ihre Adressen gelten als bestätigt.
