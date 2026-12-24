@@ -2,7 +2,7 @@ import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput 
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
 import type { NetscanDocResult, NetscanReport } from './netscan';
-import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun } from './webscan';
+import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun, WebscanScannerInput, WebscanScannerResult } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
 import type { RemoteSupportInfo } from './remote-support';
@@ -197,6 +197,8 @@ export interface CmxApi {
     check(input: WebscanInput): Promise<WebscanCheck>;
     /** `confirmed` = bestätigte Adressen aus `check`; weicht die Auflösung inzwischen ab, wird nicht gescannt */
     start(input: WebscanInput & { confirmed: string[] }): Promise<WebscanRun>;
+    /** Scanner-Server anlegen und einbinden; zuerst `confirm` mit dem Fingerabdruck, mit bestätigtem Wert dann `ready` */
+    addScanner(input: WebscanScannerInput): Promise<WebscanScannerResult>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
   serverAccess: {

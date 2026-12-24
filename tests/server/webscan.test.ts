@@ -119,6 +119,30 @@ describe('WebScan', () => {
     for (const p of [() => m.api().webscan.overview(), () => m.api().webscan.check(input), () => m.api().webscan.start({ ...input, confirmed: ['203.0.113.10'] })]) expect((await err(p())).code).toBe('forbidden');
   });
 
+  it('bindet einen neuen Scanner mit IP und Kennwort ein, ohne Handgriff auf dem Server', async () => {
+    fake = await startFakeTermix({ connector: CONNECTOR, installation: 'one.example.ch' });
+    const { s, api } = await setup({ url: fake.url, publicUrl: 'https://term.example.ch', username: CONNECTOR.username, password: CONNECTOR.password, userId: CONNECTOR.userId, shareRoleId: 7, installation: 'one.example.ch', credentialId: 5, publicKey: PUB });
+    fake.execHandler.fn = (cmd) => ({ stdout: cmd.includes('authorized_keys') ? 'CMX_KEYS_OK\n' : 'CMX_SUDO_OK\n', code: 0 });
+    const x = { name: 'Scanner', ipAddress: '198.51.100.9', username: 'root', password: 'falsch' };
+    expect((await err(api.webscan.addScanner({ ...x, ipAddress: 'x' }))).fieldErrors[0]!.field).toBe('ipAddress');
+    const first = await api.webscan.addScanner(x);
+    // vor der Bestätigung des Fingerabdrucks geht kein Kennwort an den Server
+    expect(first).toEqual({ state: 'confirm', fingerprint: fp(fake.serverKey.hex) });
+    expect(fake.loginPassword.seen).toEqual([]);
+    const fingerprint = fp(fake.serverKey.hex);
+    expect((await err(api.webscan.addScanner({ ...x, fingerprint }))).fieldErrors[0]!.field).toBe('password');
+    expect((await api.webscan.overview()).servers).toEqual([]);
+    const r = await api.webscan.addScanner({ ...x, password: fake.loginPassword.value, fingerprint });
+    expect((await api.webscan.overview()).servers).toEqual([{ id: r.state === 'ready' ? r.serverId : '', name: 'Scanner' }]);
+    // drei Versuche, ein Server; Kennwort steht nirgends
+    expect((await s.db.query('SELECT count(*)::int AS n, min(ssh_user) AS u FROM server WHERE ip_address = $1::inet', [x.ipAddress])).rows[0]).toEqual({ n: 1, u: 'cloudmeister' });
+    expect(JSON.stringify((await s.db.query('SELECT summary FROM audit_log')).rows)).not.toContain(fake.loginPassword.value);
+    expect((await err(api.webscan.addScanner(x))).message).toMatch(/schon eingebunden/);
+    const m = new Client(s.url);
+    await m.login('member');
+    expect((await err(m.api().webscan.addScanner(x))).code).toBe('forbidden');
+  });
+
   it('scannt von einem eingebundenen Server aus, holt die ZIP ab und räumt dort auf', async () => {
     const st = scripts();
     remoteHooks.pollMs = 5;
