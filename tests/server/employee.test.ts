@@ -160,7 +160,8 @@ describe('KI-Mitarbeiter', () => {
     const a = await small.ticket();
     await small.run();
     expect(await small.ada.api.employee.ticket(a.id)).toMatchObject({ summary: 'Outlook geht nicht mehr.', priority: null, reply: null, knowledge: { title: 'Outlook Passwort zurücksetzen' } });
-    expect(small.ollama.requests).toHaveLength(1);
+    // ohne die Einleitungssätze des Tagesüberblicks: die kommen je nach Uhrzeit dazu (05:00 bis 12:00)
+    expect(small.ollama.requests.filter((r) => !(r.format as { required: string[] }).required.includes('text'))).toHaveLength(1);
 
     const none = await setup(null);
     await none.know();
