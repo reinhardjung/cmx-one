@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -56,8 +57,8 @@ function vps(f: FakeTermix, opts: { taken?: boolean; fail?: boolean } = {}, comm
   ];
   f.execHandler.fn = (cmd, stdin) => {
     commands.push(cmd);
-    const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
-    if (up) return { stdout: createHash('sha256').update(Buffer.from(up[1]!, 'base64')).digest('hex') + '\n', code: 0 };
+    const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d \| gzip -dc > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
+    if (up) return { stdout: createHash('sha256').update(gunzipSync(Buffer.from(up[1]!, 'base64'))).digest('hex') + '\n', code: 0 };
     if (cmd.includes('@@STATE')) {
       if (cmd.includes('wp_setup-')) return { stdout: '@@STATE done 0\n' + [...setupSteps(), JSON.stringify({ ok: true, installed: true })].join('\n') + '\n', code: 0 };
       if (current === 'remove') return { stdout: '@@STATE done 0\n' + JSON.stringify({ ok: true, removed: true, backup: '/srv/cmx/backups/x' }) + '\n', code: 0 };

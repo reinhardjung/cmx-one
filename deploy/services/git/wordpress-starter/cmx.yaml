@@ -1,0 +1,5 @@
+# Manifest für CMX One. Massgebend sind die Domains in CMX; dieses Manifest dokumentiert die Website.
+type: wordpress     # Theme und Seiten aus diesem Repo, WordPress selbst verwaltet CMX One
+domains:
+  - www.example.ch
+database: true

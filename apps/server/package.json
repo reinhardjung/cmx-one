@@ -13,6 +13,7 @@
     "seed": "node dist/dev-seed.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "@cmx/contracts": "0.1.0",
     "pg": "8.23.1"
   },

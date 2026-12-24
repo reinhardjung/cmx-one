@@ -5,13 +5,17 @@
  */
 import {
   ApiError,
+  BUILD_LOG_MAX,
   buildHookMessage,
+  buildHookMessageV2,
   COMMIT_RE,
   DEPLOY_TRIGGER_TEXT,
+  DRAFT_BRANCH,
   normalizeDomain,
   WEBSITE_APPLICATION,
   websiteCreateIssues,
   websiteSettingsIssues,
+  type BuildResult,
   type DeployTrigger,
   type Instance,
   type InstanceInput,
@@ -27,7 +31,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { decField, encField, type KeyRing } from '../auth/keys';
-import { withTx, type Queryable } from '../db/pool';
+import { withTx, type Db, type Queryable } from '../db/pool';
 import { instances } from '../entities';
 import type { Actor } from '../engine/types';
 import { requirePerm, getRecord, saveRecordTx } from '../engine/repo';
@@ -35,12 +39,19 @@ import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, type Router } from '../http/http';
 import { handleFormPost, loadForms, saveForms, testForms } from '../websites/forms';
 import { ensureOrg, ForgejoError, generateRepo, setActionsSecret, setActionsVariable } from '../websites/forgejo';
-import type { ForgejoConfig } from '../config';
+import type { ForgejoConfig, ServerConfig } from '../config';
 
 const KEY_RE = /^[A-Za-z0-9-]{8,80}$/;
 /** Organisation in Forgejo für alle Website-Repos (der Runner ist nur dort registriert) */
 export const WEBSITES_ORG = 'cmx-websites';
 const HOOK_WINDOW_S = 600;
+const BRANCH_RE = /^[A-Za-z0-9._/-]{1,100}$/;
+/** Protokollende ohne Steuer- und Farbzeichen, höchstens 8 KB */
+const buildLogText = (s: string) =>
+  Buffer.from(s.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ''), 'utf8')
+    .subarray(-BUILD_LOG_MAX)
+    .toString('utf8')
+    .replace(/^\ufffd+/, '');
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest();
 const json = (status: number, body: unknown) => new RawResponse(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, JSON.stringify(body));
@@ -77,14 +88,14 @@ async function websiteRows(q: Queryable, where: string, params: unknown[], forge
       `SELECT i.id::text AS id, i.name, i.status, i.server_id::text, coalesce(s.name, '') AS server_name, i.contact_id::text, w.repo_owner, w.repo_name,
               w.default_branch, w.repo_error
          FROM website w JOIN instance i ON i.id = w.instance_id AND i.deleted_at IS NULL LEFT JOIN server s ON s.id = i.server_id AND s.deleted_at IS NULL
-        WHERE ${where} ORDER BY lower(i.name)`,
+        WHERE w.kind = 'astro' AND (${where}) ORDER BY lower(i.name)`,
       params,
     )
   ).rows;
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const doms = (await q.query('SELECT instance_id::text, domain FROM website_domain WHERE instance_id = ANY($1::uuid[]) ORDER BY position', [ids])).rows;
-  const builds = (await q.query('SELECT instance_id::text, commit, built_at FROM website_build WHERE instance_id = ANY($1::uuid[]) ORDER BY built_at DESC', [ids])).rows;
+  const builds = (await q.query('SELECT instance_id::text, commit, built_at, result, log FROM website_build WHERE instance_id = ANY($1::uuid[]) AND branch <> $2 ORDER BY built_at DESC', [ids, DRAFT_BRANCH])).rows;
   const last = (await q.query(`SELECT DISTINCT ON (d.instance_id) d.instance_id::text AS iid, x.* FROM website_deploy d JOIN (${DEPLOY_SELECT}) x ON x.id = d.id WHERE d.instance_id = ANY($1::uuid[]) ORDER BY d.instance_id, d.created_at DESC`, [ids])).rows;
   const live = (await q.query("SELECT DISTINCT ON (instance_id) instance_id::text, commit, finished_at FROM website_deploy WHERE instance_id = ANY($1::uuid[]) AND state = 'succeeded' ORDER BY instance_id, finished_at DESC", [ids])).rows;
   return rows.map((r) => {
@@ -100,7 +111,7 @@ async function websiteRows(q: Queryable, where: string, params: unknown[], forge
       contactId: r.contact_id ?? null,
       repo: r.repo_owner && r.repo_name && !r.repo_error ? { owner: r.repo_owner, name: r.repo_name, url: forgejo ? `${forgejo.url}/${r.repo_owner}/${r.repo_name}` : '', defaultBranch: r.default_branch } : null,
       repoError: r.repo_error ?? null,
-      builds: builds.filter((x) => x.instance_id === r.id).slice(0, 20).map((x) => ({ commit: x.commit, builtAt: iso(x.built_at)! })),
+      builds: builds.filter((x) => x.instance_id === r.id).slice(0, 20).map((x) => ({ commit: x.commit, builtAt: iso(x.built_at)!, result: x.result, log: x.log })),
       liveCommit: l?.commit ?? null,
       liveAt: iso(l?.finished_at),
       lastDeploy: d ? deployDto(d) : null,
@@ -116,7 +127,7 @@ async function oneWebsite(q: Queryable, id: string, forgejo: ForgejoConfig | nul
 }
 
 /** Repo in Forgejo anlegen bzw. vervollständigen (idempotent): Organisation, Repo aus Vorlage, CI-Geheimnis, -Variable */
-async function provisionRepo(q: Queryable, keys: KeyRing, forgejo: ForgejoConfig | null, publicOrigin: string, instanceId: string): Promise<void> {
+export async function provisionRepo(q: Queryable, keys: KeyRing, forgejo: ForgejoConfig | null, publicOrigin: string, instanceId: string): Promise<void> {
   const w = (await q.query('SELECT w.*, i.name, coalesce(c.display_name, \'\') AS contact_name FROM website w JOIN instance i ON i.id = w.instance_id LEFT JOIN contact c ON c.id = i.contact_id WHERE w.instance_id = $1', [instanceId])).rows[0];
   const setError = (e: string | null) => q.query('UPDATE website SET repo_error = $2 WHERE instance_id = $1', [instanceId, e]);
   if (!forgejo) {
@@ -125,12 +136,12 @@ async function provisionRepo(q: Queryable, keys: KeyRing, forgejo: ForgejoConfig
   }
   try {
     await ensureOrg(forgejo, w.repo_owner, w.repo_owner === WEBSITES_ORG ? 'CMX Websites' : w.contact_name || w.repo_owner);
-    const info = await generateRepo(forgejo, w.repo_owner, w.repo_name, `Website ${w.name} (CMX One)`);
+    const info = await generateRepo(forgejo, w.repo_owner, w.repo_name, `Website ${w.name} (CMX One)`, w.kind === 'wordpress' ? forgejo.wordpressTemplate : forgejo.template);
     const secret = decField(keys.sharedKey(), 'website', 'hook_secret', instanceId, w.hook_secret);
     await setActionsSecret(forgejo, w.repo_owner, w.repo_name, 'CMX_HOOK_SECRET', secret);
     await setActionsVariable(forgejo, w.repo_owner, w.repo_name, 'CMX_HOOK_URL', `${publicOrigin}/api/v1/websites/hooks/build`);
-    // immer statisch; ältere Stände der Vorlage bauen nur mit CMX_SITE_TYPE=static
-    await setActionsVariable(forgejo, w.repo_owner, w.repo_name, 'CMX_SITE_TYPE', 'static');
+    // immer statisch; ältere Stände der Astro-Vorlage bauen nur mit CMX_SITE_TYPE=static
+    if (w.kind === 'astro') await setActionsVariable(forgejo, w.repo_owner, w.repo_name, 'CMX_SITE_TYPE', 'static');
     if (forgejo.packageToken) await setActionsSecret(forgejo, w.repo_owner, w.repo_name, 'CMX_PACKAGE_TOKEN', forgejo.packageToken);
     await q.query('UPDATE website SET default_branch = $2, repo_error = NULL WHERE instance_id = $1', [instanceId, info.defaultBranch]);
   } catch (e) {
@@ -139,7 +150,7 @@ async function provisionRepo(q: Queryable, keys: KeyRing, forgejo: ForgejoConfig
 }
 
 async function settingsOf(q: Queryable, instanceId: string): Promise<WebsiteSettings> {
-  const w = (await q.query('SELECT version FROM website WHERE instance_id = $1', [instanceId])).rows[0];
+  const w = (await q.query("SELECT version FROM website WHERE instance_id = $1 AND kind = 'astro'", [instanceId])).rows[0];
   if (!w) throw new ApiError('not_found', 'Website nicht gefunden.');
   return {
     domains: (await q.query('SELECT domain FROM website_domain WHERE instance_id = $1 ORDER BY position', [instanceId])).rows.map((r) => r.domain),
@@ -152,14 +163,14 @@ async function deployIntent(q: Queryable, instanceId: string, commit: string): P
   const w = (
     await q.query(
       `SELECT w.version, i.name, i.domain, i.server_id, s.name AS server_name, s.access_fingerprint, s.access_verified_at
-         FROM website w JOIN instance i ON i.id = w.instance_id AND i.deleted_at IS NULL LEFT JOIN server s ON s.id = i.server_id AND s.deleted_at IS NULL WHERE w.instance_id = $1`,
+         FROM website w JOIN instance i ON i.id = w.instance_id AND i.deleted_at IS NULL LEFT JOIN server s ON s.id = i.server_id AND s.deleted_at IS NULL WHERE w.instance_id = $1 AND w.kind = 'astro'`,
       [instanceId],
     )
   ).rows[0];
   if (!w) throw new ApiError('not_found', 'Website nicht gefunden.');
   if (!w.server_id || !w.server_name) throw new ApiError('validation', 'Der Website ist kein Server zugeordnet.');
   if (!w.access_verified_at) throw new ApiError('validation', 'Zuerst am Server den CMX-Zugang prüfen.');
-  if (!(await q.query('SELECT 1 FROM website_build WHERE instance_id = $1 AND commit = $2', [instanceId, commit])).rows.length) throw new ApiError('validation', 'Für diesen Commit liegt kein Build vor.');
+  if (!(await q.query("SELECT 1 FROM website_build WHERE instance_id = $1 AND commit = $2 AND result = 'success'", [instanceId, commit])).rows.length) throw new ApiError('validation', 'Für diesen Commit liegt kein erfolgreicher Build vor.');
   const doms = (await q.query('SELECT domain FROM website_domain WHERE instance_id = $1 ORDER BY position', [instanceId])).rows.map((r) => r.domain as string);
   if (!doms.length) throw new ApiError('validation', 'Die Website braucht mindestens eine Domain.');
   const hash = sha(JSON.stringify(['site_deploy', instanceId, commit, w.server_id, w.access_fingerprint, doms, w.version]));
@@ -176,13 +187,17 @@ async function deployIntent(q: Queryable, instanceId: string, commit: string): P
   };
 }
 
-/** Auslieferung einplanen; eine wartende ältere wird ersetzt, eine laufende blockiert */
-export async function enqueueDeploy(q: Queryable, instanceId: string, commit: string, trigger: DeployTrigger, x: { actorId?: string | null; intentHash?: Buffer | null; requestKey?: string | null } = {}): Promise<string> {
-  const active = (await q.query("SELECT id, state FROM website_deploy WHERE instance_id = $1 AND state IN ('queued','running') FOR UPDATE", [instanceId])).rows[0];
-  if (active?.state === 'running') throw new ApiError('conflict', 'Auf dieser Website läuft gerade eine Auslieferung.');
+/**
+ * Auslieferung einplanen: Eine wartende ältere wird ersetzt. Läuft gerade eine, wartet ein neuer Build in der
+ * Warteschlange; von Hand ausgelöste Auslieferungen lehnt CMX in diesem Fall ab.
+ */
+export async function enqueueDeploy(q: Queryable, instanceId: string, commit: string, trigger: DeployTrigger, x: { actorId?: string | null; intentHash?: Buffer | null; requestKey?: string | null; overwritePages?: boolean } = {}): Promise<string> {
+  const rows = (await q.query("SELECT id, state FROM website_deploy WHERE instance_id = $1 AND state IN ('queued','running') FOR UPDATE", [instanceId])).rows;
+  if (trigger !== 'build' && rows.some((r) => r.state === 'running')) throw new ApiError('conflict', 'Auf dieser Website läuft gerade eine Auslieferung.');
+  const active = rows.find((r) => r.state === 'queued');
   if (active) await q.query("UPDATE website_deploy SET state = 'cancelled', error = 'Durch eine neuere Auslieferung ersetzt.', finished_at = now() WHERE id = $1", [active.id]);
   const id = randomUUID();
-  await q.query('INSERT INTO website_deploy (id, instance_id, commit, trigger, state, intent_hash, request_key, actor_id) VALUES ($1, $2, $3, $4, \'queued\', $5, $6, $7)', [
+  await q.query('INSERT INTO website_deploy (id, instance_id, commit, trigger, state, intent_hash, request_key, actor_id, overwrite_pages) VALUES ($1, $2, $3, $4, \'queued\', $5, $6, $7, $8)', [
     id,
     instanceId,
     commit,
@@ -190,8 +205,40 @@ export async function enqueueDeploy(q: Queryable, instanceId: string, commit: st
     x.intentHash ?? null,
     x.requestKey ?? null,
     x.actorId ?? null,
+    x.overwritePages ?? false,
   ]);
   return id;
+}
+
+/**
+ * Repo einer WordPress-Website mit Theme und Seiten; entsteht erst, wenn sie zum ersten Mal mit Claude erstellt wird.
+ * Domains, HTTPS und WordPress selbst gehören zur Instanz, darum ohne website_domain.
+ */
+export async function ensureWordpressRepo(db: Db, keys: KeyRing, config: ServerConfig, actor: Actor, instanceId: string): Promise<{ owner: string; repo: string; branch: string }> {
+  if (!keys.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+  const read = async () => (await db.query('SELECT repo_owner, repo_name, repo_error, default_branch FROM website WHERE instance_id = $1', [instanceId])).rows[0];
+  let w = await read();
+  if (!w) {
+    await withTx(db, async (tx) => {
+      const domain = (await tx.query('SELECT domain FROM instance WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [instanceId])).rows[0]?.domain as string | undefined;
+      if (!domain) throw new ApiError('validation', 'Die Instanz braucht eine Domain.');
+      if ((await tx.query('SELECT 1 FROM website WHERE repo_owner = $1 AND repo_name = $2 AND instance_id <> $3', [WEBSITES_ORG, domain, instanceId])).rowCount) throw new ApiError('conflict', `Das Repo ${WEBSITES_ORG}/${domain} gehört schon zu einer anderen Website.`);
+      const made = await tx.query("INSERT INTO website (instance_id, kind, repo_owner, repo_name, hook_secret, repo_error) VALUES ($1, 'wordpress', $2, $3, $4, 'Noch nicht eingerichtet.') ON CONFLICT (instance_id) DO NOTHING", [
+        instanceId,
+        WEBSITES_ORG,
+        domain,
+        encField(keys.sharedKey(), 'website', 'hook_secret', instanceId, randomBytes(32).toString('hex')),
+      ]);
+      if (made.rowCount) await audit(tx, actor, 'instance', instanceId, 'update', `Repo für Theme und Seiten angelegt (${WEBSITES_ORG}/${domain})`);
+    });
+    w = await read();
+  }
+  if (w.repo_error) {
+    await provisionRepo(db, keys, config.forgejo, config.publicOrigin, instanceId);
+    w = await read();
+    if (w.repo_error) throw new ApiError('unavailable', w.repo_error);
+  }
+  return { owner: w.repo_owner, repo: w.repo_name, branch: w.default_branch };
 }
 
 export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void {
@@ -303,7 +350,7 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
     if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
     return withTx(db, async (tx) => {
       const id = req.params.id!;
-      const cur = (await tx.query('SELECT version FROM website WHERE instance_id = $1 FOR UPDATE', [id])).rows[0];
+      const cur = (await tx.query("SELECT version FROM website WHERE instance_id = $1 AND kind = 'astro' FOR UPDATE", [id])).rows[0];
       if (!cur) throw new ApiError('not_found', 'Website nicht gefunden.');
       if (cur.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
       const taken = (await tx.query('SELECT domain FROM website_domain WHERE domain = ANY($1::text[]) AND instance_id <> $2', [input.domains, id])).rows.map((x) => x.domain as string);
@@ -387,7 +434,7 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       const { hash } = await deployIntent(tx, id, b.commit as string);
       if (hash.toString('hex') !== b.intentHash) throw new ApiError('conflict', 'Website, Server oder Einstellungen haben sich geändert. Bitte die Vorschau neu öffnen.');
       const live = (await tx.query("SELECT commit FROM website_deploy WHERE instance_id = $1 AND state = 'succeeded' ORDER BY finished_at DESC LIMIT 1", [id])).rows[0];
-      const newest = (await tx.query('SELECT commit FROM website_build WHERE instance_id = $1 ORDER BY built_at DESC LIMIT 1', [id])).rows[0];
+      const newest = (await tx.query("SELECT commit FROM website_build WHERE instance_id = $1 AND result = 'success' AND branch <> $2 ORDER BY built_at DESC LIMIT 1", [id, DRAFT_BRANCH])).rows[0];
       const trigger: DeployTrigger = live && b.commit !== newest?.commit ? 'rollback' : 'manual';
       const did = await enqueueDeploy(tx, id, b.commit as string, trigger, { actorId: actor.user.id, intentHash: hash, requestKey: b.requestKey as string });
       await audit(tx, actor, 'instance', id, 'update', `Auslieferung freigegeben: ${DEPLOY_TRIGGER_TEXT[trigger]} (${(b.commit as string).slice(0, 8)})`);
@@ -426,23 +473,40 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       const m = /^([a-z0-9][a-z0-9._-]{0,99})\/([a-z0-9][a-z0-9._-]{0,99})$/.exec(b.repo);
       if (!m || !COMMIT_RE.test(b.commit) || !/^[a-f0-9]{64}$/.test(b.sig) || !Number.isSafeInteger(b.ts)) return denied();
       if (Math.abs(Date.now() / 1000 - b.ts) > HOOK_WINDOW_S) return denied();
-      const w = (await db.query('SELECT w.instance_id::text AS id, w.hook_secret, i.server_id FROM website w JOIN instance i ON i.id = w.instance_id AND i.deleted_at IS NULL WHERE w.repo_owner = $1 AND w.repo_name = $2', [m[1], m[2]])).rows[0];
+      const w = (await db.query('SELECT w.instance_id::text AS id, w.hook_secret, w.default_branch, w.kind, i.server_id FROM website w JOIN instance i ON i.id = w.instance_id AND i.deleted_at IS NULL WHERE w.repo_owner = $1 AND w.repo_name = $2', [m[1], m[2]])).rows[0];
       if (!w || !req.keys.available) return denied();
       const secret = decField(req.keys.sharedKey(), 'website', 'hook_secret', w.id, w.hook_secret);
-      const want = createHmac('sha256', secret).update(buildHookMessage(b.repo, b.commit, b.ts)).digest();
+      // Neue Fassung mit Ergebnis, Branch und Protokollende; Meldungen älterer CI-Dateien (nur Erfolge) bleiben gültig
+      const v2 = b.result !== undefined || b.branch !== undefined || b.log !== undefined;
+      let result: BuildResult = 'success';
+      let branch = '';
+      let text = '';
+      let message = buildHookMessage(b.repo, b.commit, b.ts);
+      if (v2) {
+        if ((b.result !== 'success' && b.result !== 'failure') || typeof b.branch !== 'string' || !BRANCH_RE.test(b.branch) || typeof b.log !== 'string' || b.log.length > BUILD_LOG_MAX * 1.4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b.log)) return denied();
+        result = b.result;
+        branch = b.branch;
+        message = buildHookMessageV2(b.repo, b.commit, b.ts, result, branch, sha(b.log).toString('hex'));
+        text = buildLogText(Buffer.from(b.log, 'base64').toString('utf8'));
+      }
+      const want = createHmac('sha256', secret).update(message).digest();
       if (!timingSafeEqual(want, Buffer.from(b.sig, 'hex'))) return denied();
       const commit = b.commit;
       const res = await withTx(db, async (tx) => {
-        const known = (await tx.query('INSERT INTO website_build (instance_id, commit) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING commit', [w.id, commit])).rows.length === 0;
-        if (known) return { state: 'known' };
-        await audit(tx, null, 'instance', w.id, 'update', `Build ${commit.slice(0, 8)} von der CI gemeldet`);
-        if (!w.server_id) return { state: 'recorded' };
-        try {
-          const id = await enqueueDeploy(tx, w.id, commit, 'build');
-          return { state: 'queued', deploy: id };
-        } catch {
-          return { state: 'recorded' };
-        }
+        // ein wiederholter Lauf darf aus einem Fehler einen Erfolg machen, nie umgekehrt
+        const fresh = await tx.query(
+          `INSERT INTO website_build (instance_id, commit, result, branch, log) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (instance_id, commit) DO UPDATE SET result = $3, branch = $4, log = $5, built_at = now() WHERE website_build.result = 'failure'
+           RETURNING commit`,
+          [w.id, commit, result, branch, result === 'failure' ? text : ''],
+        );
+        if (!fresh.rows.length) return { state: 'known' };
+        await audit(tx, null, 'instance', w.id, 'update', `Build ${commit.slice(0, 8)} ${result === 'success' ? 'von der CI gemeldet' : 'fehlgeschlagen'}${branch === DRAFT_BRANCH ? ' (Entwurf)' : ''}`);
+        // ausgeliefert wird nur der Haupt-Branch; den Entwurf übernimmt der Lauf, der ihn erstellt hat
+        if (result !== 'success' || !w.server_id || (branch && branch !== w.default_branch)) return { state: 'recorded' };
+        // WordPress: das frisch angelegte Repo enthält nur die Vorlage; sie darf keine bestehende Website ersetzen
+        if (w.kind === 'wordpress' && !(await tx.query('SELECT 1 FROM site_generation WHERE instance_id = $1 AND version_no IS NOT NULL', [w.id])).rowCount) return { state: 'recorded' };
+        return { state: 'queued', deploy: await enqueueDeploy(tx, w.id, commit, 'build') };
       });
       return json(200, res);
     },

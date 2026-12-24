@@ -1,6 +1,7 @@
 import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings, payrexxInstance, PAYREXX_INSTANCE_ERROR } from '@cmx/contracts';
 import { EmployeeSettingsPanel } from '../modules/employee/EmployeeSettingsPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
+import { ClaudeSettingsPanel } from './ClaudeSettingsPanel';
 import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
 import { BankAccountsManager } from '../modules/payments/BankAccounts';
 import { SigningSettings } from '../modules/receipts/Signing';
@@ -84,7 +85,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
   const [showAll, setShowAll] = useState(false);
   const own = MODULE_TABS[mod.key] ?? [];
   const visibleTabs = showAll ? ALL_TABS : ALL_TABS.filter((t) => own.includes(t) || t === initialTab);
-  const { settings, updateSettings } = useApp();
+  const { settings, updateSettings, session } = useApp();
   const can = useCan();
   const fmt = useFormat();
   const { mode, setMode } = useTheme();
@@ -188,7 +189,10 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         ) : active === 'backup' ? (
           <BackupSettingsPanel />
         ) : active === 'ai' ? (
-          <ApiKeysPanel />
+          <div className="space-y-5">
+            <ApiKeysPanel />
+            {session.user.role === 'admin' ? <ClaudeSettingsPanel /> : null}
+          </div>
         ) : active === 'employee' ? (
           manage ? <EmployeeSettingsPanel /> : <ForbiddenState what="die Einstellungen des KI-Mitarbeiters" />
         ) : active === 'wordpress' ? (

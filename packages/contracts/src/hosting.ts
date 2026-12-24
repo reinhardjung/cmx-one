@@ -64,6 +64,8 @@ export interface InstanceHosting {
   stageDomain: string | null;
   /** seit wann die gewünschte Domain live ist (erstes „Auf Live übernehmen“); null = noch nicht live */
   liveAt: IsoDateTime | null;
+  /** es gibt eine frühere Fassung zum Zurücksetzen (WordPress: erst ab der zweiten generierten) */
+  rollback: boolean;
 }
 
 /**

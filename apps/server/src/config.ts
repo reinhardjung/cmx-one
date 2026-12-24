@@ -214,8 +214,9 @@ export interface ForgejoConfig {
   url: string;
   /** Token mit Rechten für Organisationen, Repos und Actions-Geheimnisse */
   token: string;
-  /** Vorlage „owner/repo“ (Template-Repo) */
+  /** Vorlage „owner/repo“ (Template-Repo) je Typ */
   template: string;
+  wordpressTemplate: string;
   /** nur lesendes Paket-Token (read:package) für die Hosting-Server */
   deployToken: string;
   /** Paket-Token zum Hochladen der Builds (write:package); CMX setzt es je Repo als Actions-Geheimnis CMX_PACKAGE_TOKEN ('' = selbst setzen) */
@@ -370,6 +371,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const fgToken = (secret(e, 'CMX_FORGEJO_TOKEN') ?? '').trim();
   const fgDeploy = (secret(e, 'CMX_FORGEJO_DEPLOY_TOKEN') ?? '').trim();
   const fgTemplate = (e.CMX_FORGEJO_TEMPLATE ?? 'cmx/astro-starter').trim();
+  const fgWordpress = (e.CMX_FORGEJO_TEMPLATE_WORDPRESS ?? 'cmx/wordpress-starter').trim();
   const fgPackage = (secret(e, 'CMX_FORGEJO_PACKAGE_TOKEN') ?? '').trim();
   if (fgPackage && !/^[A-Za-z0-9]{20,100}$/.test(fgPackage)) throw new ConfigError('CMX_FORGEJO_PACKAGE_TOKEN muss ein Zugriffstoken aus Forgejo sein.');
   const fgRe = /^[A-Za-z0-9]{20,100}$/;
@@ -379,8 +381,9 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   // Anwendung – und damit Caddy und alle Dienste dahinter – anzuhalten. Websites melden dann „nicht eingerichtet“.
   const fgReady = !!fgUrl && fgRe.test(fgToken) && fgRe.test(fgDeploy);
   if (fgUrl && !fgReady) console.warn('[config] Forgejo noch ohne Zugriffstoken (CMX_FORGEJO_TOKEN, CMX_FORGEJO_DEPLOY_TOKEN) – Modul „Websites“ vorerst ohne Forgejo.');
-  if (!/^[a-z0-9][a-z0-9._-]{0,99}\/[a-z0-9][a-z0-9._-]{0,99}$/.test(fgTemplate)) throw new ConfigError('CMX_FORGEJO_TEMPLATE muss „owner/repo“ sein.');
-  const forgejo: ForgejoConfig | null = fgReady ? { url: fgUrl!, token: fgToken, template: fgTemplate, deployToken: fgDeploy, packageToken: fgPackage } : null;
+  for (const [k, v] of [['CMX_FORGEJO_TEMPLATE', fgTemplate], ['CMX_FORGEJO_TEMPLATE_WORDPRESS', fgWordpress]] as const)
+    if (!/^[a-z0-9][a-z0-9._-]{0,99}\/[a-z0-9][a-z0-9._-]{0,99}$/.test(v)) throw new ConfigError(`${k} muss „owner/repo“ sein.`);
+  const forgejo: ForgejoConfig | null = fgReady ? { url: fgUrl!, token: fgToken, template: fgTemplate, wordpressTemplate: fgWordpress, deployToken: fgDeploy, packageToken: fgPackage } : null;
   return {
     env,
     port: int(e.CMX_PORT, 8080, 'CMX_PORT'),

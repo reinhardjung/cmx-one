@@ -353,6 +353,12 @@ runner_finish() {
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] || return 0
   bash services/gitrunner/setup.sh </dev/null || echo "WARNUNG: Forgejo-Runner nicht eingerichtet, Websites werden nicht gebaut (sudo services/gitrunner/setup.sh)." >&2
 }
+# Website-Vorlagen in Forgejo (Astro, WordPress) bei up/Update nachführen, sonst bräuchte jede neue Fassung services/setup.sh (23.12.2026)
+templates_finish() {
+  [[ " ${CMX_SERVICES:-} " == *" git "* && " ${CMX_SKIP_SERVICES:-} " != *" git "* && -s secrets/forgejo_token && -f services/git/templates.sh ]] || return 0
+  [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] || return 0
+  bash services/git/templates.sh </dev/null || echo "WARNUNG: Website-Vorlagen in Forgejo nicht aktualisiert (sudo services/git/templates.sh)." >&2
+}
 # Pocket-ID-Client cmx-netbird (wie services/setup.sh), erst nach dem Start der Dienste (Pocket ID dann schon in der neuen Version)
 vpn_client() {
   local base="${CMX_BASE_DOMAIN:-}" pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}" key code
@@ -640,6 +646,7 @@ case "${1:-}" in
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
+      templates_finish || true
       runner_finish || true
       tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
@@ -809,6 +816,7 @@ case "${1:-}" in
       termix_plugin_sync || true
       newsletter_no_stalwart || true
       vpn_finish || true
+      templates_finish || true
       runner_finish || true
       tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an

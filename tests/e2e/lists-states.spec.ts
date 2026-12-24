@@ -172,9 +172,23 @@ test('Mobile: Navigation per Schublade', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await boot(page, 'dashboard?module=start');
   await page.getByTestId('open-drawer').click();
-  await page.getByRole('dialog', { name: 'Navigation' }).getByTestId('rail-business').click();
-  await expect(page.getByTestId('breadcrumb-current')).toHaveCount(1);
-  await expect(page).toHaveURL(/module=business/);
+  const drawer = page.getByRole('dialog', { name: 'Navigation' });
+  // Bereich antippen zeigt nur seine Module, die Seite bleibt (Regel 121)
+  await drawer.getByTestId('rail-business').click();
+  const nav = drawer.getByRole('navigation', { name: 'Business Navigation' });
+  await expect(nav.getByRole('link', { name: 'Belege' })).toBeVisible();
+  await expect(nav.locator('[aria-current]')).toHaveCount(0);
+  await expect(page).toHaveURL(/module=start/);
+  // erst das Modul öffnet die Seite und schliesst die Schublade
+  await nav.getByRole('link', { name: 'Belege' }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(/receipts\?module=business/);
+  // beim nächsten Öffnen steht wieder der aktuelle Bereich
+  await page.getByTestId('open-drawer').click();
+  await drawer.getByTestId('rail-meeting').click();
+  await page.getByLabel('Navigation schliessen').click();
+  await page.getByTestId('open-drawer').click();
+  await expect(nav.getByRole('link', { name: 'Belege' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('Integrationen ohne Anbindung sind als Testdaten gekennzeichnet (G04 statt Platzhalter)', async ({ page }) => {

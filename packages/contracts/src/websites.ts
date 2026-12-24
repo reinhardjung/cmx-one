@@ -30,9 +30,14 @@ export interface WebsiteRepo {
   defaultBranch: string;
 }
 
+export type BuildResult = 'success' | 'failure';
 export interface WebsiteBuild {
   commit: string;
   builtAt: IsoDateTime;
+  /** nur erfolgreiche Builds lassen sich ausliefern */
+  result: BuildResult;
+  /** letzte Zeilen des Protokolls bei einem fehlgeschlagenen Build */
+  log: string;
 }
 
 export interface WebsiteDeploy {
@@ -208,11 +213,13 @@ export function websiteSettingsIssues(i: Pick<WebsiteSettingsInput, 'domains'>):
 export type WebsiteIssueTone = 'danger' | 'warning';
 export function websiteIssues(w: Website): { tone: WebsiteIssueTone; text: string }[] {
   const out: { tone: WebsiteIssueTone; text: string }[] = [];
+  const newest = w.builds.find((b) => b.result === 'success');
   if (w.repoError) out.push({ tone: 'danger', text: `Repo: ${w.repoError}` });
+  if (w.builds[0]?.result === 'failure') out.push({ tone: 'danger', text: 'Letzter Build fehlgeschlagen' });
   if (!w.serverId) out.push({ tone: 'warning', text: 'Kein Server zugeordnet' });
   if (w.lastDeploy && (w.lastDeploy.state === 'failed' || w.lastDeploy.state === 'unknown_result')) out.push({ tone: 'danger', text: `Auslieferung ${DEPLOY_STATE_TEXT[w.lastDeploy.state].toLowerCase()}` });
   if (!w.liveCommit) out.push({ tone: 'warning', text: 'Noch nie ausgeliefert' });
-  else if (w.builds[0] && w.builds[0].commit !== w.liveCommit && !(w.lastDeploy && (w.lastDeploy.state === 'queued' || w.lastDeploy.state === 'running'))) out.push({ tone: 'warning', text: 'Neuerer Build nicht live' });
+  else if (newest && newest.commit !== w.liveCommit && !(w.lastDeploy && (w.lastDeploy.state === 'queued' || w.lastDeploy.state === 'running'))) out.push({ tone: 'warning', text: 'Neuerer Build nicht live' });
   return out;
 }
 
@@ -272,3 +279,9 @@ export function parseCmxManifest(text: string): { manifest: CmxManifest } | { er
 
 /** Signatur der Build-Meldung aus der CI: HMAC-SHA256 über „owner/repo:commit:zeit“ (hex) */
 export const buildHookMessage = (repo: string, commit: string, ts: number) => `${repo}:${commit}:${ts}`;
+/** Neue Fassung (23.12.2026): Ergebnis, Branch und Protokollende (base64, signiert über den SHA-256 des base64-Textes) */
+export const buildHookMessageV2 = (repo: string, commit: string, ts: number, result: BuildResult, branch: string, logSha256: string) => `v2:${repo}:${commit}:${ts}:${result}:${branch}:${logSha256}`;
+/** letzte Zeilen des Build-Protokolls, höchstens 8 KB */
+export const BUILD_LOG_MAX = 8192;
+/** Arbeits-Branch von CMX für generierte Websites: wird gebaut, aber nicht von selbst ausgeliefert */
+export const DRAFT_BRANCH = 'cmx-entwurf';

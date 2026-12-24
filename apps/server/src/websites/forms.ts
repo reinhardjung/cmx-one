@@ -41,7 +41,7 @@ const mailProvision = (config: ServerConfig) => (formHooks.mailProvision ? formH
 /* ------------------------------------------------------------------------------------------- Einstellungen */
 /** Art der Instanz: Astro-Website (mit Website-Zeile) oder WordPress; sonst „nicht gefunden“ */
 export async function formKindOf(q: Queryable, instanceId: string): Promise<{ kind: 'astro' | 'wordpress'; name: string; domain: string }> {
-  const i = (await q.query('SELECT i.name, i.domain, i.application, w.instance_id IS NOT NULL AS site FROM instance i LEFT JOIN website w ON w.instance_id = i.id WHERE i.id = $1 AND i.deleted_at IS NULL', [instanceId])).rows[0];
+  const i = (await q.query("SELECT i.name, i.domain, i.application, coalesce(w.kind = 'astro', false) AS site FROM instance i LEFT JOIN website w ON w.instance_id = i.id WHERE i.id = $1 AND i.deleted_at IS NULL", [instanceId])).rows[0];
   if (i?.site) return { kind: 'astro', name: i.name, domain: i.domain };
   if (i && /^\s*wordpress\b/i.test(String(i.application))) return { kind: 'wordpress', name: i.name, domain: i.domain };
   throw new ApiError('not_found', 'Website nicht gefunden.');

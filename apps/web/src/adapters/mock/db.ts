@@ -108,6 +108,8 @@ export interface DbState {
   /** Ordner (Altversion CMX Files) */
   folders?: Folder[];
   /** 8.5 SMS (simuliert, ohne Schlüssel und ohne Versand) */
+  /** Claude für Websites (simuliert): Schlüssel wird nie behalten */
+  claude?: Omit<import('@cmx/contracts').ClaudeSettings, 'monthUsedUsd'>;
   sms?: { settings: import('@cmx/contracts').SmsSettings; messages: (import('@cmx/contracts').SmsMessage & { key: string; userId: string })[] };
   /** 8.5 Alarmierung (simuliert: kein Alarmeingang, Testversand nur angezeigt) */
   shop?: { settings: import('@cmx/contracts').ShopSettings };
@@ -181,6 +183,8 @@ export interface DbState {
       deploys: (import('@cmx/contracts').WebsiteDeploy & { actorId: string | null; requestKey: string | null })[];
     }
   >;
+  /** Website mit Claude generieren (simuliert): Beschreibung und Läufe je Instanz */
+  siteGeneration?: Record<string, { brief: import('@cmx/contracts').SiteBrief; runs: (import('@cmx/contracts').SiteGeneration & { pending: import('@cmx/contracts').HostingStep[] })[] }>;
   /** Formulare der Websites (simuliert, Regel 90) */
   websiteForms?: Record<string, Omit<import('@cmx/contracts').WebsiteForms, 'endpoint' | 'mailServer' | 'kind' | 'applied'> & { key: string }>;
   /** 7.4 Host-Sicherheit (simuliert) */

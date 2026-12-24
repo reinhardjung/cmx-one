@@ -2,6 +2,7 @@
 // Snippet-Ausführung über sessions.live, Serveraufträge über ctx.ssh (CMX-Schlüssel), Hosting-Vorbereitung (einmaliges Kennwort, nie gespeichert).
 // Ein einziges Modul (wie Altversion): Termix lädt es bei Plugin-Updates neu; ein importiertes Hilfsmodul bliebe im
 // Node-Cache auf dem alten Stand.
+import { gzipSync } from 'node:zlib';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -539,7 +540,7 @@ const JOB_DIR = '/var/lib/cmx-jobs';
 const UP_DIR = '/tmp/cmx-hosting';
 export const HELPER_FILES = ['cmx-instance', 'cmx-backup', 'cmx-dns-check', 'cmx-wp'];
 const NAME_RE = /^[^\x00-\x1f\x7f'"`$\\]{1,120}$/;
-const HOSTING_ARTIFACT = /^https:\/\/[a-z0-9.-]+(:\d+)?\/api\/packages\/[a-z0-9][a-z0-9._-]{0,99}\/generic\/[a-z0-9][a-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}\.tar\.zst$/;
+const HOSTING_ARTIFACT = /^https:\/\/[a-z0-9.-]+(:\d+)?\/api\/packages\/[a-z0-9][a-z0-9._-]{0,99}\/generic\/[a-z0-9][a-z0-9._-]{0,99}\/[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}\.tar\.(zst|gz)$/;
 
 const hbad = (reason = 'invalid_hosting') => Object.assign(new Error(reason), { status: 422, reason });
 function hostingBase(p, keys) {
@@ -574,19 +575,22 @@ export function keysScript(p) {
 /** Übertragen einer der festen Dateien */
 export function validateUpload(p) {
   hostingBase(p, ['file', 'content']);
-  if (!HOSTING_FILES.includes(p.file) || typeof p.content !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.content) || p.content.length > 90_000) throw hbad();
+  if (!HOSTING_FILES.includes(p.file) || typeof p.content !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(p.content) || p.content.length > 200_000) throw hbad();
   return p;
 }
+/** Gepackt übertragen: ein Termix-Befehl fasst höchstens 64 KB, cmx-instance ist mit WordPress grösser geworden (23.12.2026) */
 export const uploadScript = (p) =>
-  ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(p.content)} | base64 -d > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
+  ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(gzipSync(Buffer.from(p.content, 'base64'), { level: 9 }).toString('base64'))} | base64 -d | gzip -dc > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
 
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
 export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'helpers', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'backups', 'remove'];
 export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup', 'remove'];
+/** Rücknahme bei WordPress sichert vorher und prüft danach, läuft darum auch losgelöst */
+export const isLong = (p) => LONG_ACTIONS.includes(p.action) || (p.action === 'rollback' && p.type === 'wordpress');
 const MONITOR_ANY = /^[A-Z][A-Z0-9_]{0,40}=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
-  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup']);
+  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup', 'overwrite_pages', 'content']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();
   // WordPress gleich beim Anlegen einrichten, bevor die Website online geht (23.12.2026)
   if (p.setup !== undefined && (p.action !== 'create' || p.type !== 'wordpress' || !setupOk(p.setup))) throw hbad();
@@ -615,6 +619,10 @@ export function validateJob(p) {
     if (p.aliases !== undefined && (!Array.isArray(p.aliases) || p.aliases.length > 10 || !p.aliases.every(dom))) throw hbad('invalid_domain');
   }
   if (p.action === 'deploy' && (!HOSTING_ARTIFACT.test(p.artifact || '') || !TOKEN.test(p.token || ''))) throw hbad('invalid_artifact');
+  // Theme und Seiten einer WordPress-Website (23.12.2026): nur feste Werte, der freie Befehl „wp“ ist hier nicht erreichbar
+  if (['deploy', 'rollback'].includes(p.action) && p.type !== undefined && !['astro', 'wordpress'].includes(p.type)) throw hbad();
+  if (p.overwrite_pages !== undefined && (p.action !== 'deploy' || p.type !== 'wordpress' || typeof p.overwrite_pages !== 'boolean')) throw hbad();
+  if (p.content !== undefined && (p.action !== 'rollback' || p.type !== 'wordpress' || typeof p.content !== 'boolean')) throw hbad();
   if (p.action === 'remove' && p.confirm !== true) throw hbad('confirm_required');
   return p;
 }
@@ -641,7 +649,7 @@ export function jobBody(p) {
     case 'harden':
       return `bash ${UP_DIR}/cmx-host-bootstrap.sh --harden`;
     case 'rollback':
-      return `${bin} rollback astro ${shQuote(p.domain)}`;
+      return `${bin} rollback ${p.type ?? 'astro'} ${shQuote(p.domain)}${p.content ? ' --content' : ''}`;
     case 'status':
       return `${bin} status${p.domain ? ' ' + shQuote(p.domain) : ''}`;
     case 'dns':
@@ -657,16 +665,18 @@ export function jobBody(p) {
       return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}${p.stage ? ' --stage ' + shQuote(p.stage) : ''}${p.setup ? ` --setup ${JOB_DIR}/${jobId(p)}.in` : ''}`;
     case 'promote':
       return `${bin} promote ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}`;
-    case 'deploy':
+    case 'deploy': {
       // nur lesendes Paket-Token, nie als Programmargument (curl-Konfigurationsdatei)
+      const file = p.artifact.endsWith('.gz') ? 'site.tar.gz' : 'site.tar.zst';
       return [
         'a=$(mktemp -d /var/tmp/cmx-art.XXXXXX)',
         `(umask 077; printf 'header = "Authorization: token %s"\\n' ${shQuote(p.token)} > "$a/curl.cfg")`,
-        `curl -fsSL --proto =https --max-time 300 --config "$a/curl.cfg" -o "$a/site.tar.zst" ${shQuote(p.artifact)} || { echo '{"ok":false,"error":"Artefakt nicht geladen"}'; exit 152; }`,
+        `curl -fsSL --proto =https --max-time 300 --config "$a/curl.cfg" -o "$a/${file}" ${shQuote(p.artifact)} || { echo '{"ok":false,"error":"Artefakt nicht geladen"}'; exit 152; }`,
         'shred -u "$a/curl.cfg" 2>/dev/null || unlink "$a/curl.cfg"',
-        `${bin} deploy astro ${shQuote(p.domain)} "$a/site.tar.zst"; rc=$?`,
-        'unlink "$a/site.tar.zst"; rmdir "$a"; exit $rc',
+        `${bin} deploy ${p.type ?? 'astro'} ${shQuote(p.domain)} "$a/${file}"${p.overwrite_pages ? ' --overwrite-pages' : ''}; rc=$?`,
+        `unlink "$a/${file}"; rmdir "$a"; exit $rc`,
       ].join('\n');
+    }
     case 'backup':
       return `${bin} backup ${shQuote(p.domain)}`;
     case 'backups': {
@@ -701,12 +711,12 @@ function detached(id, body, input) {
 }
 export function jobScript(p) {
   const body = jobBody(p);
-  if (!LONG_ACTIONS.includes(p.action)) return `sudo -n bash -c ${shQuote(body)}`;
+  if (!isLong(p)) return `sudo -n bash -c ${shQuote(body)}`;
   return detached(jobId(p), body, !!p.setup);
 }
 export function validatePoll(p) {
   hostingBase(p, ['job', 'offset']);
-  if (!/^(bootstrap|(create|deploy|promote|backup|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
+  if (!/^(bootstrap|(create|deploy|promote|rollback|backup|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
   return p;
 }
 export const pollScript = (p) => {
@@ -802,10 +812,10 @@ export function createHosting(ctx, binding, router) {
       res,
       connector(req, async (config) => {
         const p = validateJob(req.body);
-        const out = await exec(asAdmin(await hostOf(p.host_id, config)), jobScript(p), p.fingerprint, LONG_ACTIONS.includes(p.action) ? 60_000 : 300_000, jobStdin(p));
+        const out = await exec(asAdmin(await hostOf(p.host_id, config)), jobScript(p), p.fingerprint, isLong(p) ? 60_000 : 300_000, jobStdin(p));
         await ctx.audit.record({ action: 'cmx_hosting_' + p.action, resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ domain: p.domain ?? null, exit_code: out.code }), success: out.code === 0 });
         const scrub = (t) => (p.token ? String(t).split(p.token).join('***') : String(t));
-        return { job: LONG_ACTIONS.includes(p.action) ? jobId(p) : null, exit_code: out.code, stdout: scrub(out.stdout).slice(-65536), stderr: scrub(out.stderr).slice(-8192) };
+        return { job: isLong(p) ? jobId(p) : null, exit_code: out.code, stdout: scrub(out.stdout).slice(-65536), stderr: scrub(out.stderr).slice(-8192) };
       }),
     ),
   );

@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -37,8 +38,8 @@ function vps(f: FakeTermix, st: { sites: unknown[]; fail?: boolean }) {
   const commands: string[] = [];
   f.execHandler.fn = (cmd) => {
     commands.push(cmd);
-    const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
-    if (up) return { stdout: createHash('sha256').update(Buffer.from(up[1]!, 'base64')).digest('hex') + '\n', code: 0 };
+    const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d \| gzip -dc > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
+    if (up) return { stdout: createHash('sha256').update(gunzipSync(Buffer.from(up[1]!, 'base64'))).digest('hex') + '\n', code: 0 };
     if (cmd.includes('cmx-backup --status')) return st.fail ? { stdout: '', stderr: 'kaputt', code: 1 } : { stdout: JSON.stringify({ ok: true, now: stamp(new Date()), cron: true, sites: st.sites }) + '\n', code: 0 };
     return { stdout: '', stderr: 'unerwartet', code: 99 };
   };

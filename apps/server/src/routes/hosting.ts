@@ -154,6 +154,12 @@ async function runOf(db: Db, where: 'server_id' | 'instance_id', id: string, kin
   return { id: r.id, kind: r.kind, target: r.target, state: r.state, steps, error: r.error, waitingDns: r.waiting_dns === true, startedAt: iso(r.started_at)!, finishedAt: iso(r.finished_at) };
 }
 
+/** Läuft auf dem Server gerade ein Auftrag? Nach einem Neustart verwaiste Läufe gelten als unterbrochen. */
+export async function hostingBusy(db: Db, serverId: string): Promise<boolean> {
+  if (!(await db.query("SELECT 1 FROM hosting_run WHERE server_id = $1 AND state = 'running'", [serverId])).rowCount) return false;
+  return (await runOf(db, 'server_id', serverId))?.state === 'running';
+}
+
 async function startRun(db: Db, actor: Actor, serverId: string, instanceId: string | null, kind: HostingRunKind, target: string): Promise<string> {
   const id = randomUUID();
   try {
@@ -542,6 +548,7 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
         );
       }
     }
+    if (ok && body.action === 'rollback') await audit(db, actor, 'instance', inst.id, 'update', `Rollback auf ${String(res.result?.release ?? '').slice(0, 100)}${body.content ? ' mit Inhalten der Seiten' : ''}`);
     if (ok && body.action === 'deploy') await audit(db, actor, 'instance', inst.id, 'update', `Ausgeliefert: ${String(res.result?.release ?? '').slice(0, 100)}`);
   } catch (e) {
     await setStep(db, runId, { step: 'error', state: 'fail', msg: pluginText(e) }).catch(() => undefined);
@@ -672,7 +679,9 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const ready = i.server_id ? !!(await db.query("SELECT 1 FROM server_hosting WHERE server_id = $1 AND state = 'ready'", [i.server_id])).rowCount : false;
     const req = (await db.query('SELECT requested_at FROM instance_removal_request WHERE instance_id = $1', [id])).rows[0];
     const st = (await db.query('SELECT stage_domain, live_at FROM instance_stage WHERE instance_id = $1', [id])).rows[0];
-    return { serverReady: ready, run: await runOf(db, 'instance_id', id), removalRequestedAt: iso(req?.requested_at), stageDomain: st?.stage_domain ?? null, liveAt: iso(st?.live_at) };
+    // WordPress: zurücknehmen lässt sich nur, was CMX aus dem Repo ausgeliefert hat (mindestens zwei Fassungen)
+    const rollback = capabilityOf(i.application) === 'astro' || (await db.query("SELECT count(DISTINCT d.commit) > 1 AS yes FROM website_deploy d JOIN website w ON w.instance_id = d.instance_id AND w.kind = 'wordpress' WHERE d.instance_id = $1 AND d.state = 'succeeded'", [id])).rows[0].yes === true;
+    return { serverReady: ready, run: await runOf(db, 'instance_id', id), removalRequestedAt: iso(req?.requested_at), stageDomain: st?.stage_domain ?? null, liveAt: iso(st?.live_at), rollback };
   }
   /** Server bereit, Typ in den capabilities, Host-Schlüssel bestätigt */
   async function target(i: InstanceRow) {
@@ -769,11 +778,11 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     let ok = false;
     try {
       const u = new URL(artifact);
-      ok = u.protocol === 'https:' && u.origin === new URL(fg.url).origin && /\/api\/packages\/[^/]+\/generic\/[^/]+\/[^/]+\/[^/]+\.tar\.zst$/.test(u.pathname) && !u.search && !u.hash;
+      ok = u.protocol === 'https:' && u.origin === new URL(fg.url).origin && /\/api\/packages\/[^/]+\/generic\/[^/]+\/[^/]+\/[^/]+\.tar\.(zst|gz)$/.test(u.pathname) && !u.search && !u.hash;
     } catch {
       ok = false;
     }
-    if (!ok) throw new ApiError('validation', 'Artefakt aus der Forgejo-Registry (…/generic/<paket>/<version>/<datei>.tar.zst) angeben.', [{ field: 'artifact', message: 'Ungültiges Artefakt.' }]);
+    if (!ok) throw new ApiError('validation', 'Artefakt aus der Forgejo-Registry (…/generic/<paket>/<version>/<datei>.tar.zst oder .tar.gz) angeben.', [{ field: 'artifact', message: 'Ungültiges Artefakt.' }]);
     return startInstance(req, 'deploy', (i, type) => {
       if (type !== 'astro') throw new ApiError('validation', 'Ausliefern nur für Astro-Instanzen.');
       return { action: 'deploy', domain: i.domain, artifact, token: fg.packageToken };
@@ -785,7 +794,12 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     requireAdmin(actor, 'instances.write');
     const i = await instanceRow(req.params.id!);
     const t = await target(i);
-    if (t.type !== 'astro') throw new ApiError('validation', 'Rollback nur für Astro-Instanzen.');
+    if (t.type === 'wordpress') {
+      // vorheriges Theme; Inhalte der Seiten nur auf ausdrücklichen Wunsch
+      const b = await req.body();
+      const content = isRecord(b) && b.content === true;
+      return startInstance(req, 'rollback', (x) => ({ action: 'rollback', type: 'wordpress', domain: x.domain, ...(content ? { content: true } : {}) }));
+    }
     const runId = await startRun(db, actor, t.s.id, i.id, 'rollback', i.domain);
     try {
       const out = await job(t.cfg, t.hostId, t.fingerprint, { action: 'rollback', domain: i.domain });

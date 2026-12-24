@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -41,8 +42,8 @@ function vps(f: FakeTermix, opts: { helpers?: boolean; sudo?: boolean; jobOutput
   f.execHandler.fn = (cmd, stdin) => {
     commands.push(cmd);
     if (cmd.includes('CMX_KEYS_OK')) return { stdout: 'CMX_KEYS_OK\n', code: 0 };
-    const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
-    if (up) return { stdout: createHash('sha256').update(Buffer.from(up[1]!, 'base64')).digest('hex') + '\n', code: 0 };
+    const up = /printf %s '([A-Za-z0-9+/=]+)' \| base64 -d \| gzip -dc > \/tmp\/cmx-hosting\/[a-z.-]+\.new/.exec(cmd);
+    if (up) return { stdout: createHash('sha256').update(gunzipSync(Buffer.from(up[1]!, 'base64'))).digest('hex') + '\n', code: 0 };
     // WordPress fertig einrichten (cmx-wp setup, 20.12.2026)
     if (cmd.includes('@@STATE') && cmd.includes('wp_setup-')) return { stdout: '@@STATE done 0\n' + [line('install', 'ok', 'Installiert, Administrator admin'), JSON.stringify({ ok: true, host: 'x', installed: true })].join('\n') + '\n', code: 0 };
     if (cmd.includes('cmx-wp setup')) {

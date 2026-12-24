@@ -1,4 +1,4 @@
-import { isApiError, isWordPress, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, isWordPress, capabilityOf, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -39,7 +39,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { ContactField, TagsField, useContactOptions, useCreateLookup, UserField } from '../shared/fields';
 import { defaultOverviewTiles, statTile, useModuleOverview, type OverviewTileDef, type StatValue } from '../shared/ModuleOverview';
@@ -55,6 +55,7 @@ import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
 import { WebsiteFormsCard } from './WebsiteForms';
+import { SiteGeneratorCard, useSiteBrief } from './SiteGenerator';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 import { downloadWordPressReport, openWordPressLogin, WordPressCards } from './WordPress';
 import { NotesCard } from '../shared/NotesCard';
@@ -397,6 +398,22 @@ export function InstanceEditor({ id }: { id: string }) {
   const ro = !can('instances.write');
   const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
+  // Website mit Claude generieren (Reiny 23.12.2026): Die Beschreibung wird mit der Instanz gespeichert
+  const generated = !!ed.record && ['astro', 'wordpress'].includes(capabilityOf(ed.record.application));
+  const brief = useSiteBrief(generated ? ed.record!.id : null);
+  const [siteTick, setSiteTick] = useState(0);
+  const dirty = ed.dirty || brief.dirty;
+  const saveAll = async () => {
+    if (!(await brief.save())) return null;
+    if (ed.dirty || !brief.dirty) return ed.save();
+    notify.success('Gespeichert');
+    return ed.record;
+  };
+  useUnsavedGuard(brief.dirty);
+  const saveRef = useRef(saveAll);
+  saveRef.current = saveAll;
+  // nach dem Speicherweg von useEditor gesetzt, damit „Speichern und verlassen“ beides speichert
+  useEffect(() => (dirty ? leaveGuard.setSaver(async () => !!(await saveRef.current())) : undefined), [dirty, ed.dirty]);
   // WordPress-Wartung (20.12.2026): Aktionen in der Aktionsleiste, Auswahl der Updates im Dialog der Karte
   const [wpUpdate, setWpUpdate] = useState(false);
   const [wpBusy, setWpBusy] = useState('');
@@ -474,7 +491,7 @@ export function InstanceEditor({ id }: { id: string }) {
             noun="Instanz"
             readOnly={ro}
             canDelete={can('instances.delete')}
-            dirty={ed.dirty}
+            dirty={dirty}
             actions={
               <>
                 {ed.record?.serverId ? <SshButton kind="instance" id={ed.record.id} name={ed.record.name} iconOnly isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
@@ -497,19 +514,19 @@ export function InstanceEditor({ id }: { id: string }) {
             testIdPrefix="instance"
           />
         }
-        dirty={ed.dirty}
+        dirty={dirty}
         onBack={back}
-        onCancel={() => (ed.dirty ? ed.reset() : back())}
+        onCancel={() => (dirty ? (ed.reset(), brief.reset()) : back())}
         onSave={ro ? undefined : async () => {
           if (ed.isNew && ed.draft.application === WEBSITE_APPLICATION) return void createWebsite();
-          const s = await ed.save();
+          const s = await saveAll();
           if (s && ed.isNew) navigate(href(`instances/${s.id}`, mod), { replace: true });
         }}
         saving={ed.saving || creatingSite}
       />
       {(() => {
         const isSite = !!ed.record && ed.record.application === WEBSITE_APPLICATION;
-        const hostingCard = ed.record ? <InstanceHostingCard instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} narrow={isSite} /> : null;
+        const hostingCard = ed.record ? <InstanceHostingCard reloadKey={siteTick} instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} narrow={isSite} /> : null;
         const grid = (site: { main: ReactNode; side: ReactNode }) => (
           <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
             {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name, Server, Instanztyp, Kunde / Organisation, Domain, Installationsverzeichnis, Installierte Version, Notizen */}
@@ -548,6 +565,7 @@ export function InstanceEditor({ id }: { id: string }) {
                 </SectionCard>
               ) : null}
               {site.main}
+              {generated ? <SiteGeneratorCard brief={brief} unsaved={dirty} readOnly={ro} admin={isAdmin && !ro} onFinished={() => setSiteTick((n) => n + 1)} /> : null}
               {isSite ? null : hostingCard}
               {wp ? <WordPressCards instanceId={ed.record!.id} dirty={ed.dirty} updateOpen={wpUpdate} onUpdateClose={() => setWpUpdate(false)} /> : null}
               {ed.record ? <SiteSecurityCard instanceId={ed.record.id} dirty={ed.dirty} /> : null}
@@ -569,7 +587,7 @@ export function InstanceEditor({ id }: { id: string }) {
           </div>
         );
         return isSite ? (
-          <WebsiteCards instanceId={ed.record!.id} dirty={ed.dirty} instance={ed.record!} onCreated={ed.reload}>
+          <WebsiteCards instanceId={ed.record!.id} dirty={ed.dirty} instance={ed.record!} onCreated={ed.reload} reloadKey={siteTick}>
             {grid}
           </WebsiteCards>
         ) : (

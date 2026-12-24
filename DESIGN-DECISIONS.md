@@ -176,3 +176,12 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
    - **Ohne Fund** bleibt es beim CMX-Logo bzw. beim bisherigen Kopf der Hilfeseite. Ist die Website später nicht erreichbar, bleibt das zuletzt gefundene Logo.
    - **Lesbarkeit:** Hebt sich ein Logo im hellen oder dunklen Design nicht ab, liegt eine ruhige Fläche dahinter. Neben einem breiten Schriftzug steht auf der Hilfeseite kein Firmenname.
    - **Adressen:** Jede Anleitung hat ihre eigene Adresse `help.<Domain>/<ID>`; frühere Links mit `#/` gelten weiter. Die Vorschau zeigt Titel, Anfang des Textes und Logo der Anleitung, bei nicht sichtbaren Einträgen nur die allgemeine Hilfeseite.
+
+121. **Mobiles Menü: zuerst die Module** (23.12.2026, Reiny): Tippt man in der Schublade auf einen Bereich, erscheinen rechts nur dessen Module. Die Seite wechselt und die Schublade schliesst erst, wenn ein Modul gewählt ist. Beim Öffnen steht immer der aktuelle Bereich. Am Desktop öffnet ein Klick auf den Bereich weiterhin direkt dessen erstes Modul.
+
+122. **Website mit Claude generieren** (23.12.2026, Reiny): Astro- und WordPress-Instanzen haben dieselbe Karte „Website erstellen“ in der linken Spalte: Beschreibung, gewünschte Seiten, Stil, Sprache, Kontaktangaben und bis zu 10 Bilder. Sie wird mit dem Speichern-Knopf der Instanz gespeichert.
+   - **Knopf „Mit Claude generieren“:** Fehlt eine Voraussetzung, steht neben dem Knopf genau ein Satz, der erste fehlende Punkt, mit Verweis zur passenden Stelle. Vor dem Start nennt ein Dialog Modell, Höchstkosten, die Temp-Domain und was an Anthropic geht.
+   - **Immer zuerst auf die Temp-Domain**, auch die erste Version. Live geht es nur mit dem vorhandenen „Auf Live übernehmen“; es gibt keinen zweiten Knopf dafür.
+   - **Fortschritt** mit denselben Live-Schritten wie „Auf Server anlegen“. Danach zeigt die Karte Link, Zusammenfassung, offene Platzhalter, Kosten und frühere Versionen.
+   - **WordPress:** In WP-Admin geänderte Seiten bleiben. Ersetzen und das Zurückholen von Seiteninhalten beim „Rollback“ sind je ein Häkchen, immer zuerst leer.
+   - **Einstellungen → KI-Zugang → „Claude für Websites“** (nur Administration): Vorgabe aus. Einschalten verlangt Schlüssel und Zustimmung zu den AGB; der Schlüssel wird nie wieder angezeigt.
