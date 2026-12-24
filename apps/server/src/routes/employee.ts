@@ -102,8 +102,10 @@ export function registerEmployeeRoutes(r: Router, { db, config, log }: AppDeps):
     const offered = rows.filter((x) => x.offered);
     const used = offered.filter((x) => x.used_at).length;
     const stillOpen = offered.filter((x) => !x.used_at && open.has(x.id)).length;
-    const a = perDay(rows.map((x) => iso(x.prepared_at)), today, DASHBOARD_DAYS);
-    const b = perDay(rows.map((x) => iso(x.used_at)), today, DASHBOARD_DAYS);
+    // Schweizer Kalendertag wie `today`: der Server läuft in UTC, kurz nach Mitternacht wäre es sonst noch der Vortag
+    const day = (v: unknown) => (v ? `${zurichParts(iso(v)!).date}T12:00:00` : null);
+    const a = perDay(rows.map((x) => day(x.prepared_at)), today, DASHBOARD_DAYS);
+    const b = perDay(rows.map((x) => day(x.used_at)), today, DASHBOARD_DAYS);
     const cfg = config.ai;
     const reachable = cfg ? await ollamaCheck(cfg, Date.now() + 4000).then(() => true, () => false) : null;
     const avg = (await db.query("SELECT avg(elapsed_ms)::float8 AS ms FROM ai_ticket_prep WHERE state = 'done' AND elapsed_ms > 0 AND summary IS NOT NULL AND prepared_at > now() - make_interval(days => $1)", [DASHBOARD_DAYS])).rows[0].ms as number | null;
