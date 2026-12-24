@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { AgreementInput, AgreementPosition, KnowledgeEntryInput, TicketInput } from '@cmx/contracts';
+import { sanitizeRichText, type AgreementInput, type AgreementPosition, type HelpEntrySummary, type HelpInfo, type KnowledgeEntryInput, type TicketInput } from '@cmx/contracts';
 import { runSlaTick } from '../../apps/server/src/sla';
 import { Client, startServer } from './helpers';
 
@@ -174,6 +174,24 @@ describe('Wissen und Hilfeseite', () => {
     const list = await api.knowledge.list({ page: 1, pageSize: 20, search: 'outlook' } as never);
     expect(list.items.some((x) => x.id === k.id)).toBe(true);
     expect((await api.knowledge.info()).helpUrl).toMatch(/\/help$/);
+  });
+
+  it('Sicherheitstipps (Regel 127): acht sichtbare Anleitungen in „Sicherheit“, wohlgeformt und vom Partner änderbar', async () => {
+    const { s, api } = await setup();
+    const anon = new Client(s.url);
+    const get = async <T>(p: string) => (await (await anon.fetch(`${s.url}/api/v1/help/${p}`)).json()) as T;
+    const cat = (await get<HelpInfo>('info')).categories.find((c) => c.label === 'Sicherheit')!;
+    expect(cat.count).toBe(8);
+    const tips = await get<HelpEntrySummary[]>(`entries?category=${cat.id}`);
+    for (const t of tips) {
+      const k = await api.knowledge.get(t.id);
+      expect(sanitizeRichText(k.body), t.title).toBe(k.body);
+      expect(k.body).not.toContain('ß');
+      expect(k.body).toMatch(/Quellen?: <a href="https:\/\/www\.bacs\.admin\.ch\//);
+    }
+    const first = await api.knowledge.get(tips[0]!.id);
+    await api.knowledge.save({ id: first.id, expectedVersion: first.version, data: { ...first, public: false } });
+    expect((await get<HelpInfo>('info')).categories.find((c) => c.id === cat.id)!.count).toBe(7);
   });
 
   it('Hilfeseite ohne Anmeldung: nur sichtbare Einträge, keine archivierten, keine anderen API-Pfade', async () => {

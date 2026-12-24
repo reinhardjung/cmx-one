@@ -207,3 +207,8 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
    - **Startseite → Allgemein:** Kachel „Aktuelle Warnungen“ mit den neuesten Meldungen; der Titel öffnet die Meldung beim BACS.
    - **Kundenbericht:** Abschnitt „Aktuelle Warnungen (BACS)“ mit den Meldungen des Zeitraums und einem eigenen kurzen Tipp. Vorgabe aus, je Kunde einschaltbar. Er allein löst keinen Bericht aus.
    - **Ausfall:** Ist die Seite nicht erreichbar oder umgebaut, gibt es keine Meldung und kein Ticket, nur einen Eintrag im Protokoll des Servers. Ohne Meldungen verschwinden Kachel und Abschnitt von selbst (spätestens nach 90 Tagen).
+
+127. **Sicherheitstipps im Wissen** (24.12.2026, Reiny: Infos des BACS auf der Hilfeseite): Jede Installation bringt in der Wissenskategorie „Sicherheit“ acht Anleitungen mit, die auf `help.<Domain>` sichtbar sind: Schutzmassnahmen, Betrug erkennen, Passwörter, Datensicherung, zwei Notfälle, Melden und Zusätze für Unternehmen.
+   - **Einmalig angelegt:** Danach gehören sie dem Partner, der sie unter Tickets → Wissen ändert, ausblendet oder löscht. Kein Update überschreibt sie; gleichnamige Einträge bleiben unberührt.
+   - **Neutral:** Sie-Form, keine Firmen- und Produktnamen, keine Werbung.
+   - **Quelle:** Eigene Texte nach den Empfehlungen des Bundesamts für Cybersicherheit (BACS), mit Link und Stand. Texte, Bilder und Logo des Bundes werden nicht übernommen (Zustimmung nötig, admin.ch/de/rechtliches).
