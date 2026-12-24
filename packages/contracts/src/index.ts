@@ -68,6 +68,7 @@ export * from './netscan';
 export * from './webscan';
 export * from './shop';
 export * from './contact-report';
+export * from './security-notices';
 export * from './knowledge';
 export * from './business-dashboard';
 export * from './budget';

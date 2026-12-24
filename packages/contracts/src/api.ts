@@ -1,5 +1,6 @@
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
+import type { SecurityNotices } from './security-notices';
 import type { NetscanDocResult, NetscanReport } from './netscan';
 import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
@@ -751,6 +752,8 @@ export interface CmxApi {
     saveSettings(s: WeatherSettings): Promise<WeatherSettings>;
     searchPlaces(query: string): Promise<WeatherPlace[]>;
   };
+  /** Aktuelle Warnungen des BACS (Regel 126): Titel, Datum und Link, einmal am Tag vom Server gelesen */
+  securityNotices: { list(): Promise<SecurityNotices> };
   /** 8.3 Neue E-Mails: persönliches Postfach (IMAP, nur lesend) */
   mailbox: {
     settings(): Promise<MailboxSettings>;

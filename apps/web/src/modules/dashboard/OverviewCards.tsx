@@ -1,5 +1,5 @@
-import { contactListName, favoriteLinkIssue, receiptTotals, type Contact, type FavoriteLink, type Receipt, type Task, type TileSize, type UnreadMailbox } from '@cmx/contracts';
-import { TileCard, Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
+import { contactListName, favoriteLinkIssue, receiptTotals, SECURITY_NOTICE_KIND_TEXT, type Contact, type FavoriteLink, type Receipt, type SecurityNotices, type Task, type TileSize, type UnreadMailbox } from '@cmx/contracts';
+import { TileCard, Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, ShieldAlert, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -33,6 +33,17 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
   const fmt = useFormat();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
+  const [notices, setNotices] = useState<SecurityNotices | null>(null);
+  const wantNotices = visible.has('securityNotices');
+  useEffect(() => {
+    if (!wantNotices) return;
+    let alive = true;
+    // ohne Meldungen (BACS nicht erreichbar oder Seite umgebaut) bleibt die Kachel weg
+    api.securityNotices.list().then((v) => alive && setNotices(v), () => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [api, wantNotices]);
   const want = {
     contacts: can('contacts.read') && (visible.has('anniversaries') || visible.has('recentContacts')),
     receipts: can('receipts.read') && (visible.has('recentReceipts') || visible.has('unpaidInvoices')),
@@ -139,6 +150,21 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
           (ov?.unpaid ?? []).map((r) => <Row key={r.id} onOpen={() => navigate(href(`receipts/${r.id}`, 'business'))} title={r.number || r.subject} detail={[cname(r.contactId), r.dueDate ? `fällig ${fmt.date(r.dueDate)}` : ''].filter(Boolean).join(' · ')} right={formatMoney(receiptTotals(r).open, r.currency)} danger={r.paymentStatus === 'overdue'} />),
         ),
       )}
+      {wantNotices && notices?.items.length ? (
+        <Card tileKey="securityNotices" title="Aktuelle Warnungen" icon={ShieldAlert} hint={`Quelle: BACS${notices.updatedAt ? `, Stand ${fmt.date(notices.updatedAt.slice(0, 10))}` : ''}`} size={size('securityNotices')} onSize={(s) => setSize('securityNotices', s)} onRemove={() => onRemove('securityNotices')}>
+          <ul className="divide-y divide-[var(--separator)]">
+            {notices.items.slice(0, LIMIT[size('securityNotices')]).map((n) => (
+              <li key={n.url} className="py-1.5 flex items-center gap-2 text-sm min-w-0">
+                <a href={n.url} target="_blank" rel="noopener noreferrer" title={n.title} className="font-medium truncate hover:underline min-w-0">
+                  {n.title}
+                </a>
+                <span className="text-xs shrink-0 text-[var(--muted)]">{SECURITY_NOTICE_KIND_TEXT[n.kind]}</span>
+                <span className="ml-auto tabular-nums shrink-0 text-[var(--muted)]">{fmt.date(n.publishedOn)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
     </DashGrid>
   );
 }

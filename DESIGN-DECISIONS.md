@@ -201,3 +201,9 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
    - **Nie geprüft** werden Kontakte, VIP, schon angeschriebene Personen und mit „Kein Spam“ gemerkte Absender, ausser der Absender ist nachweislich gefälscht (DMARC nicht bestanden). Wer eine Mail selbst in den Posteingang zurückholt, merkt damit den Absender.
    - **Ticket** nur, wenn ein Kundenpostfach über eine Stunde nicht erreichbar ist (abschaltbar), nie für Spam oder Phishing. Was aussortiert wurde, sieht der Kunde im Abschnitt „MailScan“ des monatlichen Kundenberichts.
    - **Neuinstallation:** ab 16 GB RAM qwen2.5:7b, darunter das kleine Modell. Bestehende Server behalten ihr freigegebenes Modell.
+
+126. **Aktuelle Warnungen des BACS** (24.12.2026, Reiny: Infos des BACS in CMX One einbinden): CMX liest einmal am Tag die Seiten „Aktuelle Vorfälle“ und „Wochenrückblicke“ des Bundesamts für Cybersicherheit. Das BACS bietet weder RSS noch API.
+   - **Nur Titel, Datum und Link**, nie Texte oder Bilder: Der Bund verlangt für die Vervielfältigung eine schriftliche Zustimmung (admin.ch → Rechtliches). Eigene Tipps schreiben wir selbst.
+   - **Startseite → Allgemein:** Kachel „Aktuelle Warnungen“ mit den neuesten Meldungen; der Titel öffnet die Meldung beim BACS.
+   - **Kundenbericht:** Abschnitt „Aktuelle Warnungen (BACS)“ mit den Meldungen des Zeitraums und einem eigenen kurzen Tipp. Vorgabe aus, je Kunde einschaltbar. Er allein löst keinen Bericht aus.
+   - **Ausfall:** Ist die Seite nicht erreichbar oder umgebaut, gibt es keine Meldung und kein Ticket, nur einen Eintrag im Protokoll des Servers. Ohne Meldungen verschwinden Kachel und Abschnitt von selbst (spätestens nach 90 Tagen).

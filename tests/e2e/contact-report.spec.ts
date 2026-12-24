@@ -35,6 +35,8 @@ test('Kontakt: Karte „Kundenbericht“ – aktivieren und Abschnitte wählen, 
   await expect(card.getByTestId('contact-report-section-tickets')).toHaveCount(0);
   await card.getByText('Monatlich am 25. erstellen').click();
   for (const x of ['websites', 'servers', 'tickets', 'hours', 'devices', 'mailscan']) await expect(card.getByTestId(`contact-report-section-${x}`).getByRole('checkbox')).toBeChecked();
+  // Aktuelle Warnungen (Regel 126): Vorgabe aus
+  await expect(card.getByTestId('contact-report-section-warnings').getByRole('checkbox')).not.toBeChecked();
   await card.getByTestId('contact-report-section-hours').getByText('Geleistete Stunden').click();
   await expect(card.getByTestId('contact-report-section-hours').getByRole('checkbox')).not.toBeChecked();
   await expect(card.getByTestId('contact-report-recipient')).toContainText('Kundenberichte');

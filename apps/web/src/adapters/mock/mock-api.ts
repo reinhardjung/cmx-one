@@ -157,7 +157,9 @@ import {
   can,
   contactListName,
   contactChannels,
+  CONTACT_REPORT_DEFAULT_SECTIONS,
   CONTACT_REPORT_SECTIONS,
+  SECURITY_NOTICE_PAGES,
   RECEIPT_TYPE_TEXT,
   PAYMENT_STATUS_TEXT,
   normalizeLookupLabel,
@@ -2417,7 +2419,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
         if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
-        const s = db.state.contactReports?.[id] ?? { enabled: false, sections: [...CONTACT_REPORT_SECTIONS] };
+        const s = db.state.contactReports?.[id] ?? { enabled: false, sections: [...CONTACT_REPORT_DEFAULT_SECTIONS] };
         const email = contactChannels(c).find((ch) => ch.type === 'email' && ch.value.trim())?.value.trim() ?? null;
         return { ...s, sections: [...s.sections], email };
       },
@@ -4740,6 +4742,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         // Regel 97: ohne Server gibt es keine Tool-Gruppen – Nicht-Administratoren sehen keine Tools
         if (user().role !== 'admin') return [];
         return INTEGRATION_SERVICES.map((i) => ({ ...i, url: null, state: st, detail: st === 'unavailable' ? 'Dienst nicht erreichbar (simuliert)' : 'Simulierte Schnittstelle (Vorschau ohne Server)' }));
+      },
+    },
+    /* Aktuelle Warnungen (Frontend Edition): Beispiele, keine Verbindung nach aussen */
+    securityNotices: {
+      async list() {
+        await gate(null, 'read');
+        const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+        return {
+          items: [
+            { url: SECURITY_NOTICE_PAGES.weekly, kind: 'weekly' as const, title: 'Beispiel: Gefälschte Paketmeldungen per SMS', publishedOn: day(2) },
+            { url: SECURITY_NOTICE_PAGES.warning, kind: 'warning' as const, title: 'Beispiel: Phishing im Namen einer Behörde', publishedOn: day(5) },
+          ],
+          updatedAt: now(),
+        };
       },
     },
     /* 8.3 Wetter (Frontend Edition): Ort echt gespeichert, Vorhersage simuliert – keine Verbindung nach aussen */

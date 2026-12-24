@@ -68,6 +68,7 @@ export class PdfDoc {
   readonly width = 595.28;
   readonly height = 841.89;
   private pages: string[][] = [];
+  private links: string[][] = [];
   private title: string;
 
   constructor(title: string) {
@@ -80,6 +81,7 @@ export class PdfDoc {
 
   addPage(): void {
     this.pages.push([]);
+    this.links.push([]);
   }
 
   private get ops() {
@@ -102,6 +104,13 @@ export class PdfDoc {
     this.ops.push(`${rgb(color, 'RG')} ${f(width)} w ${f(x1)} ${f(this.height - y1Top)} m ${f(x2)} ${f(this.height - y2Top)} l S`);
   }
 
+  /** Anklickbare Fläche mit Webadresse; yTop = Oberkante */
+  link(x: number, yTop: number, w: number, h: number, url: string): void {
+    this.ops;
+    const y = this.height - yTop - h;
+    this.links[this.links.length - 1]!.push(`<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${f(x)} ${f(y)} ${f(x + w)} ${f(y + h)}] /A << /S /URI /URI ${pdfString(url)} >> >>`);
+  }
+
   build(created: Date): Buffer {
     const objs: string[] = [];
     const add = (s: string) => objs.push(s) && objs.length;
@@ -110,10 +119,10 @@ export class PdfDoc {
     const f1 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
     const f2 = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
     const kids: number[] = [];
-    for (const ops of this.pages) {
+    for (const [i, ops] of this.pages.entries()) {
       const content = ops.join('\n');
       const c = add(`<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`);
-      kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${f(this.width)} ${f(this.height)}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`));
+      kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${f(this.width)} ${f(this.height)}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R${this.links[i]!.length ? ` /Annots [${this.links[i]!.join(' ')}]` : ''} >>`));
     }
     objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
     objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;

@@ -57,6 +57,7 @@ import { registerSiteBackupRoutes } from './routes/site-backups';
 import { registerNetscanRoutes } from './routes/netscan';
 import { registerWebscanRoutes } from './routes/webscan';
 import { registerContactReportRoutes } from './routes/contact-report';
+import { registerSecurityNoticeRoutes } from './routes/security-notices';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
 import { registerVaultRoutes } from './routes/vault';
@@ -143,6 +144,7 @@ export function createApp(deps: AppDeps) {
   registerNetscanRoutes(router, deps);
   registerWebscanRoutes(router, deps);
   registerContactReportRoutes(router, deps);
+  registerSecurityNoticeRoutes(router, deps);
   registerResourceRoutes(router, deps);
   // 6.4 WebDAV (eigene Anmeldung per Anwendungspasswort, ohne Sitzungs-Cookies)
   const dav = createDavHandler({ db, config, log });
