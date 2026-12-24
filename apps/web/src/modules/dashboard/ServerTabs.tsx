@@ -3,6 +3,7 @@ import { Activity, Cpu, Database, HardDrive, Layers, MemoryStick, Plug, Server a
 import { useEffect } from 'react';
 import { DashGrid, DashTile } from '../../app/dashboard-config';
 import { href, navigate } from '../../app/router';
+import { openTile } from '../../app/tile-filters';
 import { tone, Badge, IconBox, NameLink, Metric, EmptyBox, Resource, Hostname } from './DashboardParts';
 import { type StartData } from './startData';
 
@@ -20,12 +21,15 @@ export function ServersTab({ d, filter, onFilter, onInstances }: { d: StartData;
   const ram = avg(servers.map((s) => s.ramUsagePercent));
   const disk = avg(servers.map((s) => s.diskUsagePercent));
   const go = (p: string) => navigate(href(p, 'server'));
+  // gewählter Kontakt gilt auch in der Liste; gleiche Namen gehören zusammen wie oben
+  const ids = filter ? [...new Set(servers.map((s) => s.contactId))] : [];
+  const toList = (extra = '') => openTile('servers', `managed${filter ? `,${ids.length === 1 ? 'contact' : 'contacts'}:${ids.join('|')}` : ''}${extra}`);
   return (
     <>
       <DashGrid className="mb-5">
-        <Metric id="servers" label="Server" value={servers.length} detail={`${servers.filter((s) => s.status === 'active').length} mit Status Aktiv`} icon={ServerIcon} onPress={() => go('servers')} />
-        <Metric id="ram" label="Arbeitsspeicher belegt" value={ram ? `${ram.value} %` : '—'} detail={ram ? `Durchschnitt aus ${ram.n} von ${servers.length} Servern` : 'Keine aktuelle Messung'} icon={MemoryStick} onPress={() => go('servers')} />
-        <Metric id="disk" label="Festplatte belegt" value={disk ? `${disk.value} %` : '—'} detail={disk ? `Durchschnitt aus ${disk.n} von ${servers.length} Servern` : 'Keine aktuelle Messung'} icon={HardDrive} onPress={() => go('servers')} />
+        <Metric id="servers" label="Server" value={servers.length} detail={`${servers.filter((s) => s.status === 'active').length} mit Status Aktiv`} icon={ServerIcon} onPress={toList()} />
+        <Metric id="ram" label="Arbeitsspeicher belegt" value={ram ? `${ram.value} %` : '—'} detail={ram ? `Durchschnitt aus ${ram.n} von ${servers.length} Servern` : 'Keine aktuelle Messung'} icon={MemoryStick} onPress={toList(',ram')} />
+        <Metric id="disk" label="Festplatte belegt" value={disk ? `${disk.value} %` : '—'} detail={disk ? `Durchschnitt aus ${disk.n} von ${servers.length} Servern` : 'Keine aktuelle Messung'} icon={HardDrive} onPress={toList(',disk')} />
       </DashGrid>
       {filter ? <ActiveFilter label={`Kontakt: ${filter}`} onClear={() => onFilter(null)} /> : null}
       <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,230px),1fr))] items-start">
@@ -92,12 +96,13 @@ export function InstancesTab({ d, serverId, onClear }: { d: StartData; serverId:
   const serverName = (id: string | null) => d.servers.find((s) => s.id === id)?.name ?? '';
   const instances = serverId ? d.instances.filter((i) => i.serverId === serverId) : d.instances;
   const go = (p: string) => navigate(href(p, 'server'));
+  const toList = (tile = '') => openTile('instances', [serverId ? `server:${serverId}` : '', tile].filter(Boolean).join(','));
   return (
     <>
       <DashGrid className="mb-5">
-        <Metric id="instances" label="Instanzen" value={instances.length} detail={serverId ? `Server: ${serverName(serverId)}` : `auf ${d.servers.length} Servern`} icon={Layers} onPress={() => go('instances')} />
-        <Metric id="active" label="Aktive Instanzen" value={instances.filter((i) => i.status === 'active').length} detail={`${instances.filter((i) => i.status !== 'active').length} mit anderem Status`} icon={Activity} onPress={() => go('instances')} />
-        <Metric id="plugins" label="Installierte Erweiterungen" value={0} detail="Summe der erfassten Erweiterungslisten" icon={Plug} onPress={() => go('instances')} />
+        <Metric id="instances" label="Instanzen" value={instances.length} detail={serverId ? `Server: ${serverName(serverId)}` : `auf ${d.servers.length} Servern`} icon={Layers} onPress={toList()} />
+        <Metric id="active" label="Aktive Instanzen" value={instances.filter((i) => i.status === 'active').length} detail={`${instances.filter((i) => i.status !== 'active').length} mit anderem Status`} icon={Activity} onPress={toList('status:active')} />
+        <Metric id="plugins" label="Installierte Erweiterungen" value={0} detail="Summe der erfassten Erweiterungslisten" icon={Plug} onPress={toList()} />
       </DashGrid>
       {serverId ? <ActiveFilter label={`Server: ${serverName(serverId)}`} onClear={onClear} /> : null}
       <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,230px),1fr))] items-start">

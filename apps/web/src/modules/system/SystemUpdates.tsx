@@ -188,15 +188,16 @@ function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; 
       label="Updates"
       testId="updates-summary"
       items={[
-        { key: 'installed', label: 'CMX One', value: v.installed, hint: 'installiert auf diesem Server' },
+        { key: 'installed', label: 'CMX One', value: v.installed, hint: 'installiert auf diesem Server', onPress: () => navigate(href('system-updates/cmx', 'system')) },
         cmxLatestTile(v, free, onAsk),
-        { key: 'available', label: 'Updates verfügbar', value: newer, hint: `bei ${v.services.length + 1} Diensten${broken ? ` · ${broken} ${broken === 1 ? 'läuft' : 'laufen'} nicht` : ''}`, tone: worst(tones) },
+        { key: 'available', label: 'Updates verfügbar', value: newer, hint: `bei ${v.services.length + 1} Diensten${broken ? ` · ${broken} ${broken === 1 ? 'läuft' : 'laufen'} nicht` : ''}`, tone: worst(tones), onPress: () => document.querySelector('[data-testid=updates-services]')?.scrollIntoView({ block: 'start' }) },
         {
           key: 'last',
           label: 'Letztes Update',
           value: v.run ? RUN_TEXT[v.run.state] : 'keines',
           hint: v.run ? `${v.run.targetLabel}${v.run.version ? ` ${show(v.run.version)}` : ''}${v.run.finishedAt ? ` · ${fmt.dateTime(v.run.finishedAt)}` : ''}` : 'über CMX One',
           tone: v.run ? RUN_TONE[v.run.state] : 'neutral',
+          onPress: v.run ? () => navigate(href(`system-updates/${v.run!.target}`, 'system')) : undefined,
         },
       ]}
     />

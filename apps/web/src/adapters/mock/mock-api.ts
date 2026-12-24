@@ -3280,7 +3280,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         async overview() {
           await gate('instances.read', 'read');
           const sites = Object.values(db.state.wordpress ?? {}).filter((s) => db.state.collections.instances.some((i) => i.id === s.instanceId && !i.deletedAt));
-          return { sites: sites.length, vulnerable: sites.filter((s) => s.vulnerabilities.length).length, vulnerabilities: sites.reduce((n, s) => n + s.vulnerabilities.length, 0), updates: sites.reduce((n, s) => n + wpUpdateCount(s), 0) };
+          return { sites: sites.length, vulnerable: sites.filter((s) => s.vulnerabilities.length).length, vulnerabilities: sites.reduce((n, s) => n + s.vulnerabilities.length, 0), updates: sites.reduce((n, s) => n + wpUpdateCount(s), 0), vulnerableIds: sites.filter((s) => s.vulnerabilities.length).map((s) => s.instanceId), updateIds: sites.filter((s) => wpUpdateCount(s)).map((s) => s.instanceId) };
         },
         async template() {
           await gate('instances.read', 'read');

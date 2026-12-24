@@ -229,20 +229,29 @@ export function CountTile({ value, label, icon, color, onPress, testId }: { valu
 }
 
 /** Kachel mit Titelzeile (Symbol, Titel, Angabe) und Inhalt: Diagramme, Listen, Tabellen */
-export function TileCard({ title, titleNode, hint, icon, color, extra, onRemove, className, testId, children }: { title: string; /** Titel als Link */ titleNode?: ReactNode; hint?: ReactNode; icon?: LucideIcon; color?: TileColor; /** rechts in der Titelzeile */ extra?: ReactNode; onRemove?: () => void; className?: string; testId?: string; children: ReactNode }) {
+export function TileCard({ title, hint, icon, color, extra, onOpen, onRemove, className, testId, children }: { title: string; hint?: ReactNode; icon?: LucideIcon; color?: TileColor; /** rechts in der Titelzeile */ extra?: ReactNode; /** Klick auf Symbol, Titel oder Angabe öffnet die passende Liste (Regel 132) */ onOpen?: () => void; onRemove?: () => void; className?: string; testId?: string; children: ReactNode }) {
   const look = tileLook(title);
   const Icon = icon ?? look.icon;
   return (
     <section className={cx('cmx-dash-tile relative min-w-0 h-full px-[18px] py-4 flex flex-col', className)} data-tile={color ?? look.color} aria-label={title} data-testid={testId}>
-      <header className="flex items-center gap-3 mb-3 pr-7 min-w-0">
+      <header className={cx('flex items-center gap-3 mb-3 pr-7 min-w-0', onOpen && 'group relative')}>
         <span className="cmx-tile-icon" aria-hidden>
           <Icon size={20} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold tracking-[-0.01em] leading-snug">{titleNode ?? title}</h2>
+          <h2 className="text-[15px] font-semibold tracking-[-0.01em] leading-snug">
+            {onOpen ? (
+              // ein Knopf im Titel, dessen Fläche die ganze Titelzeile deckt (Symbol, Titel, Angabe)
+              <button type="button" onClick={onOpen} className="text-left group-hover:underline after:absolute after:inset-0 after:rounded-lg" data-testid={testId ? `${testId}-open` : 'tile-open'}>
+                {title}
+              </button>
+            ) : (
+              title
+            )}
+          </h2>
           {hint ? <p className="mt-0.5 text-xs text-[var(--t-dim)] leading-snug">{hint}</p> : null}
         </div>
-        {extra}
+        {extra && onOpen ? <span className="relative z-[1] shrink-0">{extra}</span> : extra}
       </header>
       <div className="flex-1 min-w-0 flex flex-col [&>*]:min-w-0">{children}</div>
       {onRemove ? <HideButton label={title} onPress={onRemove} /> : null}
@@ -251,11 +260,11 @@ export function TileCard({ title, titleNode, hint, icon, color, extra, onRemove,
 }
 
 /** Reihe von Kennzahlkacheln über einer Liste – gleiche Kacheln und gleiches Raster wie die Dashboards. */
-export function StatRow({ items, className, testId }: { items: { label: string; value: ReactNode; hint?: ReactNode; testId?: string }[]; className?: string; testId?: string }) {
+export function StatRow({ items, className, testId }: { items: { label: string; value: ReactNode; hint?: ReactNode; onPress?: () => void; testId?: string }[]; className?: string; testId?: string }) {
   return (
     <section className={cx('grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] min-w-0', className)} aria-label="Kennzahlen" data-testid={testId}>
       {items.map((m) => (
-        <StatTile key={m.label} label={m.label} value={m.value} hint={m.hint} testId={m.testId} />
+        <StatTile key={m.label} label={m.label} value={m.value} hint={m.hint} onPress={m.onPress} testId={m.testId} />
       ))}
     </section>
   );

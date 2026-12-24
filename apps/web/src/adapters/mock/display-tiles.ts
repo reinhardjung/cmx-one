@@ -291,7 +291,7 @@ export function mockDisplayTiles(d: Deps): Pick<CmxApi, 'displayTiles' | 'displa
     dashboardTiles: {
       async list() {
         await gate(null, 'read');
-        return byName(tiles()).filter((t) => t.dashboard && canSeeTile(user(), t)).map((t) => ({ id: t.id, name: t.name, source: t.source, type: t.type }));
+        return byName(tiles()).filter((t) => t.dashboard && canSeeTile(user(), t)).map((t) => ({ id: t.id, name: t.name, source: t.source, type: t.type, metric: t.metric, period: t.period, subjects: t.subjects }));
       },
       async views(ids) {
         await gate(null, 'read');

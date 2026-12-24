@@ -3,6 +3,7 @@ import { Clock, Database, type LucideIcon, StatTile, TileCard, type TileColor, t
 import { useEffect, type ReactNode } from 'react';
 import { DashboardScope, DashGrid, DashTile, useDashboardConfig, useTileDrag } from '../../app/dashboard-config';
 import { ReleasedTiles } from '../../app/released-tiles';
+import { tileHere } from '../../app/tile-filters';
 import { useDashboardTiles, useLoad, useOverviewScope } from '../../app/hooks';
 import { cx } from '@cmx/core';
 import { DashboardMenu } from './DashboardMenu';
@@ -20,6 +21,8 @@ export interface OverviewTileDef {
   color?: TileColor;
   /** Karte mit Titel und Inhalt (Listen wie „Zuletzt geändert“) */
   render?: () => ReactNode;
+  /** Klick auf Symbol, Titel oder Angabe: Liste mit allem, was die Kachel zählt (Regel 132) */
+  onOpen?: () => void;
   /**
    * Kennzahl als kleine Kachel wie auf den Dashboards (StatTile): eine Zahl je Kachel, einzeln aus-/einblendbar und
    * verschiebbar (Entscheid 15.12.2026). Wird als React-Hook aufgerufen – darf useLoad/useSharedLoad verwenden.
@@ -41,7 +44,7 @@ export interface StatValue {
 export const EntryUnit = ({ n }: { n: number }) => <span className="sr-only"> {n === 1 ? 'Eintrag' : 'Einträge'}</span>;
 
 /** Kennzahl-Kachel einer Modulübersicht (Kurzform für OverviewTileDef mit `stat`) */
-export const statTile = (key: string, label: string, stat: () => StatValue | null, color?: TileColor): OverviewTileDef => ({ key, label, icon: Database, stat, color });
+export const statTile = (key: string, label: string, stat: () => StatValue | null, color?: TileColor, onOpen?: () => void): OverviewTileDef => ({ key, label, icon: Database, stat, color, onOpen });
 
 /**
  * Mehrere Kennzahl-Kacheln teilen sich dieselbe Abfrage: solange sie läuft, nur einmal an den Server.
@@ -79,6 +82,7 @@ function StatColumn({ def, onHide }: { def: OverviewTileDef; onHide: () => void 
           badge={v?.badge}
           spark={v?.spark}
           color={def.color}
+          onPress={def.onOpen}
           onRemove={onHide}
         />
       </div>
@@ -116,9 +120,9 @@ export function KpiTiles({ scope, label, items, testId }: { scope: string; label
 }
 
 /** Karte wie die Dashboard-Karten (Panel): Symbol, Titel, Beschreibung, Inhalt */
-export function OverviewCard({ title, icon, hint, testId, children }: { title: string; icon?: LucideIcon; hint?: string; testId?: string; children: ReactNode }) {
+export function OverviewCard({ title, icon, hint, testId, onOpen, children }: { title: string; icon?: LucideIcon; hint?: string; testId?: string; onOpen?: () => void; children: ReactNode }) {
   return (
-    <TileCard title={title} icon={icon} hint={hint} testId={testId}>
+    <TileCard title={title} icon={icon} hint={hint} testId={testId} onOpen={onOpen}>
       {children}
     </TileCard>
   );
@@ -143,13 +147,13 @@ export function OverviewStrip({ label, testId, children }: { label: string; test
   );
 }
 /** Kachel der Übersicht; mit `tileKey` per Drag & Drop verschiebbar, solange das Schloss offen ist. */
-export function StripColumn({ title, hint, testId, onHide, tileKey, icon, color, children }: { title: string; icon?: LucideIcon; color?: TileColor; hint?: ReactNode; testId?: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+export function StripColumn({ title, hint, testId, onHide, onOpen, tileKey, icon, color, children }: { title: string; icon?: LucideIcon; color?: TileColor; hint?: ReactNode; testId?: string; onHide?: () => void; onOpen?: () => void; tileKey?: string; children: ReactNode }) {
   const scope = useOverviewScope();
   const drag = useTileDrag(`${scope}:${tileKey ?? title}`, 'list');
   const movable = !!tileKey;
   return (
     <div className={cx('relative min-w-0', movable && drag.className)} {...(movable ? drag.props : {})} data-testid={testId}>
-      <TileCard title={title} hint={hint} icon={icon} color={color} onRemove={onHide} className={movable && drag.edit ? 'pointer-events-none select-none' : undefined}>
+      <TileCard title={title} hint={hint} icon={icon} color={color} onOpen={onOpen} onRemove={onHide} className={movable && drag.edit ? 'pointer-events-none select-none' : undefined}>
         {children}
       </TileCard>
     </div>
@@ -169,7 +173,7 @@ export function useModuleOverview(module: string, tiles: OverviewTileDef[], _opt
           t.stat ? (
             <StatColumn key={t.key} def={t} onHide={() => d.hide(t.key)} />
           ) : (
-            <StripColumn key={t.key} tileKey={t.key} title={t.label} icon={t.icon === Database ? undefined : t.icon} color={t.color} hint={t.hint} testId={`overview-${t.key}`} onHide={() => d.hide(t.key)}>
+            <StripColumn key={t.key} tileKey={t.key} title={t.label} icon={t.icon === Database ? undefined : t.icon} color={t.color} hint={t.hint} testId={`overview-${t.key}`} onOpen={t.onOpen} onHide={() => d.hide(t.key)}>
               {t.render?.()}
             </StripColumn>
           ),
@@ -204,17 +208,19 @@ export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, 
 }
 
 /** Standardkacheln jedes Moduls */
-export function defaultOverviewTiles<T extends RecordMeta>(o: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; label: (r: T) => string; detail?: (r: T) => string; onOpen?: (r: T) => void }): OverviewTileDef[] {
+export function defaultOverviewTiles<T extends RecordMeta>(o: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; label: (r: T) => string; detail?: (r: T) => string; onOpen?: (r: T) => void; /** Liste steht auf einer anderen Seite oder in einem Reiter */ openList?: (tile: 'all' | 'recent') => () => void }): OverviewTileDef[] {
+  const openList = o.openList ?? ((tile: 'all' | 'recent') => tileHere(tile));
   return [
     {
       key: 'count',
       label: 'Bestand',
       icon: Database,
+      onOpen: openList('all'),
       stat: () => {
         const { value } = useLoad(() => o.service.list({ page: 1, pageSize: 1, filters: o.filters }), [o.service, JSON.stringify(o.filters ?? {}), o.reloadKey]);
         return value ? { value: <>{value.total}<EntryUnit n={value.total} /></>, testId: 'overview-count-value' } : null;
       },
     },
-    { key: 'recent', label: 'Zuletzt geändert', icon: Clock, render: () => <RecentTile service={o.service} filters={o.filters} reloadKey={o.reloadKey} label={o.label} detail={o.detail} onOpen={o.onOpen} /> },
+    { key: 'recent', label: 'Zuletzt geändert', icon: Clock, onOpen: openList('recent'), render: () => <RecentTile service={o.service} filters={o.filters} reloadKey={o.reloadKey} label={o.label} detail={o.detail} onOpen={o.onOpen} /> },
   ];
 }

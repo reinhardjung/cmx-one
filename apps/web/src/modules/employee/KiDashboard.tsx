@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
-import { href } from '../../app/router';
+import { href, navigate } from '../../app/router';
+import { openTile } from '../../app/tile-filters';
 import { EmptyBox } from '../dashboard/DashboardParts';
 import { statTile, useModuleOverview, type OverviewTileDef } from '../shared/ModuleOverview';
 import { EMPLOYEE_ICON, useEmployee } from './avatar';
@@ -59,9 +60,10 @@ export function KiDashboard() {
   const name = who?.name ?? 'Cemi';
   const [yesterday, today] = [d?.days.at(-2)?.prepared ?? 0, d?.days.at(-1)?.prepared ?? 0];
   const total = d ? d.used + d.unused + d.open : 0;
+  const prepared = d?.prepared.length ? openTile('tickets', `ids:${d.prepared.map((p) => p.ticketId).join('|')}`) : undefined;
   const mine: OverviewTileDef[] = who?.enabled && who.tickets
     ? [
-        statTile('open', 'Offene Freigaben', () => (d ? { value: d.prepared.length, badge: d.prepared.length ? <TileBadge state="warn">Ansehen</TileBadge> : <TileBadge state="ok">Erledigt</TileBadge>, hint: d.prepared.length ? 'warten auf dich' : 'nichts wartet auf dich' } : null), 'orange'),
+        statTile('open', 'Offene Freigaben', () => (d ? { value: d.prepared.length, badge: d.prepared.length ? <TileBadge state="warn">Ansehen</TileBadge> : <TileBadge state="ok">Erledigt</TileBadge>, hint: d.prepared.length ? 'warten auf dich' : 'nichts wartet auf dich' } : null), 'orange', prepared),
         statTile('today', 'Heute vorbereitet', () => (d ? { value: today, hint: `Tickets, gestern ${yesterday}`, spark: d.days.map((x) => x.prepared) } : null), 'blue'),
         statTile('used', 'Übernommen', () => (d ? { value: total ? `${d.used} von ${total}` : '–', hint: 'Vorschläge in 14 Tagen' } : null), 'green'),
       ]
@@ -74,6 +76,7 @@ export function KiDashboard() {
           icon: EMPLOYEE_ICON[who.avatar],
           color: 'blue',
           hint: 'wartet auf deine Freigabe',
+          onOpen: prepared,
           render: () => (d ? <Lines empty="Gerade wartet nichts auf dich." items={d.prepared.slice(0, 6).map((p) => ({ key: p.ticketId, title: p.subject, detail: [p.customer, p.parts.map((x) => TICKET_PREP_PART_TEXT[x]).join(', ')].filter(Boolean).join(' · '), value: whenText(p.preparedAt), to: href(`tickets/${p.ticketId}`, 'tickets') }))} /> : null),
         },
         {
@@ -91,7 +94,7 @@ export function KiDashboard() {
                 parts={[
                   { name: 'Übernommen', value: d.used, color: 'fill-ok' },
                   { name: 'Nicht genutzt', value: d.unused, color: 'prev' },
-                  { name: 'Offen', value: d.open, color: 'fill-warn' },
+                  { name: 'Offen', value: d.open, color: 'fill-warn', onOpen: prepared },
                 ]}
               />
             ) : (
@@ -129,6 +132,7 @@ export function KiDashboard() {
       icon: MessageSquare,
       color: 'indigo',
       hint: 'mit dem Assistenten',
+      onOpen: () => navigate(href('assistant', 'assistant')),
       render: () => (chats.value ? <Lines empty="Noch keine Gespräche." items={chats.value.slice(0, 5).map((c) => ({ key: c.id, title: c.title, detail: ASSISTANT_STATE_TEXT[c.state], value: whenText(c.updatedAt), to: href(`assistant/${c.id}`, 'assistant') }))} /> : null),
     },
     {

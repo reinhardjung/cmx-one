@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { tileHere } from '../../app/tile-filters';
 import { listAll } from '../projects/boards';
 
 const TYPE_LABEL: Record<Receipt['type'], string> = {
@@ -70,7 +71,7 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
   return (
     <OverviewStrip label="Beleg-Dashboard" testId="receipt-dashboard">
       {show('recent') ? (
-      <Tile tileKey="recent" onHide={hide ? () => hide('recent') : undefined} title="Zuletzt bearbeitete Belege" icon={Clock} testId="dash-recent-receipts">
+      <Tile tileKey="recent" onHide={hide ? () => hide('recent') : undefined} title="Zuletzt bearbeitete Belege" icon={Clock} onOpen={tileHere('recent')} testId="dash-recent-receipts">
         {state('Belege werden geladen …', 'Noch keine Belege vorhanden.', ov?.recent.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {ov!.recent.map((r) => (
@@ -95,7 +96,7 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
       </Tile>
       ) : null}
       {show('unpaid') ? (
-      <Tile tileKey="unpaid" onHide={hide ? () => hide('unpaid') : undefined} title="Offene Rechnungen" icon={Wallet} hint="Auch noch nicht fällige · älteste Fälligkeit zuerst" testId="dash-unpaid-receipts">
+      <Tile tileKey="unpaid" onHide={hide ? () => hide('unpaid') : undefined} title="Offene Rechnungen" icon={Wallet} hint="Auch noch nicht fällige · älteste Fälligkeit zuerst" onOpen={tileHere('open')} testId="dash-unpaid-receipts">
         {state('Rechnungen werden geladen …', 'Keine offenen Rechnungen.', ov?.unpaid.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {ov!.unpaid.map((r) => (
@@ -122,7 +123,7 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
       </Tile>
       ) : null}
       {show('due') ? (
-      <Tile tileKey="due" onHide={hide ? () => hide('due') : undefined} title="Fällige Rechnungen" icon={Wallet} hint="Fälligkeit heute oder früher" testId="dash-due-receipts">
+      <Tile tileKey="due" onHide={hide ? () => hide('due') : undefined} title="Fällige Rechnungen" icon={Wallet} hint="Fälligkeit heute oder früher" onOpen={tileHere('payable')} testId="dash-due-receipts">
         {state('Rechnungen werden geladen …', 'Keine fälligen Rechnungen.', ov?.due.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {ov!.due.map((r) => (
@@ -173,9 +174,9 @@ export function ReceiptDashboard({ reloadKey, reload, show = () => true, hide }:
   );
 }
 
-function Tile({ title, icon, hint, testId, onHide, tileKey, children }: { title: string; icon?: LucideIcon; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+function Tile({ title, icon, hint, testId, onOpen, onHide, tileKey, children }: { title: string; icon?: LucideIcon; hint?: string; testId: string; onOpen?: () => void; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
-    <StripColumn title={title} icon={icon} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
+    <StripColumn title={title} icon={icon} hint={hint} testId={testId} onOpen={onOpen} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

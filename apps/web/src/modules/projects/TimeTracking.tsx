@@ -20,8 +20,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
+import { openBillable, span, tileHere } from '../../app/tile-filters';
 import { originParam } from '../shared/backTo';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { useTileOpened } from '../shared/useTileFilter';
 import { statTile, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { periodRange } from '../payments/Payments';
 
@@ -33,7 +35,6 @@ import { listAll } from './boards';
 const targetFilter = (t: TimeTarget): Record<string, string> => ('taskId' in t ? { taskId: t.taskId } : 'ticketId' in t ? { ticketId: t.ticketId } : { effectiveProjectId: t.projectId });
 const sameTarget = (x: TimeEntry, t: TimeTarget) => ('taskId' in t ? x.taskId === t.taskId : 'ticketId' in t ? x.ticketId === t.ticketId : x.projectId === t.projectId);
 export const amountOf = (x: Pick<TimeEntry, 'minutes' | 'rate'>) => (x.rate === null ? null : Math.round((x.minutes / 60) * x.rate * 100) / 100);
-const openBillable = (x: TimeEntry) => x.billable && !x.receiptId && !x.runningSince && !x.covered;
 
 /** „seit 10:05“ und laufende Minuten (aktualisiert jede halbe Minute) */
 function useElapsed(since: string | null) {
@@ -178,6 +179,7 @@ export function TimePage() {
   const route = useRoute();
   const projectParam = route.params.get('project');
   const [tab, setTab] = useState<Tab>('all');
+  useTileOpened(() => setTab((t) => (t === 'report' ? 'all' : t)));
   const [mine, setMine] = useState(false);
   const [busy, setBusy] = useState(false);
   const base: Record<string, string> = {
@@ -285,14 +287,14 @@ function timeStats(filters: Record<string, string>, reloadKey: string): Overview
     return useSharedLoad(`time-entries:${reloadKey}:${JSON.stringify(filters)}`, () => listAll(api.timeEntries, filters), [api, reloadKey, JSON.stringify(filters)]).value;
   };
   return [
-    statTile('t-count', 'Einträge', () => { const v = useEntries(); return v ? { value: v.length, testId: 'time-sum-count' } : null; }),
-    statTile('t-total', 'Erfasst', () => { const v = useEntries(); return v ? { value: formatWorkMinutes(v.reduce((s, x) => s + x.minutes, 0)), testId: 'time-sum-total' } : null; }),
-    statTile('t-billable', 'Verrechenbar', () => { const v = useEntries(); return v ? { value: formatWorkMinutes(v.filter((x) => x.billable).reduce((s, x) => s + x.minutes, 0)) } : null; }),
+    statTile('t-count', 'Einträge', () => { const v = useEntries(); return v ? { value: v.length, testId: 'time-sum-count' } : null; }, undefined, tileHere('all')),
+    statTile('t-total', 'Erfasst', () => { const v = useEntries(); return v ? { value: formatWorkMinutes(v.reduce((s, x) => s + x.minutes, 0)), testId: 'time-sum-total' } : null; }, undefined, tileHere('all')),
+    statTile('t-billable', 'Verrechenbar', () => { const v = useEntries(); return v ? { value: formatWorkMinutes(v.filter((x) => x.billable).reduce((s, x) => s + x.minutes, 0)) } : null; }, undefined, tileHere('billable')),
     statTile('t-open', 'Offen verrechenbar', () => {
       const v = useEntries();
       const open = v ? v.filter(openBillable) : [];
       return v ? { value: formatWorkMinutes(open.reduce((s, x) => s + x.minutes, 0)), hint: formatMoney(open.reduce((s, x) => s + (amountOf(x) ?? 0), 0)), testId: 'time-sum-open' } : null;
-    }),
+    }, undefined, tileHere('open')),
   ];
 }
 
@@ -368,7 +370,7 @@ function TimeReport({ mine, projectId }: { mine: boolean; projectId: string | nu
           {range.from.split('-').reverse().join('.')} – {range.to.split('-').reverse().join('.')}
         </span>
       </div>
-      <StatRow testId="metric-line" items={[{ label: 'Erfasst', value: formatWorkMinutes(inRange.reduce((s, x) => s + x.minutes, 0)), testId: 'report-total' }, { label: 'Verrechenbar', value: formatWorkMinutes(inRange.filter((x) => x.billable).reduce((s, x) => s + x.minutes, 0)) }]} />
+      <StatRow testId="metric-line" items={[{ label: 'Erfasst', value: formatWorkMinutes(inRange.reduce((s, x) => s + x.minutes, 0)), testId: 'report-total', onPress: tileHere(`date:${span(from, to)}`) }, { label: 'Verrechenbar', value: formatWorkMinutes(inRange.filter((x) => x.billable).reduce((s, x) => s + x.minutes, 0)), onPress: tileHere(`date:${span(from, to)},billable`) }]} />
       <div className="grid gap-4 lg:grid-cols-2">
         {table('Je Projekt', group((x) => x.effectiveProjectId ?? ''), (id) => (id ? projectName(id) : 'Ohne Projekt'), 'report-projects')}
         {table('Je Person', group((x) => x.userId ?? ''), (id) => userName(id || null) || 'Ohne Person', 'report-users')}

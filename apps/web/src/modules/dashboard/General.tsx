@@ -20,6 +20,7 @@ import { type ReactNode } from 'react';
 import { useUserName } from '../../app/context';
 import { DashGrid, DashTile } from '../../app/dashboard-config';
 import { href, navigate } from '../../app/router';
+import { openTile, serverNeedsAttention, tileHref } from '../../app/tile-filters';
 import { TONE_CLS, Badge, NameLink, Metric, Panel, EmptyBox, Resource } from './DashboardParts';
 import { type StartData } from './startData';
 
@@ -28,20 +29,21 @@ function StatusChart({ servers }: { servers: Server[] }) {
   const n = (st: HealthStatus) => servers.filter((s) => s.status === st).length;
   const [active, warning, error] = [n('active'), n('warning'), n('error')];
   const other = servers.length - active - warning - error;
+  const to = (st: HealthStatus) => openTile('servers', `managed,status:${st}`);
   return (
     <DonutChart
       label="Serverstatus"
       center={`${active} / ${servers.length}`}
       sub="aktiv"
       parts={[
-        { name: 'Aktiv', value: active, color: 'fill-ok' },
-        { name: 'Warnung', value: warning, color: 'fill-warn' },
-        { name: 'Fehler', value: error, color: 'fill-crit' },
-        ...(other > 0 ? [{ name: 'Weitere', value: other, color: 'prev' as const }] : []),
+        { name: 'Aktiv', value: active, color: 'fill-ok', onOpen: to('active') },
+        { name: 'Warnung', value: warning, color: 'fill-warn', onOpen: to('warning') },
+        { name: 'Fehler', value: error, color: 'fill-crit', onOpen: to('error') },
+        ...(other > 0 ? [{ name: 'Weitere', value: other, color: 'prev' as const, onOpen: to('unknown') }] : []),
       ]}
     >
       <li className="pt-2">
-        <a href={href('servers', 'server')} className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)]">
+        <a href={tileHref('servers', 'managed')} className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)]">
           Server ansehen <ArrowUpRight size={14} aria-hidden />
         </a>
       </li>
@@ -62,16 +64,18 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
   const attention = [...servers.map((row) => ({ row, area: 'servers', kind: 'Server', ram: row.ramUsagePercent, disk: row.diskUsagePercent })), ...instances.map((row) => ({ row, area: 'instances', kind: 'Instanz', ram: null as number | null, disk: null as number | null }))]
     .filter((x) => x.row.status === 'error' || x.row.status === 'warning' || (x.ram ?? 0) >= 90 || (x.disk ?? 0) >= 90)
     .sort((a, b) => (a.row.status === 'error' ? 0 : 1) - (b.row.status === 'error' ? 0 : 1));
+  const badServers = servers.filter(serverNeedsAttention).length;
+  const badInstances = attention.length - badServers;
   const groups = [
-    { label: 'In Arbeit', n: projects.filter((p) => p.status === 'in_progress').length, t: 'accent' },
-    { label: 'Geplant', n: projects.filter((p) => p.status === 'planned').length, t: 'neutral' },
-    { label: 'Abgeschlossen', n: done, t: 'success' },
+    { label: 'In Arbeit', status: 'in_progress', n: projects.filter((p) => p.status === 'in_progress').length, t: 'accent' },
+    { label: 'Geplant', status: 'planned', n: projects.filter((p) => p.status === 'planned').length, t: 'neutral' },
+    { label: 'Abgeschlossen', status: 'done', n: done, t: 'success' },
   ];
   const seg: Record<string, string> = { accent: 'bg-[var(--t-now)]', neutral: 'bg-[var(--t-prev)]', success: 'bg-[var(--t-in)]' };
   return (
     <>
       <DashGrid minStat={190} className="mb-5" testId="dashboard-tiles">
-        <Metric id="servers" label="Server" value={servers.length} detail={`${active(servers)} aktiv · ${servers.length - active(servers)} mit anderem Status`} icon={ServerIcon} onPress={() => go('servers', 'server')} />
+        <Metric id="servers" label="Server" value={servers.length} detail={`${active(servers)} aktiv · ${servers.length - active(servers)} mit anderem Status`} icon={ServerIcon} onPress={openTile('servers', 'managed')} />
         <Metric id="instances" label="Instanzen" value={instances.length} detail={`${active(instances)} aktiv · ${instances.length - active(instances)} mit anderem Status`} icon={Layers} onPress={() => go('instances', 'server')} />
         <Metric id="projects" label="Projekte" value={projects.length} detail={`${done} abgeschlossen · ${projects.length - done} offen`} icon={FolderKanban} onPress={() => go('projects', 'projects')} />
         <Metric id="contacts" label="Kontakte" value={d.contacts.length} detail="Personen und Organisationen" icon={Users} onPress={() => go('contacts', 'start')} />
@@ -81,7 +85,7 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
         <Metric id="tickets" label="Tickets" value={d.tickets.length} detail="Erfasste Support-Anfragen" icon={TicketIcon} onPress={() => go('tickets', 'tickets')} />
       </DashGrid>
       <DashGrid gap={20} className="mb-5" testId="overview-cards-original">
-        <Panel id="status" title="Serverstatus" description="So steht Deine Infrastruktur da." onTitlePress={() => go('servers', 'server')} testId="tile-serverStatus">
+        <Panel id="status" title="Serverstatus" description="So steht Deine Infrastruktur da." onTitlePress={openTile('servers', 'managed')} testId="tile-serverStatus">
           <StatusChart servers={servers} />
         </Panel>
         <Panel id="projects" title="Projekte im Blick" description={`${done} von ${projects.length} Projekten abgeschlossen.`} onTitlePress={() => go('projects', 'projects')} testId="tile-projectsOverview">
@@ -101,11 +105,11 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
           </div>
           <div className="flex flex-wrap gap-x-[15px] gap-y-[9px]">
             {groups.map((g) => (
-              <span key={g.label} className="inline-flex items-center gap-[5px] text-xs text-[var(--muted)]">
+              <button key={g.label} type="button" className="inline-flex items-center gap-[5px] text-xs text-[var(--muted)] hover:underline" onClick={openTile('projects', `status:${g.status}`)}>
                 <i className={`size-[11px] rounded-[3px] ${seg[g.t]}`} aria-hidden />
                 {g.label}
                 <strong className="font-medium text-[var(--foreground)]">{g.n}</strong>
-              </span>
+              </button>
             ))}
           </div>
         </Panel>
@@ -113,6 +117,8 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
           id="attention"
           title="Benötigt Aufmerksamkeit"
           description={attention.length ? `${attention.length} ${attention.length === 1 ? 'Eintrag fällt' : 'Einträge fallen'} auf.` : incomplete ? 'Status oder Messdaten sind noch unvollständig.' : 'Keine Warnungen in den vorhandenen Daten.'}
+          // Server und Instanzen haben eigene Listen: zuerst die Server, sonst die Instanzen
+          onTitlePress={badServers || !badInstances ? openTile('servers', badServers ? 'managed,attention' : 'managed') : openTile('instances', 'status:error|warning')}
         >
           {attention.length ? (
             <div className="grid divide-y divide-[var(--border)]">
@@ -145,14 +151,14 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
             </div>
           )}
         </Panel>
-        <Panel id="stock" title="Dein Bestand" description="Server und Instanzen zusammengefasst.">
+        <Panel id="stock" title="Dein Bestand" description="Server und Instanzen zusammengefasst." onTitlePress={openTile('servers', 'managed')}>
           <div className="grid gap-4">
             {[
-              { area: 'servers', label: 'Server', n: servers.length, icon: ServerIcon },
-              { area: 'instances', label: 'Instanzen', n: instances.length, icon: Layers },
+              { area: 'servers', label: 'Server', n: servers.length, icon: ServerIcon, open: openTile('servers', 'managed') },
+              { area: 'instances', label: 'Instanzen', n: instances.length, icon: Layers, open: openTile('instances') },
             ].map((x) => (
               <div key={x.area}>
-                <button type="button" className="flex w-full justify-between items-center min-h-7 text-xs" onClick={() => go(x.area, 'server')}>
+                <button type="button" className="flex w-full justify-between items-center min-h-7 text-xs" onClick={x.open}>
                   <span className="inline-flex items-center gap-2">
                     <x.icon size={16} className="text-[var(--muted)]" aria-hidden />
                     {x.label}
@@ -182,7 +188,7 @@ export function General({ d, extras }: { d: StartData; extras: ReactNode }) {
         </Panel>
       </DashGrid>
       {open.length ? (
-        <Panel id="ongoing-projects" title="Laufende Projekte" description="Fortschritt und nächste Schritte." onTitlePress={() => go('projects', 'projects')} className="mb-5">
+        <Panel id="ongoing-projects" title="Laufende Projekte" description="Fortschritt und nächste Schritte." onTitlePress={openTile('projects', 'open')} className="mb-5">
           <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))]">
             {open.slice(0, 6).map((p) => (
               <DashTile key={p.id} id={`project-${p.id}`} label={p.name} transient>

@@ -1,4 +1,4 @@
-import type { AuditEntry, ExportScope, ListView, ModuleKey, RecordMeta, ResourceService } from '@cmx/contracts';
+import type { AuditEntry, ExportScope, ListQuery, ListResult, ListView, ModuleKey, RecordMeta, ResourceService } from '@cmx/contracts';
 import {
   ActionMenu,
   Archive,
@@ -36,10 +36,12 @@ import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage, useResourceList } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { useRoute } from '../../app/router';
+import { clearTile } from '../../app/tile-filters';
 import { BackupImportPanel, useBackupExport } from './DataBackup';
 import { defaultOverviewTiles, useModuleOverview, type OverviewTileDef } from './ModuleOverview';
 import { OverviewLockButton, useDashboardConfig } from '../../app/dashboard-config';
 import { InlineChoice } from './InlineChoice';
+import { useTileFilter } from './useTileFilter';
 
 export interface ResourceListPageProps<T extends RecordMeta> {
   listKey: string;
@@ -128,6 +130,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
 export interface ListExtraViewContext {
   /** Aktive Filter (Spaltenfilter der Liste + feste Filter der Seite). */
   filters: Record<string, string>;
+  /** Liste wie in der Tabelle, eingegrenzt auf die Kachel, von der man kommt (Regel 132) */
+  service: { list(q: ListQuery): Promise<ListResult<any>> };
   reloadKey: unknown;
   reload: () => void;
 }
@@ -262,7 +266,14 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   );
   const columnState: ColumnState[] = useMemo(() => mergeColumnState(columns, prefs.listColumns[p.listKey]), [columns, prefs.listColumns, p.listKey]);
   const svc = p.service as ResourceService<T, unknown>;
-  const { data, status, error, reload } = useResourceList<T>(svc, listQuery, [p.reloadKey]);
+  // Kachel, von der man kommt: eigener, sichtbarer Filter zusätzlich zu den Spaltenfiltern (Regel 132)
+  const [listReady, setListReady] = useState(false);
+  const tile = useTileFilter<T>(p.listKey, svc, listReady, (recent) => {
+    setFilterMode('and');
+    setQuery((q) => ({ ...q, page: 1, filters: urlFilters, sort: recent ? { field: 'updatedAt', direction: 'desc' } : p.defaultSort }));
+  });
+  const { data, status, error, reload } = useResourceList<T>(tile.service, listQuery, [p.reloadKey, tile.key]);
+  useEffect(() => setListReady(status !== 'loading'), [status]);
   bumpRef.current = reload;
   const write = can(`${p.perm}.write`);
   const del = can(`${p.perm}.delete`);
@@ -309,14 +320,17 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   }
 
   /** G34: markierte → nur diese; sonst gefiltert → nur gefilterte; sonst alle (im Rahmen der Seite, z. B. Reiter). */
-  const hasFilter = Object.values(query.filters).some((v) => v?.trim());
-  const exportScope: ExportScope | undefined = selected.length
+  const columnFilter = Object.values(query.filters).some((v) => v?.trim());
+  const hasFilter = tile.on || columnFilter;
+  const scopeNow: ExportScope | undefined = selected.length
     ? { ids: selected }
-    : hasFilter
+    : columnFilter
       ? { query: { filters: listQuery.filters, sort: query.sort } }
       : p.baseFilters && Object.keys(p.baseFilters).length
         ? { query: { filters: p.baseFilters, includeArchived: true } }
         : undefined;
+  /** mit Kachel-Filter genau die Einträge der Liste, über alle Seiten */
+  const exportScope = async (): Promise<ExportScope | undefined> => (tile.on && !selected.length ? { ids: (await tile.matching(listQuery)).map((r) => r.id) } : scopeNow);
   const exportWhat = selected.length ? `${selected.length} markierte` : hasFilter ? 'gefilterte' : 'alle';
 
   async function run(fn: () => Promise<unknown>, ok: string) {
@@ -356,9 +370,10 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   // Symbolleiste: bei Ordner-/Seitenspalte über beiden Spalten, damit Ordnerkachel und Liste auf gleicher Höhe beginnen (15.12.2026)
   const toolbarNode = (
         <Toolbar className="mb-4">
-          {p.toolbarStart ? (
-            <div className="mr-auto flex flex-wrap items-end gap-3">
+          {p.toolbarStart || tile.chip ? (
+            <div className="mr-auto flex min-w-0 flex-wrap items-end gap-3">
               {typeof p.toolbarStart === 'function' ? p.toolbarStart({ selected, reload }) : p.toolbarStart}
+              {tile.chip}
             </div>
           ) : null}
           {p.hideHeader && p.onNew && write && !registerNew ? <IconButton icon={Plus} label="Neu anlegen" variant="primary" onPress={p.onNew} data-testid="page-add" /> : null}
@@ -395,7 +410,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
               onPress={async () => {
                 setBusy(true);
                 try {
-                  const r = await exportBackup(p.backup!, p.entity, svc as never, exportScope);
+                  const r = await exportBackup(p.backup!, p.entity, svc as never, await exportScope());
                   notify.success(`Export erstellt: ${r.count} ${r.count === 1 ? 'Eintrag' : 'Einträge'} (${selected.length ? 'markierte' : hasFilter ? 'gefilterte' : 'alle'})`, r.missingFiles ? `${r.fileName} · ${r.missingFiles} Dateien ohne Inhalt` : r.fileName);
                 } catch (e) {
                   notify.error('Export fehlgeschlagen', errorMessage(e));
@@ -413,7 +428,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
               data-testid="tb-export"
               onPress={async () => {
                 try {
-                  const f = await api.portability.exportCsv(p.exportResource!, exportScope);
+                  const f = await api.portability.exportCsv(p.exportResource!, await exportScope());
                   downloadText(f.fileName, f.content);
                   notify.success(`Export erstellt: ${f.count} ${f.count === 1 ? 'Eintrag' : 'Einträge'} (${selected.length ? 'markierte' : hasFilter ? 'gefilterte' : 'alle'})`, f.fileName);
                 } catch (e) {
@@ -438,15 +453,16 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     <div data-testid={`page-${p.pageKey}`}>
       {p.hideHeader ? null : <PageHeader title={text.title} subtitle={p.subtitle ?? text.subtitle} onAdd={p.onNew && write && !p.addActions?.length ? p.onNew : undefined} addActions={write ? p.addActions : undefined} addLabel={`${text.title}: neu anlegen`} badge={p.headerBadge} iconSlot={p.headerIcon ?? overview.menu} actions={<>{p.headerActions}<OverviewLockButton always /></>} />}
       {overview.view}
-      {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
+      {typeof p.above === 'function' ? p.above({ filters: listQuery.filters, service: tile.service as never, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1), selected }) : p.above}
       {importOpen ? ((typeof p.importPanel === 'function' ? p.importPanel({ onDone: reload, onClose: () => setImportOpen(false) }) : p.importPanel) ?? (p.backup ? <BackupImportPanel resource={p.backup} perm={p.perm} csvResource={p.importResource} onDone={reload} onClose={() => setImportOpen(false)} /> : null)) : null}
+      <div ref={tile.top} className="scroll-mt-4" />
       {p.asideStart && !p.hideToolbar ? toolbarNode : null}
       <div className={p.asideStart || p.asideEnd ? `grid gap-4 items-start ${p.asideStart ? (p.asideEnd ? 'lg:grid-cols-[220px_minmax(0,1fr)] 2xl:grid-cols-[220px_minmax(0,1fr)_380px]' : 'lg:grid-cols-[220px_minmax(0,1fr)]') : '2xl:grid-cols-[minmax(0,1fr)_380px]'}` : undefined} data-testid={p.asideStart || p.asideEnd ? 'list-layout' : undefined}>
       {p.asideStart ? <div className="min-w-0 lg:sticky lg:top-4">{typeof p.asideStart === 'function' ? p.asideStart({ selected, reload }) : p.asideStart}</div> : null}
       <div className="min-w-0">
       {p.hideToolbar || p.asideStart ? null : toolbarNode}
       {extra ? (
-        <div data-testid={`view-${extra.key}`}>{extra.render({ filters: listQuery.filters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, reload: () => setExtraTick((x) => x + 1) })}</div>
+        <div data-testid={`view-${extra.key}`}>{extra.render({ filters: listQuery.filters, service: tile.service as never, reloadKey: `${String(p.reloadKey)}-${extraTick}-${tile.key}`, reload: () => setExtraTick((x) => x + 1) })}</div>
       ) : (
       <DataTable<T>
         rowMuted={(r) => !!(r as unknown as { archived?: boolean }).archived}
@@ -475,8 +491,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         view={view}
         renderCard={p.renderCard}
         empty={
-          Object.values(query.filters).some((v) => v?.trim()) ? (
-            <EmptyState title="Keine Treffer" description="Kein Eintrag passt zu den Filtern." action={<Button onPress={() => setQuery({ ...query, filters: {}, page: 1 })}>Filter zurücksetzen</Button>} />
+          hasFilter ? (
+            <EmptyState title="Keine Treffer" description="Kein Eintrag passt zu den Filtern." action={<Button onPress={() => (setQuery({ ...query, filters: {}, page: 1 }), tile.on && clearTile())}>Filter zurücksetzen</Button>} />
           ) : (
             // Entscheid 14.12.2026: leere Liste ohne Symbol, Titel und Knopf – angelegt wird nur über „+“ beim Titel.
             // Nur wo man Einträge hineinziehen kann (z. B. Dateien), steht ein kurzer Hinweis (emptyDescription).

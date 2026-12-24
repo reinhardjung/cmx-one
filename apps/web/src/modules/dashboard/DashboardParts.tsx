@@ -51,7 +51,7 @@ export function Metric({ id, label, value, detail, sub, icon, color, badge, spar
 export function Panel({ id, title, description, onTitlePress, icon, color, children, className = '', testId }: { id: string; title: string; description?: ReactNode; onTitlePress?: () => void; icon?: LucideIcon; color?: TileColor; children: ReactNode; className?: string; testId?: string }) {
   return (
     <DashTile id={`panel-${id}`} label={title} className={className} kind="list">
-      <TileCard title={title} titleNode={onTitlePress ? <NameLink onPress={onTitlePress}>{title}</NameLink> : undefined} hint={description} icon={icon} color={color} testId={testId ?? `panel-${id}`}>
+      <TileCard title={title} onOpen={onTitlePress} hint={description} icon={icon} color={color} testId={testId ?? `panel-${id}`}>
         {children}
       </TileCard>
     </DashTile>

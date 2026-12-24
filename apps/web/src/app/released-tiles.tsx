@@ -9,6 +9,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { useApp } from './context';
 import { useTileDrag } from './dashboard-config';
 import { errorMessage, useLoad } from './hooks';
+import { releasedLink, type ReleasedLink } from './released-tile-link';
 import './released-tiles.css';
 
 const TileCard = lazy(() => import('../modules/displays/TileCard').then((m) => ({ default: m.TileCard })));
@@ -47,11 +48,11 @@ export function useBoardSelection(board: string) {
 }
 
 /** Farben passend zu Hell oder Dunkel; `scale`: Schrift so gross wie in den eingebauten Kacheln statt nach Platz wie auf einem Bildschirm */
-function View({ view, scale }: { view: TileView | undefined; scale: number }) {
+function View({ view, scale, link }: { view: TileView | undefined; scale: number; link?: ReleasedLink | null }) {
   const { resolved } = useTheme();
   return (
     <div className={cx('cmx-released absolute inset-0', resolved === 'dark' ? 't-dark' : 't-light')}>
-      <Suspense fallback={null}>{view ? <TileCard view={view} scale={scale} /> : null}</Suspense>
+      <Suspense fallback={null}>{view ? <TileCard view={view} scale={scale} link={link ?? undefined} /> : null}</Suspense>
     </div>
   );
 }
@@ -59,9 +60,14 @@ function View({ view, scale }: { view: TileView | undefined; scale: number }) {
 function ReleasedTile({ board, tile, view, onRemove }: { board: string; tile: DashboardTile; view: TileView | undefined; onRemove: () => void }) {
   const small = SMALL.includes(tile.type);
   const drag = useTileDrag(`${board}:released-${tile.id}`, small ? 'stat' : 'list');
+  const { lookups, users } = useApp();
+  const link = useMemo(() => releasedLink(tile, view, { lookups, users }), [tile, view, lookups, users]);
   return (
     <div className={cx('relative min-w-0', small ? 'min-h-[150px]' : 'min-h-[280px]', drag.className)} {...drag.props} data-testid="released-tile">
-      <View view={view} scale={0.62} />
+      {/* beim Verschieben keine Klicks in die Kachel */}
+      <div className={cx(drag.edit && 'pointer-events-none select-none')}>
+        <View view={view} scale={0.62} link={drag.edit ? null : link} />
+      </div>
       <button type="button" aria-label={`Kachel ${tile.name} entfernen`} title="Aus diesem Dashboard entfernen" onClick={onRemove} className={cx(tileCloseClass, tile.type === 'camera' && 'on-image')}>
         <X size={14} aria-hidden />
       </button>

@@ -1,6 +1,6 @@
 import * as fx from '@cmx/fixtures';
 import { describe, expect, it } from 'vitest';
-import { articleSales } from '../../apps/web/src/modules/articles/ArticleDashboard';
+import { articleSales } from '../../apps/web/src/modules/articles/article-sales';
 
 const base = fx.receipts.find((r) => r.type === 'invoice' && r.area !== 'purchase')!;
 const pos = (articleId: string, quantity: number, unitPrice: number) => ({ id: articleId + quantity, kind: 'article' as const, title: '', articleId, variantId: null, serverId: null, quantity, unitPrice, discountPercent: null, vatPercent: 8.1, note: '' });

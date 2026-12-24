@@ -5,7 +5,8 @@ import { useApp, useCan, useUserName } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { useProjects } from '../shared/fields';
-import { ResourceListPage, type ListExtraView } from '../shared/ResourceListPage';
+import { ResourceListPage, type ListExtraView, type ListExtraViewContext } from '../shared/ResourceListPage';
+import { useTileOpened } from '../shared/useTileFilter';
 import { BoardState, KanbanBoard, listAll, Timeline, type TimelineRow } from './boards';
 import { taskOverview } from './ProjectOverview';
 import { PRIORITY, useWorkflow, StatusBadge, InlineStatus, InlinePriority, OnlyMine, saveStatus, Initials, PRIORITY_TONE } from './status';
@@ -53,6 +54,7 @@ export function TasksPage() {
   const projects = useProjects();
   const wf = useWorkflow('project.taskStatus');
   const [mine, setMine] = useState(false);
+  useTileOpened(() => setMine(false));
   const [k, setK] = useState(0);
   const base: Record<string, string> = mine ? { responsibleUserId: session.user.id } : {};
   const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? '';
@@ -90,9 +92,9 @@ export function TasksPage() {
       key: 'kanban',
       label: 'Kanban',
       icon: Columns3,
-      render: (ctx) => <TaskKanban filters={ctx.filters} reloadKey={ctx.reloadKey} onChanged={() => (ctx.reload(), setK((x) => x + 1))} onOpen={open} onAdd={(st) => navigate(href('tasks/new', mod, { status: st }))} canWrite={can('tasks.write')} projectName={projectName} />,
+      render: (ctx) => <TaskKanban service={ctx.service} filters={ctx.filters} reloadKey={ctx.reloadKey} onChanged={() => (ctx.reload(), setK((x) => x + 1))} onOpen={open} onAdd={(st) => navigate(href('tasks/new', mod, { status: st }))} canWrite={can('tasks.write')} projectName={projectName} />,
     },
-    { key: 'timeline', label: 'Zeitleiste', icon: GanttChart, render: (ctx) => <TaskTimeline filters={ctx.filters} reloadKey={ctx.reloadKey} mod={mod} /> },
+    { key: 'timeline', label: 'Zeitleiste', icon: GanttChart, render: (ctx) => <TaskTimeline service={ctx.service} filters={ctx.filters} reloadKey={ctx.reloadKey} mod={mod} /> },
   ];
   return (
     <ResourceListPage<Task>
@@ -136,11 +138,11 @@ export function TasksPage() {
   );
 }
 
-function TaskKanban({ filters, reloadKey, onChanged, onOpen, onAdd, canWrite, projectName }: { filters: Record<string, string>; reloadKey: unknown; onChanged: () => void; onOpen: (t: Task) => void; onAdd: (s: string) => void; canWrite: boolean; projectName: (id: string | null) => string }) {
+function TaskKanban({ service, filters, reloadKey, onChanged, onOpen, onAdd, canWrite, projectName }: { service: ListExtraViewContext['service']; filters: Record<string, string>; reloadKey: unknown; onChanged: () => void; onOpen: (t: Task) => void; onAdd: (s: string) => void; canWrite: boolean; projectName: (id: string | null) => string }) {
   const { api } = useApp();
   const wf = useWorkflow('project.taskStatus');
   const userName = useUserName();
-  const { value, status, error, reload } = useLoad(() => listAll(api.tasks, filters), [api, JSON.stringify(filters), reloadKey]);
+  const { value, status, error, reload } = useLoad(() => listAll(service, filters), [api, JSON.stringify(filters), reloadKey]);
   if (!value) return <BoardState status={status} error={error} onRetry={reload} />;
   return (
     <KanbanBoard<Task, string>
@@ -180,11 +182,11 @@ function TaskKanban({ filters, reloadKey, onChanged, onOpen, onAdd, canWrite, pr
   );
 }
 
-function TaskTimeline({ filters, reloadKey, mod }: { filters: Record<string, string>; reloadKey: unknown; mod: string }) {
+function TaskTimeline({ service, filters, reloadKey, mod }: { service: ListExtraViewContext['service']; filters: Record<string, string>; reloadKey: unknown; mod: string }) {
   const { api } = useApp();
   const userName = useUserName();
   const { value, status, error, reload } = useLoad(async () => {
-    const [tasks, projects] = await Promise.all([listAll(api.tasks, filters), listAll(api.projects, {})]);
+    const [tasks, projects] = await Promise.all([listAll(service, filters), listAll(api.projects, {})]);
     return { tasks, projects };
   }, [api, JSON.stringify(filters), reloadKey]);
   if (!value) return <BoardState status={status} error={error} onRetry={reload} />;

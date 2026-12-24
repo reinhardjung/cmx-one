@@ -39,6 +39,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
+import { tileHere } from '../../app/tile-filters';
 import { TemplatePreview } from '../displays/TemplatePreview';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
@@ -114,12 +115,15 @@ function DisplaysList() {
             testId: 'displays-state',
           }
         : null,
+      undefined,
+      tileHere('all'),
     ),
     {
       key: 'down',
       label: 'Ausgefallen',
       icon: Monitor,
       color: 'orange',
+      onOpen: tileHere('down'),
       render: () =>
         !down ? (
           <p className="text-sm text-[var(--muted)] py-1">Wird geladen …</p>

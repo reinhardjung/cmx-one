@@ -5,10 +5,12 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'rea
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href } from '../../app/router';
+import { tileHere } from '../../app/tile-filters';
 import { statTile, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { LookupField } from '../shared/fields';
 import { useUploads } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { useTileOpened } from '../shared/useTileFilter';
 import { FileContentActions, FileProcessingStatus, FileRevisions, VideoPlayer } from './FileContent';
 import { WebDavAccessDialog } from './WebDavAccess';
 import { DRAG_FILES, FolderPath, folderPath, FolderTree, useFolders } from './FolderBar';
@@ -131,19 +133,19 @@ const fileStats = (tick: number): OverviewTileDef[] => [
   statTile('f-total', 'Bestand', () => {
     const f = useFileFigures(tick);
     return f && { value: f.total.toLocaleString('de-CH'), hint: 'Dateien in allen Bereichen', testId: 'files-total' };
-  }),
+  }, undefined, tileHere('all')),
   statTile('f-week', 'Neu diese Woche', () => {
     const f = useFileFigures(tick);
     return f && { value: f.week, hint: 'hochgeladen in 7 Tagen' };
-  }),
+  }, undefined, tileHere('week')),
   statTile('f-storage', 'Speicher', () => {
     const f = useFileFigures(tick);
     return f && { value: formatBytes(f.used), hint: f.quota ? `von ${formatBytes(f.quota)}` : 'belegt' };
-  }),
+  }, undefined, tileHere('all')),
   statTile('f-unlinked', 'Ohne Zuordnung', () => {
     const f = useFileFigures(tick);
     return f && { value: f.unlinked, hint: 'keinem Kontakt, Ticket oder Projekt zugeordnet', testId: 'files-unlinked' };
-  }),
+  }, undefined, tileHere('unlinked')),
 ];
 
 /** Linke Spalte: Bereiche mit Anzahl, darunter die Ordner des gewählten Bereichs – eine Kachel */
@@ -228,6 +230,13 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
   const { uploads, start: upload, cancel } = useUploads(() => setK((x) => x + 1), { area: area ?? (folder ? 'files' : undefined), folderId: folder ?? undefined });
   const selectedRef = useRef<string[]>([]);
   const canUpload = can('files.write');
+  // von einer Kachel geöffnet: Sie zählt alle Bereiche, also Bereich, Ordner, Typ und Suche zurücksetzen
+  useTileOpened(() => {
+    setArea(null);
+    setFolder(null);
+    setKindState({});
+    setSearchText('');
+  });
   const pickArea = (a: FileArea | null) => (setArea(a), setFolder(null));
   const dragProps = (f: FileRecord) =>
     canUpload

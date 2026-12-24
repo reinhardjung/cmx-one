@@ -4,9 +4,11 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { DashGrid } from '../../app/dashboard-config';
+import { openWebmail } from '../../app/nav';
 import { useTileStyle } from '../../app/tile-grid';
 import { href, navigate } from '../../app/router';
-import { contactEvents } from '../contacts/ContactDashboard';
+import { openTile, span } from '../../app/tile-filters';
+import { contactEvents } from '../contacts/contact-events';
 import { listAll } from '../projects/boards';
 import { receiptOverview } from '../receipts/ReceiptDashboard';
 import type { TileKey } from './tiles';
@@ -69,9 +71,9 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
   };
   const body = (k: TileKey, empty: string, rows: ReactNode[]) =>
     error ? <Empty>Derzeit nicht verfügbar: {error}</Empty> : !data ? <Empty>Wird geladen …</Empty> : !rows.length ? <Empty>{empty}</Empty> : <ul className="divide-y divide-[var(--separator)]">{rows.slice(0, LIMIT[size(k)])}</ul>;
-  const card = (k: TileKey, title: string, icon: LucideIcon, children: ReactNode, hint?: string) =>
+  const card = (k: TileKey, title: string, icon: LucideIcon, children: ReactNode, onOpen: () => void, hint?: string) =>
     visible.has(k) ? (
-      <Card key={k} tileKey={k} title={title} icon={icon} hint={hint} size={size(k)} onSize={(s) => setSize(k, s)} onRemove={() => onRemove(k)}>
+      <Card key={k} tileKey={k} title={title} icon={icon} hint={hint} onOpen={onOpen} size={size(k)} onSize={(s) => setSize(k, s)} onRemove={() => onRemove(k)}>
         {children}
       </Card>
     ) : null;
@@ -83,7 +85,7 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
       {(lead ?? [])
         .filter((l) => visible.has(l.key))
         .map((l) => (
-          <Card key={l.key} tileKey={l.key} title={l.title} icon={l.icon} hint={l.hint} size={size(l.key)} onSize={(s) => setSize(l.key, s)} onRemove={() => onRemove(l.key)}>
+          <Card key={l.key} tileKey={l.key} title={l.title} icon={l.icon} hint={l.hint} onOpen={l.onOpen} size={size(l.key)} onSize={(s) => setSize(l.key, s)} onRemove={() => onRemove(l.key)}>
             {l.render(size(l.key))}
           </Card>
         ))}
@@ -98,6 +100,7 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
             <Row key={t.id} onOpen={() => navigate(href(`tasks/${t.id}`, 'projects'))} title={t.title} detail={t.isMilestone ? 'Meilenstein' : 'Aufgabe'} right={fmt.date(t.dueDate)} />
           )),
         ),
+        openTile('tasks', `due:${span(today, '')}`),
         'Fällige Aufgaben und Meilensteine',
       )}
       {card(
@@ -109,6 +112,7 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
           'Keine Jahrestage in den nächsten Wochen.',
           events.map((e) => <Row key={`${e.contactId}-${e.type}`} onOpen={() => navigate(href(`contacts/${e.contactId}`, 'start'))} title={e.name} detail={e.type} right={e.date === today ? 'heute' : fmt.date(e.date)} />),
         ),
+        openTile('contacts', 'events'),
       )}
       {card(
         'recentContacts',
@@ -119,9 +123,10 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
           'Noch keine Kontakte.',
           (data ? recentContacts(data.contacts) : []).map((c) => <Row key={c.id} onOpen={() => navigate(href(`contacts/${c.id}`, 'start'))} title={contactListName(c)} detail={c.kind === 'organization' ? 'Organisation' : 'Person'} right={fmt.date(c.updatedAt.slice(0, 10))} />),
         ),
+        openTile('contacts', 'recent'),
       )}
       {visible.has('unreadMail') ? (
-        <Card tileKey="unreadMail" title="Neue E-Mails" icon={Mail} size={size('unreadMail')} onSize={(sz) => setSize('unreadMail', sz)} onRemove={() => onRemove('unreadMail')}>
+        <Card tileKey="unreadMail" title="Neue E-Mails" icon={Mail} onOpen={() => openWebmail()} size={size('unreadMail')} onSize={(sz) => setSize('unreadMail', sz)} onRemove={() => onRemove('unreadMail')}>
           <UnreadMail limit={LIMIT[size('unreadMail')]} />
         </Card>
       ) : null}
@@ -139,6 +144,7 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
           'Noch keine Belege.',
           (ov?.recent ?? []).map((r) => <Row key={r.id} onOpen={() => navigate(href(`receipts/${r.id}`, 'business'))} title={r.subject || r.number} detail={[r.number, cname(r.contactId)].filter(Boolean).join(' · ')} right={formatMoney(receiptTotals(r).gross, r.currency)} />),
         ),
+        openTile('receipts', 'recent'),
       )}
       {card(
         'unpaidInvoices',
@@ -149,6 +155,7 @@ export function OverviewCards({ visible, onRemove, lead }: { visible: Set<TileKe
           'Keine offenen Rechnungen.',
           (ov?.unpaid ?? []).map((r) => <Row key={r.id} onOpen={() => navigate(href(`receipts/${r.id}`, 'business'))} title={r.number || r.subject} detail={[cname(r.contactId), r.dueDate ? `fällig ${fmt.date(r.dueDate)}` : ''].filter(Boolean).join(' · ')} right={formatMoney(receiptTotals(r).open, r.currency)} danger={r.paymentStatus === 'overdue'} />),
         ),
+        openTile('receipts', 'open'),
       )}
       {wantNotices && notices?.items.length ? (
         <Card tileKey="securityNotices" title="Aktuelle Warnungen" icon={ShieldAlert} hint={`Quelle: BACS${notices.updatedAt ? `, Stand ${fmt.date(notices.updatedAt.slice(0, 10))}` : ''}`} size={size('securityNotices')} onSize={(s) => setSize('securityNotices', s)} onRemove={() => onRemove('securityNotices')}>
@@ -175,10 +182,12 @@ export interface LeadCard {
   title: string;
   icon: LucideIcon;
   hint?: string;
+  /** Klick auf den Titel öffnet die Liste mit allem, was die Karte zeigt */
+  onOpen?: () => void;
   render: (size: TileSize) => ReactNode;
 }
 
-function Card({ tileKey, title, icon, hint, size, onSize, onRemove, children }: { tileKey: TileKey; title: string; icon?: LucideIcon; hint?: string; size: TileSize; onSize: (s: TileSize) => void; onRemove: () => void; children: ReactNode }) {
+function Card({ tileKey, title, icon, hint, onOpen, size, onSize, onRemove, children }: { tileKey: TileKey; title: string; icon?: LucideIcon; hint?: string; onOpen?: () => void; size: TileSize; onSize: (s: TileSize) => void; onRemove: () => void; children: ReactNode }) {
   // × oben rechts; Grössenwahl der Altversion (Portal) bleibt erhalten
   const id = `portal:${tileKey}`;
   const style = useTileStyle(id, undefined);
@@ -188,6 +197,7 @@ function Card({ tileKey, title, icon, hint, size, onSize, onRemove, children }: 
         title={title}
         icon={icon}
         hint={hint}
+        onOpen={onOpen}
         onRemove={onRemove}
         extra={
           <select className="text-xs bg-transparent text-[var(--muted)] rounded-md border border-[var(--border)] px-1.5 py-0.5" aria-label={`Kachelgrösse ${title}`} value={size} onChange={(e) => onSize(e.target.value as TileSize)} data-testid="tile-size">

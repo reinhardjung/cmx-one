@@ -44,13 +44,14 @@ import {
   X,
   type Tone,
 } from '@cmx/core';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { ContactField } from '../shared/fields';
 import { DashboardSettingsButton } from '../../app/dashboard-config';
 import { KpiTiles } from '../shared/ModuleOverview';
+import { TileChip } from '../shared/useTileFilter';
 import { WebsiteFormsCard } from './WebsiteForms';
 
 export const DEPLOY_TONE: Record<DeployState, Tone> = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger', unknown_result: 'warning', cancelled: 'neutral' };
@@ -62,6 +63,8 @@ function useSiteAdmin() {
 }
 
 type Filter = 'all' | 'attention' | 'live';
+/** Kacheln ohne eigenen Reiter */
+const TILE_FILTER = { failed: 'Auslieferung fehlgeschlagen', pending: 'Neuer Build bereit' } as const;
 
 /** Shop → Websites: alle Astro-Websites mit Repo, Server, Live-Stand und Handlungsbedarf */
 export function WebsitesHome() {
@@ -70,14 +73,23 @@ export function WebsitesHome() {
   const mod = route.params.get('module') ?? 'shop';
   const admin = useSiteAdmin();
   const [filter, setFilter] = useState<Filter>('all');
+  const [only, setOnly] = useState<keyof typeof TILE_FILTER | null>(null);
   const [q, setQ] = useState('');
+  const list = useRef<HTMLDivElement>(null);
   const [creating, setCreating] = useState(false);
   const { value: sites, status, error, reload } = useLoad(() => api.websites.list(), [api]);
   const all = useMemo(() => sites ?? [], [sites]);
   const attention = all.filter((s) => websiteIssues(s).length);
   const live = all.filter((s) => s.liveCommit);
   const failed = all.filter((s) => s.lastDeploy && (s.lastDeploy.state === 'failed' || s.lastDeploy.state === 'unknown_result'));
-  const shown = (filter === 'attention' ? attention : filter === 'live' ? live : all).filter(
+  const pending = all.filter((s) => s.builds[0]?.result === 'success' && s.builds[0].commit !== s.liveCommit);
+  const toList = (f: Filter, tile: keyof typeof TILE_FILTER | null = null) => () => {
+    setFilter(f);
+    setOnly(tile);
+    setQ('');
+    list.current?.scrollIntoView({ block: 'start' });
+  };
+  const shown = (only === 'failed' ? failed : only === 'pending' ? pending : filter === 'attention' ? attention : filter === 'live' ? live : all).filter(
     (s) => !q.trim() || `${s.name} ${s.domains.join(' ')} ${s.serverName} ${s.repo?.owner ?? ''}/${s.repo?.name ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()),
   );
   return (
@@ -111,24 +123,25 @@ export function WebsitesHome() {
             label="Websites"
             testId="websites-kpis"
             items={[
-              { key: 'sites', label: 'Websites', value: all.length, hint: `${live.length} live`, testId: 'websites-kpi-sites' },
-              { key: 'attention', label: 'Handlungsbedarf', value: attention.length, hint: 'Repo, Server oder Auslieferung', testId: 'websites-kpi-attention' },
-              { key: 'failed', label: 'Auslieferung fehlgeschlagen', value: failed.length, hint: 'letzter Versuch', testId: 'websites-kpi-failed' },
-              { key: 'pending', label: 'Neuer Build bereit', value: all.filter((s) => s.builds[0]?.result === 'success' && s.builds[0].commit !== s.liveCommit).length, hint: 'noch nicht live', testId: 'websites-kpi-pending' },
+              { key: 'sites', label: 'Websites', value: all.length, hint: `${live.length} live`, onPress: toList('all'), testId: 'websites-kpi-sites' },
+              { key: 'attention', label: 'Handlungsbedarf', value: attention.length, hint: 'Repo, Server oder Auslieferung', onPress: toList('attention'), testId: 'websites-kpi-attention' },
+              { key: 'failed', label: 'Auslieferung fehlgeschlagen', value: failed.length, hint: 'letzter Versuch', onPress: toList('all', 'failed'), testId: 'websites-kpi-failed' },
+              { key: 'pending', label: 'Neuer Build bereit', value: pending.length, hint: 'noch nicht live', onPress: toList('all', 'pending'), testId: 'websites-kpi-pending' },
             ]}
           />
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div ref={list} className="mt-5 flex flex-wrap items-center justify-between gap-3 scroll-mt-4">
             <Tabs
               label="Websites filtern"
               variant="pills"
               selected={filter}
-              onChange={setFilter}
+              onChange={(f) => (setFilter(f), setOnly(null))}
               tabs={[
                 { key: 'all', label: 'Alle', count: all.length },
                 { key: 'attention', label: 'Handlungsbedarf', count: attention.length },
                 { key: 'live', label: 'Live', count: live.length },
               ]}
             />
+            {only ? <TileChip label={TILE_FILTER[only]} onClear={() => setOnly(null)} /> : null}
             <div className="w-full sm:w-72">
               <TextField aria-label="Websites durchsuchen" placeholder="Name, Domain, Server oder Repo …" value={q} onChange={setQ} data-testid="websites-search" />
             </div>

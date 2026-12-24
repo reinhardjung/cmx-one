@@ -9,3 +9,11 @@
 /* Platz für × bzw. Häkchen oben rechts */
 .cmx-released .cmx-tile .tile-head { padding-right: 1.25rem; }
 .released-picker .cmx-released .cmx-tile .tile-head { padding-right: 1.75rem; }
+/* Klick (Regel 132): der Titel deckt die ganze Kachel ab, Zeilen mit eigener Liste liegen darüber */
+.cmx-released .tile-open, .cmx-released .tile-link { appearance: none; padding: 0; margin: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; cursor: pointer; }
+.cmx-released .tile-open { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.cmx-released .tile-open::after { content: ''; position: absolute; inset: 0; border-radius: 1rem; }
+.cmx-released .tile-link { position: relative; z-index: 1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.cmx-released .tile-link:hover { text-decoration: underline; }
+.cmx-released .tile-open:focus-visible { outline: none; }
+.cmx-released .tile-open:focus-visible::after, .cmx-released .tile-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
