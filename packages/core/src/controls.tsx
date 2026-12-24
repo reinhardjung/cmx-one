@@ -341,6 +341,8 @@ export interface Option<V extends string = string> {
   description?: string;
   /** Zwischenüberschrift (nur durchsuchbare Auswahl) */
   group?: string;
+  /** kleine Marke rechts (nur durchsuchbare Auswahl) */
+  badge?: string;
 }
 
 export interface SelectFieldProps<V extends string> {
@@ -363,6 +365,10 @@ export interface SelectFieldProps<V extends string> {
   searchable?: boolean;
   /** Neuen Wert direkt in der Nachschlagetabelle anlegen („„X“ neu anlegen“ bei fehlendem Treffer); liefert den neuen Wert */
   onCreate?: (label: string) => Promise<V | null>;
+  /** freier Text statt eines Eintrags (macht die Auswahl durchsuchbar) */
+  onFreeText?: (text: string) => void;
+  /** Zeile am Ende der Liste (macht die Auswahl durchsuchbar) */
+  action?: { label: string; onAction: (query: string) => void };
 }
 
 /** Ab so vielen Einträgen wird jede Auswahl durchsuchbar (Entscheid 14.12.2026, einheitlich in allen Modulen) */
@@ -374,8 +380,8 @@ export const SEARCHABLE_SELECT_MIN = 7;
  * tippen sucht, Pfeiltasten + Enter wählen, × leert.
  */
 export function SelectField<V extends string>(props: SelectFieldProps<V>) {
-  if (props.searchable || props.onCreate || props.options.length >= SEARCHABLE_SELECT_MIN) {
-    const { label, value, onChange, options, placeholder, error, required, isDisabled, className, allowEmpty = true, labelAction, renderValue: _rv, searchable: _s, onCreate, ...rest } = props;
+  if (props.searchable || props.onCreate || props.onFreeText || props.action || props.options.length >= SEARCHABLE_SELECT_MIN) {
+    const { label, value, onChange, options, placeholder, error, required, isDisabled, className, allowEmpty = true, labelAction, renderValue: _rv, searchable: _s, onCreate, onFreeText, action, ...rest } = props;
     return (
       <SearchSelect
         label={
@@ -399,6 +405,8 @@ export function SelectField<V extends string>(props: SelectFieldProps<V>) {
         isDisabled={isDisabled}
         error={error}
         onCreate={onCreate}
+        onFreeText={onFreeText}
+        action={action}
         aria-label={rest['aria-label'] ?? (typeof label === 'string' ? label : undefined)}
         data-testid={rest['data-testid']}
       />

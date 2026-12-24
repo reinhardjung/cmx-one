@@ -145,7 +145,8 @@ async function record(db: Db, source: 'beszel' | 'uptime-kuma', error: SourceErr
 export async function pollBeszel(db: Db, c: NonNullable<MonitoringConfig['beszel']>): Promise<{ matched: number; total: number } | SourceError> {
   try {
     const systems = await fetchBeszel(c);
-    const servers = (await db.query('SELECT id::text, name, hostname, ip_address FROM server WHERE deleted_at IS NULL')).rows as { id: string; name: string; hostname: string; ip_address: string }[];
+    const servers = (await db.query('SELECT id::text, name, hostname, ip_address FROM server WHERE deleted_at IS NULL AND NOT external')).rows as { id: string; name: string; hostname: string; ip_address: string }[];
+    await db.query('DELETE FROM monitoring_server m USING server s WHERE s.id = m.server_id AND s.external');
     let matched = 0;
     for (const s of servers) {
       const sys = systems.find((x) => (key(x.host) && (key(x.host) === key(s.hostname) || key(x.host) === key(s.ip_address))) || key(x.name) === key(s.name));

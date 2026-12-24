@@ -8,7 +8,53 @@ export interface NetscanDocResult {
   findings: number;
 }
 
-/** Bericht auf der Seite „NetScan“: jedes PDF in Dateien → „Netzwerkdokumentationen“, neueste zuerst */
+/** Wessen Netz? Ein Kontakt oder ein freier Name; `networkId` = bestätigtes Netz aus einem früheren Scan */
+export interface NetscanOwner {
+  networkId: string | null;
+  contactId: string | null;
+  name: string;
+}
+
+/** Was in der Ergebnisdatei steht, dazu der Kunde, falls dieses Netz schon einmal gescannt wurde */
+export interface NetscanCheck {
+  /** Name, der beim Scannen eingegeben wurde; '' = keiner */
+  name: string;
+  cidr: string;
+  router: string;
+  /** Zeit auf dem Rechner, der gescannt hat, ohne Zeitzone (2026-12-18T14:32) */
+  scannedAt: string;
+  devices: number;
+  known: NetscanOwner | null;
+}
+
+export interface NetscanScan {
+  id: string;
+  scannedAt: string;
+  router: string;
+  devices: number;
+  findings: number;
+  uploadedAt: string;
+  uploadedBy: string;
+  /** null, wenn in Dateien gelöscht */
+  reportFile: { id: string; name: string } | null;
+  dataFile: { id: string; name: string } | null;
+}
+export interface NetscanNetwork {
+  id: string;
+  name: string;
+  contactId: string | null;
+  cidr: string;
+  /** neueste zuerst */
+  scans: NetscanScan[];
+}
+export interface NetscanOverview {
+  /** zuletzt gescanntes zuerst */
+  networks: NetscanNetwork[];
+  /** Berichte aus der Zeit vor der Liste „Netze“: ohne Netzadresse */
+  older: NetscanReport[];
+}
+
+/** PDF in Dateien → „Netzwerkdokumentationen“ */
 export interface NetscanReport {
   id: string;
   name: string;

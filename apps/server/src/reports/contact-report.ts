@@ -152,7 +152,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
               (SELECT count(*)::int FROM host_security_event e WHERE e.server_id = s.id AND ${inPeriod('e.at')}) AS waf_events,
               (SELECT count(*)::int FROM host_security_decision x WHERE x.server_id = s.id) AS blocked
          FROM server s LEFT JOIN host_security h ON h.server_id = s.id
-        WHERE s.contact_id = $1 AND s.deleted_at IS NULL AND NOT s.archived
+        WHERE s.contact_id = $1 AND s.deleted_at IS NULL AND NOT s.archived AND NOT s.external
         ORDER BY lower(s.name)`,
       p,
     )

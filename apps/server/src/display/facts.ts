@@ -192,7 +192,7 @@ const LOAD: Record<string, (db: Db, cfg: FactsConfig, o: FactsOptions) => Promis
       `SELECT s.id::text AS id, s.name, m.server_id IS NOT NULL AND m.${FRESH_SQL} AS fresh, m.uptime_seconds, m.cpu_percent, m.ram_percent, m.disk_percent, h.updates, h.security
          FROM server s LEFT JOIN monitoring_server m ON m.server_id = s.id
          LEFT JOIN LATERAL (SELECT updates, security FROM monitor_patch_host WHERE lower(name) IN (lower(s.name), nullif(lower(s.hostname), ''), nullif(split_part(lower(s.hostname), '.', 1), '')) ORDER BY lower(name) = lower(s.name) DESC LIMIT 1) h ON true
-        WHERE s.deleted_at IS NULL AND NOT s.archived ORDER BY lower(s.name)`,
+        WHERE s.deleted_at IS NULL AND NOT s.archived AND NOT s.external ORDER BY lower(s.name)`,
     );
     // ausgefallene Server haben im Stand der Überwachung keine Messwerte (monitoring/poller.ts)
     return {

@@ -444,6 +444,7 @@ const server = (n: number, name: string, status: Server['status'], ram: number, 
   sshUser: 'cmx',
   provider: n === 6 ? 'Eigenes Rechenzentrum' : 'Hetzner',
   tags: n === 5 ? ['staging'] : ['produktiv'],
+  external: false,
 });
 export const servers: Server[] = [
   server(6, 'Archiv', 'active', 19, 63, ORG.eigener),

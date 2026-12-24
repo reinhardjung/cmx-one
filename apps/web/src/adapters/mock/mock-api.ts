@@ -1612,9 +1612,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (s) => `#/servers/${s.id}?module=server`,
     searchKeys: ['name', 'hostname', 'ipAddress'],
     // wie Backend (Migration 0066): Provider/Tags optional, Tags ohne Leere
-    prepare: (s) => ({ provider: s.provider ?? '', tags: (s.tags ?? []).map((x) => x.trim()).filter(Boolean) }),
-    decorate: (s) => ({ ...s, provider: s.provider ?? '', tags: s.tags ?? [] }),
-    text: (s, k, st) => (k === 'tags' ? norm((s.tags ?? []).join(', ')) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : k === 'ram' ? String(s.ramUsagePercent ?? '') : k === 'disk' ? String(s.diskUsagePercent ?? '') : norm((s as unknown as AnyRecord)[k])),
+    prepare: (s) => ({ provider: s.provider ?? '', tags: (s.tags ?? []).map((x) => x.trim()).filter(Boolean), external: !!s.external, ...(s.external ? { status: 'unknown' as const, ramUsagePercent: null, diskUsagePercent: null } : {}) }),
+    decorate: (s) => ({ ...s, provider: s.provider ?? '', tags: s.tags ?? [], external: !!s.external }),
+    text: (s, k, st) => (k === 'external' ? norm(s.external ? 'Extern' : 'Verwaltet') : k === 'tags' ? norm((s.tags ?? []).join(', ')) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : k === 'ram' ? String(s.ramUsagePercent ?? '') : k === 'disk' ? String(s.diskUsagePercent ?? '') : norm((s as unknown as AnyRecord)[k])),
     validate: (s) => {
       const e: FieldError[] = s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
       if (!Number.isInteger(s.sshPort) || s.sshPort < 1 || s.sshPort > 65535) e.push({ field: 'sshPort', message: 'Port 1–65535.' });
@@ -2816,10 +2816,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     netscan: {
-      async reports() {
+      async overview() {
         await gate('files.read', 'read');
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
-        return [];
+        return { networks: [], older: [] };
+      },
+      async check() {
+        await gate('files.write', 'write');
+        throw new ApiError('unavailable', 'Die Netzwerkdokumentation entsteht nur mit dem echten Server.');
       },
       async create() {
         await gate('files.write', 'write');
@@ -2830,7 +2834,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async overview() {
         await gate('servers.read', 'read');
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
-        return { runs: [], servers: [] };
+        const candidates = db.state.collections.servers
+          .filter((s) => !s.deletedAt && !s.archived)
+          .map((s) => ({ id: s.id, name: s.name, external: !!s.external, self: false, target: s.ipAddress || s.hostname, domains: s.external && s.hostname ? [s.hostname] : [] }))
+          .sort((a, b) => Number(a.external) - Number(b.external) || a.name.localeCompare(b.name, 'de-CH'));
+        return { runs: [], servers: [], candidates };
       },
       async check() {
         await gate('servers.write', 'write');

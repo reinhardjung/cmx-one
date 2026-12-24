@@ -24,6 +24,8 @@ const SAMPLES: Omit<SpamItem, 'action' | 'createdAt'>[] = [
   { id: '00000000-0000-4000-8000-00000000f002', verdict: 'spam', fromAddress: 'mark@seo-boost.example', fromName: 'Mark', subject: 'Page 1 on Google – guaranteed', reason: 'Unverlangte Werbung für Suchmaschinen-Optimierung.' },
 ];
 
+const MAIL = { domain: 'cmx.example', imapHost: 'mail.cmx.example', imapPort: 993 };
+
 export function mockSpam({ db, gate, user, audit, mailbox }: Deps): CmxApi['spam'] {
   const state = (): MockSpam => (db.state.spam ??= { mode: 'off', ticketOnFailure: true, blocked: [], boxes: [], allowed: {}, restored: {} });
   const sender = (value: string): SpamSender => ({ id: crypto.randomUUID(), value, createdAt: new Date().toISOString() });
@@ -39,7 +41,7 @@ export function mockSpam({ db, gate, user, audit, mailbox }: Deps): CmxApi['spam
     return { checkedWeek: items.length ? 14 : 0, spamWeek: found.length, phishingWeek: found.filter((x) => x.verdict === 'phishing').length };
   };
   const checkedAt = (on: boolean) => (on && state().mode !== 'off' ? new Date().toISOString() : null);
-  const boxDto = (b: MockSpam['boxes'][number]): SpamMailbox => ({ ...b, own: false, name: db.state.collections.contacts.find((c) => c.id === b.contactId)?.displayName ?? '', checkedAt: checkedAt(b.active), error: '', ...numbers(itemsOf(b.id, b.active)) });
+  const boxDto = (b: MockSpam['boxes'][number]): SpamMailbox => ({ ...b, own: false, external: b.imapHost !== MAIL.imapHost, name: db.state.collections.contacts.find((c) => c.id === b.contactId)?.displayName ?? '', checkedAt: checkedAt(b.active), error: '', ...numbers(itemsOf(b.id, b.active)) });
   return {
     async status() {
       await gate(null, 'read');
@@ -74,8 +76,22 @@ export function mockSpam({ db, gate, user, audit, mailbox }: Deps): CmxApi['spam
       await gate('settings.manage', 'read');
       const s = state();
       const m = mailbox();
-      const own: SpamMailbox[] = m.configured ? [{ id: user().id, own: true, contactId: null, name: user().displayName, imapHost: m.imapHost, imapPort: m.imapPort, imapTls: m.imapTls, username: m.username, folder: m.folder, active: true, version: 1, checkedAt: checkedAt(true), error: '', ...numbers(itemsOf(user().id, true)) }] : [];
+      const own: SpamMailbox[] = m.configured ? [{ id: user().id, own: true, external: false, contactId: null, name: user().displayName, imapHost: m.imapHost, imapPort: m.imapPort, imapTls: m.imapTls, username: m.username, folder: m.folder, active: true, version: 1, checkedAt: checkedAt(true), error: '', ...numbers(itemsOf(user().id, true)) }] : [];
       return structuredClone({ mode: s.mode, model: MOCK_AI_MODEL, ticketOnFailure: s.ticketOnFailure, blocked: [...s.blocked].sort((a, b) => a.value.localeCompare(b.value)), server: 'active' as const, serverError: '', mailboxes: [...s.boxes.map(boxDto).sort((a, b) => a.name.localeCompare(b.name) || a.username.localeCompare(b.username)), ...own] });
+    },
+    async candidates() {
+      await gate('settings.manage', 'read');
+      const used = new Set(state().boxes.map((b) => b.username.toLowerCase()));
+      const items = [{ address: `info@${MAIL.domain}`, name: 'Info', contactId: null as Id | null, own: true }];
+      for (const c of db.state.collections.contacts) {
+        if (c.deletedAt || c.archived) continue;
+        for (const ch of [...c.channels, ...c.persons.flatMap((p) => p.channels)]) {
+          const address = ch.value.trim().toLowerCase();
+          if (ch.type === 'email' && address.includes('@') && !items.some((i) => i.address === address)) items.push({ address, name: c.displayName, contactId: c.organizationId ?? c.id, own: false });
+        }
+      }
+      const known = state().boxes.filter((b) => b.username.includes('@')).map((b) => ({ domain: b.username.toLowerCase().split('@')[1]!, imapHost: b.imapHost, imapPort: b.imapPort, imapTls: b.imapTls }));
+      return structuredClone({ items: items.filter((i) => !used.has(i.address)), server: MAIL, known });
     },
     async saveSettings({ mode, ticketOnFailure }) {
       await gate('settings.manage', 'write');

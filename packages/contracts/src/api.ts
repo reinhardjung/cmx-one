@@ -1,7 +1,7 @@
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
-import type { NetscanDocResult, NetscanReport } from './netscan';
+import type { NetscanCheck, NetscanDocResult, NetscanOverview, NetscanOwner } from './netscan';
 import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun, WebscanScannerInput, WebscanScannerResult } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
@@ -115,7 +115,7 @@ import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, 
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
-import type { SpamMailboxDetail, SpamMailboxInput, SpamMode, SpamOverview, SpamStatus } from './spam';
+import type { SpamCandidates, SpamMailboxDetail, SpamMailboxInput, SpamMode, SpamOverview, SpamStatus } from './spam';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
 import type { DayOverview, EmployeeDashboard, EmployeeInfo, EmployeeSettings, EmployeeStatus, TicketPrep, TicketPrepPart } from './employee';
 import type { AssistantChat, AssistantChatSummary } from './assistant';
@@ -184,15 +184,18 @@ export interface CmxApi {
     /** Test: Bericht (letzter 25. bis heute) sofort an die Standard-E-Mail senden; zählt nicht als Monatsbericht (22.12.2026) */
     sendReport(contactId: Id): Promise<{ fileId: Id; name: string; sentTo: string }>;
   };
-  /** NetScan (24.12.2026): Seite unter System, Dokumentation ohne Bezug zu einem Kontakt; nur Administration */
+  /** NetScan (24.12.2026): Seite unter System, Netze mit allen Scans; nur Administration */
   netscan: {
-    reports(): Promise<NetscanReport[]>;
-    /** ZIP bzw. inventur.json hochladen → PDF in Dateien → „Netzwerkdokumentationen“ */
-    create(file: File): Promise<NetscanDocResult>;
+    overview(): Promise<NetscanOverview>;
+    /** Ergebnisdatei lesen und zeigen, was darin steht und zu welchem Netz sie passt – noch nichts wird abgelegt */
+    check(file: File): Promise<NetscanCheck>;
+    /** ZIP bzw. inventur.json hochladen → PDF in Dateien → „Netzwerkdokumentationen“, bei einem Kontakt auch dort */
+    create(file: File, owner: NetscanOwner): Promise<NetscanDocResult>;
   };
   /** WebScan (24.12.2026): Internetanschluss und Domains eines Kunden von aussen prüfen; nur Administration, nur mit dem echten Server */
   webscan: {
-    overview(): Promise<WebscanOverview>;
+    /** mit `serverId` nur die Scans dieses Servers */
+    overview(serverId?: Id): Promise<WebscanOverview>;
     /** Adressen auflösen und zeigen, wem sie gehören – noch kein Scan */
     check(input: WebscanInput): Promise<WebscanCheck>;
     /** `confirmed` = bestätigte Adressen aus `check`; weicht die Auflösung inzwischen ab, wird nicht gescannt */
@@ -784,6 +787,8 @@ export interface CmxApi {
     saveSettings(input: { mode: SpamMode; ticketOnFailure: boolean }): Promise<void>;
     /** Adresse oder Domain für alle sperren */
     block(value: string): Promise<void>;
+    /** Postfächer zur Auswahl: eigener Mailserver und E-Mail-Adressen der Kontakte */
+    candidates(): Promise<SpamCandidates>;
     mailbox(id: Id): Promise<SpamMailboxDetail>;
     /** Kundenpostfach anlegen (id null) oder ändern; ein aktives wird zuerst mit dem Zugang geöffnet */
     saveMailbox(id: Id | null, input: SpamMailboxInput & { expectedVersion: number }): Promise<{ id: Id }>;

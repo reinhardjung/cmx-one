@@ -275,6 +275,7 @@ interface ServerRow {
   ip_address: string | null;
   ssh_port: number;
   ssh_user: string;
+  external?: boolean;
   access_fingerprint: string | null;
 }
 
@@ -562,7 +563,7 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
 export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void {
   async function serverRow(id: string): Promise<ServerRow> {
     if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Server nicht gefunden.');
-    const s = (await db.query('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user, access_fingerprint FROM server WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
+    const s = (await db.query('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user, access_fingerprint, external FROM server WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
     if (!s) throw new ApiError('not_found', 'Server nicht gefunden.');
     return s;
   }
@@ -610,6 +611,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const known =
       !!server.access_fingerprint ||
       (await db.query("SELECT 1 FROM hosting_run_step s JOIN hosting_run r ON r.id = s.run_id WHERE r.server_id = $1 AND s.step = 'keys' AND s.state = 'ok' LIMIT 1", [server.id])).rowCount! > 0;
+    if (server.external) throw new ApiError('validation', 'Externer Server: CMX One hat hier keinen Zugang.');
     const firstLogin = !known || !!input.password;
     const issues = prepareIssues({ name: server.name, ipAddress: server.ip_address ?? '' }, input, !known);
     if (issues.length) throw new ApiError('validation', issues[0]!.message, issues.map((i) => ({ field: i.field, message: i.message })));

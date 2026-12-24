@@ -1,4 +1,4 @@
-import { ApiError, type WebscanInput } from '@cmx/contracts';
+import { ApiError, type ServerInput, type WebscanInput } from '@cmx/contracts';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ import { Client, startServer } from './helpers';
 const CONNECTOR = { username: 'cmx-connector', password: 'p'.repeat(32), userId: 'connector-1' };
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK0wmN/Cr3JXqmLW7u+g9pTh+wyqDHpSQEIQczXkVx9q cmx-one@test';
 const fp = (hex: string) => 'SHA256:' + createHash('sha256').update(Buffer.from(hex, 'hex')).digest('base64').replace(/=+$/, '');
-const input: WebscanInput = { name: 'Muster AG', serverId: null, targets: ['kunde.example'], domains: ['müster.ch'] };
+const input: WebscanInput = { name: 'Muster AG', targetServerId: null, serverId: null, targets: ['kunde.example'], domains: ['müster.ch'] };
 
 let fake: FakeTermix | null = null;
 afterEach(async () => {
@@ -71,7 +71,7 @@ describe('WebScan', () => {
   it('prüft, scannt nach Bestätigung und legt Bericht und Rohdaten in WebScans ab', async () => {
     const st = scripts();
     const { s, api } = await setup();
-    expect(await api.webscan.overview()).toEqual({ runs: [], servers: [] });
+    expect(await api.webscan.overview()).toMatchObject({ runs: [], servers: [] });
     expect(await api.webscan.check(input)).toEqual({ scannerIp: '198.51.100.7', targets: [{ ip: '203.0.113.10', hostname: 'host.example', owner: 'Provider AG', country: 'CH' }] });
     expect(st.calls[0]).toEqual(['cmx-webscan.py', '--name=Prüfung', '--nur-ziel', '--ziel=kunde.example', '--domain=xn--mster-kva.ch']);
     const r = await api.webscan.start({ ...input, confirmed: ['203.0.113.10'] });
@@ -112,11 +112,53 @@ describe('WebScan', () => {
   it('prüft Eingaben und Rechte', async () => {
     scripts();
     const { s, api } = await setup();
-    for (const [bad, field] of [[{ targets: ['--script=x'] }, 'targets'], [{ targets: ['a b'] }, 'targets'], [{ domains: ['https://x.ch'] }, 'domains'], [{ domains: ['localhost'] }, 'domains'], [{ targets: [], domains: [] }, 'targets'], [{ name: ' ' }, 'name'], [{ serverId: 'x' }, 'serverId']] as const)
+    for (const [bad, field] of [[{ targets: ['--script=x'] }, 'targets'], [{ targets: ['a b'] }, 'targets'], [{ domains: ['https://x.ch'] }, 'domains'], [{ domains: ['localhost'] }, 'domains'], [{ targets: [], domains: [] }, 'targets'], [{ name: 'x'.repeat(121) }, 'name'], [{ targetServerId: 'x' }, 'name'], [{ serverId: 'x' }, 'serverId']] as const)
       expect((await err(api.webscan.check({ ...input, ...bad } as WebscanInput))).fieldErrors[0]?.field, JSON.stringify(bad)).toBe(field);
     const m = new Client(s.url);
     await m.login('member');
     for (const p of [() => m.api().webscan.overview(), () => m.api().webscan.check(input), () => m.api().webscan.start({ ...input, confirmed: ['203.0.113.10'] })]) expect((await err(p())).code).toBe('forbidden');
+  });
+
+  const serverInput = (x: Partial<ServerInput>): ServerInput => ({ name: 'Server', status: 'unknown', hostname: '', ipAddress: '', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: '', ...x });
+
+  it('bietet eingetragene Server mit IP und Domains an, merkt sich das Ziel und scannt nie vom geprüften Server aus', async () => {
+    const st = scripts();
+    const { s, api } = await setup();
+    const own = await api.servers.save({ data: serverInput({ name: 'Hosting', hostname: 'host.muster.ch', ipAddress: '203.0.113.20' }) });
+    await api.instances.save({ data: { name: 'Web', status: 'active', serverId: own.id, domain: 'Kunde.ch', application: '', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '', url: '', tags: [] } });
+    // private und VPN-Adressen sind von aussen nicht erreichbar: dann der Hostname
+    await api.servers.save({ data: serverInput({ name: 'Intern', hostname: 'vpn.muster.ch', ipAddress: '100.100.1.2' }) });
+    const ext = await api.servers.save({ data: serverInput({ name: 'Muster AG, Firewall', hostname: 'muster.ch', ipAddress: '203.0.113.10', external: true, status: 'error', ramUsagePercent: 99 }) });
+    // CMX überwacht externe Server nicht: kein Zustand
+    expect(ext).toMatchObject({ external: true, status: 'unknown', ramUsagePercent: null });
+    // ohne die Server der Startdaten
+    expect((await api.webscan.overview()).candidates.filter((c) => !c.id.startsWith('00000000-0007'))).toEqual([
+      { id: own.id, name: 'Hosting', external: false, self: false, target: '203.0.113.20', domains: ['host.muster.ch', 'kunde.ch'] },
+      { id: expect.any(String), name: 'Intern', external: false, self: false, target: 'vpn.muster.ch', domains: ['vpn.muster.ch'] },
+      { id: ext.id, name: 'Muster AG, Firewall', external: true, self: false, target: '203.0.113.10', domains: ['muster.ch'] },
+    ]);
+    const x = { ...input, targetServerId: ext.id, targets: ['203.0.113.10'] };
+    await api.webscan.start({ ...x, confirmed: ['203.0.113.10'] });
+    await webscanHooks.done;
+    // ohne Namen und ohne Eintrag: die Adresse ist der Name
+    expect((await api.webscan.start({ ...input, name: '', confirmed: ['203.0.113.10'] })).name).toBe('kunde.example');
+    await webscanHooks.done;
+    expect((await api.webscan.overview(ext.id)).runs.map((r) => [r.name, r.targetServerId])).toEqual([['Muster AG', ext.id]]);
+    expect((await api.webscan.overview()).runs).toHaveLength(2);
+    // Scanner = Ziel, nach Eintrag oder nach Adresse
+    await s.db.query("UPDATE server SET access_fingerprint = $2, access_verified_at = now() WHERE id = $1", [own.id, fp('00')]);
+    const self = await err(api.webscan.check({ ...x, targetServerId: own.id, serverId: own.id }));
+    expect(self.fieldErrors[0]).toMatchObject({ field: 'serverId', message: expect.stringMatching(/nicht selbst von aussen/) });
+    st.ip = '203.0.113.20';
+    expect((await err(api.webscan.check({ ...x, targetServerId: null, serverId: own.id }))).fieldErrors[0]!.field).toBe('serverId');
+    expect((await err(api.webscan.check({ ...x, targetServerId: crypto.randomUUID() }))).message).toMatch(/nicht mehr eingetragen/);
+    // ein verwalteter Server lässt sich nicht als extern markieren
+    const cur = await api.servers.get(own.id);
+    expect((await err(api.servers.save({ id: own.id, expectedVersion: cur.version, data: serverInput({ name: 'Hosting', external: true }) }))).fieldErrors[0]!.field).toBe('external');
+    // umgekehrt bleibt der Bericht, wenn „Extern“ ausgeschaltet wird
+    await api.servers.save({ id: ext.id, expectedVersion: ext.version, data: serverInput({ name: 'Muster AG, Firewall', ipAddress: '203.0.113.10' }) });
+    expect((await api.webscan.overview(ext.id)).runs).toHaveLength(1);
+    expect((await api.servers.list({ page: 1, pageSize: 10, search: 'Muster AG', filters: { external: 'Verwaltet' } })).total).toBe(1);
   });
 
   it('bindet einen neuen Scanner mit IP und Kennwort ein, ohne Handgriff auf dem Server', async () => {
@@ -125,6 +167,8 @@ describe('WebScan', () => {
     fake.execHandler.fn = (cmd) => ({ stdout: cmd.includes('authorized_keys') ? 'CMX_KEYS_OK\n' : 'CMX_SUDO_OK\n', code: 0 });
     const x = { name: 'Scanner', ipAddress: '198.51.100.9', username: 'root', password: 'falsch' };
     expect((await err(api.webscan.addScanner({ ...x, ipAddress: 'x' }))).fieldErrors[0]!.field).toBe('ipAddress');
+    // war als extern eingetragen: Mit dem Zugang verwaltet ihn CMX
+    await api.servers.save({ data: serverInput({ name: 'Scanner', ipAddress: x.ipAddress, external: true }) });
     const first = await api.webscan.addScanner(x);
     // vor der Bestätigung des Fingerabdrucks geht kein Kennwort an den Server
     expect(first).toEqual({ state: 'confirm', fingerprint: fp(fake.serverKey.hex) });
@@ -134,6 +178,7 @@ describe('WebScan', () => {
     expect((await api.webscan.overview()).servers).toEqual([]);
     const r = await api.webscan.addScanner({ ...x, password: fake.loginPassword.value, fingerprint });
     expect((await api.webscan.overview()).servers).toEqual([{ id: r.state === 'ready' ? r.serverId : '', name: 'Scanner' }]);
+    expect((await s.db.query('SELECT external FROM server WHERE ip_address = $1::inet', [x.ipAddress])).rows).toEqual([{ external: false }]);
     // drei Versuche, ein Server; Kennwort steht nirgends
     expect((await s.db.query('SELECT count(*)::int AS n, min(ssh_user) AS u FROM server WHERE ip_address = $1::inet', [x.ipAddress])).rows[0]).toEqual({ n: 1, u: 'cloudmeister' });
     expect(JSON.stringify((await s.db.query('SELECT summary FROM audit_log')).rows)).not.toContain(fake.loginPassword.value);

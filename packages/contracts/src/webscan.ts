@@ -1,7 +1,9 @@
-/** WebScan (Reiny 24.12.2026): Prüfung von aussen, das Gegenstück zu cmx-netscan. Eigene Seite, ohne Bezug zu Kontakten. */
+/** WebScan (Reiny 24.12.2026): Prüfung von aussen, das Gegenstück zu cmx-netscan. Ziel ist ein eingetragener Server oder ein freier Name. */
 export interface WebscanInput {
-  /** Kunde oder Standort, steht im Bericht */
+  /** Kunde oder Standort, steht im Bericht; leer = die erste Adresse */
   name: string;
+  /** eingetragener Server, der geprüft wird; null = nicht eingetragen */
+  targetServerId: string | null;
   /** Server, von dem aus gescannt wird; null = der Server von CMX One selbst */
   serverId: string | null;
   /** öffentliche IP, Hostname oder Netz bis 16 Adressen: Portscan */
@@ -45,11 +47,26 @@ export interface WebscanRun extends WebscanInput {
   blocked: boolean;
 }
 
+/** Eingetragener Server zur Auswahl unter „Was soll geprüft werden?“ */
+export interface WebscanCandidate {
+  id: string;
+  name: string;
+  /** nicht von CMX One verwaltet */
+  external: boolean;
+  /** der Server, auf dem CMX One selbst läuft */
+  self: boolean;
+  /** öffentliche IP, ersatzweise der Hostname; '' = keine */
+  target: string;
+  /** Hostname und Domains der Instanzen, höchstens WEBSCAN_MAX_ENTRIES */
+  domains: string[];
+}
+
 export interface WebscanOverview {
   /** neueste zuerst */
   runs: WebscanRun[];
   /** Server mit geprüftem CMX-Zugang */
   servers: { id: string; name: string }[];
+  candidates: WebscanCandidate[];
 }
 
 /** Neuen Scanner-Server einbinden: CMX trägt seinen Schlüssel mit der einmaligen Kennwort-Anmeldung selbst ein */

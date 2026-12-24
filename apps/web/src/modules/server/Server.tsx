@@ -8,6 +8,7 @@ import {
   Server as ServerIcon,
   Button,
   Copy,
+  Checkbox,
   Dialog,
   EditorHeader,
   ErrorState,
@@ -56,6 +57,7 @@ import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
 import { WebsiteFormsCard } from './WebsiteForms';
 import { SiteGeneratorCard, useSiteBrief } from './SiteGenerator';
+import { WebscanReportsCard } from './Webscan';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 import { downloadWordPressReport, openWordPressLogin, WordPressCards } from './WordPress';
 import { NotesCard } from '../shared/NotesCard';
@@ -102,6 +104,9 @@ function HealthStatusCell<T extends { id: string; version: number; status: Healt
   );
 }
 
+/** nicht von CMX One verwaltet (Regel 123) */
+const EXTERN = <StatusChip tone="warning">Extern</StatusChip>;
+
 export function ServersList() {
   const { api } = useApp();
   const can = useCan();
@@ -111,9 +116,9 @@ export function ServersList() {
   const contacts = useContactOptions();
   const columns: ColumnDef<Server>[] = [
     // Original CMX One 1.17.39 (apps/server Collection.tsx): Name, Hostname / IP, Status, RAM, Festplatte, Betriebssystem, Kunde / Organisation
-    { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
+    { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => (s.external ? <span className="inline-flex flex-wrap items-center gap-2">{s.name}{EXTERN}</span> : s.name) },
     { key: 'hostname', label: 'Hostname / IP', width: 180, render: (s) => s.hostname },
-    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: healthOptions.map((o) => ({ value: o.label, label: o.label })), render: (s) => <HealthStatusCell rec={s} save={(c) => api.servers.save(c)} write={can('servers.write')} onSaved={() => setTick((t) => t + 1)} /> },
+    { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: healthOptions.map((o) => ({ value: o.label, label: o.label })), render: (s) => s.external ? null : <HealthStatusCell rec={s} save={(c) => api.servers.save(c)} write={can('servers.write')} onSaved={() => setTick((t) => t + 1)} /> },
     { key: 'ram', label: 'RAM', width: 150, filter: 'none', render: (s) => <MiniProgress value={s.ramUsagePercent} label={`RAM ${s.name}`} /> },
     { key: 'disk', label: 'Festplatte', width: 150, filter: 'none', render: (s) => <MiniProgress value={s.diskUsagePercent} label={`Festplatte ${s.name}`} /> },
     { key: 'os', label: 'Betriebssystem', width: 170, render: (s) => s.os },
@@ -121,6 +126,7 @@ export function ServersList() {
     { key: 'customer', label: 'Kunde / Organisation', width: 190, render: (s) => contacts.find((c) => c.value === s.contactId)?.label ?? '' },
     { key: 'tags', label: 'Tags', width: 150, sortable: false, render: (s) => <TagChips tags={s.tags} /> },
     { key: 'ipAddress', label: 'Öffentliche IP', width: 150, defaultVisible: false, render: (s) => s.ipAddress },
+    { key: 'external', label: 'Verwaltung', width: 140, defaultVisible: false, filter: 'select', filterOptions: ['Verwaltet', 'Extern'].map((v) => ({ value: v, label: v })), render: (s) => (s.external ? 'Extern' : 'Verwaltet') },
   ];
   return (
     <ResourceListPage<Server>
@@ -223,11 +229,15 @@ export function ServerEditor({ id }: { id: string }) {
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const d = ed.draft;
   const set = ed.update;
+  const extern = !!d.external;
+  // Verwaltung, Überwachung und Zugang gibt es nur für eigene Server
+  const managed = extern ? null : ed.record;
   return (
     <div className="pb-6" data-testid="server-editor">
       <EditorHeader
         title={d.name || 'Neuer Server'}
         subtitle={d.hostname}
+        status={extern ? EXTERN : undefined}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('servers/new', mod), { force: true })}
         addLabel="Server: neu anlegen"
         extraActions={
@@ -237,13 +247,13 @@ export function ServerEditor({ id }: { id: string }) {
             readOnly={ro}
             canDelete={can('servers.delete')}
             dirty={ed.dirty}
-            actions={
+            actions={extern ? undefined : (
               <>
                 {ed.record ? <SshButton kind="server" id={ed.record.id} name={ed.record.name} iconOnly isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
                 {can('instances.write') ? <IconButton icon={Boxes} label="Instanz auf diesem Server anlegen" isDisabled={!ed.record || ed.dirty} onPress={() => navigate(href('instances/new', mod, { server: ed.record!.id }))} data-testid="server-new-instance" /> : null}
                 {isAdmin ? <IconButton icon={Activity} label="Im Monitor öffnen (Beszel)" isDisabled={!ed.record} onPress={() => navigate(href('monitoring/beszel', 'monitoring'))} data-testid="server-monitor" /> : null}
               </>
-            }
+            )}
             onDuplicate={(rid) => api.servers.duplicate(rid)}
             onArchive={(rid, a) => api.servers.setArchived(rid, a)}
             onRemove={(rid, v) => api.servers.remove(rid, v)}
@@ -268,21 +278,36 @@ export function ServerEditor({ id }: { id: string }) {
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
             <FormGrid cols={3} className="mt-3">
               <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
-              <TextField label="Hostname / IP" value={d.hostname} onChange={(v) => set({ hostname: v })} disabled={ro} />
-              <TextField label="Öffentliche IP" value={d.ipAddress} onChange={(v) => set({ ipAddress: v })} disabled={ro} />
-              <NumberField label="SSH-Port" value={d.sshPort} onChange={(v) => set({ sshPort: v ?? 22 })} error={ed.fieldErrors.sshPort} disabled={ro} data-testid="field-sshPort" />
-              <TextField label="SSH-Benutzer" value={d.sshUser} onChange={(v) => set({ sshUser: v.trim() })} error={ed.fieldErrors.sshUser} disabled={ro} hint="Anmeldung und Schlüssel verwaltet Termix." data-testid="field-sshUser" />
-              <LabelLookupSelect label="Betriebssystem" type="server.os" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} testId="field-os" />
+              <TextField label={extern ? 'Domain' : 'Hostname / IP'} value={d.hostname} onChange={(v) => set({ hostname: v })} disabled={ro} />
+              <TextField label="Öffentliche IP" value={d.ipAddress} onChange={(v) => set({ ipAddress: v })} error={ed.fieldErrors.ipAddress} disabled={ro} />
+              {extern ? null : (
+                <>
+                  <NumberField label="SSH-Port" value={d.sshPort} onChange={(v) => set({ sshPort: v ?? 22 })} error={ed.fieldErrors.sshPort} disabled={ro} data-testid="field-sshPort" />
+                  <TextField label="SSH-Benutzer" value={d.sshUser} onChange={(v) => set({ sshUser: v.trim() })} error={ed.fieldErrors.sshUser} disabled={ro} hint="Anmeldung und Schlüssel verwaltet Termix." data-testid="field-sshUser" />
+                  <LabelLookupSelect label="Betriebssystem" type="server.os" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} testId="field-os" />
+                </>
+              )}
               <LabelLookupSelect label="Provider" type="server.provider" value={d.provider ?? ''} onChange={(v) => set({ provider: v })} disabled={ro} testId="field-provider" />
-              <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />
+              {extern ? null : <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />}
               <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
             </FormGrid>
+            <div className="mt-3">
+              <Checkbox label="Externer Server" checked={extern} onChange={(external) => set(external && ed.isNew ? { external, os: '' } : { external })} isDisabled={ro} data-testid="field-external" />
+              {ed.fieldErrors.external ? (
+                <p role="alert" className="mt-1 text-xs text-[var(--danger)]">
+                  {ed.fieldErrors.external}
+                </p>
+              ) : extern ? (
+                <p className="mt-1 text-xs text-[var(--muted)]">Nicht von CMX One verwaltet: kein Zugang, keine Updates, keine Überwachung.</p>
+              ) : null}
+            </div>
           </SectionCard>
+          {extern && ed.record && isAdmin ? <WebscanReportsCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
           {/* G32: Monitoring nur lesend (Beszel) */}
-          {ed.record ? <MonitoringCard serverId={ed.record.id} reloadKey={ed.record.version} /> : null}
-          {ed.record ? <ServerInstancesCard serverId={ed.record.id} mod={mod} /> : null}
-          {ed.record ? <ServerSiteBackupsCard serverId={ed.record.id} mod={mod} /> : null}
-          {ed.record ? <ServerTicketsCard serverId={ed.record.id} /> : null}
+          {managed ? <MonitoringCard serverId={managed.id} reloadKey={managed.version} /> : null}
+          {managed ? <ServerInstancesCard serverId={managed.id} mod={mod} /> : null}
+          {managed ? <ServerSiteBackupsCard serverId={managed.id} mod={mod} /> : null}
+          {managed ? <ServerTicketsCard serverId={managed.id} /> : null}
           {/* Aktionen am Server (Reparaturen, Doctor) legt CMX hier selbst ab (17.12.2026) */}
           <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Server „${d.name}“`} serverId={ed.record?.id ?? null} />
         </div>
@@ -290,24 +315,26 @@ export function ServerEditor({ id }: { id: string }) {
           <SectionCard title="Zuständig" icon={Users}>
             <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
-          <SshKeysCard keys={keys} value={d.sshKeyIds} onChange={(ids) => set({ sshKeyIds: ids })} disabled={ro} />
-          {ed.record ? <LinkedCredentialsCard serverId={ed.record.id} mod={mod} /> : null}
-          {ed.record ? <CmxAccessCard serverId={ed.record.id} dirty={ed.dirty} hostname={ed.record.hostname} ipAddress={ed.record.ipAddress} sshPort={ed.record.sshPort} /> : null}
+          {extern ? null : <SshKeysCard keys={keys} value={d.sshKeyIds} onChange={(ids) => set({ sshKeyIds: ids })} disabled={ro} />}
+          {managed ? <LinkedCredentialsCard serverId={managed.id} mod={mod} /> : null}
+          {managed ? <CmxAccessCard serverId={managed.id} dirty={ed.dirty} hostname={managed.hostname} ipAddress={managed.ipAddress} sshPort={managed.sshPort} /> : null}
           {/* Hosting und Aktionen in der rechten Spalte (Entscheid 17.12.2026) */}
-          {ed.record ? <ServerHostingCard serverId={ed.record.id} name={ed.record.name} hostname={ed.record.hostname} ipAddress={ed.record.ipAddress} sshPort={ed.record.sshPort} sshUser={ed.record.sshUser} dirty={ed.dirty} onReady={() => (ed.dirty ? undefined : void ed.reload())} /> : null}
-          <SectionCard title="Aktionen" icon={Terminal} actions={<SimulatedBadge />}>
-            <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. Snippets: Terminal-Symbol oben.</p>
-            <div className="flex flex-wrap gap-2">
-              {['Neustart', 'Updates prüfen'].map((a) => (
-                <Button key={a} isDisabled={ro || ed.isNew} onPress={() => notify.info(`„${a}“ ist simuliert`, 'Keine Verbindung zu echten Servern in der Frontend Edition.')}>
-                  {a}
-                </Button>
-              ))}
-            </div>
-          </SectionCard>
-          {ed.record ? <HostSecurityCard serverId={ed.record.id} dirty={ed.dirty} onChanged={() => (ed.dirty ? undefined : void ed.reload())} /> : null}
-          {ed.record ? <ExecutionsCard kind="server" id={ed.record.id} name={ed.record.name} dirty={ed.dirty} reloadKey={runs} /> : null}
-          {ed.record ? <AiCard task="server" targetId={ed.record.id} /> : null}
+          {managed ? <ServerHostingCard serverId={managed.id} name={managed.name} hostname={managed.hostname} ipAddress={managed.ipAddress} sshPort={managed.sshPort} sshUser={managed.sshUser} dirty={ed.dirty} onReady={() => (ed.dirty ? undefined : void ed.reload())} /> : null}
+          {extern ? null : (
+            <SectionCard title="Aktionen" icon={Terminal} actions={<SimulatedBadge />}>
+              <p className="text-sm text-[var(--muted)] mb-3">Serveraktionen (Neustart, Updates) laufen künftig ausschliesslich serverseitig, berechtigt und protokolliert. Snippets: Terminal-Symbol oben.</p>
+              <div className="flex flex-wrap gap-2">
+                {['Neustart', 'Updates prüfen'].map((a) => (
+                  <Button key={a} isDisabled={ro || ed.isNew} onPress={() => notify.info(`„${a}“ ist simuliert`, 'Keine Verbindung zu echten Servern in der Frontend Edition.')}>
+                    {a}
+                  </Button>
+                ))}
+              </div>
+            </SectionCard>
+          )}
+          {managed ? <HostSecurityCard serverId={managed.id} dirty={ed.dirty} onChanged={() => (ed.dirty ? undefined : void ed.reload())} /> : null}
+          {managed ? <ExecutionsCard kind="server" id={managed.id} name={managed.name} dirty={ed.dirty} reloadKey={runs} /> : null}
+          {managed ? <AiCard task="server" targetId={managed.id} /> : null}
         </EditorAside>
       </div>
     </div>
@@ -390,7 +417,7 @@ export function InstanceEditor({ id }: { id: string }) {
       alive = false;
     };
   }, [api, hostingType]);
-  const serverOptions = (readyServers ?? servers).map((s) => ({ value: s.id, label: s.name }));
+  const serverOptions = (readyServers ?? servers.filter((s) => !s.external || s.id === ed.draft?.serverId)).map((s) => ({ value: s.id, label: s.name }));
   if (readyServers && ed.draft?.serverId && !readyServers.some((s) => s.id === ed.draft.serverId)) {
     const cur = servers.find((s) => s.id === ed.draft.serverId);
     if (cur) serverOptions.push({ value: cur.id, label: `${cur.name} (nicht bereit)` });

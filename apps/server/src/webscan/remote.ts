@@ -28,7 +28,7 @@ const REASON: Record<string, string> = {
 };
 const ZIP = 'CMX_WEBSCAN_ZIP:';
 
-const SERVER = "SELECT id, name, hostname, coalesce(host(ip_address), '') AS ip_address, ssh_port, ssh_user, access_fingerprint FROM server WHERE deleted_at IS NULL AND access_verified_at IS NOT NULL AND access_fingerprint IS NOT NULL";
+const SERVER = "SELECT id, name, hostname, coalesce(host(ip_address), '') AS ip_address, ssh_port, ssh_user, access_fingerprint FROM server WHERE deleted_at IS NULL AND access_verified_at IS NOT NULL AND access_fingerprint IS NOT NULL AND NOT external";
 export interface Scanner {
   id: string;
   name: string;
@@ -79,7 +79,7 @@ export async function addScanner(db: Db, config: Pick<ServerConfig, 'termix'>, a
       | (Scanner & { access_verified_at: Date | null })
       | undefined;
   let s = await find();
-  if (s?.access_verified_at) throw bad('ipAddress', `Dieser Server ist als „${s.name}“ schon eingebunden und steht unter „Scannen von“ zur Wahl.`);
+  if (s?.access_verified_at) throw bad('ipAddress', `Dieser Server ist als „${s.name}“ schon eingebunden und steht unter „Gescannt wird von“ zur Wahl.`);
   if (!s) {
     await saveRecord(db, servers as never, { data: { name: x.name, status: 'unknown', hostname: '', ipAddress: x.ipAddress, os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: ADMIN_USER } } as never, actor);
     s = (await find())!;
@@ -96,7 +96,7 @@ export async function addScanner(db: Db, config: Pick<ServerConfig, 'termix'>, a
     // neue Verbindung mit dem CMX-Schlüssel: erst wenn sie samt sudo klappt, gilt der Zugang als geprüft
     const t = await call<{ exit_code: number; stdout: string }>('job', { fingerprint, action: 'test' });
     if (t.exit_code !== 0 || !t.stdout.includes('CMX_SUDO_OK')) throw Object.assign(new Error('keys_failed'), { reason: 'keys_failed' });
-    await db.query('UPDATE server SET ssh_user = $2, access_fingerprint = $3, access_verified_at = now(), version = version + 1, updated_at = now() WHERE id = $1', [s.id, ADMIN_USER, fingerprint]);
+    await db.query('UPDATE server SET ssh_user = $2, access_fingerprint = $3, access_verified_at = now(), external = false, version = version + 1, updated_at = now() WHERE id = $1', [s.id, ADMIN_USER, fingerprint]);
     await audit(db, actor, 'server', s.id, 'update', `Als Scanner eingebunden, CMX-Zugang geprüft (Host-Schlüssel ${fingerprint})`);
     return { state: 'ready', serverId: s.id };
   } catch (e) {

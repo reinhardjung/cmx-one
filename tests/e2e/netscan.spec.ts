@@ -9,7 +9,7 @@ test('NetScan: Befehl, Hochladen und Bericht', async ({ page }) => {
   await expect(nav.getByRole('link')).toHaveText(['Daten', 'Backup', 'Video', 'Updates', 'NetScan', 'WebScan', 'MailScan']);
   await expect(page.getByTestId('netscan-command')).toContainText('bash cmx-netscan.sh');
   await expect(page.getByTestId('netscan-download')).toHaveAttribute('href', /cmx-netscan-v3-2\.zip$/);
-  await expect(page.getByText('Noch keine Berichte')).toBeVisible();
+  await expect(page.getByText('Noch keine Netze')).toBeVisible();
   const input = page.getByTestId('page-netscan').locator('input[type=file]');
   if (!BACKEND) {
     await input.setInputFiles({ name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from('x') });
@@ -18,14 +18,28 @@ test('NetScan: Befehl, Hochladen und Bericht', async ({ page }) => {
   }
   await input.setInputFiles({ name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from('x') });
   await expect(page.getByText(/weder eine ZIP-Datei/)).toBeVisible();
+  // die Datei zeigt, was gescannt wurde; der beim Scannen eingegebene Name ist vorgeschlagen
+  await input.setInputFiles('tests/fixtures/netscan-inventur.json');
+  await expect(page.getByTestId('netscan-facts')).toContainText('192.168.10.0/24');
+  await expect(page.getByTestId('netscan-facts')).toContainText('18.12.2026 - 14:32');
+  const customer = page.getByTestId('netscan-customer');
+  await expect(customer.getByTestId('creatable-value')).toHaveText('Familie Muster');
+  await customer.getByRole('combobox').fill('Muster AG, Lager');
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/ns2.png' });
   // ohne Chromium auf dem Server (CI) entsteht kein PDF
   const download = page.waitForEvent('download', { timeout: 60_000 }).catch(() => null);
-  await input.setInputFiles('tests/fixtures/netscan-inventur.json');
-  const row = page.getByTestId('netscan-report');
+  await page.getByTestId('netscan-create').click();
+  const row = page.getByTestId('netscan-network');
   await expect(row.or(page.getByText(/PDF kann nicht erstellt werden/))).toBeVisible({ timeout: 60_000 });
   if (await row.count()) {
-    await expect(row).toContainText('Netzwerkdokumentation Familie Muster 2026-12-18');
-    expect((await download)?.suggestedFilename()).toBe('Netzwerkdokumentation Familie Muster 2026-12-18.pdf');
+    await expect(row).toContainText('Muster AG, Lager');
+    expect((await download)?.suggestedFilename()).toBe('Netzwerkdokumentation Muster AG Lager 2026-12-18.pdf');
+    await page.getByTestId('netscan-network-toggle').click();
+    await expect(page.getByTestId('netscan-scan')).toContainText('20 Geräte, 13 Hinweise');
+    // dasselbe Netz noch einmal: Kunde vorgeschlagen
+    await input.setInputFiles('tests/fixtures/netscan-inventur.json');
+    await expect(customer.getByTestId('creatable-value')).toHaveText('Muster AG, Lager');
+    await expect(page.getByText('Dieses Netz wurde schon einmal gescannt.')).toBeVisible();
   }
   if (process.env.SHOT) await page.screenshot({ path: '/tmp/ns1.png' });
 });
