@@ -53,6 +53,10 @@ const FIXED: Record<string, unknown> = {
   'wp_advisory.kind': 'sql:SELECT kind FROM wp_advisory_source LIMIT 1',
   'wp_advisory.slug': 'sql:SELECT slug FROM wp_advisory_source LIMIT 1',
   'wp_advisory.cvss': '9.8',
+  'spam_sender.list': 'block',
+  'spam_sender.user_id': null,
+  'spam_sender.value': 'werbung.example',
+  'spam_settings.id': 1,
   'wp_component.slug': 'beispiel',
 };
 

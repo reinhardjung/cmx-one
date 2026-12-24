@@ -27,6 +27,12 @@ export interface ParsedMail {
   cmxMarker: string;
   text: string;
   attachments: ParsedAttachment[];
+  /** Reply-To (erste Adresse, klein) oder leer */
+  replyTo: string;
+  /** Authentication-Results des annehmenden Servers (oberste Kopfzeile, klein geschrieben) oder leer */
+  authResults: string;
+  /** Hostnamen aller Links aus dem HTML-Teil, auch wenn der Text-Teil verwendet wird */
+  linkHosts: string[];
   /** Teile, die nicht vollständig gelesen werden konnten */
   problems: string[];
 }
@@ -236,7 +242,15 @@ interface Walk {
   html: string[];
   attachments: ParsedAttachment[];
   problems: string[];
+  links: Set<string>;
   count: number;
+}
+
+function collectLinks(html: string, out: Set<string>): void {
+  for (const m of html.matchAll(/\bhref\s*=\s*["']?\s*https?:\/\/([^\s"'<>\/?#]{1,253})/gi)) {
+    if (out.size >= 50) return;
+    out.add(m[1]!.toLowerCase().replace(/^.*@/, '').replace(/:\d+$/, ''));
+  }
 }
 
 function walk(raw: Buffer, w: Walk, depth: number, inAlternative = false): void {
@@ -258,7 +272,7 @@ function walk(raw: Buffer, w: Walk, depth: number, inAlternative = false): void 
     const parts = splitMultipart(body, ct.params.boundary);
     if (alt) {
       // bevorzugt Text; HTML nur wenn kein Text-Teil
-      const sub: Walk = { plain: [], html: [], attachments: w.attachments, problems: w.problems, count: w.count };
+      const sub: Walk = { plain: [], html: [], attachments: w.attachments, problems: w.problems, links: w.links, count: w.count };
       for (const p of parts) walk(p, sub, depth + 1, true);
       w.count = sub.count;
       if (sub.plain.length) w.plain.push(...sub.plain);
@@ -271,7 +285,10 @@ function walk(raw: Buffer, w: Walk, depth: number, inAlternative = false): void 
   if (!isAttachment && (ct.value === 'text/plain' || ct.value === 'text/html')) {
     const text = decodeCharset(data, ct.params.charset);
     if (ct.value === 'text/plain') w.plain.push(text);
-    else w.html.push(text);
+    else {
+      w.html.push(text);
+      collectLinks(text, w.links);
+    }
     return;
   }
   if (inAlternative && !filename) return;
@@ -287,7 +304,7 @@ function mailDate(v: string): string | null {
 export function parseMail(raw: Buffer): ParsedMail {
   const { head } = splitHead(raw);
   const h = parseHeaders(head);
-  const w: Walk = { plain: [], html: [], attachments: [], problems: [], count: 0 };
+  const w: Walk = { plain: [], html: [], attachments: [], problems: [], links: new Set(), count: 0 };
   walk(raw, w, 0);
   const text = (w.plain.length ? w.plain.join('\n\n') : w.html.map(htmlToText).join('\n\n')).replace(/\r\n?/g, '\n').replace(/\u0000/g, '').trim();
   const ids = msgIds(first(h, 'message-id'));
@@ -306,6 +323,9 @@ export function parseMail(raw: Buffer): ParsedMail {
     listId: first(h, 'list-id'),
     returnPath: rp ? rp[0]!.trim() : null,
     cmxMarker: first(h, 'x-cmx-one'),
+    replyTo: parseAddresses(first(h, 'reply-to'))[0]?.address ?? '',
+    authResults: first(h, 'authentication-results').replace(/\s+/g, ' ').toLowerCase().slice(0, 2000),
+    linkHosts: [...w.links],
     text: text.slice(0, 100_000),
     attachments: w.attachments,
     problems: w.problems,

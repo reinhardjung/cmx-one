@@ -560,6 +560,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       get: (id) => call('GET', `/ai/analyses/${encodeURIComponent(id)}`),
       latest: async (task, targetId) => (await call<{ item: AiAnalysis | null }>('GET', `/ai/analyses/latest?task=${encodeURIComponent(task)}&targetId=${encodeURIComponent(targetId)}`)).item,
     },
+    spam: {
+      status: () => call('GET', '/spam'),
+      saveMode: (mode) => call('PUT', '/spam/mode', { mode }),
+      block: (value) => call('POST', '/spam/senders', { value }),
+      removeSender: (id) => call('DELETE', `/spam/senders/${encodeURIComponent(id)}`),
+      restore: (id) => call('POST', `/spam/items/${encodeURIComponent(id)}/restore`, {}),
+    },
     employee: {
       info: () => call('GET', '/employee'),
       status: () => call('GET', '/employee/settings'),

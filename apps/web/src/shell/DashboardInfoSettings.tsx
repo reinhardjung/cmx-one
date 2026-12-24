@@ -172,7 +172,7 @@ export function MailboxPanel() {
         </div>
       </FormGrid>
       <p className="text-xs text-[var(--muted)]">
-        Das Postfach wird nur gelesen: CMX zeigt Absender, Betreff und Datum ungelesener Nachrichten und markiert nichts als gelesen. Nur verschlüsselte Verbindungen mit Zertifikatsprüfung; das Passwort wird verschlüsselt gespeichert und nie zurückgegeben.
+        Das Postfach wird nur gelesen: CMX zeigt Absender, Betreff und Datum ungelesener Nachrichten und markiert nichts als gelesen. Einzige Ausnahme ist der Spamfilter, der erkannten Spam in den Spam-Ordner verschiebt. Nur verschlüsselte Verbindungen mit Zertifikatsprüfung; das Passwort wird verschlüsselt gespeichert und nie zurückgegeben.
       </p>
       <div className="flex justify-end gap-2">
         <Button

@@ -354,7 +354,13 @@ if [[ "${CMX_TERMIX:-0}" == "1" ]] && { [[ ! -s secrets/termix.json ]] || { [[ "
   else echo "✗ Termix nicht eingerichtet (erneut: ./cmx.sh termix-setup)"; FAILED+=" termix"; fi
 fi
 if [[ "${CMX_OLLAMA:-0}" == "1" && -z "${CMX_AI_MODEL_DIGEST:-}" ]]; then
-  m="${CMX_AI_MODEL:-qwen2.5:1.5b}"
+  # Neuinstallation: qwen2.5:7b (Reiny 24.12.2026; braucht rund 8 GB RAM). Nur auf Servern unter 16 GB das kleine Modell,
+  # sonst fehlt den übrigen Diensten der Arbeitsspeicher. Bestehende Installationen behalten ihr freigegebenes Modell.
+  m="${CMX_AI_MODEL:-}"
+  if [[ -z "$m" ]]; then
+    if (( $(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo) >= 15000 )); then m=qwen2.5:7b
+    else m=qwen2.5:1.5b; echo "! Ollama: unter 16 GB RAM, darum das kleine Modell $m (Spamfilter kann damit nur beobachten)"; fi
+  fi
   d="$(./cmx.sh ai-model "$m" </dev/null 2>/dev/null | sed -n 's/^  CMX_AI_MODEL_DIGEST=//p')"
   if [[ -n "$d" ]]; then set_env CMX_AI_URL http://ollama:11434; set_env CMX_AI_MODEL "$m"; set_env CMX_AI_MODEL_DIGEST "$d"; ok "Ollama: Modell $m freigegeben"; fi
 fi

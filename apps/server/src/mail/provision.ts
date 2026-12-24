@@ -70,7 +70,7 @@ export async function loadMailProvision(file: string | undefined): Promise<MailP
 const USING = ['urn:ietf:params:jmap:core', 'urn:stalwart:jmap'];
 export const provisionHooks: { fetch?: typeof fetch } = {};
 
-async function jmap(cfg: MailProvisionConfig, method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+export async function jmap(cfg: MailProvisionConfig, method: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const res = await (provisionHooks.fetch ?? fetch)(`${cfg.url}/jmap/`, {
     method: 'POST',
     redirect: 'error',

@@ -12,22 +12,28 @@ export function testCert(): { key: Buffer; cert: Buffer; cleanup: () => void } {
   return { key: readFileSync(join(dir, 'k.pem')), cert: readFileSync(join(dir, 'c.pem')), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-/** Minimaler IMAP-Server (IMAPS oder STARTTLS): CAPABILITY, LOGIN, EXAMINE, UID SEARCH/FETCH, LOGOUT */
-export async function fakeImap(key: Buffer, cert: Buffer, opts: { starttls?: boolean; user?: string; password?: string; uidValidity?: number } = {}) {
-  const box = { uidValidity: opts.uidValidity ?? 42, messages: [] as { uid: number; raw: Buffer; seen: boolean }[], nextUid: 1, commands: [] as string[] };
+/** Minimaler IMAP-Server (IMAPS oder STARTTLS): CAPABILITY, LOGIN, EXAMINE, SELECT, LIST, UID SEARCH/FETCH/MOVE, LOGOUT */
+export async function fakeImap(key: Buffer, cert: Buffer, opts: { starttls?: boolean; user?: string; password?: string; uidValidity?: number; junk?: boolean } = {}) {
+  type Msg = { uid: number; raw: Buffer; seen: boolean };
+  // weitere Ordner nur für den Spamfilter; `messages` ist immer der Posteingang
+  const folders = { Spam: [] as Msg[], Gesendet: [] as Msg[] };
+  const box = {
+    folders, uidValidity: opts.uidValidity ?? 42, messages: [] as { uid: number; raw: Buffer; seen: boolean }[], nextUid: 1, commands: [] as string[] };
   const add = (raw: string | Buffer, seen = false) => box.messages.push({ uid: box.nextUid++, seen, raw: Buffer.isBuffer(raw) ? raw : Buffer.from(raw.replace(/\r?\n/g, '\r\n'), 'utf8') });
   const handle = (raw: Socket | TLSSocket, secure: boolean) => {
     let sock: Socket | TLSSocket = raw;
     let buf = '';
     let tlsOn = secure;
     let authed = false;
+    let cur: Msg[] = box.messages;
+    let writable = false;
     const out = (s: string | Buffer) => sock.write(s);
     const onLine = (line: string) => {
       const [tag, ...rest] = line.split(' ');
       const cmd = rest.join(' ');
       const up = cmd.toUpperCase();
       box.commands.push(up.split(' ').slice(0, 3).join(' '));
-      if (up === 'CAPABILITY') out(`* CAPABILITY IMAP4rev1${opts.starttls && !tlsOn ? ' STARTTLS LOGINDISABLED' : ''}${tlsOn ? ' AUTH=PLAIN' : ''}\r\n${tag} OK\r\n`);
+      if (up === 'CAPABILITY') out(`* CAPABILITY IMAP4rev1${authed ? ' MOVE' : ''}${opts.starttls && !tlsOn ? ' STARTTLS LOGINDISABLED' : ''}${tlsOn ? ' AUTH=PLAIN' : ''}\r\n${tag} OK\r\n`);
       else if (up === 'STARTTLS') {
         out(`${tag} OK Los\r\n`);
         sock.removeAllListeners('data');
@@ -40,21 +46,38 @@ export async function fakeImap(key: Buffer, cert: Buffer, opts: { starttls?: boo
         authed = !!m && m[1] === (opts.user ?? 'support@example.ch') && m[2]!.replace(/\\(.)/g, '$1') === (opts.password ?? 'Imap-Geheim-7');
         out(authed ? `${tag} OK angemeldet\r\n` : `${tag} NO [AUTHENTICATIONFAILED] falsch\r\n`);
       } else if (!authed) out(`${tag} BAD nicht angemeldet\r\n`);
-      else if (up.startsWith('EXAMINE ')) out(`* ${box.messages.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] ok\r\n* OK [UIDNEXT ${box.nextUid}] ok\r\n${tag} OK [READ-ONLY] fertig\r\n`);
+      else if (up === 'LIST "" "*"') out(`* LIST () "/" "INBOX"\r\n${opts.junk ? '* LIST (\\Junk) "/" "Spam"\r\n* LIST (\\Sent) "/" "Gesendet"\r\n' : ''}${tag} OK\r\n`);
+      else if (opts.junk && /^(EXAMINE|SELECT) /.test(up)) {
+        const name = /"(.*)"/.exec(cmd)![1]!;
+        writable = up.startsWith('SELECT');
+        cur = name in folders ? folders[name as keyof typeof folders] : box.messages;
+        out(`* ${cur.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] ok\r\n* OK [UIDNEXT ${box.nextUid}] ok\r\n${tag} OK fertig\r\n`);
+      } else if (up.startsWith('UID MOVE ')) {
+        const m = /^UID MOVE (\d+) "(.*)"$/i.exec(cmd)!;
+        const i = cur.findIndex((x) => x.uid === Number(m[1]));
+        if (!writable || i < 0) return void out(`${tag} NO nicht möglich\r\n`);
+        const [msg] = cur.splice(i, 1);
+        (m[2]! in folders ? folders[m[2] as keyof typeof folders] : box.messages).push({ ...msg!, uid: box.nextUid++ });
+        out(`${tag} OK\r\n`);
+      } else if (/^UID SEARCH TO /.test(up)) {
+        const m = /^UID SEARCH TO "(.*)"$/i.exec(cmd)!;
+        const hits = cur.filter((x) => x.raw.toString('utf8').split('\r\n\r\n')[0]!.toLowerCase().split('\r\n').some((l) => l.startsWith('to:') && l.includes(m[1]!.toLowerCase())));
+        out(`* SEARCH${hits.map((x) => ` ${x.uid}`).join('')}\r\n${tag} OK\r\n`);
+      } else if (up.startsWith('EXAMINE ')) out(`* ${box.messages.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] ok\r\n* OK [UIDNEXT ${box.nextUid}] ok\r\n${tag} OK [READ-ONLY] fertig\r\n`);
       else if (up === 'UID SEARCH UNSEEN') out(`* SEARCH${box.messages.filter((m) => !m.seen).map((m) => ` ${m.uid}`).join('')}\r\n${tag} OK\r\n`);
       else if (up.startsWith('UID SEARCH UID ')) {
         const from = Number(/UID (\d+):\*/i.exec(cmd)![1]);
-        const hits = box.messages.filter((m) => m.uid >= from).map((m) => m.uid);
+        const hits = cur.filter((m) => m.uid >= from).map((m) => m.uid);
         // RFC 3501: n:* liefert mindestens die letzte Nachricht
-        if (!hits.length && box.messages.length) hits.push(box.messages[box.messages.length - 1]!.uid);
+        if (!hits.length && cur.length) hits.push(cur[cur.length - 1]!.uid);
         out(`* SEARCH ${hits.join(' ')}\r\n${tag} OK\r\n`);
       } else if (up.startsWith('UID FETCH ')) {
         const m = /^UID FETCH ([\d,]+) \((.*)\)$/i.exec(cmd)!;
         const uids = m[1]!.split(',').map(Number);
         for (const u of uids) {
-          const msg = box.messages.find((x) => x.uid === u);
+          const msg = cur.find((x) => x.uid === u);
           if (!msg) continue;
-          const seq = box.messages.indexOf(msg) + 1;
+          const seq = cur.indexOf(msg) + 1;
           if (/RFC822\.SIZE/i.test(m[2]!)) out(`* ${seq} FETCH (UID ${u} RFC822.SIZE ${msg.raw.length})\r\n`);
           else if (/HEADER\.FIELDS \(([^)]*)\)/i.test(m[2]!)) {
             const want = /HEADER\.FIELDS \(([^)]*)\)/i.exec(m[2]!)![1]!.toLowerCase().split(' ');

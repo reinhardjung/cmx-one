@@ -113,6 +113,7 @@ import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, 
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
+import type { SpamMode, SpamStatus } from './spam';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
 import type { DayOverview, EmployeeDashboard, EmployeeInfo, EmployeeSettings, EmployeeStatus, TicketPrep, TicketPrepPart } from './employee';
 import type { AssistantChat, AssistantChatSummary } from './assistant';
@@ -749,6 +750,17 @@ export interface CmxApi {
     password(): Promise<{ address: string; password: string }>;
     /** Einmal-Adresse, die im Webmail direkt anmeldet (Bulwark-Übergabe); not_found, wenn nicht eingerichtet */
     webmailLogin(): Promise<{ url: string }>;
+  };
+  /** Spamfilter (Regel 124): Sperrliste (Administration) und KI-Prüfung; Erkanntes nur aus dem eigenen Postfach */
+  spam: {
+    status(): Promise<SpamStatus>;
+    saveMode(mode: SpamMode): Promise<SpamStatus>;
+    /** Adresse oder Domain für alle sperren */
+    block(value: string): Promise<SpamStatus>;
+    /** Sperre aufheben oder eigenes „Kein Spam“ entfernen */
+    removeSender(id: Id): Promise<SpamStatus>;
+    /** „Kein Spam“: zurück in den Posteingang, Absender künftig nie aussortieren */
+    restore(itemId: Id): Promise<SpamStatus>;
   };
   /** 8.3 Systemstatus (Administration) */
   systemStatus(): Promise<SystemStatus>;

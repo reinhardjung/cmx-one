@@ -39,6 +39,11 @@ const KEEP = new Set([
   'user_notify',
   'user_vip_mail',
   'user_mailbox',
+  // Spamfilter: Einstellung, Sperrliste und Lesestand der Postfächer
+  'spam_settings',
+  'spam_sender',
+  'spam_mailbox',
+  'spam_check',
   // Visitenkarte gehört zum Benutzerkonto; gedruckte QR-Codes bleiben gültig
   'business_card',
   'oidc_login_state',

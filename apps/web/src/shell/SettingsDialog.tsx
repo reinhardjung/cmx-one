@@ -1,4 +1,5 @@
 import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings, payrexxInstance, PAYREXX_INSTANCE_ERROR } from '@cmx/contracts';
+import { SpamSettingsPanel } from '../modules/mail/SpamSettingsPanel';
 import { EmployeeSettingsPanel } from '../modules/employee/EmployeeSettingsPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ClaudeSettingsPanel } from './ClaudeSettingsPanel';
@@ -33,7 +34,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'shop' | 'sms' | 'mailbox' | 'signals' | 'ai' | 'employee' | 'wordpress' | 'backup';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'shop' | 'sms' | 'mailbox' | 'spam' | 'signals' | 'ai' | 'employee' | 'wordpress' | 'backup';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -47,6 +48,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   shop: 'Online-Shop',
   sms: 'SMS und Alarmierung',
   mailbox: 'Postfach',
+  spam: 'Spamfilter',
   signals: 'Töne und Hinweise',
   ai: 'KI-Zugang',
   employee: 'KI-Mitarbeiter',
@@ -59,7 +61,7 @@ const MODULE_TABS: Record<string, SettingsTab[]> = {
   start: ALL_TABS,
   business: ['addressBooks', 'contacts', 'articles', 'banks', 'receipts', 'sms'],
   projects: ['calendar'],
-  meeting: ['calendar', 'mailbox', 'signals'],
+  meeting: ['calendar', 'mailbox', 'spam', 'signals'],
   tickets: ['tickets', 'signals'],
   server: ['sms', 'ai', 'wordpress'],
   assistant: ['employee'],
@@ -199,6 +201,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           <WpTemplatePanel manage={manage} />
         ) : active === 'mailbox' ? (
           <MailboxPanel />
+        ) : active === 'spam' ? (
+          <SpamSettingsPanel manage={manage} />
         ) : active === 'signals' ? (
           <SignalSettingsPanel />
         ) : active === 'addressBooks' ? (
