@@ -7,7 +7,7 @@
 Die Mail enthält nie Passwörter oder den Instanzschlüssel – nur Adressen, Benutzernamen, offene DNS-Einträge und
 den Hinweis auf den Tresor. Passwörter stehen ausschliesslich in deploy/secrets/ und im CMX-Tresor.
 """
-import json, os, smtplib, ssl, subprocess, sys
+import json, os, re, smtplib, ssl, subprocess, sys
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from pathlib import Path
@@ -26,9 +26,14 @@ def secret(name):
     p = S / name
     return p.read_text().strip() if p.is_file() else ''
 
+def mailbox(admin):
+    """Name des ersten Postfachs wie in services/mail/stalwart.py; leer, wenn es dort keines gibt (Systemname)."""
+    user = re.sub(r'[^a-z0-9._-]', '', admin.split('@')[0].lower())
+    return '' if user in ('cmx', 'newsletter', 'postmaster', 'abuse') else user
+
 def notes(e):
     base, admin = e.get('CMX_BASE_DOMAIN', ''), e.get('CMX_ADMIN_EMAIL', '')
-    user = admin.split('@')[0].lower() if admin else ''
+    user = mailbox(admin)
     out = []
     def add(key, title, host, lines, pw):
         if not host or not pw:
@@ -89,7 +94,7 @@ def mail(e):
         if e.get(k):
             hosts.append((label, f'https://{e[k]}'))
     admin = e.get('CMX_ADMIN_EMAIL', '')
-    user = admin.split('@')[0].lower() if admin else ''
+    user = mailbox(admin)
     todo = dns_open(base)
     lines = [f'Die Installation von CMX One für {base} ist eingerichtet.', '', 'ADRESSEN']
     lines += [f'  {l:24} {u}' for l, u in hosts]
