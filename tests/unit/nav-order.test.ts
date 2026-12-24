@@ -18,9 +18,9 @@ describe('Menü-Reihenfolge', () => {
     expect(moduleOfRoute('assistant', 'assistant').key).toBe('assistant');
   });
 
-  it('Kontakte stehen zuletzt, ausser in Start und Business (danach nur Alarme)', () => {
+  it('Kontakte stehen zuletzt, ausser in Start und Business (in Tickets danach Alarme, Server, Instanzen)', () => {
     for (const m of MODULES) {
-      const items = m.items.filter((i) => i.key !== 'mon-alarms');
+      const items = m.key === 'tickets' ? m.items.filter((i) => !['mon-alarms', 'servers', 'instances'].includes(i.key)) : m.items;
       const at = items.findIndex((i) => i.key === 'contacts');
       if (at < 0) continue;
       expect(at, m.label).toBe(m.key === 'start' || m.key === 'business' ? 1 : items.length - 1);
@@ -28,12 +28,19 @@ describe('Menü-Reihenfolge', () => {
   });
 
   it('Alarme stehen nur im Bereich Tickets, nur für die Administration; alte Links führen dorthin', () => {
-    expect(labels('tickets')).toEqual(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme']);
+    expect(labels('tickets')).toEqual(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme', 'Server', 'Instanzen']);
     const found = MODULES.flatMap((m) => m.items.filter((i) => i.path === 'monitoring/alarms'));
     expect(found).toHaveLength(1);
     expect(found[0]!.adminOnly).toBe(true);
     expect(moduleOfRoute('monitoring/alarms', 'monitoring').key).toBe('tickets');
     expect(moduleOfRoute('monitoring/wazuh', 'monitoring').key).toBe('monitoring');
+  });
+
+  it('Server und Instanzen stehen auch in Tickets; der Bereich bleibt beim Öffnen erhalten (Reiny 25.12.2026)', () => {
+    for (const p of ['servers', 'instances', 'servers/123', 'instances/123']) {
+      expect(moduleOfRoute(p, 'tickets').key, p).toBe('tickets');
+      expect(moduleOfRoute(p, 'server').key, p).toBe('server');
+    }
   });
 
   it('Bereich Display: Displays, Vorlagen, Kacheln, nur für die Administration; alte Links führen dorthin', () => {

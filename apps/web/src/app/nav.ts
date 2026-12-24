@@ -178,6 +178,9 @@ export const MODULES: ModuleDef[] = [
       contacts,
       // Alarme (22.12.2026, vorher unter Monitor): Adresse bleibt monitoring/alarms, weiterhin nur Administration
       { key: 'mon-alarms', label: 'Alarme', icon: Siren, path: 'monitoring/alarms', perm: 'servers', adminOnly: true },
+      // Server und Instanzen direkt unter Alarme (Reiny 25.12.2026, Regel 101), dieselben Seiten wie im Bereich Server
+      servers,
+      instances,
     ],
   },
   // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien stehen in Business und Office, Tresor, Zugangsdaten und Newsletter in Office (22.12.2026)
