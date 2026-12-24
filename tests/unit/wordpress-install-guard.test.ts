@@ -177,6 +177,12 @@ describe('cmx-instance create wordpress – installieren, bevor die Website onli
     create(s, '--setup', s.setup());
     expect(s.site(STAGE)).toMatch(/@blocked path .*\/wp-admin\/install\.php\* .*\/wp-admin\/setup-config\.php\*/);
   });
+  // ohne file_server antwortet Caddy auf Bilder und Stile mit 200 und leerem Inhalt (24.12.2026)
+  it('Caddy liefert Bilder, Stile und Skripte aus (file_server) in jeder neuen Site', () => {
+    const s = server();
+    create(s, '--setup', s.setup());
+    expect(s.site(STAGE)).toMatch(/\n\tfile_server\n\}/);
+  });
 });
 
 describe('cmx-instance promote wordpress', () => {
@@ -218,15 +224,30 @@ describe('cmx-wp status – bestehende Instanzen', () => {
     expect(s.site(STAGE)).toContain('php_fastcgi');
     expect(s.events().filter((x) => x.startsWith('OFFEN'))).toEqual([]);
   });
-  it('installiert: Site bleibt, Installationsseite wird nachträglich gesperrt (nur einmal)', () => {
+  it('installiert: Site bleibt, Installationsseite wird nachträglich gesperrt und file_server ergänzt (nur einmal)', () => {
     const s = server();
     s.old(STAGE, true);
     s.flag(`installed-${STAGE_CT}`, 'a\nb\n');
     s.run('cmx-wp', 'status', 'kunde.ch');
     const site = s.site(STAGE);
-    expect(site).toBe(OLD_SITE(STAGE, STAGE_CT).replace('@blocked path ', '@blocked path /wp-admin/install.php* /wp-admin/setup-config.php* '));
+    expect(site).toBe(
+      OLD_SITE(STAGE, STAGE_CT)
+        .replace('@blocked path ', '@blocked path /wp-admin/install.php* /wp-admin/setup-config.php* ')
+        .replace(/\}\n$/, '\tfile_server\n}\n'),
+    );
     s.run('cmx-wp', 'status', 'kunde.ch');
     expect(s.site(STAGE)).toBe(site);
+    expect(s.events()).toEqual([`online ${STAGE_CT}`]);
+  });
+  it('Installationsseite schon gesperrt, file_server fehlt: wird ergänzt (nur einmal)', () => {
+    const s = server();
+    s.old(STAGE, true);
+    s.flag(`installed-${STAGE_CT}`, 'a\nb\n');
+    const before = OLD_SITE(STAGE, STAGE_CT).replace('@blocked path ', '@blocked path /wp-admin/install.php* /wp-admin/setup-config.php* ');
+    s.writeSite(STAGE, before);
+    s.run('cmx-wp', 'status', 'kunde.ch');
+    s.run('cmx-wp', 'status', 'kunde.ch');
+    expect(s.site(STAGE)).toBe(before.replace(/\}\n$/, '\tfile_server\n}\n'));
     expect(s.events()).toEqual([`online ${STAGE_CT}`]);
   });
   it('Datenbank antwortet nicht: keine laufende Website schliessen', () => {

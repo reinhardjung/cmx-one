@@ -306,8 +306,9 @@ publish_wp() { # domain names pfad slug [zustandsordner]
   publish_site "$1" "$2" "$(wp_body "$3" "$4")" wordpress ${5:+"$5"}
 }
 # Caddy-Inhalt einer WordPress-Site; Pfad relativ zu /srv/wordpress (Live: <domain>, Stage: <domain>/stage)
+# file_server liefert Bilder, Stile und Skripte aus; ohne ihn antwortet Caddy darauf mit 200 und leerem Inhalt.
 wp_body() { # pfad slug
-  printf '\timport cmx_headers\n\troot * /srv/wordpress/%s/html\n\tencode zstd gzip\n\t@blocked path /wp-admin/install.php* /wp-admin/setup-config.php* /xmlrpc.php /wp-config.php /.env /wp-content/uploads/*.php\n\trespond @blocked 403\n\tphp_fastcgi cmx-wp-%s:9000 {\n\t\troot /var/www/html\n\t}' "$1" "$2"
+  printf '\timport cmx_headers\n\troot * /srv/wordpress/%s/html\n\tencode zstd gzip\n\t@blocked path /wp-admin/install.php* /wp-admin/setup-config.php* /xmlrpc.php /wp-config.php /.env /wp-content/uploads/*.php\n\trespond @blocked 403\n\tphp_fastcgi cmx-wp-%s:9000 {\n\t\troot /var/www/html\n\t}\n\tfile_server' "$1" "$2"
 }
 # Container, Netz und DB einer WordPress-Instanz entfernen (Ordner bleibt beim Aufrufer)
 wp_teardown() { # ordner slug

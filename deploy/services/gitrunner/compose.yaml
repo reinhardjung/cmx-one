@@ -6,7 +6,9 @@ services:
     image: docker:29-dind
     restart: unless-stopped
     privileged: true
-    command: ["dockerd", "-H", "tcp://0.0.0.0:2375", "--tls=false"]
+    # Build-Container dürfen den Docker-Dienst nicht erreichen (sonst käme der Code einer Website an die Geheimnisse
+    # anderer Jobs): Port 2375 nur über eth0 (Runner) und lokal, nicht aus den Netzen der Jobs.
+    entrypoint: ["sh", "-c", "iptables -I INPUT -p tcp --dport 2375 ! -i eth0 -j DROP && iptables -I INPUT -p tcp --dport 2375 -i lo -j ACCEPT && exec dockerd-entrypoint.sh dockerd -H tcp://0.0.0.0:2375 --tls=false"]
     volumes: [gitrunner_docker:/var/lib/docker]
     networks: [runner]
   gitrunner:

@@ -41,7 +41,7 @@ slug() { printf '%s' "$1" | tr '.-' '__'; }
 
 # Schutz vor Übernahme (Reiny 23.12.2026): Solange WordPress nicht installiert ist, kann jeder Besucher die Installation
 # abschliessen und die Website übernehmen. Geht alle WordPress-Instanzen des Servers durch: Ist eine nicht installiert,
-# antwortet Caddy dort nur noch mit 503; in Sites von früher wird die Installationsseite gesperrt. „Nicht installiert“ gilt
+# antwortet Caddy dort nur noch mit 503; in Sites von früher wird die Installationsseite gesperrt und file_server ergänzt. „Nicht installiert“ gilt
 # nur, wenn die Datenbank antwortet und keine WordPress-Tabellen hat – eine Störung schliesst nie eine laufende Website.
 GUARD_PATHS='/wp-admin/install.php* /wp-admin/setup-config.php*'
 wp_tables() ( # ordner – Anzahl der Options-Tabellen; Fehler = unbekannt
@@ -59,10 +59,12 @@ guard_site() { # ordner site-datei
     # Namen und Zertifikat (alles vor „import cmx_headers“) bleiben, der Zugang zu PHP nicht
     awk '/^\timport cmx_headers$/ { exit } { print } END { print "\timport cmx_headers\n\trespond \"Diese Website wird eingerichtet.\" 503\n}" }' "$f" >"$f.new" || return 1
     closed=1
-  elif ! grep -q '^[[:space:]]*@blocked path .*/wp-admin/install\.php\*' "$f"; then
-    sed "s#^\([[:space:]]*@blocked path \)#\1$GUARD_PATHS #" "$f" >"$f.new" || return 1
   else
-    return 0
+    cp "$f" "$f.new" || return 1
+    grep -q '^[[:space:]]*@blocked path .*/wp-admin/install\.php\*' "$f" || sed -i "s#^\([[:space:]]*@blocked path \)#\1$GUARD_PATHS #" "$f.new" || return 1
+    # Sites von früher ohne file_server: Bilder und Stile kamen leer an (24.12.2026)
+    grep -q '^[[:space:]]*file_server$' "$f" || sed -i '$ s/^}$/\tfile_server\n}/' "$f.new" || return 1
+    if cmp -s "$f" "$f.new"; then rm -f "$f.new"; return 0; fi
   fi
   cp -p "$f" "$f.bak" && mv -f "$f.new" "$f"
   if caddy_reload; then rm -f "$f.bak"; else

@@ -28,6 +28,12 @@ describe('Forgejo-Runner – Betrieb', () => {
     expect(readFileSync('deploy/services/git/setup.sh', 'utf8')).toContain('bash services/gitrunner/setup.sh');
   });
 
+  it('Builds erreichen den Docker-Dienst nicht: Port 2375 nur für den Runner, keine Adresse in den Jobs (24.12.2026)', () => {
+    // sonst läse der Code einer Website über Docker die Geheimnisse anderer Jobs
+    expect(compose).toMatch(/iptables -I INPUT -p tcp --dport 2375 ! -i eth0 -j DROP && .*exec dockerd-entrypoint\.sh dockerd/);
+    expect(readFileSync('deploy/services/gitrunner/config.yaml', 'utf8')).toMatch(/^ {2}docker_host: "-"$/m);
+  });
+
   it('meldet einen Fehler mit Schritt statt stumm abzubrechen', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cmx-runner-'));
     mkdirSync(join(dir, 'services/gitrunner'), { recursive: true });

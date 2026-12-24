@@ -13,5 +13,6 @@ cache:
 container:
   network: ""
   privileged: false
-  docker_host: tcp://gitrunner-dind:2375
+  # "-" = Runner nutzt DOCKER_HOST aus der Umgebung, gibt ihn aber nicht an die Jobs weiter
+  docker_host: "-"
   force_pull: false
