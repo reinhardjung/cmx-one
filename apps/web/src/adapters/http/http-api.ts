@@ -256,6 +256,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       overview: () => call('GET', '/webscan'),
       check: (input) => call('POST', '/webscan/check', input),
       start: (input) => call('POST', '/webscan', input),
+      addScanner: (input) => call('POST', '/webscan/scanner', input),
     },
     sms: {
       settings: () => call('GET', '/sms/settings'),
@@ -501,6 +502,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       startService: (key, version, restore) => call('POST', `/system/updates/services/${encodeURIComponent(key)}`, restore ? { restore: true } : { version }),
     },
     integrations: { status: () => call('GET', '/integrations/status') },
+    securityNotices: { list: () => call('GET', '/security-notices') },
     weather: {
       get: () => call('GET', '/weather'),
       settings: () => call('GET', '/weather/settings'),
@@ -568,6 +570,17 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       start: (task, targetId) => call('POST', '/ai/analyses', { task, targetId }),
       get: (id) => call('GET', `/ai/analyses/${encodeURIComponent(id)}`),
       latest: async (task, targetId) => (await call<{ item: AiAnalysis | null }>('GET', `/ai/analyses/latest?task=${encodeURIComponent(task)}&targetId=${encodeURIComponent(targetId)}`)).item,
+    },
+    spam: {
+      status: () => call('GET', '/mailscan'),
+      restore: (id) => call('POST', `/mailscan/items/${encodeURIComponent(id)}/restore`, {}),
+      removeSender: (id) => call('DELETE', `/mailscan/senders/${encodeURIComponent(id)}`),
+      overview: () => call('GET', '/mailscan/overview'),
+      saveSettings: (input) => call('PUT', '/mailscan/settings', input),
+      block: (value) => call('POST', '/mailscan/senders', { value }),
+      mailbox: (id) => call('GET', `/mailscan/mailboxes/${encodeURIComponent(id)}`),
+      saveMailbox: (id, input) => (id ? call('PUT', `/mailscan/mailboxes/${encodeURIComponent(id)}`, input) : call('POST', '/mailscan/mailboxes', input)),
+      removeMailbox: (id) => call('DELETE', `/mailscan/mailboxes/${encodeURIComponent(id)}`),
     },
     employee: {
       info: () => call('GET', '/employee'),

@@ -157,7 +157,9 @@ import {
   can,
   contactListName,
   contactChannels,
+  CONTACT_REPORT_DEFAULT_SECTIONS,
   CONTACT_REPORT_SECTIONS,
+  SECURITY_NOTICE_PAGES,
   RECEIPT_TYPE_TEXT,
   PAYMENT_STATUS_TEXT,
   normalizeLookupLabel,
@@ -347,6 +349,7 @@ import {
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { mockDisplayTiles } from './display-tiles';
 import { MOCK_AI_MODEL, mockEmployee } from './employee';
+import { mockSpam } from './spam';
 import { mockBusinessCard } from './business-card';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
 import { SIM_FLEET_HOSTS, simulatedFleetDetail, simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
@@ -2416,7 +2419,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
         if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
-        const s = db.state.contactReports?.[id] ?? { enabled: false, sections: [...CONTACT_REPORT_SECTIONS] };
+        const s = db.state.contactReports?.[id] ?? { enabled: false, sections: [...CONTACT_REPORT_DEFAULT_SECTIONS] };
         const email = contactChannels(c).find((ch) => ch.type === 'email' && ch.value.trim())?.value.trim() ?? null;
         return { ...s, sections: [...s.sections], email };
       },
@@ -2834,6 +2837,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
       },
       async start() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+      },
+      async addScanner() {
         await gate('servers.write', 'write');
         throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
       },
@@ -4741,6 +4748,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return INTEGRATION_SERVICES.map((i) => ({ ...i, url: null, state: st, detail: st === 'unavailable' ? 'Dienst nicht erreichbar (simuliert)' : 'Simulierte Schnittstelle (Vorschau ohne Server)' }));
       },
     },
+    /* Aktuelle Warnungen (Frontend Edition): Beispiele, keine Verbindung nach aussen */
+    securityNotices: {
+      async list() {
+        await gate(null, 'read');
+        const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+        return {
+          items: [
+            { url: SECURITY_NOTICE_PAGES.weekly, kind: 'weekly' as const, title: 'Beispiel: Gefälschte Paketmeldungen per SMS', publishedOn: day(2) },
+            { url: SECURITY_NOTICE_PAGES.warning, kind: 'warning' as const, title: 'Beispiel: Phishing im Namen einer Behörde', publishedOn: day(5) },
+          ],
+          updatedAt: now(),
+        };
+      },
+    },
     /* 8.3 Wetter (Frontend Edition): Ort echt gespeichert, Vorhersage simuliert – keine Verbindung nach aussen */
     weather: {
       async get() {
@@ -5013,6 +5034,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return mockChatOut(c);
       },
     },
+    spam: mockSpam({ db, gate, user, audit, mailbox: () => mailboxOf(user().id) }),
     employee: mockEmployee({ db, gate, user, audit, api: () => api, sources: async (id) => (await mockAiSources('ticket', id)).sources }),
     ai: {
       async config() {

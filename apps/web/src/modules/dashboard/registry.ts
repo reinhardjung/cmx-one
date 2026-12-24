@@ -36,6 +36,7 @@ export const GENERAL_EXTRA_TILES: [string, string][] = [
   ['favoriteLinks', 'Lieblinks'],
   ['recentReceipts', 'Letzte Belege'],
   ['unpaidInvoices', 'Offene Rechnungen'],
+  ['securityNotices', 'Aktuelle Warnungen'],
 ];
 export const START_TAB_TILES: Record<StartTab, [string, string][]> = {
   general: [

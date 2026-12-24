@@ -2416,6 +2416,25 @@ test('Kopia-Sicherung: S3 und Repository-Passwort einrichten, verbinden, sichern
   await expect(page.getByTestId('backup-restore-command')).toContainText('cmx.sh kopia-restore');
 });
 
+test('Snippet-Liste: Inhalt nur mit den ersten 30 Zeichen, einzeilig; Filter und Editor mit ganzem Inhalt', async ({ page }) => {
+  await boot(page, 'snippets/new?module=server');
+  const content = '# Ein langes Skript für den Test\nset -e\necho "ganz am Ende"';
+  await page.getByTestId('snippet-name').fill('Langes Skript');
+  await page.getByTestId('snippet-content').fill(content);
+  await page.getByTestId('editor-save').click();
+  await expect(page).not.toHaveURL(/snippets\/new/);
+  await page.goto('/#/snippets?module=server');
+  const row = page.getByRole('row', { name: /Langes Skript/ });
+  await expect(row.locator('code')).toHaveText('# Ein langes Skript für den Te…');
+  expect((await row.boundingBox())!.height).toBeLessThan(80);
+  await page.getByRole('textbox', { name: /Inhalt/ }).fill('ganz am Ende');
+  await expect(page.locator('tbody code')).toHaveCount(1);
+  await expect(row).toBeVisible();
+  await page.screenshot({ path: process.env.SHOT ?? test.info().outputPath('liste.png') });
+  await row.getByRole('link', { name: 'Langes Skript' }).click();
+  await expect(page.getByTestId('snippet-content')).toHaveValue(content);
+});
+
 test('7.1 Terminal: „Per SSH öffnen“ mit Snippets, Freigabe des angezeigten Inhalts, Ergebnis im Protokoll', async ({ page }) => {
   await boot(page, 'servers?module=server');
   await waitList(page);

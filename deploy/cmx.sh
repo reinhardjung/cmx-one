@@ -1264,8 +1264,8 @@ PY
   ai-model)
     load_env
     [[ "${CMX_OLLAMA:-0}" == "1" ]] || { echo "Ollama im Stack ist aus: CMX_OLLAMA=1 in deploy/.env setzen (oder separaten KI-Server verwenden)." >&2; exit 1; }
-    model="${2:-qwen2.5:1.5b}"
-    [[ "$model" =~ ^qwen[0-9][A-Za-z0-9._-]*:[A-Za-z0-9._-]+$ ]] || { echo "Nur getaggte Qwen-Modelle, z. B. qwen2.5:1.5b" >&2; exit 1; }
+    model="${2:-qwen2.5:7b}"
+    [[ "$model" =~ ^qwen[0-9][A-Za-z0-9._-]*:[A-Za-z0-9._-]+$ ]] || { echo "Nur getaggte Qwen-Modelle, z. B. qwen2.5:7b" >&2; exit 1; }
     compose up -d ollama
     compose exec -T ollama ollama pull "$model"
     # vollständigen Digest über die App lesen (gleicher Weg wie CMX selbst)

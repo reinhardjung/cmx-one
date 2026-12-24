@@ -287,11 +287,12 @@ zeigt die Produktion „noch nicht angebunden“, nie Testwerte.
 ## KI-Auswertung (Ollama + Qwen)
 
 Ausschliesslich selbst betrieben, keine externen KI-Dienste (Ausnahme: Websites mit Claude generieren, `docs/KI-ZUGANG.md`). Im Stack: `CMX_OLLAMA=1` in `deploy/.env`,
-`deploy/cmx.sh up`, dann `deploy/cmx.sh ai-model qwen2.5:1.5b` – lädt das Modell (einmalig, braucht Internet) und
+`deploy/cmx.sh up`, dann `deploy/cmx.sh ai-model qwen2.5:7b` – lädt das Modell (einmalig, braucht Internet) und
 zeigt `CMX_AI_URL`, `CMX_AI_MODEL` und `CMX_AI_MODEL_DIGEST` an. Erst mit diesen Werten in `deploy/.env` und einem
 weiteren `deploy/cmx.sh up` ist die KI freigegeben. Ollama hat keinen Hostport. Ändert sich das Modell
 (gleicher Name, anderer Digest), wertet CMX nicht mehr aus, bis der neue Digest eingetragen ist. Ein separater
 KI-Server ist über `CMX_AI_URL=https://…` (optional `CMX_AI_TOKEN`) möglich; `http` nur für interne Adressen.
+Neue Installationen erhalten automatisch `qwen2.5:7b` (unter 16 GB RAM `qwen2.5:1.5b`).
 Ohne Einrichtung zeigt die Karte „KI-Auswertung“ (Kontakt, Ticket, Server) einen Hinweis.
 
 ## Dateien: Texterkennung (OCR) und WebDAV

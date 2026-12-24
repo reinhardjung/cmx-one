@@ -1,7 +1,8 @@
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
+import type { SecurityNotices } from './security-notices';
 import type { NetscanDocResult, NetscanReport } from './netscan';
-import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun } from './webscan';
+import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun, WebscanScannerInput, WebscanScannerResult } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
 import type { RemoteSupportInfo } from './remote-support';
@@ -114,6 +115,7 @@ import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, 
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
+import type { SpamMailboxDetail, SpamMailboxInput, SpamMode, SpamOverview, SpamStatus } from './spam';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
 import type { DayOverview, EmployeeDashboard, EmployeeInfo, EmployeeSettings, EmployeeStatus, TicketPrep, TicketPrepPart } from './employee';
 import type { AssistantChat, AssistantChatSummary } from './assistant';
@@ -195,6 +197,8 @@ export interface CmxApi {
     check(input: WebscanInput): Promise<WebscanCheck>;
     /** `confirmed` = bestätigte Adressen aus `check`; weicht die Auflösung inzwischen ab, wird nicht gescannt */
     start(input: WebscanInput & { confirmed: string[] }): Promise<WebscanRun>;
+    /** Scanner-Server anlegen und einbinden; zuerst `confirm` mit dem Fingerabdruck, mit bestätigtem Wert dann `ready` */
+    addScanner(input: WebscanScannerInput): Promise<WebscanScannerResult>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */
   serverAccess: {
@@ -750,6 +754,8 @@ export interface CmxApi {
     saveSettings(s: WeatherSettings): Promise<WeatherSettings>;
     searchPlaces(query: string): Promise<WeatherPlace[]>;
   };
+  /** Aktuelle Warnungen des BACS (Regel 126): Titel, Datum und Link, einmal am Tag vom Server gelesen */
+  securityNotices: { list(): Promise<SecurityNotices> };
   /** 8.3 Neue E-Mails: persönliches Postfach (IMAP, nur lesend) */
   mailbox: {
     settings(): Promise<MailboxSettings>;
@@ -764,6 +770,24 @@ export interface CmxApi {
     password(): Promise<{ address: string; password: string }>;
     /** Einmal-Adresse, die im Webmail direkt anmeldet (Bulwark-Übergabe); not_found, wenn nicht eingerichtet */
     webmailLogin(): Promise<{ url: string }>;
+  };
+  /** MailScan (Regel 125): Spamfilter mit Sperrliste und KI-Prüfung für eigene Postfächer und Postfächer von Kunden */
+  spam: {
+    /** eigenes Postfach */
+    status(): Promise<SpamStatus>;
+    /** „Kein Spam“: zurück in den Posteingang, Absender künftig nie aussortieren */
+    restore(itemId: Id): Promise<void>;
+    /** Sperre aufheben (Administration) oder „Kein Spam“ entfernen */
+    removeSender(id: Id): Promise<void>;
+    /* ab hier nur Administration */
+    overview(): Promise<SpamOverview>;
+    saveSettings(input: { mode: SpamMode; ticketOnFailure: boolean }): Promise<void>;
+    /** Adresse oder Domain für alle sperren */
+    block(value: string): Promise<void>;
+    mailbox(id: Id): Promise<SpamMailboxDetail>;
+    /** Kundenpostfach anlegen (id null) oder ändern; ein aktives wird zuerst mit dem Zugang geöffnet */
+    saveMailbox(id: Id | null, input: SpamMailboxInput & { expectedVersion: number }): Promise<{ id: Id }>;
+    removeMailbox(id: Id): Promise<void>;
   };
   /** 8.3 Systemstatus (Administration) */
   systemStatus(): Promise<SystemStatus>;

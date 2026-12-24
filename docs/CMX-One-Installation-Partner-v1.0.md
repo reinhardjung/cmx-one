@@ -50,7 +50,7 @@ CMX One läuft mit allen Zusatzdiensten auf einem Server (Wazuh, FleetDM, PatchM
 Das Skript prüft die Werte zu Beginn: Unter 8 GB Arbeitsspeicher oder 60 GB freiem Speicher bricht es ab, unter dem Minimum warnt es.
 
 > [!TIP] Speicherbedarf von KI und Kameras
-> Ein KI-Modell mit 7–8 Milliarden Parametern braucht zusätzlich rund 6–8 GB Arbeitsspeicher. Videoaufnahmen brauchen je Kamera bei Daueraufnahme etwa 20–50 GB pro Woche.
+> Die Installation lädt das KI-Modell `qwen2.5:7b` (rund 5 GB Download). Es braucht im Betrieb rund 6–8 GB Arbeitsspeicher; unter 16 GB nimmt das Skript das kleinere `qwen2.5:1.5b`. Videoaufnahmen brauchen je Kamera bei Daueraufnahme etwa 20–50 GB pro Woche.
 
 ### Domain und DNS
 

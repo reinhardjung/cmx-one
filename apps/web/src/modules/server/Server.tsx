@@ -633,6 +633,12 @@ function SnippetRunCell({ snippet, targets }: { snippet: Snippet; targets: RunTa
   );
 }
 
+/** Liste zeigt nur die ersten 30 Zeichen, einzeilig (Reiny 24.12.2026); Filter, Export und Ausführen nutzen den ganzen Inhalt. */
+function snippetPreview(content: string) {
+  const chars = [...content.trim().replace(/\s+/g, ' ')];
+  return chars.length > 30 ? `${chars.slice(0, 30).join('').trimEnd()}…` : chars.join('');
+}
+
 export function SnippetsList() {
   const { api } = useApp();
   const mod = useRoute().params.get('module') ?? 'server';
@@ -648,7 +654,7 @@ export function SnippetsList() {
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'scope', label: 'Verfügbar für', width: 140, render: (s) => SNIPPET_SCOPES.find((x) => x.value === s.scope)?.label },
     { key: 'target', label: 'Zuordnung', width: 180, render: (s) => (s.targetId ? targets.find((t) => t.id === s.targetId)?.name ?? '' : 'Alle Server') },
-    { key: 'content', label: 'Inhalt', width: 280, render: (s) => <code className="text-xs">{s.content}</code> },
+    { key: 'content', label: 'Inhalt', width: 280, render: (s) => <code className="text-xs whitespace-nowrap">{snippetPreview(s.content)}</code> },
     // Entscheid 14.12.2026: Ausführen als eigene Spalte (nicht im Menü) – Ziel wählen, Zugang kommt vom Server/der Instanz (Termix)
     ...(runAllowed ? [{ key: 'run', label: 'Ausführen', width: 150, filter: 'none' as const, sortable: false, render: (s: Snippet) => <SnippetRunCell snippet={s} targets={targets} /> }] : []),
   ];

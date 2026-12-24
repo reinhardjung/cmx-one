@@ -25,6 +25,7 @@ import { registerDeliveryRoutes } from './mail/delivery';
 import { registerTicketMailRoutes } from './mail/ticket-mail';
 import { registerDashboardInfoRoutes } from './routes/dashboard-info';
 import { registerMailDashboardRoutes } from './routes/mail-dashboard';
+import { registerSpamRoutes } from './routes/spam';
 import { registerNewsletterRoutes } from './routes/newsletter';
 import { registerDataTransferRoutes } from './routes/data-transfer';
 import { registerSystemUpdateRoutes } from './routes/system-updates';
@@ -56,6 +57,7 @@ import { registerSiteBackupRoutes } from './routes/site-backups';
 import { registerNetscanRoutes } from './routes/netscan';
 import { registerWebscanRoutes } from './routes/webscan';
 import { registerContactReportRoutes } from './routes/contact-report';
+import { registerSecurityNoticeRoutes } from './routes/security-notices';
 import { registerResourceRoutes } from './routes/resources';
 import { registerSystemRoutes } from './routes/system';
 import { registerVaultRoutes } from './routes/vault';
@@ -96,6 +98,7 @@ export function createApp(deps: AppDeps) {
   registerTicketMailRoutes(router, deps);
   registerDashboardInfoRoutes(router, deps);
   registerMailDashboardRoutes(router, deps);
+  registerSpamRoutes(router, deps);
   registerNewsletterRoutes(router, deps);
   registerDataTransferRoutes(router, deps);
   registerSystemUpdateRoutes(router, deps);
@@ -141,6 +144,7 @@ export function createApp(deps: AppDeps) {
   registerNetscanRoutes(router, deps);
   registerWebscanRoutes(router, deps);
   registerContactReportRoutes(router, deps);
+  registerSecurityNoticeRoutes(router, deps);
   registerResourceRoutes(router, deps);
   // 6.4 WebDAV (eigene Anmeldung per Anwendungspasswort, ohne Sitzungs-Cookies)
   const dav = createDavHandler({ db, config, log });

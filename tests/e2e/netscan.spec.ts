@@ -6,7 +6,7 @@ test('NetScan: Befehl, Hochladen und Bericht', async ({ page }) => {
   test.setTimeout(120_000);
   await boot(page, 'netscan?module=system');
   const nav = page.getByRole('navigation', { name: 'System Navigation' });
-  await expect(nav.getByRole('link')).toHaveText(['Daten', 'Backup', 'Video', 'Updates', 'NetScan', 'WebScan']);
+  await expect(nav.getByRole('link')).toHaveText(['Daten', 'Backup', 'Video', 'Updates', 'NetScan', 'WebScan', 'MailScan']);
   await expect(page.getByTestId('netscan-command')).toContainText('bash cmx-netscan.sh');
   await expect(page.getByTestId('netscan-download')).toHaveAttribute('href', /cmx-netscan-v3-2\.zip$/);
   await expect(page.getByText('Noch keine Berichte')).toBeVisible();

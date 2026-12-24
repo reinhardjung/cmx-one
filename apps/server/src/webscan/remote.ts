@@ -2,11 +2,16 @@
  * WebScan von einem anderen Server aus (Reiny 24.12.2026: eigener Scanner-VPS, damit Sperren nie CMX One treffen). Das
  * CMX-Plugin in Termix startet cmx-webscan.py dort losgelöst; CMX fragt den Fortschritt ab, holt die ZIP-Datei und räumt auf.
  */
-import { ApiError } from '@cmx/contracts';
+import { ApiError, isIpv4, type WebscanScannerInput, type WebscanScannerResult } from '@cmx/contracts';
+import { audit } from '../audit';
 import type { ServerConfig } from '../config';
 import type { Db, Queryable } from '../db/pool';
+import { saveRecord } from '../engine/repo';
+import type { Actor } from '../engine/types';
+import { servers } from '../entities';
+import { ADMIN_USER } from '../routes/hosting';
 import { syncServer } from '../routes/terminal';
-import { withTermix } from '../termix/client';
+import { withTermix, type TermixConfig } from '../termix/client';
 
 /** Testersatz: Abfrage-Pause */
 export const remoteHooks = { pollMs: 3000 };
@@ -17,6 +22,7 @@ const REASON: Record<string, string> = {
   host_key_unconfirmed: 'Der Host-Schlüssel des Scanners ist nicht bestätigt. Bitte am Server „Zugang prüfen“.',
   unreachable: 'Der Scanner ist nicht erreichbar.',
   timeout: 'Zeitüberschreitung beim Verbinden mit dem Scanner.',
+  keys_failed: 'Der Schlüssel von CMX konnte nicht eingetragen werden (root oder sudo ohne Rückfrage nötig).',
   webscan_failed: 'Der Scan liess sich auf dem Scanner nicht starten (root oder sudo ohne Rückfrage nötig).',
   invalid_hosting: 'Das CMX-Plugin in Termix passt nicht zu dieser CMX-Version (läuft gerade ein Update?). Nach dem Update erneut versuchen.',
 };
@@ -47,13 +53,60 @@ export interface RemoteJob {
   script: string;
 }
 
+const termixOf = (config: Pick<ServerConfig, 'termix'>): TermixConfig => {
+  if (!config.termix?.credentialId || !config.termix.publicKey) throw new ApiError('unavailable', 'Termix mit CMX-Zugang ist nicht eingerichtet (deploy/cmx.sh termix-setup).');
+  return config.termix;
+};
+const readable = (e: unknown) => {
+  const text = REASON[(e as { reason?: string }).reason ?? ''];
+  return text ? new ApiError('unavailable', text) : e;
+};
+
+/**
+ * Scanner einbinden, ohne dort etwas von Hand zu tun (Reiny 24.12.2026): Server anlegen (dieselbe IP nur einmal), mit dem
+ * Kennwort einmal anmelden und den CMX-Schlüssel eintragen. Installiert wird erst beim ersten Scan und nur, was der Scan braucht.
+ */
+export async function addScanner(db: Db, config: Pick<ServerConfig, 'termix'>, actor: Actor, x: WebscanScannerInput): Promise<WebscanScannerResult> {
+  const cfg = termixOf(config);
+  const bad = (field: string, message: string) => new ApiError('validation', message, [{ field, message }]);
+  if (!x.name || x.name.length > 120) throw bad('name', 'Bitte einen Namen angeben, z. B. Scanner.');
+  if (!isIpv4(x.ipAddress)) throw bad('ipAddress', 'Bitte die IPv4-Adresse des Servers angeben.');
+  if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(x.username)) throw bad('username', 'Ungültiger Benutzer.');
+  if (!x.password || x.password.length > 1024) throw bad('password', 'Kennwort für die Erstanmeldung eingeben.');
+  if (x.fingerprint !== undefined && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(x.fingerprint)) throw new ApiError('validation', 'Ungültiger Fingerabdruck.');
+  const find = async () =>
+    (await db.query("SELECT id, name, hostname, coalesce(host(ip_address), '') AS ip_address, ssh_port, ssh_user, access_fingerprint, access_verified_at FROM server WHERE ip_address = $1::inet AND deleted_at IS NULL ORDER BY access_verified_at NULLS LAST LIMIT 1", [x.ipAddress])).rows[0] as
+      | (Scanner & { access_verified_at: Date | null })
+      | undefined;
+  let s = await find();
+  if (s?.access_verified_at) throw bad('ipAddress', `Dieser Server ist als „${s.name}“ schon eingebunden und steht unter „Scannen von“ zur Wahl.`);
+  if (!s) {
+    await saveRecord(db, servers as never, { data: { name: x.name, status: 'unknown', hostname: '', ipAddress: x.ipAddress, os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: ADMIN_USER } } as never, actor);
+    s = (await find())!;
+  }
+  try {
+    const hostId = await syncServer(db, cfg, { ...s, ssh_user: ADMIN_USER });
+    const call = <R>(path: string, b: Record<string, unknown>) => withTermix(cfg, (api) => api<R>('POST', `/plugin-api/cmx-one/hosting/${path}`, { installation: cfg.installation, host_id: hostId, ...b }, 90_000));
+    const fingerprint = x.fingerprint ?? null;
+    const r = await call<{ state: 'ok' | 'confirm'; fingerprint: string | null }>('keys', { fingerprint, username: x.username, password: x.password, keys: [cfg.publicKey!] });
+    if (r.state === 'confirm' || !fingerprint) {
+      if (!r.fingerprint) throw new ApiError('unavailable', 'Termix lieferte keinen gültigen Fingerabdruck.');
+      return { state: 'confirm', fingerprint: r.fingerprint };
+    }
+    // neue Verbindung mit dem CMX-Schlüssel: erst wenn sie samt sudo klappt, gilt der Zugang als geprüft
+    const t = await call<{ exit_code: number; stdout: string }>('job', { fingerprint, action: 'test' });
+    if (t.exit_code !== 0 || !t.stdout.includes('CMX_SUDO_OK')) throw Object.assign(new Error('keys_failed'), { reason: 'keys_failed' });
+    await db.query('UPDATE server SET ssh_user = $2, access_fingerprint = $3, access_verified_at = now(), version = version + 1, updated_at = now() WHERE id = $1', [s.id, ADMIN_USER, fingerprint]);
+    await audit(db, actor, 'server', s.id, 'update', `Als Scanner eingebunden, CMX-Zugang geprüft (Host-Schlüssel ${fingerprint})`);
+    return { state: 'ready', serverId: s.id };
+  } catch (e) {
+    if ((e as { reason?: string }).reason === 'access_denied') throw bad('password', 'Anmeldung abgelehnt. Bitte Benutzer und Kennwort prüfen.');
+    throw readable(e);
+  }
+}
+
 export async function remoteScan(db: Db, config: Pick<ServerConfig, 'termix'>, s: Scanner, job: RemoteJob, timeout: number, onLine: (l: string) => void): Promise<{ code: number | null; output: string; zip: Buffer | null }> {
-  const cfg = config.termix;
-  if (!cfg?.credentialId) throw new ApiError('unavailable', 'Termix mit CMX-Zugang ist nicht eingerichtet (deploy/cmx.sh termix-setup).');
-  const readable = (e: unknown) => {
-    const text = REASON[(e as { reason?: string }).reason ?? ''];
-    return text ? new ApiError('unavailable', text) : e;
-  };
+  const cfg = termixOf(config);
   const hostId = await syncServer(db, cfg, s);
   const call = <R>(path: string, b: Record<string, unknown>, t: number) =>
     withTermix(cfg, (api) => api<R>('POST', `/plugin-api/cmx-one/webscan/${path}`, { installation: cfg.installation, host_id: hostId, fingerprint: s.access_fingerprint, run: job.run, ...b }, t));
