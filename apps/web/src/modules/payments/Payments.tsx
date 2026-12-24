@@ -5,6 +5,7 @@ import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
+import { openTile, span, tileHere } from '../../app/tile-filters';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { defaultOverviewTiles, OverviewCard, statTile, useModuleOverview, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { BankAccountsManager } from './BankAccounts';
@@ -20,7 +21,7 @@ export function Payments() {
   const fmt = useFormat();
   // Modulübersicht wie CMX One: Bestand und zuletzt gebuchte Transaktionen
   // Kennzahlen als einzelne Kacheln wie überall (einzeln aus-/einblendbar, verschiebbar; 15.12.2026)
-  const overview = useModuleOverview('payments', [...payStats, ...defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: (t) => navigate(href(`payments/${t.id}`, 'business')) })]);
+  const overview = useModuleOverview('payments', [...payStats, ...defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: (t) => navigate(href(`payments/${t.id}`, 'business')), openList: (tile) => tileHere(tile, { tab: 'transactions' }) })]);
   return (
     <div data-testid="page-payments">
       <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." iconSlot={overview.menu} actions={<OverviewLockButton />} />
@@ -93,19 +94,19 @@ const payStats: OverviewTileDef[] = [
   statTile('m-pay-open', 'Offene Rechnungen', () => {
     const f = usePayFigures();
     return f && { value: f.open.n, hint: `${f.open.sum} · Stand heute`, testId: 'pay-open-count' };
-  }),
+  }, undefined, openTile('receipts', 'open')),
   statTile('m-pay-overdue', 'Überfällig', () => {
     const f = usePayFigures();
     return f && { value: f.overdue.n, hint: `${f.overdue.sum} · Stand heute`, tone: f.overdue.n ? 'danger' : undefined, testId: 'pay-overdue-count' };
-  }),
+  }, undefined, openTile('receipts', 'overdue')),
   statTile('m-pay-income', 'Eingegangen', () => {
     const f = usePayFigures();
     return f && { value: f.income.n, hint: `${f.income.sum} · dieses Jahr`, testId: 'pay-income-count' };
-  }),
+  }, undefined, () => tileHere(`positive:${span(...periodRange('year', todayIso()))}`, { tab: 'transactions' })()),
   statTile('m-pay-unassigned', 'Nicht zugeordnet', () => {
     const f = usePayFigures();
     return f && { value: f.unassigned.n, hint: `${f.unassigned.sum} · offen`, testId: 'pay-unassigned-count' };
-  }),
+  }, undefined, tileHere('unassigned', { tab: 'transactions' })),
 ];
 
 function Overview() {
@@ -137,15 +138,15 @@ function Overview() {
     <div className="space-y-4">
       {/* Karten und Listenzeilen wie überall (OverviewCard, höchstens 6 Einträge; 15.12.2026) */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <OverviewCard title="Offene Rechnungen" hint="Nicht bezahlt, auch noch nicht fällig · älteste Fälligkeit zuerst" testId="pay-open-list">
+        <OverviewCard title="Offene Rechnungen" hint="Nicht bezahlt, auch noch nicht fällig · älteste Fälligkeit zuerst" onOpen={openTile('receipts', 'open')} testId="pay-open-list">
           {oldestOpen.length ? <ul className="divide-y divide-[var(--separator)]">{oldestOpen.map(row)}</ul> : <p className="text-sm text-[var(--muted)] py-1">Keine offenen Rechnungen.</p>}
         </OverviewCard>
-        <OverviewCard title="Fällige Rechnungen" hint="Fälligkeit heute oder früher" testId="pay-due-list">
+        <OverviewCard title="Fällige Rechnungen" hint="Fälligkeit heute oder früher" onOpen={openTile('receipts', 'payable')} testId="pay-due-list">
           {dueNow.length ? <ul className="divide-y divide-[var(--separator)]">{dueNow.map(row)}</ul> : <p className="text-sm text-[var(--muted)] py-1">Keine fälligen Rechnungen.</p>}
         </OverviewCard>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <OverviewCard title="Zuletzt importierte CAMT-Dateien" testId="pay-camt-list">
+        <OverviewCard title="Zuletzt importierte CAMT-Dateien" onOpen={tileHere('all', { tab: 'transactions' })} testId="pay-camt-list">
           {api.kind === 'mock' ? <SimulatedBadge /> : null}
           {value?.imports.length ? (
             <ul className="divide-y divide-[var(--separator)]">
@@ -166,7 +167,7 @@ function Overview() {
             <CamtImportButton />
           </div>
         </OverviewCard>
-        <OverviewCard title="Letzte Zahlungsaktivitäten" testId="pay-tx-list">
+        <OverviewCard title="Letzte Zahlungsaktivitäten" onOpen={tileHere('all', { tab: 'transactions' })} testId="pay-tx-list">
           {value?.tx.length ? (
             <ul className="divide-y divide-[var(--separator)]">
               {value.tx.slice(0, 6).map((t: PaymentTransaction) => (

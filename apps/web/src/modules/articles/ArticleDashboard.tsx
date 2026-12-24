@@ -1,58 +1,13 @@
-import { contactListName, positionTotal, type Article, type Contact, type Receipt } from '@cmx/contracts';
+import { contactListName, type Article, type Contact } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { formatMoney, Package, TrendingUp, Users, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { openTile, tileHere } from '../../app/tile-filters';
 import { listAll } from '../projects/boards';
-
-export interface ArticleSales {
-  top: { articleId: string; quantity: number; revenue: number; currency: string }[];
-  customers: { contactId: string; revenue: number; currency: string }[];
-}
-
-/**
- * Altversion „Die sechs meistverkauften Artikel“ / „Kunden mit dem höchsten Artikelumsatz“:
- * gesamter Zeitraum, eigene Rechnungen und Quittungen (Verkauf) abzüglich Gutschriften, ohne stornierte Belege.
- * Je Währung getrennt; angezeigt wird die häufigste Währung.
- */
-export function articleSales(receipts: Receipt[]): ArticleSales {
-  const art = new Map<string, { quantity: number; revenue: number; currency: string }>();
-  const cust = new Map<string, { revenue: number; currency: string }>();
-  for (const r of receipts) {
-    if (r.area === 'purchase' || r.status === 'cancelled') continue;
-    const sign = r.type === 'credit_note' ? -1 : r.type === 'invoice' || r.type === 'receipt' ? 1 : 0;
-    if (!sign) continue;
-    for (const p of r.positions) {
-      if (p.kind !== 'article' || !p.articleId) continue;
-      const k = `${p.articleId}|${r.currency}`;
-      const a = art.get(k) ?? { quantity: 0, revenue: 0, currency: r.currency };
-      a.quantity += sign * (p.quantity ?? 0);
-      a.revenue += sign * positionTotal(p);
-      art.set(k, a);
-      if (r.contactId) {
-        const ck = `${r.contactId}|${r.currency}`;
-        const c = cust.get(ck) ?? { revenue: 0, currency: r.currency };
-        c.revenue += sign * positionTotal(p);
-        cust.set(ck, c);
-      }
-    }
-  }
-  const round = (n: number) => Math.round(n * 100) / 100;
-  return {
-    top: [...art.entries()]
-      .map(([k, v]) => ({ articleId: k.split('|')[0]!, quantity: round(v.quantity), revenue: round(v.revenue), currency: v.currency }))
-      .filter((x) => x.quantity > 0)
-      .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue)
-      .slice(0, 6),
-    customers: [...cust.entries()]
-      .map(([k, v]) => ({ contactId: k.split('|')[0]!, revenue: round(v.revenue), currency: v.currency }))
-      .filter((x) => x.revenue > 0)
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 6),
-  };
-}
+import { articleSales, type ArticleSales } from './article-sales';
 
 export const ARTICLE_DASHBOARD_TILES = [{ key: 'top-articles', label: 'Meistverkaufte Artikel' }, { key: 'top-customers', label: 'Kunden mit dem höchsten Artikelumsatz' }];
 export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloadKey: unknown; show?: (key: string) => boolean; hide?: (key: string) => void }) {
@@ -81,7 +36,7 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
   return (
     <OverviewStrip label="Artikel-Dashboard" testId="article-dashboard">
       {show('top-articles') ? (
-      <Tile tileKey="top-articles" onHide={hide ? () => hide('top-articles') : undefined} title="Meistverkaufte Artikel" icon={TrendingUp} hint="Gesamter Zeitraum" testId="dash-top-articles">
+      <Tile tileKey="top-articles" onHide={hide ? () => hide('top-articles') : undefined} title="Meistverkaufte Artikel" icon={TrendingUp} hint="Gesamter Zeitraum" onOpen={tileHere('sold')} testId="dash-top-articles">
         {state('Verkäufe werden geladen …', 'Noch keine abgeschlossenen Artikelverkäufe vorhanden.', data?.sales.top.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
             {data!.sales.top.slice(0, 6).map((t, i) => (
@@ -100,7 +55,7 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
       </Tile>
       ) : null}
       {show('top-customers') ? (
-      <Tile tileKey="top-customers" onHide={hide ? () => hide('top-customers') : undefined} title="Kunden mit dem höchsten Artikelumsatz" icon={Users} hint="Abzüglich Gutschriften" testId="dash-top-customers">
+      <Tile tileKey="top-customers" onHide={hide ? () => hide('top-customers') : undefined} title="Kunden mit dem höchsten Artikelumsatz" icon={Users} hint="Abzüglich Gutschriften" onOpen={openTile('contacts', 'article-buyers')} testId="dash-top-customers">
         {state('Kundenumsätze werden geladen …', 'Noch keine Artikelumsätze mit zugeordneten Kunden vorhanden.', data?.sales.customers.length ?? 0) ?? (
           <ol className="divide-y divide-[var(--separator)]">
             {data!.sales.customers.slice(0, 6).map((c, i) => (
@@ -120,9 +75,9 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
   );
 }
 
-function Tile({ title, icon, hint, testId, onHide, tileKey, children }: { title: string; icon?: LucideIcon; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+function Tile({ title, icon, hint, testId, onOpen, onHide, tileKey, children }: { title: string; icon?: LucideIcon; hint?: string; testId: string; onOpen?: () => void; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
-    <StripColumn title={title} icon={icon} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
+    <StripColumn title={title} icon={icon} hint={hint} testId={testId} onOpen={onOpen} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

@@ -50,7 +50,7 @@ export interface ChartSeries {
  * Säulen je Zeitabschnitt. `mirror`: die zweite Reihe zeigt nach unten (Einnahmen oben, Ausgaben unten).
  * `labels`: leere Beschriftung = nicht angeschrieben; `titles`: voller Name für Hinweis und Tabelle.
  */
-export function ColumnChart({ label, labels, titles = labels, series, mirror = false, height = 200, format = num }: { label: string; labels: string[]; titles?: string[]; series: ChartSeries[]; mirror?: boolean; height?: number; format?: (v: number) => string }) {
+export function ColumnChart({ label, labels, titles = labels, series, mirror = false, height = 200, format = num, onOpen }: { label: string; labels: string[]; titles?: string[]; series: ChartSeries[]; mirror?: boolean; height?: number; format?: (v: number) => string; /** Klick auf eine Säule (`at`) bzw. auf den Namen einer Reihe (`at` = null) öffnet die passende Liste; ohne Wert kein Klick */ onOpen?: (at: number | null, series: number) => void }) {
   const [ref, w] = useWidth();
   const [at, setAt] = useState<number | null>(null);
   const signed = series.map((s, i) => (mirror && i === 1 ? s.values.map((v) => -v) : s.values));
@@ -62,6 +62,10 @@ export function ColumnChart({ label, labels, titles = labels, series, mirror = f
   const step = Math.max(0, w - left) / labels.length;
   const side = mirror ? 1 : series.length;
   const bar = Math.max(2, Math.min(mirror ? 18 : 16, (step * (mirror ? 0.5 : 0.76)) / side - (side > 1 ? 2 : 0)));
+  const barX = (i: number, s: number) => {
+    const cx0 = left + step * i + step / 2;
+    return side === 1 ? cx0 - bar / 2 : cx0 - (side * (bar + 2) - 2) / 2 + s * (bar + 2);
+  };
   const rect = (x: number, v: number) => {
     const y0 = y(0);
     const y1 = y(v);
@@ -75,18 +79,25 @@ export function ColumnChart({ label, labels, titles = labels, series, mirror = f
   return (
     <div className="min-w-0">
       {series.length > 1 ? (
-        <div className="flex flex-wrap gap-x-4 gap-y-1 mb-2 text-xs text-[var(--t-sec)]" aria-hidden>
-          {series.map((s) => (
-            <span key={s.name} className="inline-flex items-center gap-1.5">
-              <Swatch color={s.color} />
-              {s.name}
-            </span>
-          ))}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 mb-2 text-xs text-[var(--t-sec)]" aria-hidden={!onOpen}>
+          {series.map((s, i) =>
+            onOpen && s.values.some(Boolean) ? (
+              <button key={s.name} type="button" className="inline-flex items-center gap-1.5 hover:underline" onClick={() => onOpen(null, i)}>
+                <Swatch color={s.color} />
+                {s.name}
+              </button>
+            ) : (
+              <span key={s.name} className="inline-flex items-center gap-1.5">
+                <Swatch color={s.color} />
+                {s.name}
+              </span>
+            ),
+          )}
         </div>
       ) : null}
-      <div ref={ref} className="relative" onPointerLeave={() => setAt(null)} style={{ height }} aria-hidden>
+      <div ref={ref} className="relative" onPointerLeave={() => setAt(null)} style={{ height }} aria-hidden={!onOpen}>
         {w ? (
-          <svg width={w} height={height} className="block overflow-visible text-xs tabular-nums" fill="var(--t-dim)">
+          <svg aria-hidden width={w} height={height} className="block overflow-visible text-xs tabular-nums" fill="var(--t-dim)">
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={left} x2={w} y1={y(t)} y2={y(t)} stroke="var(--t-line)" strokeWidth={t === 0 ? 1.6 : 1} />
@@ -101,8 +112,7 @@ export function ColumnChart({ label, labels, titles = labels, series, mirror = f
               return (
                 <g key={i}>
                   {signed.map((vals, s) => {
-                    const x = side === 1 ? cx0 - bar / 2 : cx0 - (side * (bar + 2) - 2) / 2 + s * (bar + 2);
-                    return vals[i] ? <path key={s} d={rect(x, vals[i]!)} fill={fill(series[s]!.color)} /> : null;
+                    return vals[i] ? <path key={s} d={rect(barX(i, s), vals[i]!)} fill={fill(series[s]!.color)} /> : null;
                   })}
                   {l && i % every === 0 ? (
                     <text x={cx0} y={height - 8} textAnchor="middle">
@@ -115,8 +125,31 @@ export function ColumnChart({ label, labels, titles = labels, series, mirror = f
             })}
           </svg>
         ) : null}
+        {onOpen && w
+          ? labels.flatMap((_, i) =>
+              signed.map((vals, s) => {
+                if (!vals[i]) return null;
+                // Fläche etwas grösser als die Säule, damit auch kleine Werte zu treffen sind
+                const top = Math.min(y(0), y(vals[i]!));
+                const h = Math.max(24, Math.abs(y(vals[i]!) - y(0)));
+                return (
+                  <button
+                    key={`${i}-${s}`}
+                    type="button"
+                    className="absolute z-[2] rounded cursor-pointer"
+                    style={{ left: barX(i, s) - 1, width: bar + 2, top: vals[i]! > 0 ? Math.max(0, y(0) - h) : top, height: h }}
+                    aria-label={`${titles[i]}, ${series[s]!.name}: ${format(series[s]!.values[i]!)} anzeigen`}
+                    onPointerEnter={() => setAt(i)}
+                    onFocus={() => setAt(i)}
+                    onBlur={() => setAt(null)}
+                    onClick={() => onOpen(i, s)}
+                  />
+                );
+              }),
+            )
+          : null}
         {at != null && w ? (
-          <div className="absolute z-[3] pointer-events-none rounded-lg bg-[#0f1730] text-white text-xs px-2.5 py-2 shadow-lg whitespace-nowrap" style={{ top: 0, ...(at < labels.length / 2 ? { left: left + step * (at + 1) + 4 } : { right: w - (left + step * at) + 4 }) }}>
+          <div aria-hidden className="absolute z-[3] pointer-events-none rounded-lg bg-[#0f1730] text-white text-xs px-2.5 py-2 shadow-lg whitespace-nowrap" style={{ top: 0, ...(at < labels.length / 2 ? { left: left + step * (at + 1) + 4 } : { right: w - (left + step * at) + 4 }) }}>
             <b className="block mb-1">{titles[at]}</b>
             {series.map((s) => (
               <span key={s.name} className="flex justify-between gap-3">
@@ -154,12 +187,27 @@ export function ColumnChart({ label, labels, titles = labels, series, mirror = f
   );
 }
 
+/** Zeile einer Kachel: mit `onOpen` ein Knopf über die ganze Breite, sonst nur Text */
+export function TileRow({ onOpen, className, children, testId }: { onOpen?: () => void; className?: string; children: ReactNode; testId?: string }) {
+  return onOpen ? (
+    <button type="button" onClick={onOpen} className={cx('w-full text-left rounded-lg hover:bg-[var(--default)]', className)} data-testid={testId}>
+      {children}
+    </button>
+  ) : (
+    <div className={className} data-testid={testId}>
+      {children}
+    </div>
+  );
+}
+
 export interface ChartPart {
   name: string;
   value: number;
   color: ChartColor;
   /** Text statt der Zahl */
   text?: ReactNode;
+  /** Klick auf die Zeile oder den Ringabschnitt öffnet die Liste mit genau diesem Teil */
+  onOpen?: () => void;
 }
 /** Ring mit Summe in der Mitte; jede Farbe steht mit Name und Wert daneben */
 export function DonutChart({ label, parts, center, sub, children }: { label: string; parts: ChartPart[]; center: ReactNode; sub?: string; children?: ReactNode }) {
@@ -178,23 +226,25 @@ export function DonutChart({ label, parts, center, sub, children }: { label: str
             const len = total ? (p.value / total) * C : 0;
             const start = off;
             off += len;
-            return p.value ? <circle key={p.name} cx="80" cy="80" r={R} fill="none" stroke={fill(p.color)} strokeWidth="20" strokeDasharray={`${Math.max(1.5, len - (many ? 3 : 0))} ${C}`} strokeDashoffset={-start} transform="rotate(-90 80 80)" /> : null;
+            return p.value ? <circle key={p.name} onClick={p.onOpen} className={p.onOpen ? 'cursor-pointer' : undefined} cx="80" cy="80" r={R} fill="none" stroke={fill(p.color)} strokeWidth="20" strokeDasharray={`${Math.max(1.5, len - (many ? 3 : 0))} ${C}`} strokeDashoffset={-start} transform="rotate(-90 80 80)" /> : null;
           })}
-          <text x="80" y={sub ? 83 : 88} textAnchor="middle" fontSize={big ? 19 : 26} fontWeight="720" letterSpacing="-0.02em" fill="var(--t-text)">
+          <text className="pointer-events-none" x="80" y={sub ? 83 : 88} textAnchor="middle" fontSize={big ? 19 : 26} fontWeight="720" letterSpacing="-0.02em" fill="var(--t-text)">
             {center}
           </text>
           {sub ? (
-            <text x="80" y="100" textAnchor="middle" fontSize="12" fill="var(--t-dim)">
+            <text className="pointer-events-none" x="80" y="100" textAnchor="middle" fontSize="12" fill="var(--t-dim)">
               {sub}
             </text>
           ) : null}
         </svg>
         <ul className="w-full min-w-0 flex-1 text-[13px]">
           {parts.map((p) => (
-            <li key={p.name} className="flex items-center gap-2 py-[7px] border-t border-[var(--t-line)] first:border-t-0 min-w-0">
-              <Swatch color={p.color} />
-              <span className="min-w-0 flex-1 truncate">{p.name}</span>
-              <span className="font-semibold tabular-nums whitespace-nowrap">{p.text ?? num(p.value)}</span>
+            <li key={p.name} className="border-t border-[var(--t-line)] first:border-t-0 min-w-0">
+              <TileRow onOpen={p.onOpen} className="flex items-center gap-2 py-[7px] min-w-0">
+                <Swatch color={p.color} />
+                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                <span className="font-semibold tabular-nums whitespace-nowrap">{p.text ?? num(p.value)}</span>
+              </TileRow>
             </li>
           ))}
           {children}
@@ -219,20 +269,16 @@ export function BarList({ items, max = Math.max(...items.map((i) => i.value), 0)
     <ul className="grid gap-3 content-start">
       {items.map((i) => (
         <li key={i.key} className="min-w-0">
-          <div className="flex justify-between gap-3 text-[13.5px] font-medium">
-            {i.onOpen ? (
-              <button type="button" className="truncate text-left hover:underline" onClick={i.onOpen}>
-                {i.name}
-              </button>
-            ) : (
+          <TileRow onOpen={i.onOpen}>
+            <span className="flex justify-between gap-3 text-[13.5px] font-medium">
               <span className="truncate">{i.name}</span>
-            )}
-            <span className="tabular-nums whitespace-nowrap">{i.text}</span>
-          </div>
-          <div className="relative mt-1.5 h-[9px] rounded-full bg-[var(--t-track)]" aria-hidden>
-            <span className="block h-full rounded-full" style={{ width: pct(i.value), background: fill(i.color ?? 'now') }} />
-            {mark != null ? <span className="absolute -inset-y-[3px] w-0.5 bg-[var(--t-text)]" style={{ left: pct(mark) }} /> : null}
-          </div>
+              <span className="tabular-nums whitespace-nowrap">{i.text}</span>
+            </span>
+            <span className="relative block mt-1.5 h-[9px] rounded-full bg-[var(--t-track)]" aria-hidden>
+              <span className="block h-full rounded-full" style={{ width: pct(i.value), background: fill(i.color ?? 'now') }} />
+              {mark != null ? <span className="absolute -inset-y-[3px] w-0.5 bg-[var(--t-text)]" style={{ left: pct(mark) }} /> : null}
+            </span>
+          </TileRow>
         </li>
       ))}
     </ul>

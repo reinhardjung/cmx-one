@@ -42,6 +42,7 @@ import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
+import { tileHere } from '../../app/tile-filters';
 import { ContactField, TagsField, useContactOptions, useCreateLookup, UserField } from '../shared/fields';
 import { defaultOverviewTiles, statTile, useModuleOverview, type OverviewTileDef, type StatValue } from '../shared/ModuleOverview';
 import { InstanceHostingCard, ServerHostingCard } from './Hosting';
@@ -189,7 +190,7 @@ const usageTile: OverviewTileDef = statTile('usage', 'Auslastung', () => {
   const { value, status, error } = useLoad(() => api.monitoring.status(), [api]);
   if (value) return usageStat(value, fmt.dateTime);
   return status === 'loading' ? null : { value: '–', hint: error };
-});
+}, undefined, tileHere('all'));
 
 /** Auswahl aus einer Nachschlagetabelle, gespeichert wird die Bezeichnung (Server: Provider, Betriebssystem; 15.12.2026) */
 function LabelLookupSelect({ label, type, value, onChange, disabled, testId }: { label: string; type: 'server.provider' | 'server.os'; value: string; onChange: (v: string) => void; disabled?: boolean; testId?: string }) {
@@ -391,8 +392,8 @@ const wpOverviewStat = (pick: (o: WpOverview) => StatValue) => () => {
   return value ? pick(value) : null;
 };
 const wpTiles: OverviewTileDef[] = [
-  statTile('wp-vulns', 'Sicherheitslücken', wpOverviewStat((o) => ({ value: o.vulnerabilities, hint: o.vulnerabilities ? `in ${o.vulnerable} von ${o.sites} WordPress-Websites` : `${o.sites} WordPress-Websites geprüft`, tone: o.vulnerabilities ? 'danger' : undefined, testId: 'instances-kpi-wp-vulns' }))),
-  statTile('wp-updates', 'Updates offen', wpOverviewStat((o) => ({ value: o.updates, hint: 'WordPress, Plugins und Themes', testId: 'instances-kpi-wp-updates' }))),
+  statTile('wp-vulns', 'Sicherheitslücken', wpOverviewStat((o) => ({ value: o.vulnerabilities, hint: o.vulnerabilities ? `in ${o.vulnerable} von ${o.sites} WordPress-Websites` : `${o.sites} WordPress-Websites geprüft`, tone: o.vulnerabilities ? 'danger' : undefined, testId: 'instances-kpi-wp-vulns' })), undefined, tileHere('vulnerable')),
+  statTile('wp-updates', 'Updates offen', wpOverviewStat((o) => ({ value: o.updates, hint: 'WordPress, Plugins und Themes', testId: 'instances-kpi-wp-updates' })), undefined, tileHere('wp-updates')),
 ];
 
 export function InstanceEditor({ id }: { id: string }) {

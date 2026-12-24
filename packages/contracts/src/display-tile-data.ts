@@ -588,7 +588,7 @@ function devices(r: Run): Part {
 /* ---- Arbeit */
 const AREA: Record<string, string> = { files: 'Dateien', images: 'Bilder', videos: 'Videos', projects: 'Projekte', support: 'Support', emails: 'E-Mails', business: 'Business', office: 'Office', dms: 'DMS' };
 export const TILE_FILE_AREAS: Named[] = Object.entries(AREA).map(([id, name]) => ({ id, name }));
-const fileKind = (mime: string) => (mime === 'application/pdf' ? 'PDF' : mime.startsWith('image/') ? 'Bilder' : mime.startsWith('video/') ? 'Videos' : /word|sheet|excel|presentation|powerpoint|opendocument|text\//.test(mime) ? 'Dokumente' : 'Andere');
+export const fileKind = (mime: string) => (mime === 'application/pdf' ? 'PDF' : mime.startsWith('image/') ? 'Bilder' : mime.startsWith('video/') ? 'Videos' : /word|sheet|excel|presentation|powerpoint|opendocument|text\//.test(mime) ? 'Dokumente' : 'Andere');
 function files(r: Run): Part {
   const used = (r.f.files ?? []).filter((x) => r.all || r.has(x.area)).map((x) => ({ ...x, day: zurichDay(x.createdAt), gone: x.deletedAt ? zurichDay(x.deletedAt) : null }));
   const now = used.filter((x) => !x.gone);

@@ -276,7 +276,9 @@ export function MailPage() {
     icon: Star,
     render: () => <VipTile address={v.address} />,
   }));
-  const overview = useModuleOverview('mail', [...STATS, ...vipTiles, ...LISTS]);
+  // die Listen dazu stehen im Webmail
+  const toMailbox = o?.webmailUrl || webmailUrl() ? () => openWebmail(o?.webmailUrl) : undefined;
+  const overview = useModuleOverview('mail', [...STATS, ...vipTiles, ...LISTS].map((t) => ({ ...t, onOpen: toMailbox })));
   const copyPassword = async () => {
     try {
       const p = await api.mailbox.password();

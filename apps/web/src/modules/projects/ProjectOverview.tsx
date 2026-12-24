@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { openTile, span, tileHere } from '../../app/tile-filters';
 import { statTile, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { listAll } from './boards';
 
@@ -99,60 +100,60 @@ const useAppointmentsAll = (rk: unknown) => {
 const openTasks = (v: Task[]) => v.filter((t) => t.status !== 'done');
 
 const projectStats = (rk: unknown): OverviewTileDef[] => [
-  statTile('m-active', 'Aktive Projekte', () => { const v = useProjectsAll(rk); return v ? { value: v.filter((p: Project) => p.status === 'in_progress').length } : null; }),
-  statTile('m-open-tasks', 'Offene Aufgaben', () => { const v = useTasks(rk); return v ? { value: openTasks(v).length } : null; }),
-  statTile('m-done', 'Abgeschlossen', () => { const v = useProjectsAll(rk); return v ? { value: v.filter((p: Project) => p.status === 'done').length } : null; }),
+  statTile('m-active', 'Aktive Projekte', () => { const v = useProjectsAll(rk); return v ? { value: v.filter((p: Project) => p.status === 'in_progress').length } : null; }, undefined, tileHere('status:in_progress')),
+  statTile('m-open-tasks', 'Offene Aufgaben', () => { const v = useTasks(rk); return v ? { value: openTasks(v).length } : null; }, undefined, openTile('tasks', 'open')),
+  statTile('m-done', 'Abgeschlossen', () => { const v = useProjectsAll(rk); return v ? { value: v.filter((p: Project) => p.status === 'done').length } : null; }, undefined, tileHere('status:done')),
   // G26: echte Summe aller Zeiteinträge (Aufgaben, Tickets, Projekte)
-  statTile('m-time', 'Erfasste Arbeitszeit', () => { const v = useTimeAll(rk); return v ? { value: minutes(v.reduce((s, x) => s + x.minutes, 0)) } : null; }),
+  statTile('m-time', 'Erfasste Arbeitszeit', () => { const v = useTimeAll(rk); return v ? { value: minutes(v.reduce((s, x) => s + x.minutes, 0)) } : null; }, undefined, openTile('time')),
 ];
 const taskStats = (rk: unknown): OverviewTileDef[] => {
   const overdue = (v: Task[]) => openTasks(v).filter((t) => t.dueDate && t.dueDate < todayIso()).length;
   return [
-    statTile('m-open', 'Offen', () => { const v = useTasks(rk); return v ? { value: v.filter((t) => t.status === 'open').length, testId: 'm-open' } : null; }),
-    statTile('m-progress', 'In Arbeit', () => { const v = useTasks(rk); return v ? { value: v.filter((t) => t.status === 'in_progress').length, testId: 'm-progress' } : null; }),
-    statTile('m-overdue', 'Überfällig', () => { const v = useTasks(rk); return v ? { value: overdue(v), testId: 'm-overdue', tone: overdue(v) ? 'danger' : undefined } : null; }),
+    statTile('m-open', 'Offen', () => { const v = useTasks(rk); return v ? { value: v.filter((t) => t.status === 'open').length, testId: 'm-open' } : null; }, undefined, tileHere('status:open')),
+    statTile('m-progress', 'In Arbeit', () => { const v = useTasks(rk); return v ? { value: v.filter((t) => t.status === 'in_progress').length, testId: 'm-progress' } : null; }, undefined, tileHere('status:in_progress')),
+    statTile('m-overdue', 'Überfällig', () => { const v = useTasks(rk); return v ? { value: overdue(v), testId: 'm-overdue', tone: overdue(v) ? 'danger' : undefined } : null; }, undefined, tileHere('overdue')),
     statTile('m-due', 'Fällig in 7 Tagen', () => {
       const v = useTasks(rk);
       const today = todayIso();
       return v ? { value: openTasks(v).filter((t) => t.dueDate && t.dueDate >= today && t.dueDate <= plusDays(today, 7)).length, testId: 'm-due' } : null;
-    }),
-    statTile('m-time', 'Erfasste Zeit', () => { const v = useTasks(rk); return v ? { value: minutes(v.reduce((s, t) => s + t.timeSpentMinutes, 0)), testId: 'm-time' } : null; }),
+    }, undefined, tileHere(`due:${span(todayIso(), plusDays(todayIso(), 7))}`)),
+    statTile('m-time', 'Erfasste Zeit', () => { const v = useTasks(rk); return v ? { value: minutes(v.reduce((s, t) => s + t.timeSpentMinutes, 0)), testId: 'm-time' } : null; }, undefined, tileHere('all')),
   ];
 };
 const ticketStats = (rk: unknown): OverviewTileDef[] => [
-  statTile('m-total', 'Tickets gesamt', () => { const v = useTicketsAll(rk); return v ? { value: v.length } : null; }),
-  statTile('m-open', 'Offene Tickets', () => { const v = useTicketsAll(rk); return v ? { value: v.filter((t: Ticket) => t.status !== 'closed').length } : null; }),
-  statTile('m-closed', 'Abgeschlossen', () => { const v = useTicketsAll(rk); return v ? { value: v.filter((t: Ticket) => t.status === 'closed').length } : null; }),
-  statTile('m-time', 'Erfasste Arbeitszeit', () => { const v = useTicketsAll(rk); return v ? { value: minutes(v.reduce((s: number, t: Ticket) => s + t.timeSpentMinutes, 0)) } : null; }),
+  statTile('m-total', 'Tickets gesamt', () => { const v = useTicketsAll(rk); return v ? { value: v.length } : null; }, undefined, tileHere('all')),
+  statTile('m-open', 'Offene Tickets', () => { const v = useTicketsAll(rk); return v ? { value: v.filter((t: Ticket) => t.status !== 'closed').length } : null; }, undefined, tileHere('open')),
+  statTile('m-closed', 'Abgeschlossen', () => { const v = useTicketsAll(rk); return v ? { value: v.filter((t: Ticket) => t.status === 'closed').length } : null; }, undefined, tileHere('status:closed')),
+  statTile('m-time', 'Erfasste Arbeitszeit', () => { const v = useTicketsAll(rk); return v ? { value: minutes(v.reduce((s: number, t: Ticket) => s + t.timeSpentMinutes, 0)) } : null; }, undefined, tileHere('all')),
 ];
 const calendarStats = (rk: unknown): OverviewTileDef[] => {
   const week = () => weekOf(todayIso());
   return [
-    statTile('m-today', 'Termine heute', () => { const v = useAppointmentsAll(rk); return v ? { value: v.filter((a) => appointmentOnDay(a, todayIso())).length, testId: 'm-today' } : null; }),
-    statTile('m-week', 'Termine diese Woche', () => { const v = useAppointmentsAll(rk); const [mon, sun] = week(); return v ? { value: v.filter((a) => a.startDate <= sun && a.endDate >= mon).length, testId: 'm-week' } : null; }),
-    statTile('m-due-week', 'Aufgaben fällig diese Woche', () => { const v = useTasks(rk); const [mon, sun] = week(); return v ? { value: openTasks(v).filter((t) => t.dueDate && t.dueDate >= mon && t.dueDate <= sun).length, testId: 'm-due-week' } : null; }),
+    statTile('m-today', 'Termine heute', () => { const v = useAppointmentsAll(rk); return v ? { value: v.filter((a) => appointmentOnDay(a, todayIso())).length, testId: 'm-today' } : null; }, undefined, tileHere('day')),
+    statTile('m-week', 'Termine diese Woche', () => { const v = useAppointmentsAll(rk); const [mon, sun] = week(); return v ? { value: v.filter((a) => a.startDate <= sun && a.endDate >= mon).length, testId: 'm-week' } : null; }, undefined, tileHere('week')),
+    statTile('m-due-week', 'Aufgaben fällig diese Woche', () => { const v = useTasks(rk); const [mon, sun] = week(); return v ? { value: openTasks(v).filter((t) => t.dueDate && t.dueDate >= mon && t.dueDate <= sun).length, testId: 'm-due-week' } : null; }, undefined, openTile('tasks', `due:${span(...week())}`)),
     statTile('m-overdue', 'Überfällig', () => {
       const v = useTasks(rk);
       const n = v ? openTasks(v).filter((t) => t.dueDate && t.dueDate < todayIso()).length : 0;
       return v ? { value: n, testId: 'm-overdue', tone: n ? 'danger' : undefined } : null;
-    }),
+    }, undefined, openTile('tasks', 'overdue')),
   ];
 };
 
 const pick = (d: OverviewTileDef[], key: string) => d.filter((t) => t.key === key);
 export const projectOverview = (mod: string, reloadKey: unknown) => (d: OverviewTileDef[]): OverviewTileDef[] => [
   ...projectStats(reloadKey),
-  { key: 'upcoming', label: 'Anstehende Aufgaben', icon: CalendarDays, render: () => <UpcomingTasks reloadKey={reloadKey} mod={mod} /> },
+  { key: 'upcoming', label: 'Anstehende Aufgaben', icon: CalendarDays, onOpen: openTile('tasks', 'open'), render: () => <UpcomingTasks reloadKey={reloadKey} mod={mod} /> },
   ...pick(d, 'recent'),
 ];
 export const taskOverview = (_mod: string, reloadKey: unknown) => (): OverviewTileDef[] => [
   // Original CMX Projects: Kennzahlen und „Anstehende Aufgaben“ auch über Aufgaben, Kanban und Zeitleiste
   ...taskStats(reloadKey),
-  { key: 'upcoming', label: 'Anstehende Aufgaben', icon: CalendarDays, render: () => <UpcomingTasks reloadKey={reloadKey} mod={_mod} /> },
+  { key: 'upcoming', label: 'Anstehende Aufgaben', icon: CalendarDays, onOpen: tileHere('open'), render: () => <UpcomingTasks reloadKey={reloadKey} mod={_mod} /> },
 ];
 export const ticketOverview = (mod: string, reloadKey: unknown) => (d: OverviewTileDef[]): OverviewTileDef[] => [
   ...ticketStats(reloadKey),
-  { key: 'open', label: 'Offene Tickets', icon: Inbox, render: () => <OpenTickets reloadKey={reloadKey} mod={mod} /> },
+  { key: 'open', label: 'Offene Tickets', icon: Inbox, onOpen: tileHere('open'), render: () => <OpenTickets reloadKey={reloadKey} mod={mod} /> },
   ...pick(d, 'recent'),
 ];
 export const calendarOverview = (_mod: string, reloadKey: unknown): OverviewTileDef[] => [

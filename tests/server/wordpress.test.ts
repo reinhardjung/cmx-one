@@ -162,7 +162,7 @@ describe('WordPress-Wartung', () => {
     expect(vuln[0].subject).toContain('blog.kunde.ch');
     expect((await inc(`wpphp:${inst.id}`))[0]).toMatchObject({ state: 'firing' });
     // Kacheln
-    expect(await json(await c.req('GET', '/api/v1/wordpress/overview'))).toEqual({ sites: 1, vulnerable: 1, vulnerabilities: 1, updates: 1 });
+    expect(await json(await c.req('GET', '/api/v1/wordpress/overview'))).toEqual({ sites: 1, vulnerable: 1, vulnerabilities: 1, updates: 1, vulnerableIds: [inst.id], updateIds: [inst.id] });
 
     // Eingaben prüfen
     expect((await c.req('POST', `/api/v1/instances/${inst.id}/wordpress/update`, {})).status).toBe(422);

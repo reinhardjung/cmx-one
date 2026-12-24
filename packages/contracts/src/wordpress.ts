@@ -142,6 +142,9 @@ export interface WpOverview {
   vulnerable: number;
   vulnerabilities: number;
   updates: number;
+  /** Instanzen dahinter, für die gefilterte Liste (Regel 132) */
+  vulnerableIds: string[];
+  updateIds: string[];
 }
 
 /* ------------------------------------------------------------------------------------------ Regeln */

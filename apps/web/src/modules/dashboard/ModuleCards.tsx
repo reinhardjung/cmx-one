@@ -2,12 +2,13 @@
  * G09 Modul-Dashboards: Karten mit alltagsrelevanten Inhalten (statt nur Zählern). Jede Karte lädt ihre Daten
  * selbst und nur mit Leserecht; Berechnungen liegen in @cmx/contracts (dashboards.ts).
  */
-import { appointmentsBetween, addDays, businessFigures, contactListName, dueTaskBuckets, MEETING_STATE_TEXT, openTicketsByPriority, projectDeadlines, type Appointment, type CurrencyAmount, type Task, type TileSize } from '@cmx/contracts';
+import { appointmentsBetween, addDays, businessFigures, contactListName, dueTaskBuckets, MEETING_STATE_TEXT, monthRange, openTicketsByPriority, projectDeadlines, weekRange, type Appointment, type CurrencyAmount, type Task, type TileSize } from '@cmx/contracts';
 import { AlertTriangle, Archive, ArrowRight, Button, CalendarDays, FolderKanban, formatMoney, Globe, ListChecks, MessagesSquare, StatusChip, Video, Wallet, useFormat, todayIso } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { openTile, span } from '../../app/tile-filters';
 import { listAll } from '../projects/boards';
 import { useSharedLoad } from '../shared/ModuleOverview';
 import { Empty, LIMIT, Row, type LeadCard } from './OverviewCards';
@@ -124,19 +125,27 @@ function RevenueBody() {
             <tbody className="divide-y divide-[var(--separator)]">
               {(
                 [
-                  ['month', monthName, f.month],
-                  ['year', `Jahr ${today.slice(0, 4)}`, f.year],
+                  ['month', monthName, f.month, span(...monthRange(today))],
+                  ['year', `Jahr ${today.slice(0, 4)}`, f.year, span(`${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`)],
                 ] as const
-              ).map(([k, label, p]) => (
+              ).map(([k, label, p, range]) => (
                 <tr key={k}>
                   <th scope="row" className="text-left font-normal py-1.5">
                     {label}
                   </th>
                   <td className="text-right tabular-nums font-medium py-1.5" data-testid={`fin-${k}-invoiced`}>
-                    {money(p.invoiced)}
+                    <button type="button" className="hover:underline" onClick={openTile('receipts', `invoiced:${range}`)} aria-label={`${label} fakturiert: ${money(p.invoiced)} anzeigen`}>
+                      {money(p.invoiced)}
+                    </button>
                   </td>
                   <td className="text-right tabular-nums font-medium py-1.5" data-testid={`fin-${k}-received`}>
-                    {money(p.received)}
+                    {can('payments.read') ? (
+                      <button type="button" className="hover:underline" onClick={openTile('transactions', `incoming:${range}`)} aria-label={`${label} eingegangen: ${money(p.received)} anzeigen`}>
+                        {money(p.received)}
+                      </button>
+                    ) : (
+                      money(p.received)
+                    )}
                   </td>
                 </tr>
               ))}
@@ -394,20 +403,21 @@ function LastBackupBody() {
 /** Modulkarten mit Leserecht – je Karte genau ein Inhalt (einheitlich, 15.12.2026) */
 export function useModuleCards(): LeadCard[] {
   const can = useCan();
+  const today = todayIso();
   const cards: (LeadCard & { need: boolean })[] = [
-    { key: 'todayAppointments', title: 'Termine heute', icon: CalendarDays, need: can('tasks.read'), render: (s) => <TodayAppointmentsBody size={s} /> },
-    { key: 'todayTasks', title: 'Fällige Aufgaben', icon: ListChecks, hint: 'Überfällig und heute fällig', need: can('tasks.read'), render: (s) => <TodayTasksBody size={s} /> },
-    { key: 'openTickets', title: 'Offene Tickets', icon: MessagesSquare, need: can('tickets.read'), render: (s) => <OpenTicketsBody size={s} /> },
-    { key: 'revenue', title: 'Fakturiert und eingegangen', icon: Wallet, hint: 'inklusive MWST', need: can('receipts.read'), render: () => <RevenueBody /> },
-    { key: 'lentInventory', title: 'Verliehenes Inventar', icon: Globe, need: can('inventory.read'), render: (s) => <LentInventoryBody size={s} /> },
-    { key: 'overdueTasks', title: 'Überfällige Aufgaben', icon: ListChecks, need: can('tasks.read'), render: (s) => <DueTasksList size={s} which="overdue" /> },
-    { key: 'weekTasks', title: 'Diese Woche fällig', icon: ListChecks, need: can('tasks.read'), render: (s) => <DueTasksList size={s} which="week" /> },
-    { key: 'projectDeadlines', title: 'Nächste Projektfälligkeiten', icon: FolderKanban, need: can('projects.read'), render: (s) => <ProjectDeadlinesBody size={s} /> },
-    { key: 'meetingToday', title: 'Heute', icon: Video, hint: 'Laufende Meetings und Termine heute', need: can('contacts.read'), render: (s) => <MeetingTodayBody size={s} /> },
-    { key: 'meetingNext', title: 'Nächste 7 Tage', icon: CalendarDays, hint: 'Termine und geplante Meetings', need: can('contacts.read'), render: (s) => <MeetingNextBody size={s} /> },
-    { key: 'recentCalls', title: 'Letzte Gespräche', icon: MessagesSquare, need: can('contacts.read'), render: (s) => <RecentCallsBody size={s} /> },
-    { key: 'monitoring', title: 'Überwachungswarnungen', icon: AlertTriangle, hint: 'Server, Instanzen und Alarme', need: can('servers.read') || can('instances.read'), render: (s) => <MonitoringBody size={s} /> },
-    { key: 'lastBackup', title: 'Letzte Sicherung', icon: Archive, need: can('backup.read'), render: () => <LastBackupBody /> },
+    { key: 'todayAppointments', title: 'Termine heute', onOpen: openTile('calendar', 'day'), icon: CalendarDays, need: can('tasks.read'), render: (s) => <TodayAppointmentsBody size={s} /> },
+    { key: 'todayTasks', title: 'Fällige Aufgaben', onOpen: openTile('tasks', `due:${span('', today)}`), icon: ListChecks, hint: 'Überfällig und heute fällig', need: can('tasks.read'), render: (s) => <TodayTasksBody size={s} /> },
+    { key: 'openTickets', title: 'Offene Tickets', onOpen: openTile('tickets', 'open'), icon: MessagesSquare, need: can('tickets.read'), render: (s) => <OpenTicketsBody size={s} /> },
+    { key: 'revenue', title: 'Fakturiert und eingegangen', onOpen: openTile('receipts', `invoiced:${span(`${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`)}`), icon: Wallet, hint: 'inklusive MWST', need: can('receipts.read'), render: () => <RevenueBody /> },
+    { key: 'lentInventory', title: 'Verliehenes Inventar', onOpen: openTile('inventory', 'status:lent'), icon: Globe, need: can('inventory.read'), render: (s) => <LentInventoryBody size={s} /> },
+    { key: 'overdueTasks', title: 'Überfällige Aufgaben', onOpen: openTile('tasks', 'overdue'), icon: ListChecks, need: can('tasks.read'), render: (s) => <DueTasksList size={s} which="overdue" /> },
+    { key: 'weekTasks', title: 'Diese Woche fällig', onOpen: openTile('tasks', `due:${span(today, weekRange(today)[1])}`), icon: ListChecks, need: can('tasks.read'), render: (s) => <DueTasksList size={s} which="week" /> },
+    { key: 'projectDeadlines', title: 'Nächste Projektfälligkeiten', onOpen: openTile('projects', 'deadline'), icon: FolderKanban, need: can('projects.read'), render: (s) => <ProjectDeadlinesBody size={s} /> },
+    { key: 'meetingToday', title: 'Heute', onOpen: openTile('calendar', 'day'), icon: Video, hint: 'Laufende Meetings und Termine heute', need: can('contacts.read'), render: (s) => <MeetingTodayBody size={s} /> },
+    { key: 'meetingNext', title: 'Nächste 7 Tage', onOpen: openTile('calendar', 'month'), icon: CalendarDays, hint: 'Termine und geplante Meetings', need: can('contacts.read'), render: (s) => <MeetingNextBody size={s} /> },
+    { key: 'recentCalls', title: 'Letzte Gespräche', onOpen: openTile('meetings', 'state:ended'), icon: MessagesSquare, need: can('contacts.read'), render: (s) => <RecentCallsBody size={s} /> },
+    { key: 'monitoring', title: 'Überwachungswarnungen', onOpen: can('servers.read') ? openTile('servers', 'managed,status:error|warning') : openTile('instances', 'status:error|warning'), icon: AlertTriangle, hint: 'Server, Instanzen und Alarme', need: can('servers.read') || can('instances.read'), render: (s) => <MonitoringBody size={s} /> },
+    { key: 'lastBackup', title: 'Letzte Sicherung', onOpen: () => navigate(href('backup', 'system')), icon: Archive, need: can('backup.read'), render: () => <LastBackupBody /> },
   ];
   return cards.filter((c) => c.need);
 }

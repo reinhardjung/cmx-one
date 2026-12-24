@@ -4,6 +4,7 @@ import { BarList, Clock, Download, Scale, Target, TileBadge, TileCard, TrendingU
 import type { ReactNode } from 'react';
 import { DashboardScope, DashGrid, DashTile } from '../../app/dashboard-config';
 import { href, navigate } from '../../app/router';
+import { openTile } from '../../app/tile-filters';
 import { EmptyBox } from './DashboardParts';
 
 /** Beträge ohne Rappen; `|| 0` verhindert «-0» */
@@ -34,10 +35,12 @@ export function BudgetTiles({ mod, items, bank, receipts, agreements, today, cur
   const rows = b.rows.filter((r) => r.item.kind === 'expense');
   // eine gemeinsame Skala, damit die drei Kacheln vergleichbar sind
   const max = Math.max(1, ...[b.income, b.expense, b.profit].flatMap((f) => [f.plan, f.actual, f.forecast]));
-  const tile = (key: string, title: string, icon: LucideIcon, color: TileColor, hint: string, body: ReactNode) => (
+  // genau die Posten, die diesen Monat zählen
+  const toItems = (xs: typeof b.rows) => openTile('budget', xs.length ? `ids:${xs.map((r) => r.item.id).join('|')}` : 'all');
+  const tile = (key: string, title: string, icon: LucideIcon, color: TileColor, hint: string, onOpen: () => void, body: ReactNode) => (
     <DashboardScope key={key} id={`${mod}:${key}`} label={title}>
       <DashTile id="summary" label={title} kind="list">
-        <TileCard title={title} icon={icon} color={color} hint={hint} testId={key}>
+        <TileCard title={title} icon={icon} color={color} hint={hint} onOpen={onOpen} testId={key}>
           {body}
         </TileCard>
       </DashTile>
@@ -65,9 +68,9 @@ export function BudgetTiles({ mod, items, bank, receipts, agreements, today, cur
   return (
     <>
       <DashGrid className="mb-4" testId="budget-figures">
-        {tile('budget-income', 'Einnahmen: Plan und Ist', TrendingUp, 'green', hint, figures(b.income, true))}
-        {tile('budget-expense', 'Ausgaben: Plan und Ist', Download, 'orange', hint + extra, figures(b.expense, false))}
-        {tile('budget-profit', 'Gewinn: Plan und Ist', Scale, 'blue', hint + extra, figures(b.profit, true))}
+        {tile('budget-income', 'Einnahmen: Plan und Ist', TrendingUp, 'green', hint, toItems(b.rows.filter((r) => r.item.kind === 'income')), figures(b.income, true))}
+        {tile('budget-expense', 'Ausgaben: Plan und Ist', Download, 'orange', hint + extra, toItems(rows), figures(b.expense, false))}
+        {tile('budget-profit', 'Gewinn: Plan und Ist', Scale, 'blue', hint + extra, toItems(b.rows), figures(b.profit, true))}
       </DashGrid>
       <DashGrid className="mb-4" testId="budget-items">
         {tile(
@@ -76,6 +79,7 @@ export function BudgetTiles({ mod, items, bank, receipts, agreements, today, cur
           Target,
           'violet',
           `${month}, ${rows.length === 1 ? '1 Posten' : `${rows.length} Posten`}, in ${currency}`,
+          toItems(rows),
           <>
             {rows.length ? (
               <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Budget und Ist">

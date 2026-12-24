@@ -10,6 +10,7 @@ import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { KpiTiles } from '../shared/ModuleOverview';
+import { TileChip } from '../shared/useTileFilter';
 
 const REFRESH_MS = 5000;
 
@@ -102,6 +103,7 @@ export function VideoPage() {
   const fmt = useFormat();
   const [cameraId, setCameraId] = useState<string | null>(null);
   const [label, setLabel] = useState<string | null>(null);
+  const [onlyToday, setOnlyToday] = useState(false);
   const { cfg, data: cams } = useVideo(() => api.video.cameras(), []);
   const events = useLoad(() => api.video.events({ cameraId: cameraId ?? undefined, label: label ?? undefined }), [api, cameraId, label]);
   const all = useLoad(() => api.video.events({}), [api]);
@@ -110,7 +112,16 @@ export function VideoPage() {
   const list = cams.value ?? [];
   const online = list.filter((c) => c.state === 'online').length;
   const today = new Date().toDateString();
-  const todayCount = (all.value ?? []).filter((e) => new Date(e.startedAt).toDateString() === today).length;
+  const isToday = (e: VideoEvent) => new Date(e.startedAt).toDateString() === today;
+  const todayCount = (all.value ?? []).filter(isToday).length;
+  const shownEvents = (events.value ?? []).filter((e) => !onlyToday || isToday(e));
+  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' });
+  const toEvents = (camera: string | null, type: string | null, day: boolean) => () => {
+    setCameraId(camera);
+    setLabel(type);
+    setOnlyToday(day);
+    scrollTo('aufnahmen');
+  };
   const last = list.filter((c) => c.lastDetectionAt).sort((a, b) => b.lastDetectionAt!.localeCompare(a.lastDetectionAt!))[0];
   const setPublic = async (c: VideoCamera, on: boolean) => {
     try {
@@ -139,13 +150,13 @@ export function VideoPage() {
               label="Video"
               testId="video-kpis"
               items={[
-                { key: 'cameras', label: 'Kameras', value: list.length, hint: 'in Frigate eingerichtet' },
-                { key: 'online', label: 'Online', value: `${online} von ${list.length}`, hint: online < list.length ? `${list.length - online} offline` : 'alle erreichbar' },
-                { key: 'today', label: 'Erkennungen heute', value: todayCount, hint: 'aus den letzten Ereignissen' },
-                { key: 'last', label: 'Letzte Erkennung', value: last ? last.lastDetectionLabel ?? '—' : 'keine', hint: last?.lastDetectionAt ? `${last.label} · ${fmt.dateTime(last.lastDetectionAt)}` : '—' },
+                { key: 'cameras', label: 'Kameras', value: list.length, hint: 'in Frigate eingerichtet', onPress: () => scrollTo('live') },
+                { key: 'online', label: 'Online', value: `${online} von ${list.length}`, hint: online < list.length ? `${list.length - online} offline` : 'alle erreichbar', onPress: () => scrollTo('live') },
+                { key: 'today', label: 'Erkennungen heute', value: todayCount, hint: 'aus den letzten Ereignissen', onPress: toEvents(null, null, true) },
+                { key: 'last', label: 'Letzte Erkennung', value: last ? last.lastDetectionLabel ?? '—' : 'keine', hint: last?.lastDetectionAt ? `${last.label} · ${fmt.dateTime(last.lastDetectionAt)}` : '—', onPress: last ? toEvents(last.id, null, false) : undefined },
               ]}
             />
-            <h2 className="text-[15px] font-semibold mb-1">Live</h2>
+            <h2 id="live" className="text-[15px] font-semibold mb-1 scroll-mt-4">Live</h2>
             <p className="mb-3 text-xs text-[var(--muted)]">Standbilder werden alle {REFRESH_MS / 1000} Sekunden erneuert. Ein Klick öffnet die Kamera in Frigate.</p>
             <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] mb-6">
               {list.map((c) => (
@@ -185,6 +196,7 @@ export function VideoPage() {
             <div className="flex flex-wrap gap-3 mb-4 items-end">
               <SelectField searchable label="Kamera" value={cameraId} onChange={setCameraId} options={list.map((c) => ({ value: c.id, label: c.label }))} placeholder="Alle Kameras" className="w-56" data-testid="video-filter-camera" />
               <SelectField label="Typ" value={label} onChange={setLabel} options={VIDEO_EVENT_LABELS.map((l) => ({ value: l, label: l }))} placeholder="Alle Typen" className="w-48" data-testid="video-filter-label" />
+              {onlyToday ? <TileChip label="Heute" onClear={() => setOnlyToday(false)} /> : null}
               {cameraId || label ? (
                 <Button variant="ghost" onPress={() => (setCameraId(null), setLabel(null))}>
                   Filter zurücksetzen
@@ -197,7 +209,7 @@ export function VideoPage() {
               <ErrorState message={errorMessage(events.error)} onRetry={events.reload} />
             ) : (
               <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]">
-                {(events.value ?? []).map((e: VideoEvent) => (
+                {shownEvents.map((e: VideoEvent) => (
                   <article key={e.id} className="cmx-dash-tile overflow-hidden min-w-0" data-tile="violet" data-testid="video-event">
                     {e.thumbnail ? (
                       <img src={e.thumbnail} alt={`Vorschau ${e.label} – ${camLabel(e.cameraId)}`} className="w-full aspect-video object-cover bg-[var(--default)]" />
@@ -216,7 +228,7 @@ export function VideoPage() {
                     </div>
                   </article>
                 ))}
-                {!events.value?.length ? <p className="text-sm text-[var(--muted)]">Keine Ereignisse gefunden.</p> : null}
+                {!shownEvents.length ? <p className="text-sm text-[var(--muted)]">Keine Ereignisse gefunden.</p> : null}
               </div>
             )}
           </>

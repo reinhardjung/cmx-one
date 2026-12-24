@@ -6,6 +6,7 @@ import { useApp, useLookupLabel, useUserName } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
+import { tileHere } from '../../app/tile-filters';
 import { listAll } from '../projects/boards';
 import { useContactOptions } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -29,10 +30,10 @@ export function InventoryItemsPage() {
   };
   const overview = useModuleOverview('inventory', [
     ...defaultOverviewTiles({ service: api.inventory, label: (i) => i.name, detail: (i) => i.inventoryNumber, onOpen: (i) => navigate(href(`inventory/${i.id}`, mod)) }),
-    statTile('stock', 'Im Lager', count('Lager')),
-    statTile('lent', 'Verliehen', count('Verliehen')),
-    statTile('sold', 'Verkauft', count('Verkauft')),
-    statTile('defective', 'Defekt', count('Defekt')),
+    statTile('stock', 'Im Lager', count('Lager'), undefined, tileHere('status:stock')),
+    statTile('lent', 'Verliehen', count('Verliehen'), undefined, tileHere('status:lent')),
+    statTile('sold', 'Verkauft', count('Verkauft'), undefined, tileHere('status:sold')),
+    statTile('defective', 'Defekt', count('Defekt'), undefined, tileHere('status:defective')),
   ]);
   return (
     <div data-testid="page-inventory">

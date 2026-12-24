@@ -1,4 +1,4 @@
-import { lightPreview, contactChannels, contactListName, TICKET_STATUS_TEXT, type Article, type Contact, type FileRecord } from '@cmx/contracts';
+import { lightPreview, contactChannels, contactListName, TICKET_STATUS_TEXT, type Contact, type FileRecord } from '@cmx/contracts';
 import {
   Clock,
   Database,
@@ -20,11 +20,12 @@ import {
   type LucideIcon,
 } from '@cmx/core';
 import { type ReactNode } from 'react';
-import { useLookupLabel } from '../../app/context';
+import { useApp, useLookupLabel } from '../../app/context';
 import { DashGrid, DashTile } from '../../app/dashboard-config';
 import { openMailCompose } from '../../app/nav';
 import { href, navigate } from '../../app/router';
-import { contactEvents } from '../contacts/ContactDashboard';
+import { articlePrice, isCustomer, openTile } from '../../app/tile-filters';
+import { contactEvents } from '../contacts/contact-events';
 import { Badge, IconBox, NameLink, Metric, Panel, EmptyBox, RecordTime } from './DashboardParts';
 import { type StartData } from './startData';
 
@@ -54,11 +55,12 @@ function ContactDetails({ c }: { c: Contact | null; fallback?: string }) {
 }
 
 export function ContactsTab({ d }: { d: StartData }) {
+  const { lookups } = useApp();
   const label = useLookupLabel();
   const fmt = useFormat();
   const today = todayIso();
   const contacts = d.contacts.filter((c) => !c.archived);
-  const customers = contacts.filter((c) => c.categoryIds.some((id) => label(id).toLocaleLowerCase('de-CH') === 'kunde'));
+  const customers = contacts.filter((c) => isCustomer(c, lookups));
   const birthdays = contactEvents(contacts, today).filter((e) => e.type === 'Geburtstag');
   const recent = [...contacts].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6);
   const recentCustomers = [...customers].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6);
@@ -88,12 +90,12 @@ export function ContactsTab({ d }: { d: StartData }) {
   return (
     <>
       <DashGrid className="mb-5">
-        <Metric id="contacts" label="Kontakte" value={contacts.length} detail="Menschen und Organisationen" icon={Users} onPress={() => navigate(href('contacts', 'start'))} />
-        <Metric id="customers" label="Kunden" value={customers.length} detail="Kontakte mit der Kategorie Kunde" icon={Users} onPress={() => navigate(href('contacts', 'start'))} />
-        <Metric id="birthdays" label="Geburtstage" value={birthdays.length} detail="Hinterlegte Geburtstage" icon={Clock} onPress={() => navigate(href('contacts', 'start'))} />
+        <Metric id="contacts" label="Kontakte" value={contacts.length} detail="Menschen und Organisationen" icon={Users} onPress={openTile('contacts')} />
+        <Metric id="customers" label="Kunden" value={customers.length} detail="Kontakte mit der Kategorie Kunde" icon={Users} onPress={openTile('contacts', 'customers')} />
+        <Metric id="birthdays" label="Geburtstage" value={birthdays.length} detail="Hinterlegte Geburtstage" icon={Clock} onPress={openTile('contacts', 'birthdays')} />
       </DashGrid>
       <DashGrid>
-        <Panel id="birthdays" title="Nächste Geburtstage" description="Die nächsten sechs Geburtstage." onTitlePress={() => navigate(href('contacts', 'start'))}>
+        <Panel id="birthdays" title="Nächste Geburtstage" description="Die nächsten sechs Geburtstage." onTitlePress={openTile('contacts', 'birthdays')}>
           {birthdays.length ? (
             birthdays.slice(0, 6).map((e) =>
               row(
@@ -107,10 +109,10 @@ export function ContactsTab({ d }: { d: StartData }) {
             <EmptyBox>Noch keine Geburtstage hinterlegt. Du kannst sie im Kontakt ergänzen.</EmptyBox>
           )}
         </Panel>
-        <Panel id="recent" title="Zuletzt bearbeitete Kontakte" description="Deine sechs letzten Kontakte im Überblick." onTitlePress={() => navigate(href('contacts', 'start'))}>
+        <Panel id="recent" title="Zuletzt bearbeitete Kontakte" description="Deine sechs letzten Kontakte im Überblick." onTitlePress={openTile('contacts', 'recent')}>
           {recent.length ? recent.map((c) => row(c, <RecordTime label="Bearbeitet" value={c.updatedAt} />)) : <EmptyBox>Noch keine Kontakte vorhanden.</EmptyBox>}
         </Panel>
-        <Panel id="customers" title="Kunden" description="Die sechs zuletzt bearbeiteten Kundenkontakte." onTitlePress={() => navigate(href('contacts', 'start'))}>
+        <Panel id="customers" title="Kunden" description="Die sechs zuletzt bearbeiteten Kundenkontakte." onTitlePress={openTile('contacts', 'customers,recent')}>
           {recentCustomers.length ? (
             recentCustomers.map((c) =>
               row(
@@ -162,17 +164,15 @@ const Tag = ({ children }: { children: ReactNode }) => <span className="rounded-
 export function ArticlesTab({ d }: { d: StartData }) {
   const label = useLookupLabel();
   const articles = d.articles.filter((a) => !a.archived);
-  const price = (a: Article) => (a.variants.find((v) => v.isDefault) ?? a.variants[0])?.salesPrice ?? null;
   const recent = [...articles].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6);
-  const go = () => navigate(href('articles', 'business'));
   return (
     <>
       <DashGrid className="mb-5">
-        <Metric id="articles" label="Artikel" value={articles.length} detail="Artikel in Deinem Bestand" icon={Package} onPress={go} />
-        <Metric id="categories" label="Kategorien" value={new Set(articles.flatMap((a) => a.categoryIds)).size} detail="Im Artikelstamm verwendet" icon={Layers} onPress={go} />
-        <Metric id="priced" label="Mit Verkaufspreis" value={articles.filter((a) => price(a) != null).length} detail="Artikel mit hinterlegtem Preis" icon={Receipt} onPress={go} />
+        <Metric id="articles" label="Artikel" value={articles.length} detail="Artikel in Deinem Bestand" icon={Package} onPress={openTile('articles')} />
+        <Metric id="categories" label="Kategorien" value={new Set(articles.flatMap((a) => a.categoryIds)).size} detail="Im Artikelstamm verwendet" icon={Layers} onPress={openTile('articles', 'categorized')} />
+        <Metric id="priced" label="Mit Verkaufspreis" value={articles.filter((a) => articlePrice(a) != null).length} detail="Artikel mit hinterlegtem Preis" icon={Receipt} onPress={openTile('articles', 'priced')} />
       </DashGrid>
-      <Panel id="recent" title="Zuletzt bearbeitete Artikel" description="Die sechs zuletzt bearbeiteten Artikel." onTitlePress={go}>
+      <Panel id="recent" title="Zuletzt bearbeitete Artikel" description="Die sechs zuletzt bearbeiteten Artikel." onTitlePress={openTile('articles', 'recent')}>
         {recent.length ? (
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))]">
             {recent.map((a) => {
@@ -185,7 +185,7 @@ export function ArticlesTab({ d }: { d: StartData }) {
                   <Dl
                     items={[
                       ['Artikelnummer', v?.number || a.number || 'Nicht hinterlegt'],
-                      ['Verkaufspreis', price(a) != null ? formatMoney(price(a), a.currency) : 'Nicht hinterlegt', true],
+                      ['Verkaufspreis', articlePrice(a) != null ? formatMoney(articlePrice(a), a.currency) : 'Nicht hinterlegt', true],
                     ]}
                   />
                 </RecordCard>
@@ -245,15 +245,14 @@ export function TicketsTab({ d }: { d: StartData }) {
   const open = d.tickets.filter((t) => t.status !== 'closed');
   const recent = [...open].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6);
   const contact = (id: string | null) => (id ? d.contacts.find((c) => c.id === id) ?? null : null);
-  const go = () => navigate(href('tickets', 'tickets'));
   return (
     <>
       <DashGrid className="mb-5">
-        <Metric id="open" label="Offene Tickets" value={open.length} detail="Noch nicht abgeschlossene Vorgänge" icon={TicketIcon} onPress={go} />
-        <Metric id="with-contact" label="Mit Kontakt" value={open.filter((t) => t.contactId).length} detail="Offene Tickets mit Kontaktdaten" icon={Users} onPress={go} />
-        <Metric id="with-attachment" label="Mit Anhang" value={open.filter((t) => t.fileIds.length).length} detail="Offene Tickets mit einer Datei" icon={Paperclip} onPress={go} />
+        <Metric id="open" label="Offene Tickets" value={open.length} detail="Noch nicht abgeschlossene Vorgänge" icon={TicketIcon} onPress={openTile('tickets', 'open')} />
+        <Metric id="with-contact" label="Mit Kontakt" value={open.filter((t) => t.contactId).length} detail="Offene Tickets mit Kontaktdaten" icon={Users} onPress={openTile('tickets', 'open,contact')} />
+        <Metric id="with-attachment" label="Mit Anhang" value={open.filter((t) => t.fileIds.length).length} detail="Offene Tickets mit einer Datei" icon={Paperclip} onPress={openTile('tickets', 'open,attachment')} />
       </DashGrid>
-      <Panel id="recent" title="Neueste offene Tickets" description="Die sechs zuletzt erstellten offenen Vorgänge." onTitlePress={go}>
+      <Panel id="recent" title="Neueste offene Tickets" description="Die sechs zuletzt erstellten offenen Vorgänge." onTitlePress={openTile('tickets', 'open')}>
         {recent.length ? (
           <div className="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,200px),1fr))]">
             {recent.map((t) => {

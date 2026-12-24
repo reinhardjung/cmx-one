@@ -41,7 +41,7 @@ import {
   Users,
   type LucideIcon,
 } from '@cmx/core';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { isAmountColumn, tileColumn, tileNumber, tileScale, tileShort, tileText, tileTrend } from './tile-format';
 import './tiles.css';
 
@@ -506,7 +506,7 @@ function Donut({ view, w, h, k }: Space) {
           <div className="tile-row" key={i}>
             <span className="name">
               <i className="tile-key" style={{ background: color(p, i) }} />
-              {p.label}
+              <Part label={p.label} />
             </span>
             <span className="val" style={{ color: 'var(--t-text)' }}>
               {view.data.unit === 'money' ? texts[i]!.split('\u00a0')[0] : texts[i]}
@@ -532,7 +532,9 @@ function Bars({ view, h, k }: Space) {
             {rank ? <span className="pos">{i + 1}</span> : null}
             <div className="grow">
               <div className="line">
-                <span className="name">{p.label}</span>
+                <span className="name">
+                  <Part label={p.label} />
+                </span>
                 <span className="val">{texts[i]}</span>
               </div>
               <div className="tile-bar" style={{ height: (rank ? 6 : 12) * k, marginTop: 6 * k }}>
@@ -553,7 +555,9 @@ function StatusRows({ view, h, k }: Space) {
       {view.data.parts.slice(0, n).map((p, i) => (
         <div className="tile-row" key={i}>
           <Mark health={p.health ?? 'ok'} />
-          <span className="name">{p.label}</span>
+          <span className="name">
+            <Part label={p.label} />
+          </span>
           <span className="val soft" style={p.health && p.health !== 'ok' ? { color: COLOR[p.health], fontWeight: 700 } : undefined}>
             {p.text ?? tileText(p.value, view.data)}
           </span>
@@ -600,7 +604,7 @@ function TableRows({ view, w, h, k }: Space) {
             {cols.map((c, j) => (
               <td key={c} className={amount[c] ? 'amount' : undefined}>
                 {!j && marks ? r.health ? <Mark health={r.health} /> : <span className="tile-mark" style={{ display: 'inline-block' }} /> : null}
-                {plain(r.cells[c] ?? '')}
+                {j ? plain(r.cells[c] ?? '') : <Part label={r.cells[0] ?? ''}>{plain(r.cells[c] ?? '')}</Part>}
                 {j && j < cols.length - 1 && w > 620 * k && /^\d{1,3}\s?%$/.test(r.cells[c] ?? '') ? (
                   <i className="tile-meter" aria-hidden>
                     <i style={{ width: `${Math.min(100, parseInt(r.cells[c]!, 10))}%` }} />
@@ -720,7 +724,25 @@ const PARTS: readonly string[] = ['bars', 'rank', 'status', 'donut'];
 /** leere Listen sind meist eine gute Nachricht, kein Fehler */
 const emptyOf = (v: TileView) => (PARTS.includes(v.type) ? !v.data.parts.some((p) => v.type !== 'donut' || p.value > 0) : v.type === 'table' ? !v.data.table.rows.length : false);
 
-export function TileCard({ view, scale }: { view: TileView; /** feste Schriftgrösse (1 = Bildschirm 1920 × 1080); sonst nach Platz */ scale?: number }) {
+/** Klicks in den Dashboards (Regel 132); auf Bildschirmen und in der Vorschau fehlt der Kontext, dort bleibt alles Text */
+export interface TileLink {
+  open: () => void;
+  part: (label: string) => (() => void) | undefined;
+}
+const Link = createContext<TileLink | null>(null);
+/** Name einer Zeile: mit eigener Liste ein Knopf, sonst Text */
+function Part({ label, children = label }: { label: string; children?: ReactNode }) {
+  const go = useContext(Link)?.part(label);
+  return go ? (
+    <button type="button" className="tile-link" onClick={go}>
+      {children}
+    </button>
+  ) : (
+    <>{children}</>
+  );
+}
+
+export function TileCard({ view, scale, link }: { view: TileView; /** feste Schriftgrösse (1 = Bildschirm 1920 × 1080); sonst nach Platz */ scale?: number; link?: TileLink }) {
   const { ref, size } = useSize();
   const base = tileSource(view.source)?.color ?? 1;
   const Icon = TILE_ICONS[view.source] ?? Box;
@@ -756,39 +778,47 @@ export function TileCard({ view, scale }: { view: TileView; /** feste Schriftgr�
     </span>
   ) : null;
   return (
-    <article ref={ref} className="cmx-tile" data-type={view.type} data-state={d.state} data-color={base} data-health={state ?? undefined} data-flat={flat ? '' : undefined} data-feature={FEATURE.includes(view.type) && d.state === 'ok' ? '' : undefined} data-testid="tile" style={{ ['--k' as string]: k }}>
-      {head && !camera ? (
-        <header className="tile-head">
-          <span className="tile-icon" aria-hidden>
-            <Icon />
-          </span>
-          <span className="tile-title" title={view.title}>
-            {view.title}
-          </span>
-          {state ? (
-            <span className="tile-state" data-short={word ? undefined : ''}>
-              <Mark health={state} />
-              {word ? WORD[state] : null}
+    <Link.Provider value={link ?? null}>
+      <article ref={ref} className="cmx-tile" data-type={view.type} data-state={d.state} data-color={base} data-health={state ?? undefined} data-flat={flat ? '' : undefined} data-feature={FEATURE.includes(view.type) && d.state === 'ok' ? '' : undefined} data-testid="tile" style={{ ['--k' as string]: k }}>
+        {head && !camera ? (
+          <header className="tile-head">
+            <span className="tile-icon" aria-hidden>
+              <Icon />
             </span>
-          ) : null}
-          {legend && !below ? key : null}
-        </header>
-      ) : null}
-      {below ? <div style={{ flex: 'none', display: 'flex', alignItems: 'end', height: 34 * k }}>{key}</div> : null}
-      {!ready ? null : d.state !== 'ok' ? (
-        <p className="tile-message" data-testid="tile-message">
-          {d.message}
-        </p>
-      ) : emptyOf(view) ? (
-        <p className="tile-message">
-          <CircleCheck className="tile-quiet" aria-hidden />
-          Zurzeit nichts
-        </p>
-      ) : chart ? (
-        <div className="tile-chart">{bodyOf(space)}</div>
-      ) : (
-        bodyOf(space)
-      )}
-    </article>
+            <span className="tile-title" title={view.title}>
+              {link ? (
+                <button type="button" className="tile-open" onClick={link.open} data-testid="released-open">
+                  {view.title}
+                </button>
+              ) : (
+                view.title
+              )}
+            </span>
+            {state ? (
+              <span className="tile-state" data-short={word ? undefined : ''}>
+                <Mark health={state} />
+                {word ? WORD[state] : null}
+              </span>
+            ) : null}
+            {legend && !below ? key : null}
+          </header>
+        ) : null}
+        {below ? <div style={{ flex: 'none', display: 'flex', alignItems: 'end', height: 34 * k }}>{key}</div> : null}
+        {!ready ? null : d.state !== 'ok' ? (
+          <p className="tile-message" data-testid="tile-message">
+            {d.message}
+          </p>
+        ) : emptyOf(view) ? (
+          <p className="tile-message">
+            <CircleCheck className="tile-quiet" aria-hidden />
+            Zurzeit nichts
+          </p>
+        ) : chart ? (
+          <div className="tile-chart">{bodyOf(space)}</div>
+        ) : (
+          bodyOf(space)
+        )}
+      </article>
+    </Link.Provider>
   );
 }

@@ -1,6 +1,6 @@
 import * as fx from '@cmx/fixtures';
 import { describe, expect, it } from 'vitest';
-import { contactEvents } from '../../apps/web/src/modules/contacts/ContactDashboard';
+import { contactEvents } from '../../apps/web/src/modules/contacts/contact-events';
 
 const base = fx.contacts.find((c) => c.kind === 'person')!;
 const person = (id: string, birthday: string | null, extra: Partial<typeof base> = {}) => ({ ...base, id, displayName: id, firstName: id, lastName: '', persons: [{ ...base.persons[0]!, isDefault: true, birthday }], foundedOn: null, customerSince: null, ...extra });

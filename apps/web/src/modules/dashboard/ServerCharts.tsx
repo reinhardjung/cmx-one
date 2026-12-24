@@ -5,6 +5,7 @@ import { useApp, useCan } from '../../app/context';
 import { DashGrid, DashTile } from '../../app/dashboard-config';
 import { useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { openTile } from '../../app/tile-filters';
 import { StateRow } from './Business';
 import { EmptyBox } from './DashboardParts';
 import type { StartData } from './startData';
@@ -51,12 +52,12 @@ export function ServerCharts({ d }: { d: StartData }) {
       <DashGrid className="mb-4" testId="server-kpis">
         {can('servers.read') ? (
           <DashTile id="kpi-servers" label="Server">
-            <StatTile testId="kpi-servers" label="Server" sub="aktiv" icon={ServerIcon} color="green" value={count(d.servers)} badge={servers.badge} hint={servers.hint} onPress={go('servers')} />
+            <StatTile testId="kpi-servers" label="Server" sub="aktiv" icon={ServerIcon} color="green" value={count(d.servers)} badge={servers.badge} hint={servers.hint} onPress={openTile('servers', 'managed')} />
           </DashTile>
         ) : null}
         {can('instances.read') ? (
           <DashTile id="kpi-instances" label="Instanzen">
-            <StatTile testId="kpi-instances" label="Instanzen" sub="aktiv" icon={Layers} color="blue" value={count(d.instances)} badge={instances.badge} hint={instances.hint} onPress={go('instances')} />
+            <StatTile testId="kpi-instances" label="Instanzen" sub="aktiv" icon={Layers} color="blue" value={count(d.instances)} badge={instances.badge} hint={instances.hint} onPress={openTile('instances')} />
           </DashTile>
         ) : null}
         {patch ? (
@@ -82,7 +83,7 @@ export function ServerCharts({ d }: { d: StartData }) {
       <DashGrid className="mb-4" testId="server-charts">
         {can('servers.read') ? (
           <DashTile id="chart-disk" label="Festplatte je Server" kind="list">
-            <TileCard testId="chart-disk" title="Festplatte je Server" icon={HardDrive} color="violet" hint={`Strich: Warnung ab ${DISK_WARN} %`}>
+            <TileCard testId="chart-disk" title="Festplatte je Server" icon={HardDrive} color="violet" hint={`Strich: Warnung ab ${DISK_WARN} %`} onOpen={openTile('servers', 'managed,disk')}>
               {disks.length ? (
                 <BarList max={100} mark={DISK_WARN} items={disks.map((s) => ({ key: s.id, name: s.name, value: s.diskUsagePercent!, text: `${Math.round(s.diskUsagePercent!)} %`, color: s.diskUsagePercent! >= 90 ? 'fill-crit' : s.diskUsagePercent! >= DISK_WARN ? 'fill-warn' : 'now', onOpen: go(`servers/${s.id}`) }))} />
               ) : (
@@ -93,20 +94,20 @@ export function ServerCharts({ d }: { d: StartData }) {
         ) : null}
         {manage ? (
           <DashTile id="chart-incidents" label="Vorfälle je Tag" kind="list">
-            <TileCard testId="chart-incidents" title="Vorfälle je Tag" icon={BarChart3} color="pink" hint="letzte 14 Tage, nach letzter Meldung">
+            <TileCard testId="chart-incidents" title="Vorfälle je Tag" icon={BarChart3} color="pink" hint="letzte 14 Tage, nach letzter Meldung" onOpen={() => navigate(href('monitoring/alarms', 'tickets'))}>
               <ColumnChart label="Vorfälle je Tag" labels={days.days.map((x) => `${Number(x.slice(8))}.`)} titles={days.days.map((x) => fmt.date(x))} series={[{ name: 'Vorfälle', color: 'now', values: days.counts }]} />
             </TileCard>
           </DashTile>
         ) : null}
         {services.length ? (
           <DashTile id="server-services" label="Dienste" kind="list">
-            <TileCard testId="server-services" title="Dienste" icon={List} color="blue" hint="aus dem Monitor, die auffälligen zuerst">
+            <TileCard testId="server-services" title="Dienste" icon={List} color="blue" hint="aus dem Monitor, die auffälligen zuerst" onOpen={() => navigate(href('monitoring', 'monitoring'))}>
               <ul>
                 {[...services]
                   .sort((a, b) => rank[a.health] - rank[b.health])
                   .slice(0, 6)
                   .map((t) => (
-                    <StateRow key={t.key} state={t.health === 'ok' ? 'ok' : t.health === 'critical' ? 'crit' : 'warn'} title={t.name} detail={t.label} right={t.figure} onOpen={() => navigate(t.route ? `#/${t.route}` : href(`monitoring/${t.key}`, 'monitoring'))} />
+                    <StateRow key={t.key} state={t.health === 'ok' ? 'ok' : t.health === 'critical' ? 'crit' : 'warn'} title={t.name} detail={t.label} right={t.figure} onOpen={() => navigate(t.key === 'alarms' ? href('monitoring/alarms', 'tickets') : t.route ? `#/${t.route}` : href(`monitoring/${t.key}`, 'monitoring'))} />
                   ))}
               </ul>
             </TileCard>

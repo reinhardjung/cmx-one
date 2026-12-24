@@ -6,53 +6,9 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { openTile, tileHere } from '../../app/tile-filters';
 import { listAll } from '../projects/boards';
-
-export type ContactEventType = 'Geburtstag' | 'Firmengründung' | 'Kunde seit';
-export interface ContactEvent {
-  contactId: string;
-  name: string;
-  type: ContactEventType;
-  /** nächstes Datum (YYYY-MM-DD) */
-  date: string;
-  /** Jahre seit dem ursprünglichen Datum */
-  years: number;
-}
-
-const valid = (v: string | null | undefined) => {
-  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
-  const d = new Date(`${v}T00:00:00Z`);
-  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null;
-};
-
-/**
- * Altversion „Kontakttermine“: nächste Geburtstage, Firmengründungen und „Kunde seit“-Jahrestage. Ein 29. Februar
- * wiederholt sich nur an einem echten 29. Februar (kein erfundener 28.2./1.3.).
- */
-export function contactEvents(contacts: Contact[], today: string): ContactEvent[] {
-  const year = Number(today.slice(0, 4));
-  const out: ContactEvent[] = [];
-  for (const c of contacts) {
-    const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
-    const fields: [ContactEventType, string | null | undefined][] = [
-      ['Geburtstag', c.kind === 'person' ? p?.birthday : null],
-      ['Firmengründung', c.foundedOn],
-      ['Kunde seit', c.customerSince],
-    ];
-    for (const [type, raw] of fields) {
-      const orig = valid(raw);
-      if (!orig) continue;
-      const start = Math.max(year, Number(orig.slice(0, 4)));
-      for (let y = start; y <= start + 8; y++) {
-        const d = `${String(y).padStart(4, '0')}${orig.slice(4)}`;
-        if (d < today || !valid(d)) continue;
-        out.push({ contactId: c.id, name: contactListName(c), type, date: d, years: y - Number(orig.slice(0, 4)) });
-        break;
-      }
-    }
-  }
-  return out.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, 'de-CH'));
-}
+import { contactEvents } from './contact-events';
 
 const PAY: Record<PaymentStatus, { label: string; tone: Tone }> = {
   not_recorded: { label: 'Nicht erfasst', tone: 'neutral' },
@@ -112,12 +68,16 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
   const events = data ? contactEvents(data.contacts, today).slice(0, 6) : [];
   const name = (id: string | null) => data?.contacts.find((c) => c.id === id);
   const state = (loading: string, empty: string, n: number) => (error ? <Empty>Derzeit nicht verfügbar: {error}</Empty> : !data ? <Empty>{loading}</Empty> : !n ? <Empty>{empty}</Empty> : null);
+  // bezogen auf markierte oder gefilterte Kontakte: genau diese auch in der Liste
+  const some = selected.length > 0 || Object.keys(filters).length > 0;
+  const ids = (xs: (string | null)[]) => [...new Set(xs)].join('|');
+  const ofContacts = (rows: { contactId: string | null }[]) => (some && rows.length ? `contacts:${ids(rows.map((r) => r.contactId))}` : 'known-contact');
   const scopeText = selected.length ? `${selected.length} markierte Kontakte` : Object.keys(filters).length ? 'Gefilterte Kontakte' : 'Alle Kontakte';
 
   return (
     <OverviewStrip label="Kontakt-Dashboard" testId="contact-dashboard">
       {show('events') ? (
-      <Tile tileKey="events" onHide={hide ? () => hide('events') : undefined} title="Kontakttermine" icon={CalendarDays} hint={scopeText} testId="dash-events">
+      <Tile tileKey="events" onHide={hide ? () => hide('events') : undefined} title="Kontakttermine" icon={CalendarDays} hint={scopeText} onOpen={tileHere(some && events.length ? `events,ids:${ids(contactEvents(data!.contacts, today).map((e) => e.contactId))}` : 'events')} testId="dash-events">
         {state('Kontakttermine werden geladen …', 'Keine Kontakttermine vorhanden.', events.length) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {events.map((e) => (
@@ -137,7 +97,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
       </Tile>
       ) : null}
       {show('receipts') ? (
-      <Tile tileKey="receipts" onHide={hide ? () => hide('receipts') : undefined} title="Belege" icon={ReceiptIcon} hint={data ? `${data.receipts.length} zugeordnet` : undefined} testId="dash-receipts">
+      <Tile tileKey="receipts" onHide={hide ? () => hide('receipts') : undefined} title="Belege" icon={ReceiptIcon} hint={data ? `${data.receipts.length} zugeordnet` : undefined} onOpen={openTile('receipts', ofContacts(data?.receipts ?? []))} testId="dash-receipts">
         {state('Belege werden geladen …', 'Keine zugeordneten Belege vorhanden.', data?.receipts.length ?? 0) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {data!.receipts.slice(0, 6).map((r) => {
@@ -163,7 +123,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
       </Tile>
       ) : null}
       {show('infra') ? (
-      <Tile tileKey="infra" onHide={hide ? () => hide('infra') : undefined} title="Infrastruktur" icon={ServerIcon} hint={data ? `${data.servers.length} Server · ${data.instances.length} Instanzen` : undefined} testId="dash-infra">
+      <Tile tileKey="infra" onHide={hide ? () => hide('infra') : undefined} title="Infrastruktur" icon={ServerIcon} hint={data ? `${data.servers.length} Server · ${data.instances.length} Instanzen` : undefined} onOpen={data && !data.servers.length && data.instances.length ? openTile('instances', ofContacts(data.instances)) : openTile('servers', ofContacts(data?.servers ?? []))} testId="dash-infra">
         {state('Infrastruktur wird geladen …', 'Keine zugeordnete Infrastruktur vorhanden.', (data?.servers.length ?? 0) + (data?.instances.length ?? 0)) ?? (
           <ul className="divide-y divide-[var(--separator)]">
             {[...data!.servers.map((s) => ({ id: s.id, kind: 'Server' as const, name: s.name, sub: s.hostname, contactId: s.contactId, path: `servers/${s.id}` })), ...data!.instances.map((s) => ({ id: s.id, kind: 'Instanz' as const, name: s.name, sub: s.domain, contactId: s.contactId, path: `instances/${s.id}` }))]
@@ -191,10 +151,10 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
   );
 }
 
-function Tile({ title, icon, hint, testId, onHide, tileKey, children }: { title: string; icon?: LucideIcon; hint?: string; testId: string; onHide?: () => void; tileKey?: string; children: ReactNode }) {
+function Tile({ title, icon, hint, testId, onOpen, onHide, tileKey, children }: { title: string; icon?: LucideIcon; hint?: string; testId: string; onOpen?: () => void; onHide?: () => void; tileKey?: string; children: ReactNode }) {
   return (
     // drei Kacheln (Kontakttermine, Belege, Infrastruktur) auf einer Zeile (15.12.2026)
-    <StripColumn title={title} icon={icon} hint={hint} testId={testId} onHide={onHide} tileKey={tileKey}>
+    <StripColumn title={title} icon={icon} hint={hint} testId={testId} onOpen={onOpen} onHide={onHide} tileKey={tileKey}>
       {children}
     </StripColumn>
   );

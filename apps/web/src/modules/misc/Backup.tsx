@@ -64,6 +64,7 @@ export function BackupPage() {
       setBusy(null);
     }
   };
+  const toSnapshots = () => document.getElementById('sicherungen')?.scrollIntoView({ block: 'start' });
   const workerOk = value?.workerSeenAt ? Date.now() - new Date(value.workerSeenAt).getTime() < 120_000 : false;
   return (
     <div data-testid="page-backup" className="space-y-4">
@@ -92,8 +93,8 @@ export function BackupPage() {
               items={[
                 { key: 'storage', label: 'Speicher', value: value.configured ? 'Verbunden' : 'Offen', hint: value.repository || 'Noch nicht eingerichtet' },
                 { key: 'worker', label: 'Sicherungsdienst', value: workerOk ? 'Läuft' : 'Aus', hint: !workerOk ? 'Sicherungsdienst nicht aktiv – Start mit CMX_KOPIA=1 in deploy/.env (Betriebsanleitung).' : 'Sicherungsdienst läuft · meldet sich regelmässig' },
-                { key: 'last', label: 'Letzte Sicherung', value: value.lastRunAt ? fmt.date(value.lastRunAt.slice(0, 10)) : 'keine', hint: `${value.lastRunAt ? `${fmt.dateTime(value.lastRunAt)} · ` : ''}Zeitplan: ${value.schedule ?? 'aus'}` },
-                { key: 'snapshots', label: 'Sicherungen', value: value.snapshots.length, hint: 'gespeicherte Stände' },
+                { key: 'last', label: 'Letzte Sicherung', value: value.lastRunAt ? fmt.date(value.lastRunAt.slice(0, 10)) : 'keine', hint: `${value.lastRunAt ? `${fmt.dateTime(value.lastRunAt)} · ` : ''}Zeitplan: ${value.schedule ?? 'aus'}`, onPress: toSnapshots },
+                { key: 'snapshots', label: 'Sicherungen', value: value.snapshots.length, hint: 'gespeicherte Stände', onPress: toSnapshots },
               ]}
             />
             {manage ? (
@@ -129,7 +130,7 @@ export function BackupPage() {
           ) : null}
 
           <div className="cmx-card overflow-hidden">
-            <table className="cmx-table" aria-label="Sicherungen">
+            <table id="sicherungen" className="cmx-table scroll-mt-4" aria-label="Sicherungen">
               <thead>
                 <tr>
                   <th>Zeitpunkt</th>

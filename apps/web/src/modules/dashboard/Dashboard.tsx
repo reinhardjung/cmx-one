@@ -35,7 +35,7 @@ function ExtraPanels({ keys }: { keys: string[] }) {
     <DashGrid gap={20} className="mb-5">
       {cards.map((c) => (
         <DashTile key={c.key} id={c.key} label={c.title} kind="list">
-          <TileCard title={c.title} icon={c.icon} hint={c.hint} testId={`tile-${c.key}`}>
+          <TileCard title={c.title} icon={c.icon} hint={c.hint} onOpen={c.onOpen} testId={`tile-${c.key}`}>
             {c.render('medium')}
           </TileCard>
         </DashTile>

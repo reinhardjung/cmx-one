@@ -1,6 +1,6 @@
 import { type Task } from '@cmx/contracts';
 import { Button, ChevronLeft, ChevronRight, ErrorState, IconButton, LoadingState, PageHeader, cx } from '@cmx/core';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { useLoad } from '../../app/hooks';
@@ -9,6 +9,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from './boards';
 import { calendarOverview } from './ProjectOverview';
 import { useModuleOverview } from '../shared/ModuleOverview';
+import { useTileOpened } from '../shared/useTileFilter';
 import { useTaskData, TaskFilterBar, applyFilters, EMPTY_FILTERS } from './Tasks';
 
 /* ======================================================================= Kalender */
@@ -44,7 +45,19 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   const openTask = (t: Task) => navigate(href(`tasks/${t.id}`, mod, { return: 'calendar' }));
   // G25: „+“ und Doppelklick auf einen Tag legen einen Termin an
   const newAppointment = (date?: string) => navigate(href('appointments/new', mod, { return: 'calendar', ...(date ? { date } : {}) }));
+  // von einer Kachel («Termine heute», «Termine diese Woche») geöffnet: passende Ansicht mit heute
+  const sheet = useRef<HTMLDivElement>(null);
+  const [toSheet, setToSheet] = useState(0);
+  useTileOpened((tile) => {
+    setView(tile === 'day' || tile === 'week' ? tile : 'month');
+    setCursor(new Date());
+    setFilters(EMPTY_FILTERS);
+    setToSheet((n) => n + 1);
+  });
   const { value, status, error, reload } = useTaskData(0);
+  useEffect(() => {
+    if (value && toSheet) sheet.current?.scrollIntoView({ block: 'start' });
+  }, [!!value, toSheet]);
   const { api } = useApp();
   const { value: appts } = useLoad(() => listAll(api.appointments, {}), [api]);
   const overview = useModuleOverview('calendar', calendarOverview(mod, 0), { compact: true });
@@ -142,7 +155,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
     <div data-testid="page-calendar">
       <PageHeader title={PAGE_TEXT.calendar!.title} subtitle={PAGE_TEXT.calendar!.subtitle} onAdd={() => newAppointment(view === 'day' ? iso(cursor) : undefined)} addLabel="Termin: neu anlegen" iconSlot={overview.menu} actions={<><TaskFilterBar projects={value.projects} filters={filters} setFilters={setFilters} /><OverviewLockButton /></>} />
       {overview.view}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+      <div ref={sheet} className="flex flex-wrap items-center justify-between gap-3 mb-3 scroll-mt-4">
         <div className="flex items-center gap-2">
           <IconButton icon={ChevronLeft} label="Zurück" onPress={() => shift(-1)} size="sm" />
           <span className="font-semibold min-w-36 text-center" aria-live="polite" data-testid="cal-title">

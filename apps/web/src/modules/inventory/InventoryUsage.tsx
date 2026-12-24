@@ -6,6 +6,7 @@ import { useApp, useLookupLabel, useUserName } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { useLoad } from '../../app/hooks';
 import { href } from '../../app/router';
+import { openTile } from '../../app/tile-filters';
 import { listAll } from '../projects/boards';
 import { useContactOptions } from '../shared/fields';
 import { LabelSheet, type InventoryLabel } from './InventoryLabels';
@@ -55,6 +56,12 @@ export function InventoryUsagePage() {
       .sort((a, b) => a.name.localeCompare(b.name, 'de'));
   }, [items, contacts, userName, q, who]);
   const all = items ?? [];
+  // Kachel «Kunden» bzw. «Mitarbeiter»: die Liste darunter zeigt nur diese
+  const toGroups = (kind: 'contact' | 'user') => {
+    setQ('');
+    setWho(kind);
+    window.setTimeout(() => document.querySelector('[data-testid=usage-groups]')?.scrollIntoView({ block: 'start' }));
+  };
   const setName = (id: string | null) => {
     const d = sets?.find((x) => x.id === id);
     return d ? `${d.setNumber} ${d.name}` : '';
@@ -80,10 +87,10 @@ export function InventoryUsagePage() {
         scope="inventory-usage"
         label="Im Einsatz"
         items={[
-          { key: 'lent', label: 'Verliehen', value: items ? all.filter((i) => i.partStatus === 'lent').length : '…', hint: 'Geräte' },
-          { key: 'sold', label: 'Verkauft', value: items ? all.filter((i) => i.partStatus === 'sold').length : '…', hint: 'Geräte' },
-          { key: 'customers', label: 'Kunden', value: items ? new Set(all.filter((i) => i.contactId).map((i) => i.contactId)).size : '…', hint: 'mit Geräten' },
-          { key: 'staff', label: 'Mitarbeiter', value: items ? new Set(all.filter((i) => i.assignedToUserId).map((i) => i.assignedToUserId)).size : '…', hint: 'mit Geräten' },
+          { key: 'lent', label: 'Verliehen', value: items ? all.filter((i) => i.partStatus === 'lent').length : '…', hint: 'Geräte', onPress: openTile('inventory', 'status:lent', mod) },
+          { key: 'sold', label: 'Verkauft', value: items ? all.filter((i) => i.partStatus === 'sold').length : '…', hint: 'Geräte', onPress: openTile('inventory', 'status:sold', mod) },
+          { key: 'customers', label: 'Kunden', value: items ? new Set(all.filter((i) => i.contactId).map((i) => i.contactId)).size : '…', hint: 'mit Geräten', onPress: () => toGroups('contact') },
+          { key: 'staff', label: 'Mitarbeiter', value: items ? new Set(all.filter((i) => i.assignedToUserId).map((i) => i.assignedToUserId)).size : '…', hint: 'mit Geräten', onPress: () => toGroups('user') },
         ]}
       />
       {error ? (

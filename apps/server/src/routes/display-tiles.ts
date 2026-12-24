@@ -251,7 +251,7 @@ export function registerDisplayTileRoutes(r: Router, { db, config }: AppDeps): v
   /* Freigegebene Kacheln in den Dashboards: Rechte der angemeldeten Person je Datenquelle und Datensatz */
   r.get('/api/v1/dashboard-tiles', async (req): Promise<DashboardTile[]> => {
     const { user } = actorOf(req);
-    return (await loadTiles(db, null)).filter((t) => t.dashboard && canSeeTile(user, t)).map((t) => ({ id: t.id, name: t.name, source: t.source, type: t.type }));
+    return (await loadTiles(db, null)).filter((t) => t.dashboard && canSeeTile(user, t)).map((t) => ({ id: t.id, name: t.name, source: t.source, type: t.type, metric: t.metric, period: t.period, subjects: t.subjects }));
   });
   r.post('/api/v1/dashboard-tiles/views', async (req): Promise<{ id: string; view: TileView }[]> => {
     const actor = actorOf(req);

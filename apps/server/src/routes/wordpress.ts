@@ -180,9 +180,12 @@ export function registerWordPressRoutes(r: Router, { db, config }: AppDeps): voi
            (SELECT count(DISTINCT v.instance_id) FROM wp_vuln v JOIN instance i ON i.id = v.instance_id AND i.deleted_at IS NULL)::int AS vulnerable,
            (SELECT count(*) FROM wp_vuln v JOIN instance i ON i.id = v.instance_id AND i.deleted_at IS NULL)::int AS vulnerabilities,
            ((SELECT count(*) FROM wp_component c JOIN instance i ON i.id = c.instance_id AND i.deleted_at IS NULL WHERE c.update_version IS NOT NULL)
-            + (SELECT count(*) FROM wp_site s JOIN instance i ON i.id = s.instance_id AND i.deleted_at IS NULL WHERE s.core_update IS NOT NULL))::int AS updates`,
+            + (SELECT count(*) FROM wp_site s JOIN instance i ON i.id = s.instance_id AND i.deleted_at IS NULL WHERE s.core_update IS NOT NULL))::int AS updates,
+           ARRAY(SELECT DISTINCT v.instance_id::text FROM wp_vuln v JOIN instance i ON i.id = v.instance_id AND i.deleted_at IS NULL) AS vulnerable_ids,
+           ARRAY(SELECT c.instance_id::text FROM wp_component c JOIN instance i ON i.id = c.instance_id AND i.deleted_at IS NULL WHERE c.update_version IS NOT NULL
+                 UNION SELECT s.instance_id::text FROM wp_site s JOIN instance i ON i.id = s.instance_id AND i.deleted_at IS NULL WHERE s.core_update IS NOT NULL) AS update_ids`,
       )
     ).rows[0];
-    return { sites: x.sites, vulnerable: x.vulnerable, vulnerabilities: x.vulnerabilities, updates: x.updates };
+    return { sites: x.sites, vulnerable: x.vulnerable, vulnerabilities: x.vulnerabilities, updates: x.updates, vulnerableIds: x.vulnerable_ids, updateIds: x.update_ids };
   });
 }
