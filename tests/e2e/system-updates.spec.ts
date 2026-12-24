@@ -17,6 +17,10 @@ test('Updates: Übersicht aller Dienste, CMX One per Kachel „Neueste“', asyn
   await dlg.getByTestId('updates-confirm-start').click();
   await expect(dlg).toHaveCount(0);
   await expect(page.getByTestId('updates-run')).toContainText('Wartet auf Server');
+  // Reihenfolge (24.12.2026, Reiny): zuerst die Liste der Dienste, darunter das Update-Protokoll
+  const list = (await page.getByTestId('updates-services').boundingBox())!;
+  const run = (await page.getByTestId('updates-run').boundingBox())!;
+  expect(run.y).toBeGreaterThanOrEqual(list.y + list.height);
 });
 
 test('Updates: CMX One zuoberst, darunter die Dienste alphabetisch von A bis Z', async ({ page }) => {
