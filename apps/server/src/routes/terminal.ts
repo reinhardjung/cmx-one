@@ -33,6 +33,7 @@ interface ServerRow {
   ip_address: string | null;
   ssh_port: number;
   ssh_user: string;
+  external?: boolean;
 }
 
 async function targetOf(q: Queryable, kind: TerminalObject, id: string): Promise<{ server: ServerRow; objectId: string; path: string | null }> {
@@ -46,8 +47,9 @@ async function targetOf(q: Queryable, kind: TerminalObject, id: string): Promise
     serverId = inst.server_id;
     path = inst.install_path || null;
   }
-  const server = (await q.query<ServerRow>('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user FROM server WHERE id = $1 AND deleted_at IS NULL', [serverId])).rows[0];
+  const server = (await q.query<ServerRow>('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user, external FROM server WHERE id = $1 AND deleted_at IS NULL', [serverId])).rows[0];
   if (!server) throw new ApiError('not_found', 'Server nicht gefunden.');
+  if (server.external) throw new ApiError('validation', 'Externer Server: CMX One hat hier keinen Zugang.');
   return { server, objectId: id, path };
 }
 
@@ -270,7 +272,7 @@ export function startTermixAutoSync(db: Db, cfg: TermixConfig | null, log: (m: s
         await db.query(
           `SELECT s.id, s.name, s.hostname, host(s.ip_address) AS ip_address, s.ssh_port, s.ssh_user,
                   EXISTS (SELECT 1 FROM server_termix_link l WHERE l.server_id = s.id) AS linked FROM server s
-            WHERE s.deleted_at IS NULL AND s.ssh_user <> '' AND (s.hostname <> '' OR s.ip_address IS NOT NULL)`,
+            WHERE s.deleted_at IS NULL AND NOT s.external AND s.ssh_user <> '' AND (s.hostname <> '' OR s.ip_address IS NOT NULL)`,
         )
       ).rows as (ServerRow & { linked: boolean })[];
       // auch bereits eingetragene Server abgleichen (z. B. Freigabe des CMX-Zugangs nachholen); ohne Änderung kein Schreiben

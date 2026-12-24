@@ -51,8 +51,9 @@ export function registerServerAccessRoutes(r: Router, { db, config }: AppDeps): 
     const b = await req.body();
     const expected = isRecord(b) && typeof b.fingerprint === 'string' ? b.fingerprint : null;
     if (expected !== null && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(expected)) throw new ApiError('validation', 'Ungültiger Fingerabdruck.');
-    const server = (await db.query('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user, access_fingerprint FROM server WHERE id = $1 AND deleted_at IS NULL', [req.params.id])).rows[0];
+    const server = (await db.query('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user, access_fingerprint, external FROM server WHERE id = $1 AND deleted_at IS NULL', [req.params.id])).rows[0];
     if (!server) throw new ApiError('not_found', 'Server nicht gefunden.');
+    if (server.external) throw new ApiError('validation', 'Externer Server: CMX One hat hier keinen Zugang.');
     const hostId = await syncServer(db, c, server);
     let res: { state: 'verified' | 'confirm'; fingerprint: string | null };
     try {

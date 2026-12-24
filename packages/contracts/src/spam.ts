@@ -59,6 +59,8 @@ export interface SpamMailbox extends Omit<SpamMailboxInput, 'password'> {
   id: Id;
   /** Postfach eines CMX-Benutzers: hier nur Zahlen, Zugang und Ergebnisse stehen in dessen Einstellungen */
   own: boolean;
+  /** liegt bei einem anderen Anbieter, nicht auf dem eigenen Mailserver */
+  external: boolean;
   /** Kunde bzw. Benutzer; leer = nicht zugeordnet */
   name: string;
   version: number;
@@ -84,6 +86,24 @@ export interface SpamOverview {
   server: 'none' | 'active' | 'pending' | 'error';
   serverError: string;
   mailboxes: SpamMailbox[];
+}
+
+/** Postfach zur Auswahl beim Hinzufügen; was schon geprüft wird, fehlt */
+export interface SpamCandidate {
+  address: string;
+  /** Inhaber, Kontakt oder Person; '' = unbekannt */
+  name: string;
+  /** Kunde, sofern bekannt */
+  contactId: Id | null;
+  /** auf dem eigenen Mailserver */
+  own: boolean;
+}
+export interface SpamCandidates {
+  items: SpamCandidate[];
+  /** eigener Mailserver; null = keiner eingerichtet */
+  server: { domain: string; imapHost: string; imapPort: number } | null;
+  /** schon benutzter IMAP-Server je Domain */
+  known: { domain: string; imapHost: string; imapPort: number; imapTls: SpamMailboxInput['imapTls'] }[];
 }
 
 export function spamMailboxIssues(m: SpamMailboxInput): FieldError[] {

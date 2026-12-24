@@ -12,7 +12,7 @@ import { requirePerm } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
-import { allowSender, BOX_PWD, moveBack, openCustomerImap, resolveFailure, spamMailboxDetail, spamOverview, spamStatus, syncBlockList } from '../mail/spam';
+import { allowSender, BOX_PWD, moveBack, openCustomerImap, resolveFailure, spamCandidates, spamMailboxDetail, spamOverview, spamStatus, syncBlockList } from '../mail/spam';
 import { loadMailProvision } from '../mail/provision';
 import { keysOf } from './dashboard-info';
 
@@ -128,9 +128,11 @@ export function registerSpamRoutes(r: Router, { db, config }: AppDeps): void {
   });
 
   /* ------------------------------------------------------------------ Kundenpostfächer (Administration) */
+  r.get('/api/v1/mailscan/candidates', async (req) => spamCandidates(db, config, admin(actorOf(req))));
+
   r.get('/api/v1/mailscan/mailboxes/:id', async (req) => {
     admin(actorOf(req));
-    const d = await spamMailboxDetail(db, idOf(req.params.id));
+    const d = await spamMailboxDetail(db, config, idOf(req.params.id));
     if (!d) throw new ApiError('not_found', 'Postfach nicht gefunden.');
     return d;
   });

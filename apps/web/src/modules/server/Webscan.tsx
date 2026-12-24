@@ -1,25 +1,31 @@
-import { ApiError, webscanEntries, type WebscanCheck, type WebscanOverview, type WebscanRun } from '@cmx/contracts';
+import { ApiError, isIpv4, webscanEntries, type WebscanCandidate, type WebscanCheck, type WebscanOverview, type WebscanRun } from '@cmx/contracts';
 import { Button, Dialog, Download, EmptyState, ErrorState, FileText, IconButton, LoadingState, notify, PageHeader, Radar, RotateCcw, SectionCard, SelectField, StatusChip, TextField, useFormat } from '@cmx/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { errorMessage } from '../../app/hooks';
+import { errorMessage, useLoad } from '../../app/hooks';
+import { href, navigate, useRoute } from '../../app/router';
 import { HostKeyCheck } from './CmxAccess';
 import { saveBlob } from '../files/FileContent';
 
 const HERE = 'cmx';
+const FREE = 'free';
+const DOMAIN = /^([\p{L}\p{N}]([\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}$/u;
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
 
 /**
- * WebScan (Reiny 24.12.2026, Regel 123): Scanner wählen, Name mit IP und Domain eingeben, prüfen wem die Adresse gehört,
- * scannen. Der Bericht steht danach in der Liste. Der Scan läuft auf dem Server weiter, auch wenn die Seite verlassen wird.
+ * WebScan (Reiny 24.12.2026, Regel 123): eingetragenen Server wählen (IP und Domain sind dann ausgefüllt) oder einen Namen
+ * eingeben, prüfen wem die Adresse gehört, scannen. Der Bericht steht danach in der Liste. Der Scan läuft auf dem Server weiter, auch wenn die Seite verlassen wird.
  */
 export function WebscanPage() {
   const { api } = useApp();
   const can = useCan();
-  const fmt = useFormat();
   const [data, setData] = useState<WebscanOverview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const preset = useRoute().params.get('server');
+  /** gewünschter Scanner; `from` unten weicht aus, wenn er selbst geprüft wird */
   const [scanner, setScanner] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const [entering, setEntering] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [targets, setTargets] = useState('');
   const [domains, setDomains] = useState('');
@@ -57,9 +63,38 @@ export function WebscanPage() {
     return () => clearInterval(t);
   }, [running, load]);
 
-  const input = { name: name.trim(), serverId: scanner === HERE ? null : scanner, targets: webscanEntries(targets), domains: webscanEntries(domains) };
+  const chosen = data?.candidates.find((c) => c.id === target);
+  const all = [...(data?.servers ?? []).map((s) => ({ value: s.id, label: s.name })), { value: HERE, label: 'CMX One (dieser Server)' }];
+  // nie von dem Server aus, der geprüft wird: Er sähe sich selbst nicht von aussen
+  const others = all.filter((o) => !chosen || (o.value !== chosen.id && !(o.value === HERE && chosen.self)));
+  const scannerOptions = others.length ? others : all;
+  const from = scannerOptions.some((o) => o.value === scanner) ? scanner : scannerOptions[0]!.value;
+  const input = { name: name.trim(), targetServerId: chosen?.id ?? null, serverId: from === HERE ? null : from, targets: webscanEntries(targets), domains: webscanEntries(domains) };
   const reset = () => (setFound(null), setErr(null));
   const edit = (set: (v: string) => void) => (v: string) => (set(v), reset());
+  const choose = (c: WebscanCandidate | null) => {
+    setTarget(c?.id ?? null);
+    setName(c?.name ?? '');
+    setTargets(c?.target ?? '');
+    setDomains(c?.domains.join(', ') ?? '');
+    reset();
+  };
+  /** nicht eingetragen: Der Text ist der Name, eine Adresse steht gleich auch im passenden Feld */
+  const typed = (text: string) => {
+    if (target) (setTargets(''), setDomains(''));
+    setTarget(null);
+    setName(text);
+    if (isIpv4(text)) setTargets(text);
+    else if (DOMAIN.test(text)) setDomains(text);
+    reset();
+  };
+  const applied = useRef(false);
+  useEffect(() => {
+    const c = data?.candidates.find((x) => x.id === preset);
+    if (!c || applied.current) return;
+    applied.current = true;
+    choose(c);
+  });
   const act = async (fn: () => Promise<void>) => {
     setBusy(true);
     setErr(null);
@@ -79,6 +114,7 @@ export function WebscanPage() {
       await load();
     });
   const again = (r: WebscanRun) => {
+    setTarget(data?.candidates.some((c) => c.id === r.targetServerId) ? r.targetServerId : null);
     setName(r.name);
     setTargets(r.targets.join(', '));
     setDomains(r.domains.join(', '));
@@ -87,14 +123,6 @@ export function WebscanPage() {
     reset();
     top.current?.scrollIntoView({ behavior: 'smooth' });
   };
-  const download = async (f: { id: string; name: string }) => {
-    try {
-      saveBlob(await api.files.content(f.id), f.name);
-    } catch (e) {
-      notify.error('Download fehlgeschlagen', errorMessage(e));
-    }
-  };
-
   const done = data?.runs.filter((r) => r.state !== 'running') ?? [];
   return (
     <div ref={top} className="space-y-4" data-testid="page-webscan">
@@ -114,30 +142,51 @@ export function WebscanPage() {
               </div>
             ) : (
               <div className="space-y-3">
+                <SelectField
+                  label="Was soll geprüft werden?"
+                  value={target ?? (name ? FREE : null)}
+                  onChange={(v) => v !== FREE && choose(data.candidates.find((c) => c.id === v) ?? null)}
+                  options={[
+                    ...data.candidates.map((c) => ({ value: c.id, label: c.id === target ? name : c.name, description: [c.target, ...c.domains.filter((d) => d !== c.target).slice(0, 2)].filter(Boolean).join(' · '), group: c.external ? 'Externe Server' : 'Meine Server', badge: c.external ? 'Extern' : undefined })),
+                    ...(!target && name ? [{ value: FREE, label: name, group: 'Nicht eingetragen' }] : []),
+                  ]}
+                  onFreeText={typed}
+                  action={allowed ? { label: 'Externen Server hinzufügen', onAction: setEntering } : undefined}
+                  placeholder="Server suchen oder Namen eingeben"
+                  isDisabled={busy}
+                  error={fieldError(err, 'name')}
+                  data-testid="webscan-target"
+                />
                 <div className="grid gap-3 md:grid-cols-2">
-                  <TextField label="Name" value={name} onChange={edit(setName)} disabled={busy} placeholder="Muster AG" error={fieldError(err, 'name')} data-testid="webscan-name" />
-                  <SelectField
-                    label="Scannen von"
-                    value={scanner}
-                    onChange={(v) => (setScanner(v ?? HERE), reset())}
-                    options={[...data.servers.map((s) => ({ value: s.id, label: s.name })), { value: HERE, label: 'CMX One (dieser Server)' }]}
-                    allowEmpty={false}
-                    isDisabled={busy}
-                    error={fieldError(err, 'serverId')}
-                    labelAction={
-                      allowed ? (
-                        <button type="button" className="text-xs text-[var(--accent)] hover:underline" onClick={() => setAdding(true)} data-testid="webscan-add-scanner">
-                          Neuer Scanner
-                        </button>
-                      ) : undefined
-                    }
-                    data-testid="webscan-scanner"
-                  />
                   <TextField label="Öffentliche IP oder Hostname" value={targets} onChange={edit(setTargets)} disabled={busy} placeholder="203.0.113.10" error={fieldError(err, 'targets')} data-testid="webscan-targets" />
                   <TextField label="Domain" value={domains} onChange={edit(setDomains)} disabled={busy} placeholder="muster.ch" error={fieldError(err, 'domains')} data-testid="webscan-domains" />
                 </div>
-                <p className="text-xs text-[var(--muted)]">Die IP wird auf offene Ports geprüft, die Domain nur auf Webseite, Zertifikat, DNS und Mail-Schutz. Mehrere mit Komma trennen.</p>
-                {scanner === HERE ? (
+                <p className="text-xs text-[var(--muted)]">
+                  {chosen ? 'Aus dem Eintrag übernommen, für diesen Scan änderbar. ' : ''}Die IP wird auf offene Ports geprüft, die Domain nur auf Webseite, Zertifikat, DNS und Mail-Schutz. Mehrere mit Komma trennen.
+                </p>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div>
+                    <SelectField
+                      label="Gescannt wird von"
+                      value={from}
+                      onChange={(v) => (setScanner(v ?? HERE), reset())}
+                      options={scannerOptions}
+                      allowEmpty={false}
+                      isDisabled={busy}
+                      error={fieldError(err, 'serverId')}
+                      labelAction={
+                        allowed ? (
+                          <button type="button" className="text-xs text-[var(--accent)] hover:underline" onClick={() => setAdding(true)} data-testid="webscan-add-scanner">
+                            Neuer Scanner
+                          </button>
+                        ) : undefined
+                      }
+                      data-testid="webscan-scanner"
+                    />
+                    <p className="mt-1 text-xs text-[var(--muted)]">Der Server, der die Prüfung ausführt.</p>
+                  </div>
+                </div>
+                {from === HERE ? (
                   <p className="text-xs text-[var(--muted)]" data-testid="webscan-own-hint">
                     Für Kunden besser einen eigenen Scanner-Server nehmen: Wird der Scanner irgendwo gesperrt, trifft es sonst CMX One.
                   </p>
@@ -151,7 +200,7 @@ export function WebscanPage() {
                   <div className="text-sm rounded-lg border border-[var(--border)] px-3 py-2 space-y-1" data-testid="webscan-confirm">
                     {found.targets.length ? (
                       <>
-                        <div className="font-medium">Gehört diese Adresse zu {input.name}?</div>
+                        <div className="font-medium">Gehört diese Adresse zu {input.name || 'deinem Kunden'}?</div>
                         <ul>
                           {found.targets.map((t) => (
                             <li key={t.ip}>
@@ -174,7 +223,7 @@ export function WebscanPage() {
                       Scan starten
                     </Button>
                   ) : (
-                    <Button variant="primary" isPending={busy} isDisabled={!allowed || !input.name || (!input.targets.length && !input.domains.length)} onPress={() => void act(async () => setFound(await api.webscan.check(input)))} data-testid="webscan-check">
+                    <Button variant="primary" isPending={busy} isDisabled={!allowed || (!input.targets.length && !input.domains.length)} onPress={() => void act(async () => setFound(await api.webscan.check(input)))} data-testid="webscan-check">
                       Weiter
                     </Button>
                   )}
@@ -187,8 +236,22 @@ export function WebscanPage() {
               onClose={() => setAdding(false)}
               onReady={(id) => {
                 setAdding(false);
-                notify.success('Scanner eingebunden', 'Er ist unter „Scannen von“ gewählt.');
+                notify.success('Scanner eingebunden', 'Er ist unter „Gescannt wird von“ gewählt.');
                 void load().then(() => (setScanner(id), reset()), (e) => notify.error('Nicht geladen', errorMessage(e)));
+              }}
+            />
+          ) : null}
+          {entering !== null ? (
+            <ExternalServerDialog
+              text={entering}
+              candidates={data.candidates}
+              onClose={() => setEntering(null)}
+              onSaved={(id) => {
+                setEntering(null);
+                api.webscan.overview().then(
+                  (d) => (setData(d), choose(d.candidates.find((c) => c.id === id) ?? null)),
+                  (e) => notify.error('Nicht geladen', errorMessage(e)),
+                );
               }}
             />
           ) : null}
@@ -196,20 +259,7 @@ export function WebscanPage() {
             {done.length ? (
               <ul className="divide-y divide-[var(--separator)] text-sm">
                 {done.map((r) => (
-                  <li key={r.id} className="py-2 flex flex-wrap items-center gap-2" data-testid="webscan-run">
-                    <div className="flex-1 min-w-[200px]">
-                      <div className="font-medium break-words">{r.name}</div>
-                      <div className="text-xs text-[var(--muted)] break-words">
-                        {fmt.dateTime(r.startedAt)} · {[...r.targets, ...r.domains].join(', ')} · {r.state === 'succeeded' ? `${r.ports} offene Ports, ${r.findings} Hinweise` : r.error}
-                      </div>
-                    </div>
-                    {r.state === 'failed' ? <StatusChip tone="danger">Fehlgeschlagen</StatusChip> : null}
-                    {r.blocked ? <StatusChip tone="warning">Unvollständig, vermutlich gesperrt</StatusChip> : null}
-                    {r.urgent ? <StatusChip tone="danger">{r.urgent} dringend</StatusChip> : null}
-                    {r.reportFile ? <IconButton icon={FileText} label="Bericht (PDF) herunterladen" size="sm" onPress={() => void download(r.reportFile!)} data-testid="webscan-pdf" /> : null}
-                    {r.dataFile ? <IconButton icon={Download} label="Rohdaten (JSON und CSV) herunterladen" size="sm" onPress={() => void download(r.dataFile!)} data-testid="webscan-zip" /> : null}
-                    <IconButton icon={RotateCcw} label="Erneut scannen" size="sm" isDisabled={!!running || !allowed} onPress={() => again(r)} data-testid="webscan-again" />
-                  </li>
+                  <RunRow key={r.id} run={r} again={<IconButton icon={RotateCcw} label="Erneut scannen" size="sm" isDisabled={!!running || !allowed} onPress={() => again(r)} data-testid="webscan-again" />} />
                 ))}
               </ul>
             ) : (
@@ -219,6 +269,123 @@ export function WebscanPage() {
         </>
       )}
     </div>
+  );
+}
+
+function RunRow({ run: r, again }: { run: WebscanRun; again?: ReactNode }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const download = async (f: { id: string; name: string }) => {
+    try {
+      saveBlob(await api.files.content(f.id), f.name);
+    } catch (e) {
+      notify.error('Download fehlgeschlagen', errorMessage(e));
+    }
+  };
+  return (
+    <li className="py-2 flex flex-wrap items-center gap-2" data-testid="webscan-run">
+      <div className="flex-1 min-w-[200px]">
+        <div className="font-medium break-words">{r.name}</div>
+        <div className="text-xs text-[var(--muted)] break-words">
+          {fmt.dateTime(r.startedAt)} · {[...r.targets, ...r.domains].join(', ')} · {r.state === 'succeeded' ? `${r.ports} offene Ports, ${r.findings} Hinweise` : r.state === 'running' ? 'Scan läuft' : r.error}
+        </div>
+      </div>
+      {r.state === 'failed' ? <StatusChip tone="danger">Fehlgeschlagen</StatusChip> : null}
+      {r.blocked ? <StatusChip tone="warning">Unvollständig, vermutlich gesperrt</StatusChip> : null}
+      {r.urgent ? <StatusChip tone="danger">{r.urgent} dringend</StatusChip> : null}
+      {r.reportFile ? <IconButton icon={FileText} label="Bericht (PDF) herunterladen" size="sm" onPress={() => void download(r.reportFile!)} data-testid="webscan-pdf" /> : null}
+      {r.dataFile ? <IconButton icon={Download} label="Rohdaten (JSON und CSV) herunterladen" size="sm" onPress={() => void download(r.dataFile!)} data-testid="webscan-zip" /> : null}
+      {again}
+    </li>
+  );
+}
+
+/** Am externen Server: seine Berichte und „Jetzt scannen“ (Regel 123); nur Administration */
+export function WebscanReportsCard({ serverId, dirty }: { serverId: string; dirty: boolean }) {
+  const { api } = useApp();
+  const can = useCan();
+  const { value, status, error, reload } = useLoad(() => api.webscan.overview(serverId), [api, serverId]);
+  return (
+    <SectionCard
+      title="WebScan-Berichte"
+      icon={Radar}
+      actions={
+        <Button variant="primary" size="sm" icon={Radar} isDisabled={dirty || !can('servers.write') || !can('files.write')} onPress={() => navigate(href('webscan', 'system', { server: serverId }))} data-testid="server-webscan">
+          Jetzt scannen
+        </Button>
+      }
+    >
+      {status === 'error' ? (
+        <ErrorState message={error} onRetry={reload} />
+      ) : !value ? (
+        <LoadingState />
+      ) : value.runs.length ? (
+        <ul className="divide-y divide-[var(--separator)] text-sm">
+          {value.runs.map((r) => (
+            <RunRow key={r.id} run={r} />
+          ))}
+        </ul>
+      ) : (
+        <EmptyState title="Noch keine Berichte" />
+      )}
+    </SectionCard>
+  );
+}
+
+/** Server eintragen, den CMX One nicht verwaltet: Name, IP und Domain genügen */
+function ExternalServerDialog({ text, candidates, onClose, onSaved }: { text: string; candidates: WebscanCandidate[]; onClose: () => void; onSaved: (serverId: string) => void }) {
+  const { api } = useApp();
+  const isDomain = DOMAIN.test(text);
+  const [form, setForm] = useState({ name: isIpv4(text) ? '' : text, ipAddress: isIpv4(text) ? text : '', domain: isDomain ? text : '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const set = (k: keyof typeof form) => (v: string) => (setForm((f) => ({ ...f, [k]: v })), setErr(null));
+  const ip = form.ipAddress.trim();
+  const same = ip ? candidates.find((c) => c.target === ip) : undefined;
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const domain = form.domain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+      const s = await api.servers.save({
+        data: { name: form.name.trim() || domain || ip, external: true, status: 'unknown', hostname: domain, ipAddress: ip, os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: '' },
+      });
+      notify.success('Externer Server eingetragen');
+      onSaved(s.id);
+    } catch (e) {
+      setErr(e);
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Externen Server hinzufügen"
+      testId="webscan-external-dialog"
+      footer={
+        <>
+          <Button variant="ghost" onPress={onClose}>
+            Abbrechen
+          </Button>
+          <Button variant="primary" isPending={busy} isDisabled={!!same || (!ip && !form.domain.trim())} onPress={() => void save()} data-testid="webscan-external-save">
+            Hinzufügen
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <p className="text-sm text-[var(--muted)]">Er steht danach mit der Marke „Extern“ in der Serverliste. CMX One bekommt keinen Zugang und überwacht ihn nicht.</p>
+        <TextField label="Name" value={form.name} onChange={set('name')} placeholder="Muster AG, Firewall" error={fieldError(err, 'name')} data-testid="webscan-external-name" />
+        <TextField label="Öffentliche IP" value={form.ipAddress} onChange={set('ipAddress')} placeholder="203.0.113.10" error={same ? `Diese IP ist schon als „${same.name}“ eingetragen.` : fieldError(err, 'ipAddress')} data-testid="webscan-external-ip" />
+        <TextField label="Domain" value={form.domain} onChange={set('domain')} placeholder="muster.ch" error={fieldError(err, 'hostname')} data-testid="webscan-external-domain" />
+        {err && !(err instanceof ApiError && err.fieldErrors.length) ? (
+          <p role="alert" className="text-sm text-[var(--danger)]">
+            {errorMessage(err)}
+          </p>
+        ) : null}
+      </div>
+    </Dialog>
   );
 }
 

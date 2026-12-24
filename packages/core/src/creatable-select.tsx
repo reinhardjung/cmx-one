@@ -1,5 +1,6 @@
 import { Fragment, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, Plus, X } from './icons';
+import { StatusChip } from './feedback';
 import { cx, newId } from './util';
 
 export interface CreatableOption {
@@ -7,6 +8,10 @@ export interface CreatableOption {
   label: string;
   /** Zwischenüberschrift in der Liste; gleiche Gruppen stehen hintereinander */
   group?: string;
+  /** zweite Zeile in der Liste (z. B. IP-Adresse), wird mitdurchsucht */
+  hint?: string;
+  /** kleine Marke rechts, auch im Feld, wenn gewählt (z. B. „Extern“) */
+  badge?: string;
 }
 
 export interface PendingValue {
@@ -35,6 +40,10 @@ export interface CreatableSelectProps {
   canCreate: boolean;
   /** Legt einen neuen Wert sofort in der Nachschlagetabelle an und liefert seine ID (statt ihn vorzumerken). */
   onCreateNow?: (label: string) => Promise<string | null>;
+  /** Freier Text ist erlaubt: „„X“ verwenden“ in der Liste; beim Verlassen des Felds gilt, was eingetippt ist */
+  onFreeText?: (text: string) => void;
+  /** Zeile am Ende der Liste (z. B. „Externen Server hinzufügen“); erhält den eingetippten Text */
+  action?: { label: string; onAction: (query: string) => void };
   placeholder?: string;
   error?: string | null;
   className?: string;
@@ -64,6 +73,8 @@ export function CreatableSelect({
   onChange,
   canCreate,
   onCreateNow,
+  onFreeText,
+  action,
   placeholder,
   error,
   className,
@@ -89,12 +100,13 @@ export function CreatableSelect({
   const selected = selectedIds.map((sid) => all.find((o) => o.id === sid)).filter(Boolean) as CreatableOption[];
 
   const q = norm(query);
-  const filtered = all.filter((o) => (!q || norm(o.label).includes(q)) && (!multiple || !selectedIds.includes(o.id)));
+  const filtered = all.filter((o) => (!q || norm(o.label).includes(q) || (!!o.hint && norm(o.hint).includes(q))) && (!multiple || !selectedIds.includes(o.id)));
   const exact = q ? all.find((o) => norm(o.label) === q) : undefined;
-  const showCreate = canCreate && !!q && !exact;
-  const entries: Array<{ kind: 'opt'; opt: CreatableOption } | { kind: 'create'; label: string }> = [
+  const showCreate = (canCreate || !!onFreeText) && !!q && !exact;
+  const entries: Array<{ kind: 'opt'; opt: CreatableOption } | { kind: 'create'; label: string } | { kind: 'action' }> = [
     ...filtered.map((opt) => ({ kind: 'opt' as const, opt })),
     ...(showCreate ? [{ kind: 'create' as const, label: query.trim().replace(/\s+/g, ' ') }] : []),
+    ...(action ? [{ kind: 'action' as const }] : []),
   ];
 
   const choose = (optId: string) => {
@@ -111,6 +123,13 @@ export function CreatableSelect({
     // Gleichwertiger vorgemerkter Wert vorhanden? → wiederverwenden
     const existing = all.find((o) => norm(o.label) === norm(lbl));
     if (existing) return choose(existing.id);
+    if (onFreeText) {
+      onFreeText(lbl);
+      setOpen(false);
+      setQuery('');
+      setActive(0);
+      return;
+    }
     if (onCreateNow) {
       void onCreateNow(lbl).then((newIdValue) => {
         if (newIdValue) choose(newIdValue);
@@ -120,6 +139,15 @@ export function CreatableSelect({
     const p: PendingValue = { tempId: `${TEMP_PREFIX}${newId()}`, type, label: lbl };
     onPendingChange([...pending, p]);
     choose(p.tempId);
+  };
+
+  const runAction = () => {
+    const text = query.trim();
+    // zuerst leeren: Der Dialog nimmt dem Feld den Fokus, der Text gälte sonst als eingegeben
+    setQuery('');
+    setOpen(false);
+    setActive(0);
+    action?.onAction(text);
   };
 
   const remove = (optId: string) => {
@@ -143,7 +171,8 @@ export function CreatableSelect({
       const en = entries[active];
       if (!en) return;
       if (en.kind === 'opt') choose(en.opt.id);
-      else create(en.label);
+      else if (en.kind === 'create') create(en.label);
+      else runAction();
     } else if (e.key === 'Escape') {
       // 1. Escape schliesst die Liste, 2. Escape leert das Feld (Text und Auswahl) – 15.12.2026
       if (open) {
@@ -193,6 +222,7 @@ export function CreatableSelect({
           <span className="absolute left-3 right-8 truncate text-sm pointer-events-none" data-testid="creatable-value">
             {displayLabel ? displayLabel(selected[0]) : selected[0].label}
             {isTempId(selected[0].id) ? <span className="text-[var(--muted)]"> (neu)</span> : null}
+            {selected[0].badge ? <span className="ms-2"><StatusChip tone="warning">{selected[0].badge}</StatusChip></span> : null}
           </span>
         ) : null}
         <input
@@ -219,6 +249,7 @@ export function CreatableSelect({
             setOpen(true);
           }}
           onBlur={() => {
+            if (onFreeText && query.trim()) create(query.trim().replace(/\s+/g, ' '));
             blurTimer.current = setTimeout(() => setOpen(false), 120);
           }}
           onKeyDown={onKeyDown}
@@ -257,7 +288,7 @@ export function CreatableSelect({
               const before = entries[i - 1];
               const head = group && (before?.kind !== 'opt' || before.opt.group !== group) ? group : null;
               return (
-              <Fragment key={en.kind === 'opt' ? en.opt.id : '__create'}>
+              <Fragment key={en.kind === 'opt' ? en.opt.id : `__${en.kind}`}>
               {head ? (
                 <li role="presentation" className="px-3 pt-2 pb-1 text-xs font-medium text-[var(--muted)]">
                   {head}
@@ -267,22 +298,33 @@ export function CreatableSelect({
                 id={`${id}-opt-${i}`}
                 role="option"
                 aria-selected={en.kind === 'opt' && selectedIds.includes(en.opt.id)}
-                className={cx('flex items-center gap-2 rounded-lg px-3 py-2 text-sm cursor-pointer', i === active && 'bg-[var(--default)]')}
+                className={cx('flex items-center gap-2 rounded-lg px-3 py-2 text-sm cursor-pointer', i === active && 'bg-[var(--default)]', en.kind === 'action' && 'sticky -bottom-1 border-t border-[var(--separator)] bg-[var(--overlay)]')}
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => setActive(i)}
-                onClick={() => (en.kind === 'opt' ? choose(en.opt.id) : create(en.label))}
+                onClick={() => (en.kind === 'opt' ? choose(en.opt.id) : en.kind === 'create' ? create(en.label) : runAction())}
               >
                 {en.kind === 'opt' ? (
                   <>
-                    <span className="flex-1">{en.opt.label}</span>
+                    <span className="flex-1 min-w-0">
+                      {en.opt.label}
+                      {en.opt.hint ? <span className="block text-xs text-[var(--muted)] break-words">{en.opt.hint}</span> : null}
+                    </span>
+                    {en.opt.badge ? <StatusChip tone="warning">{en.opt.badge}</StatusChip> : null}
                     {isTempId(en.opt.id) ? <span className="text-xs text-[var(--muted)]">vorgemerkt</span> : null}
                     {selectedIds.includes(en.opt.id) ? <Check size={14} aria-hidden /> : null}
+                  </>
+                ) : en.kind === 'action' ? (
+                  <>
+                    <Plus size={14} className="text-[var(--accent)]" aria-hidden />
+                    <span className="font-medium text-[var(--accent)]">{action!.label}</span>
                   </>
                 ) : (
                   <>
                     <Plus size={14} className="text-[var(--accent)]" aria-hidden />
                     <span>
-                      {onCreateNow ? (
+                      {onFreeText ? (
+                        <>„{en.label}“ verwenden</>
+                      ) : onCreateNow ? (
                         <>„{en.label}“ neu anlegen</>
                       ) : (
                         <>
@@ -323,12 +365,14 @@ export function SearchSelect<V extends string>({
   isDisabled,
   error,
   onCreate,
+  onFreeText,
+  action,
   ...rest
 }: {
   label?: ReactNode;
   value: V | null;
   onChange: (v: V | null) => void;
-  options: { value: V; label: string; group?: string }[];
+  options: { value: V; label: string; group?: string; description?: string; badge?: string }[];
   placeholder?: string;
   displayLabel?: (label: string) => string;
   className?: string;
@@ -336,10 +380,12 @@ export function SearchSelect<V extends string>({
   error?: string | null;
   /** Neuen Wert in der Nachschlagetabelle anlegen (bei „Keine Treffer“); liefert den neuen Wert. */
   onCreate?: (label: string) => Promise<V | null>;
+  onFreeText?: (text: string) => void;
+  action?: { label: string; onAction: (query: string) => void };
   'aria-label'?: string;
   'data-testid'?: string;
 }) {
-  const opts = useMemo(() => options.map((o) => ({ id: o.value, label: o.label, group: o.group })), [options]);
+  const opts = useMemo(() => options.map((o) => ({ id: o.value, label: o.label, group: o.group, hint: o.description, badge: o.badge })), [options]);
   return (
     <CreatableSelect
       label={label}
@@ -349,6 +395,8 @@ export function SearchSelect<V extends string>({
       onPendingChange={() => undefined}
       canCreate={!!onCreate}
       onCreateNow={onCreate}
+      onFreeText={onFreeText}
+      action={action}
       value={value}
       onChange={(v) => onChange((v as V | null) ?? null)}
       placeholder={placeholder}

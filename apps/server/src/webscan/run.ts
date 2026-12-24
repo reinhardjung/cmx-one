@@ -3,7 +3,7 @@
  * einem gewählten Scanner (remote.ts). webscan_doku.py macht daraus den Bericht (HTML), Chromium druckt das PDF. PDF und
  * ZIP (JSON, CSV) liegen danach in Dateien → „WebScans“. Der Scan läuft im Hintergrund, höchstens einer gleichzeitig.
  */
-import { ApiError, type WebscanCheck, type WebscanInput, type WebscanOverview, type WebscanRun } from '@cmx/contracts';
+import { ApiError, isIpv4, WEBSCAN_MAX_ENTRIES, type WebscanCandidate, type WebscanCheck, type WebscanInput, type WebscanOverview, type WebscanRun } from '@cmx/contracts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -15,6 +15,7 @@ import { audit } from '../audit';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import type { Actor } from '../engine/types';
+import { ownServerId } from '../hostsec/actions';
 import { druckePdf, legeAb } from '../netscan/create';
 import { objectPath } from '../routes/files';
 import { remoteScan, scannerOf, scanners, type Scanner } from './remote';
@@ -75,11 +76,18 @@ function failure(r: Result): string {
 const scanArgs = (x: Pick<WebscanInput, 'targets' | 'domains'>) => [...x.targets.map((t) => `--ziel=${t}`), ...x.domains.map((d) => `--domain=${d}`)];
 
 export async function checkTargets(q: Queryable, x: WebscanInput): Promise<WebscanCheck> {
+  if (x.targetServerId && !(await q.query('SELECT 1 FROM server WHERE id = $1 AND deleted_at IS NULL', [x.targetServerId])).rowCount) throw new ApiError('validation', 'Dieser Server ist nicht mehr eingetragen. Bitte neu auswählen.');
+  // von sich aus sieht ein Server mehr offen als das Internet: Der Bericht wäre falsch
+  const self = 'Ein Server kann sich nicht selbst von aussen prüfen. Bitte einen anderen Scanner wählen.';
+  const selfScan = () => new ApiError('validation', self, [{ field: 'serverId', message: self }]);
+  if (x.targets.length && x.targetServerId && x.targetServerId === (x.serverId ?? (await ownServerId(q)))) throw selfScan();
   const scanner = x.serverId ? await scannerOf(q, x.serverId) : null;
   const r = await python('cmx-webscan.py', ['--name=Prüfung', '--nur-ziel', ...(scanner ? ['--fern'] : []), ...scanArgs(x)], CHECK_MS);
   if (r.code !== 0) throw new ApiError('validation', failure(r));
   const d = JSON.parse(r.stdout) as { eigene_ip: string; ziele: { ip: string; ptr: string; halter: string; land: string }[] };
-  return { scannerIp: scanner ? scanner.ip_address : d.eigene_ip, targets: d.ziele.map((z) => ({ ip: z.ip, hostname: z.ptr, owner: z.halter, country: z.land })) };
+  const scannerIp = scanner ? scanner.ip_address : d.eigene_ip;
+  if (scannerIp && d.ziele.some((z) => z.ip === scannerIp)) throw selfScan();
+  return { scannerIp, targets: d.ziele.map((z) => ({ ip: z.ip, hostname: z.ptr, owner: z.halter, country: z.land })) };
 }
 
 const SELECT = `SELECT w.*, coalesce(u.display_name, '') AS actor_name, rf.name AS report_name, df.name AS data_name
@@ -89,6 +97,7 @@ const SELECT = `SELECT w.*, coalesce(u.display_name, '') AS actor_name, rf.name 
 const dto = (r: Record<string, unknown>): WebscanRun => ({
   id: r.id as string,
   name: r.name as string,
+  targetServerId: r.target_server_id as string | null,
   serverId: r.server_id as string | null,
   scanner: r.scanner as string,
   targets: r.targets as string[],
@@ -107,9 +116,30 @@ const dto = (r: Record<string, unknown>): WebscanRun => ({
   blocked: r.blocked as boolean,
 });
 
-export async function webscanOverview(q: Queryable): Promise<WebscanOverview> {
-  const runs = (await q.query(`${SELECT} ORDER BY w.started_at DESC LIMIT 100`)).rows.map(dto);
-  return { runs, servers: (await scanners(q)).map((s) => ({ id: s.id, name: s.name })) };
+const FQDN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+/** private und VPN-Adressen (100.64/10) sind von aussen nicht erreichbar */
+const PRIVATE = /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./;
+
+/** alle eingetragenen Server mit dem, was CMX über sie weiss */
+async function candidates(q: Queryable): Promise<WebscanCandidate[]> {
+  const self = await ownServerId(q);
+  const rows = (
+    await q.query(
+      `SELECT s.id::text, s.name, s.external, lower(btrim(s.hostname)) AS hostname, coalesce(host(s.ip_address), '') AS ip,
+              ARRAY(SELECT lower(btrim(i.domain)) FROM instance i WHERE i.server_id = s.id AND i.deleted_at IS NULL AND NOT i.archived AND i.domain <> '' ORDER BY lower(i.domain)) AS domains
+         FROM server s WHERE s.deleted_at IS NULL AND NOT s.archived ORDER BY s.external, lower(s.name)`,
+    )
+  ).rows as { id: string; name: string; external: boolean; hostname: string; ip: string; domains: string[] }[];
+  return rows.map((r) => {
+    const host = FQDN.test(r.hostname) ? r.hostname : '';
+    const ip = r.ip && !(isIpv4(r.ip) && PRIVATE.test(r.ip)) ? r.ip : isIpv4(r.hostname) && !PRIVATE.test(r.hostname) ? r.hostname : '';
+    return { id: r.id, name: r.name, external: r.external, self: r.id === self, target: ip || host, domains: [...new Set([host, ...(r.external ? [] : r.domains)])].filter((d) => FQDN.test(d)).slice(0, WEBSCAN_MAX_ENTRIES) };
+  });
+}
+
+export async function webscanOverview(q: Queryable, serverId: string | null = null): Promise<WebscanOverview> {
+  const runs = (await q.query(`${SELECT} WHERE $1::uuid IS NULL OR w.target_server_id = $1 ORDER BY w.started_at DESC LIMIT 100`, [serverId])).rows.map(dto);
+  return { runs, servers: (await scanners(q)).map((s) => ({ id: s.id, name: s.name })), candidates: await candidates(q) };
 }
 
 /** Scans des vorigen Prozesses laufen nicht weiter */
@@ -125,7 +155,7 @@ export async function startWebscan(db: Db, config: Pick<ServerConfig, 'storageDi
   const id = randomUUID();
   try {
     await withTx(db, async (tx) => {
-      await tx.query("INSERT INTO web_scan (id, name, server_id, scanner, targets, domains, step, actor_id) VALUES ($1, $2, $3, $4, $5, $6, 'Scan startet …', $7)", [id, x.name, scanner?.id ?? null, scanner?.name ?? HERE, x.targets, x.domains, actor.user.id]);
+      await tx.query("INSERT INTO web_scan (id, name, server_id, scanner, targets, domains, step, actor_id, target_server_id) VALUES ($1, $2, $3, $4, $5, $6, 'Scan startet …', $7, $8)", [id, x.name, scanner?.id ?? null, scanner?.name ?? HERE, x.targets, x.domains, actor.user.id, x.targetServerId]);
       await audit(tx, actor, 'web_scan', id, 'create', `WebScan „${x.name}“ gestartet: ${[...ips, ...x.domains].join(', ')} (von ${scanner?.name ?? HERE})`);
     });
   } catch (e) {

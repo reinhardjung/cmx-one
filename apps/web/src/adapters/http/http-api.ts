@@ -249,11 +249,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       check: () => call('POST', '/claude/check'),
     },
     netscan: {
-      reports: () => call('GET', '/netscan'),
-      create: (file) => rawUpload(`${BASE}/netscan`, file),
+      overview: () => call('GET', '/netscan'),
+      check: (file) => rawUpload(`${BASE}/netscan/check`, file),
+      create: (file, o) => rawUpload(`${BASE}/netscan?${new URLSearchParams({ network: o.networkId ?? '', contact: o.contactId ?? '', name: o.name })}`, file),
     },
     webscan: {
-      overview: () => call('GET', '/webscan'),
+      overview: (serverId) => call('GET', serverId ? `/webscan?server=${encodeURIComponent(serverId)}` : '/webscan'),
       check: (input) => call('POST', '/webscan/check', input),
       start: (input) => call('POST', '/webscan', input),
       addScanner: (input) => call('POST', '/webscan/scanner', input),
@@ -578,6 +579,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       overview: () => call('GET', '/mailscan/overview'),
       saveSettings: (input) => call('PUT', '/mailscan/settings', input),
       block: (value) => call('POST', '/mailscan/senders', { value }),
+      candidates: () => call('GET', '/mailscan/candidates'),
       mailbox: (id) => call('GET', `/mailscan/mailboxes/${encodeURIComponent(id)}`),
       saveMailbox: (id, input) => (id ? call('PUT', `/mailscan/mailboxes/${encodeURIComponent(id)}`, input) : call('POST', '/mailscan/mailboxes', input)),
       removeMailbox: (id) => call('DELETE', `/mailscan/mailboxes/${encodeURIComponent(id)}`),

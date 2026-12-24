@@ -1,3 +1,5 @@
+import { DEFAULT_ADDRESS_BOOK_ID, emptyContactInput } from '@cmx/contracts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,6 +59,41 @@ async function setup(opts: { model?: string | null; junk?: boolean } = {}) {
 }
 
 describe('MailScan', () => {
+  it('schlägt Postfächer vom eigenen Mailserver und Adressen der Kontakte vor; „Extern“ ist, was woanders liegt', async () => {
+    const { srv, ben, ada } = await setup();
+    const dir = mkdtempSync(join(tmpdir(), 'cmx-prov-'));
+    closers.push(async () => rmSync(dir, { recursive: true, force: true }));
+    const file = join(dir, 'mail.json');
+    writeFileSync(file, JSON.stringify({ url: 'http://stalwart:8080', user: 'admin', password: 'geheim-geheim-1', domain: 'kmu.example', imapHost: 'mail.kmu.example', webmailUrl: 'https://mail.kmu.example' }));
+    srv.config.mailProvisionFile = file;
+    provisionHooks.fetch = (async (_u: string, init: RequestInit) => {
+      const [[method]] = (JSON.parse(init.body as string) as { methodCalls: [string][] }).methodCalls;
+      return Response.json({ methodResponses: [[method, method === 'x:Account/query' ? { ids: ['1', '2'] } : { list: [{ name: 'ada', description: 'Ada Muster' }, { name: 'info', description: 'Zentrale' }] }, '0']] });
+    }) as typeof fetch;
+    const mail = (value: string) => [{ id: crypto.randomUUID(), type: 'email' as const, value, isDefault: true, label: '' }];
+    const org = await ben.api.contacts.save({ data: { ...emptyContactInput(null, 'organization', DEFAULT_ADDRESS_BOOK_ID), companyName: 'Muster AG', displayName: 'Muster AG', channels: mail('Info@Muster.example') } });
+    // „ada@…“ wird schon geprüft und fehlt
+    // ohne die Kontakte der Startdaten
+    const list = async () => {
+      const r = await ben.api.spam.candidates();
+      return { ...r, items: r.items.filter((i) => !i.address.endsWith('.invalid')) };
+    };
+    let c = await list();
+    expect(c.server).toEqual({ domain: 'kmu.example', imapHost: 'mail.kmu.example', imapPort: 993 });
+    expect(c.items).toEqual([
+      { address: 'info@kmu.example', name: 'Zentrale', contactId: null, own: true },
+      { address: 'info@muster.example', name: 'Muster AG', contactId: org.id, own: false },
+    ]);
+    const box = { contactId: org.id, imapHost: 'imap.anbieter.example', imapPort: 143, imapTls: 'starttls' as const, username: 'info@muster.example', folder: 'INBOX', active: false, password: 'x', expectedVersion: 0 };
+    await ben.api.spam.saveMailbox(null, box);
+    await ben.api.spam.saveMailbox(null, { ...box, imapHost: 'mail.kmu.example', username: 'info@kmu.example' });
+    c = await list();
+    expect(c.items).toEqual([]);
+    expect(c.known).toContainEqual({ domain: 'muster.example', imapHost: 'imap.anbieter.example', imapPort: 143, imapTls: 'starttls' });
+    expect((await ben.api.spam.overview()).mailboxes.map((m) => [m.username, m.external])).toEqual(expect.arrayContaining([['info@muster.example', true], ['info@kmu.example', false]]));
+    await expect(ada.api.spam.candidates()).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
   it('sortiert nur neue, unbekannte und sicher erkannte Mails aus; ungelesen bleibt ungelesen', async () => {
     const { srv, ollama, imap, ada, ben, run, inbox, junk } = await setup();
     imap.add(mail('x@alt.example', 'SPAM von frueher'));

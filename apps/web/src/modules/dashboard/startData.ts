@@ -20,7 +20,7 @@ export function useStartData() {
   const perms = new Set(session.user.permissions);
   const all = <T,>(p: string, svc: Svc<T>) => (perms.has(`${p}.read` as never) ? listAll(svc, {}) : Promise.resolve([] as T[]));
   return useLoad(async (): Promise<StartData> => {
-    const [servers, instances, projects, contacts, receipts, articles, files, tickets] = await Promise.all([
+    const [allServers, instances, projects, contacts, receipts, articles, files, tickets] = await Promise.all([
       all('servers', api.servers),
       all('instances', api.instances),
       all('projects', api.projects),
@@ -30,6 +30,8 @@ export function useStartData() {
       perms.has('files.read' as never) ? api.files.list({ ...ALL, sort: { field: 'modifiedAt', direction: 'desc' } }).then((r) => r.items) : Promise.resolve([] as FileRecord[]),
       all('tickets', api.tickets),
     ]);
+    // externe Server überwacht CMX nicht und zählt sie in den Kennzahlen nicht mit (Regel 123)
+    const servers = allServers.filter((s) => !s.external);
     return { servers, instances, projects, contacts, receipts, articles, files, tickets };
   }, [api]);
 }

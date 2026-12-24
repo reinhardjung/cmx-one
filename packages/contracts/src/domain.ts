@@ -1032,6 +1032,8 @@ export interface Server extends RecordMeta {
   /** Original 1.17.39: Provider und Tags */
   provider: string;
   tags: string[];
+  /** nicht von CMX One verwaltet: kein Zugang, keine Updates, keine Überwachung (Regel 123); `hostname` ist dann die Domain */
+  external?: boolean;
   /** Kachel „Interne Notizen“ (Regel 106); Aktionen am Server legt CMX hier automatisch ab */
   notes?: Note[];
 }

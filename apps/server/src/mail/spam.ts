@@ -6,7 +6,7 @@
  *   „Kein Spam“) bleiben unberührt; den Rest beurteilt die lokale KI. Verschoben wird nur, wenn sie sicher ist.
  * Gelöscht wird nie etwas, und bei jedem Fehler bleibt die Mail im Posteingang. Der Inhalt wird nicht gespeichert.
  */
-import { SPAM_ITEMS, SPAM_SCHEMA, SPAM_TOKENS, SpamAnswerError, parseSpamAnswer, spamCanMove, spamMessages, spamSenderMatches, spamSieve, type SpamItem, type SpamMailbox, type SpamMailboxDetail, type SpamMode, type SpamOverview, type SpamSender, type SpamStatus, type SpamVerdict } from '@cmx/contracts';
+import { SPAM_ITEMS, SPAM_SCHEMA, SPAM_TOKENS, SpamAnswerError, parseSpamAnswer, spamCanMove, spamMessages, spamSenderMatches, spamSieve, type SpamCandidates, type SpamItem, type SpamMailbox, type SpamMailboxDetail, type SpamMode, type SpamOverview, type SpamSender, type SpamStatus, type SpamVerdict } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { AiError, ollamaCheck, ollamaForm } from '../ai/ollama';
 import { aiQueue } from '../ai/queue';
@@ -14,11 +14,12 @@ import { decField, KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import { userActor } from '../dav/calendar-sync';
 import { withTx, type Db, type Queryable } from '../db/pool';
+import type { Actor } from '../engine/types';
 import { alarmIntake } from '../routes/alarms';
 import { dashboardHooks, openMailbox } from '../routes/dashboard-info';
 import { ImapSession, imapString, internalImapRoute } from './imap';
 import { parseMail, type ParsedMail } from './mime';
-import { jmap, loadMailProvision, type MailProvisionConfig } from './provision';
+import { jmap, listMailboxes, loadMailProvision, type MailProvisionConfig } from './provision';
 
 type Log = (m: string) => void;
 export const spamLimits = { batch: 8, first: 30, attempts: 3, retryMinutes: 5, errorMinutes: 15, ticketAfterMinutes: 60, inferenceMs: 240_000, keepDays: 40, junkScan: 2000, maxBytes: 10 * 1024 * 1024 };
@@ -466,9 +467,10 @@ export async function spamStatus(db: Db, config: ServerConfig, userId: string): 
   };
 }
 
-const boxDto = (b: Record<string, unknown>): SpamMailbox => ({
+const boxDto = (b: Record<string, unknown>, ownHost: string | undefined): SpamMailbox => ({
   id: b.id as string,
   own: !!b.user_id,
+  external: !b.user_id && (b.host as string).toLowerCase() !== ownHost,
   contactId: b.contact_id as string | null,
   name: (b.name as string) ?? '',
   imapHost: b.host as string,
@@ -501,12 +503,50 @@ export async function spamOverview(db: Db, config: ServerConfig): Promise<SpamOv
     blocked,
     server: !server ? 'none' : s?.server_error ? 'error' : s?.server_hash || !blocked.length ? 'active' : 'pending',
     serverError: s?.server_error ?? '',
-    mailboxes: boxes.map(boxDto),
+    mailboxes: boxes.map((b) => boxDto(b, server?.imapHost)),
   };
 }
 
+const ADDRESS = /^[^\s@,;<>]{1,64}@[a-z0-9.-]+\.[a-z]{2,}$/;
+/** Auswahl beim Hinzufügen: Postfächer des eigenen Mailservers und E-Mail-Adressen der Kontakte, ohne die schon geprüften */
+export async function spamCandidates(db: Db, config: Pick<ServerConfig, 'mailProvisionFile'>, actor: Actor): Promise<SpamCandidates> {
+  const cfg = await loadMailProvision(config.mailProvisionFile ?? undefined);
+  const boxes = cfg
+    ? await listMailboxes(cfg).catch((e: Error) => {
+        // die Kontakte stehen auch ohne Mailserver zur Wahl
+        console.error(`[mailscan] Postfächer des Mailservers: ${e.message}`);
+        return [];
+      })
+    : [];
+  // Personen zählen zu ihrer Organisation: Die ist der Kunde
+  const mails = (
+    await db.query(
+      `SELECT DISTINCT ON (address) * FROM (
+         SELECT lower(btrim(x.value)) AS address, c.display_name AS name, coalesce(o.id, c.id)::text AS contact_id, c.created_at
+           FROM (SELECT contact_id, value FROM contact_channel WHERE type = 'email'
+                 UNION ALL SELECT p.contact_id, ch.value FROM communication_channel ch JOIN contact_person p ON p.id = ch.contact_person_id WHERE ch.type = 'email') x
+           JOIN contact c ON c.id = x.contact_id AND c.deleted_at IS NULL AND NOT c.archived AND book_visible(c.address_book_id, $1::uuid, $2)
+           LEFT JOIN contact o ON o.id = c.organization_id AND o.deleted_at IS NULL) m
+        ORDER BY address, created_at`,
+      [actor.user.id, actor.user.role === 'admin'],
+    )
+  ).rows.filter((r) => ADDRESS.test(r.address)) as { address: string; name: string; contact_id: string }[];
+  const contact = new Map(mails.map((m) => [m.address, m]));
+  const used = new Set((await db.query('SELECT lower(username) AS u FROM spam_mailbox WHERE user_id IS NULL UNION SELECT lower(username) FROM user_mailbox')).rows.map((r) => r.u as string));
+  const own = boxes.map((b) => ({ address: b.address, name: contact.get(b.address)?.name ?? b.description, contactId: contact.get(b.address)?.contact_id ?? null, own: true }));
+  const taken = new Set(own.map((b) => b.address));
+  const items = [...own, ...mails.filter((m) => !taken.has(m.address)).map((m) => ({ address: m.address, name: m.name, contactId: m.contact_id, own: false }))].filter((i) => !used.has(i.address));
+  const known = (
+    await db.query(
+      `SELECT DISTINCT ON (domain) * FROM (SELECT split_part(lower(username), '@', 2) AS domain, imap_host AS "imapHost", imap_port AS "imapPort", imap_tls AS "imapTls", id
+         FROM spam_mailbox WHERE user_id IS NULL AND username LIKE '%_@_%') k ORDER BY domain, id`,
+    )
+  ).rows.map(({ id: _id, ...k }) => k) as SpamCandidates['known'];
+  return { items, server: cfg ? { domain: cfg.domain, imapHost: cfg.imapHost, imapPort: cfg.imapPort } : null, known };
+}
+
 /** Ein Kundenpostfach mit seinen Ergebnissen; null = nicht vorhanden oder Postfach eines Benutzers */
-export async function spamMailboxDetail(db: Db, id: string): Promise<SpamMailboxDetail | null> {
+export async function spamMailboxDetail(db: Db, config: Pick<ServerConfig, 'mailProvisionFile'>, id: string): Promise<SpamMailboxDetail | null> {
   const b = (await db.query(`${BOX_SQL} WHERE b.id = $1 AND b.user_id IS NULL`, [id])).rows[0];
-  return b ? { ...boxDto(b), ...(await results(db, id)) } : null;
+  return b ? { ...boxDto(b, (await loadMailProvision(config.mailProvisionFile ?? undefined))?.imapHost), ...(await results(db, id)) } : null;
 }

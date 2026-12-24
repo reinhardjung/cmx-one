@@ -1504,20 +1504,27 @@ export const servers: EntityDef<Server, ServerInput> = {
   entity: 'server',
   module: 'servers',
   table: 'server',
-  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user'), text('provider', 'provider')],
+  cols: [text('name', 'name'), oneOf('status', 'status', health), text('hostname', 'hostname'), { f: 'ipAddress', c: 'ip_address', t: 'inet' }, text('os', 'os'), num('ramUsagePercent', 'ram_usage_percent'), num('diskUsagePercent', 'disk_usage_percent'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id'), int('sshPort', 'ssh_port', false), text('sshUser', 'ssh_user'), text('provider', 'provider'), bool('external', 'external')],
   children: [noteChild('server')],
   sets: [
     { f: 'sshKeyIds', table: 'server_ssh_key', fk: 'server_id', vc: 'key_id', t: 'uuid' },
     { f: 'tags', table: 'server_tag', fk: 'server_id', vc: 'tag', t: 'text', position: 'position' },
   ],
-  normalize: (x) => normalizeTags(x as unknown as Record<string, unknown>),
-  listExpr: { tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM server_tag x WHERE x.server_id = t.id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
+  normalize: (x) => {
+    normalizeTags(x as unknown as Record<string, unknown>);
+    x.external ??= false;
+    // externe Server überwacht CMX nicht: kein Zustand, also auch keine Warnung (Regel 123)
+    if (x.external) Object.assign(x, { status: 'unknown', ramUsagePercent: null, diskUsagePercent: null });
+  },
+  listExpr: { external: "CASE WHEN t.external THEN 'Extern' ELSE 'Verwaltet' END", tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM server_tag x WHERE x.server_id = t.id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
   searchKeys: ['name', 'hostname', 'ipAddress'],
   titleExpr: 't.name',
   title: (s) => s.name,
   href: (id) => `#/servers/${id}?module=server`,
-  validate: (s) => {
+  validate: async (s, existing, { tx }) => {
     const e = required(!!s.name.trim(), 'name', 'Name ist erforderlich.');
+    if (s.external && existing && !existing.external && (await tx.query('SELECT 1 FROM server s WHERE s.id = $1 AND (s.access_verified_at IS NOT NULL OR EXISTS (SELECT 1 FROM server_hosting h WHERE h.server_id = s.id))', [existing.id])).rowCount)
+      e.push({ field: 'external', message: 'Dieser Server wird von CMX One verwaltet und kann nicht extern sein.' });
     for (const k of ['ramUsagePercent', 'diskUsagePercent'] as const) if (s[k] != null && (s[k]! < 0 || s[k]! > 100)) e.push({ field: k, message: '0–100 %.' });
     if (!Number.isInteger(s.sshPort) || s.sshPort < 1 || s.sshPort > 65535) e.push({ field: 'sshPort', message: 'Port 1–65535.' });
     if (s.sshUser && !SSH_USER_RE.test(s.sshUser)) e.push({ field: 'sshUser', message: 'Ungültiger SSH-Benutzer.' });

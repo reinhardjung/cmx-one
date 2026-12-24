@@ -1,9 +1,9 @@
 /**
  * Netzwerkdokumentation am Kontakt (Reiny 20.12.2026): ZIP von cmx-netscan.sh (oder die inventur.json) hochladen,
  * CMX druckt das PDF mit Chromium und legt es in Business → Dateien, Ordner „Netzwerkdokumentationen“, dem Kontakt
- * zugeordnet ab.
+ * zugeordnet ab. Dazu merkt sich CMX, welches Netz wann von wem gescannt wurde (Regel 124); die Ergebnisdatei bleibt erhalten.
  */
-import { ApiError, readZip, type NetscanDocResult, type NetscanReport } from '@cmx/contracts';
+import { ApiError, readZip, type NetscanCheck, type NetscanDocResult, type NetscanNetwork, type NetscanOverview, type NetscanOwner } from '@cmx/contracts';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -118,27 +118,116 @@ export async function legeAb(db: Db, config: Pick<ServerConfig, 'storageDir'>, a
   return fileId;
 }
 
-/** Dokumentation erzeugen und ablegen, wahlweise beim Kontakt (contactId null = Seite „NetScan“) */
-export async function createNetscanDoc(db: Db, config: ServerConfig, actor: Actor, contactId: string | null, raw: Buffer): Promise<NetscanDocResult> {
-  const contact = contactId ? (await db.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0] : null;
-  if (contactId && !contact) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+type Bekannt = { id: string; name: string; contact_id: string | null; router: string; router_mac: string };
+
+const zeitVon = (inv: Inventur): string => {
+  const t = inv.erstellt.slice(0, 16).replace(' ', 'T');
+  if (Number.isNaN(Date.parse(`${t}:00Z`))) throw new ApiError('validation', 'Zeitpunkt des Scans fehlt oder ist ungültig.');
+  return t;
+};
+const macVon = (inv: Inventur) => {
+  const m = inv.geraete.find((g) => g.ist_router)?.mac;
+  return typeof m === 'string' ? m.toLowerCase() : '';
+};
+const kurz = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\s\p{Cc}]+/gu, ' ').trim().slice(0, max) : '');
+
+/** Netze mit derselben Adresse, je mit Router aus dem letzten Scan */
+const mitAdresse = async (q: Queryable, cidr: string): Promise<Bekannt[]> =>
+  (
+    await q.query(
+      `SELECT n.id::text, coalesce(c.display_name, n.name) AS name, c.id::text AS contact_id, l.router, l.router_mac FROM net_network n
+         LEFT JOIN contact c ON c.id = n.contact_id AND c.deleted_at IS NULL
+         JOIN LATERAL (SELECT router, router_mac FROM net_scan WHERE network_id = n.id ORDER BY scanned_at DESC, created_at DESC LIMIT 1) l ON true
+        WHERE n.cidr = $1 ORDER BY n.created_at DESC`,
+      [cidr],
+    )
+  ).rows as Bekannt[];
+
+/**
+ * Dasselbe Netz wie früher? Viele Kunden haben 192.168.1.0/24, darum zählt die MAC-Adresse des Routers. Fehlt sie in einem der
+ * Scans, reichen Netz- und Routeradresse nur, wenn genau ein Netz passt. Vorgeschlagen wird es, bestätigen muss die Person.
+ */
+export async function pruefeNetscan(db: Db, raw: Buffer): Promise<NetscanCheck> {
   const inv = await ladeInventur(raw);
-  const doku = baueDoku(inv, contact?.display_name || 'Netz');
-  const content = await druckePdf(doku.html);
-  const name = dateiname(doku.name, inv.erstellt);
-  const fileId = await legeAb(db, config, actor, contactId, { folder: NETSCAN_FOLDER, name, mime: 'application/pdf', content, summary: `${name} aus cmx-netscan erstellt (${doku.geraete} Geräte, ${doku.hinweise} Hinweise)` });
-  return { fileId, name, devices: doku.geraete, findings: doku.hinweise };
+  const cidr = kurz(inv.netz.cidr, 100);
+  const router = kurz(inv.netz.router, 100);
+  const mac = macVon(inv);
+  const netze = await mitAdresse(db, cidr);
+  const gleich = netze.filter((n) => n.router === router && (!mac || !n.router_mac));
+  const hit = (mac && netze.find((n) => n.router_mac === mac)) || (gleich.length === 1 ? gleich[0] : undefined);
+  return { name: kurz(inv.name, 120), cidr, router, scannedAt: zeitVon(inv), devices: inv.geraete.length, known: hit ? { networkId: hit.id, contactId: hit.contact_id, name: hit.name } : null };
 }
 
-/** alle Netzwerkdokumentationen, auch die am Kontakt erstellten */
-export async function netscanReports(q: Queryable): Promise<NetscanReport[]> {
+/**
+ * Dokumentation erzeugen, ablegen und den Scan beim Netz eintragen. `owner` als Text = Kontakt (Upload am Kontakt, Regel 79),
+ * sonst die Angabe von der Seite „NetScan“; deren Name steht auch im Bericht.
+ */
+export async function createNetscanDoc(db: Db, config: Pick<ServerConfig, 'storageDir'>, actor: Actor, owner: string | NetscanOwner, raw: Buffer): Promise<NetscanDocResult> {
+  const o: NetscanOwner = typeof owner === 'string' ? { networkId: null, contactId: owner, name: '' } : owner;
+  const contact = o.contactId ? (await db.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [o.contactId])).rows[0] : null;
+  if (o.contactId && !contact) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
+  const inv = await ladeInventur(raw);
+  const zeit = zeitVon(inv);
+  const name = (contact?.display_name as string | undefined) || o.name;
+  if (typeof owner !== 'string' && name) inv.name = name;
+  const doku = baueDoku(inv, name || 'Netz');
+  const content = await druckePdf(doku.html);
+  const datei = dateiname(doku.name, inv.erstellt);
+  const fileId = await legeAb(db, config, actor, o.contactId, { folder: NETSCAN_FOLDER, name: datei, mime: 'application/pdf', content, summary: `${datei} aus cmx-netscan erstellt (${doku.geraete} Geräte, ${doku.hinweise} Hinweise)` });
+  const zip = raw.length >= 4 && raw.readUInt32LE(0) === 0x04034b50;
+  const daten = datei.replace(/\.pdf$/, zip ? '.zip' : '.json');
+  const dataId = await legeAb(db, config, actor, null, { folder: NETSCAN_FOLDER, name: daten, mime: zip ? 'application/zip' : 'application/json', content: raw, summary: `${daten} abgelegt (Ergebnisdatei von cmx-netscan)` });
+  const cidr = kurz(inv.netz.cidr, 100);
+  await withTx(db, async (tx) => {
+    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`netscan:${cidr}`]);
+    const netze = await mitAdresse(tx, cidr);
+    const netz =
+      netze.find((n) => n.id === o.networkId && (n.contact_id === o.contactId && (o.contactId || n.name.toLowerCase() === doku.name.toLowerCase()))) ??
+      netze.find((n) => (o.contactId ? n.contact_id === o.contactId : !n.contact_id && n.name.toLowerCase() === doku.name.toLowerCase()));
+    const id = netz?.id ?? randomUUID();
+    if (!netz) await tx.query('INSERT INTO net_network (id, name, contact_id, cidr) VALUES ($1, $2, $3, $4)', [id, name || doku.name, o.contactId, cidr]);
+    await tx.query('INSERT INTO net_scan (id, network_id, scanned_at, router, router_mac, devices, findings, report_file_id, data_file_id, actor_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)', [
+      randomUUID(), id, zeit, kurz(inv.netz.router, 100), macVon(inv), doku.geraete, doku.hinweise, fileId, dataId, actor.user.id,
+    ]);
+  });
+  return { fileId, name: datei, devices: doku.geraete, findings: doku.hinweise };
+}
+
+/** Netze mit allen Scans; dazu die Berichte von früher, die zu keinem Netz gehören */
+export async function netscanOverview(q: Queryable): Promise<NetscanOverview> {
   const rows = (
+    await q.query(
+      `SELECT n.id::text AS network_id, coalesce(c.display_name, n.name) AS network_name, c.id::text AS contact_id, n.cidr,
+              s.id::text, to_char(s.scanned_at, 'YYYY-MM-DD"T"HH24:MI') AS scanned_at, s.router, s.devices, s.findings, s.created_at, coalesce(u.display_name, '') AS actor_name,
+              rf.id::text AS report_id, rf.name AS report_name, df.id::text AS data_id, df.name AS data_name
+         FROM net_network n JOIN net_scan s ON s.network_id = n.id LEFT JOIN contact c ON c.id = n.contact_id AND c.deleted_at IS NULL LEFT JOIN app_user u ON u.id = s.actor_id
+         LEFT JOIN file rf ON rf.id = s.report_file_id AND rf.deleted_at IS NULL LEFT JOIN file df ON df.id = s.data_file_id AND df.deleted_at IS NULL
+        ORDER BY s.scanned_at DESC, s.created_at DESC`,
+    )
+  ).rows;
+  const networks = new Map<string, NetscanNetwork>();
+  for (const r of rows) {
+    if (!networks.has(r.network_id)) networks.set(r.network_id, { id: r.network_id, name: r.network_name, contactId: r.contact_id, cidr: r.cidr, scans: [] });
+    networks.get(r.network_id)!.scans.push({
+      id: r.id,
+      scannedAt: r.scanned_at,
+      router: r.router,
+      devices: r.devices,
+      findings: r.findings,
+      uploadedAt: new Date(r.created_at).toISOString(),
+      uploadedBy: r.actor_name,
+      reportFile: r.report_id ? { id: r.report_id, name: r.report_name } : null,
+      dataFile: r.data_id ? { id: r.data_id, name: r.data_name } : null,
+    });
+  }
+  const older = (
     await q.query(
       `SELECT f.id, f.name, f.created_at FROM file f JOIN folder d ON d.id = f.folder_id
        WHERE d.area = 'files' AND d.parent_id IS NULL AND d.name = $1 AND f.mime_type = 'application/pdf' AND f.deleted_at IS NULL AND NOT f.archived
+         AND NOT EXISTS (SELECT 1 FROM net_scan s WHERE s.report_file_id = f.id)
        ORDER BY f.created_at DESC LIMIT 100`,
       [NETSCAN_FOLDER],
     )
-  ).rows;
-  return rows.map((r) => ({ id: r.id, name: r.name, createdAt: new Date(r.created_at).toISOString() }));
+  ).rows.map((r) => ({ id: r.id, name: r.name, createdAt: new Date(r.created_at).toISOString() }));
+  return { networks: [...networks.values()], older };
 }

@@ -1,4 +1,4 @@
-import { ApiError, spamCanMove, spamSenderValue, type SpamMailbox, type SpamMailboxDetail, type SpamMailboxInput, type SpamMode, type SpamOverview } from '@cmx/contracts';
+import { ApiError, spamCanMove, spamSenderValue, type SpamCandidates, type SpamMailbox, type SpamMailboxDetail, type SpamMailboxInput, type SpamMode, type SpamOverview } from '@cmx/contracts';
 import { Button, Checkbox, ConfirmDialog, Dialog, EmptyState, ErrorState, FormGrid, LoadingState, Mail, notify, PageHeader, Pencil, SectionCard, SelectField, ShieldCheck, StatusChip, TextField, Trash2, useFormat, type Tone } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
@@ -78,6 +78,7 @@ export function MailScanPage() {
                       <span className="text-xs text-[var(--muted)]">
                         7 Tage: {m.checkedWeek} geprüft, {m.spamWeek} erkannt
                       </span>
+                      {m.external ? <StatusChip tone="warning">Extern</StatusChip> : null}
                       {m.phishingWeek ? <StatusChip tone="danger">{m.phishingWeek} Phishing</StatusChip> : null}
                       <StatusChip tone={tone}>{text}</StatusChip>
                     </li>
@@ -85,7 +86,7 @@ export function MailScanPage() {
                 })}
               </ul>
             ) : (
-              <EmptyState title="Noch keine Postfächer" description="Lege das erste Postfach eines Kunden an. Du brauchst den IMAP-Server, den Benutzernamen und das Kennwort." />
+              <EmptyState title="Noch keine Postfächer" description="Füge das erste Postfach eines Kunden hinzu. Du brauchst das Kennwort und bei anderen Anbietern den IMAP-Server." />
             )}
           </SectionCard>
           <SectionCard title="KI-Prüfung" icon={ShieldCheck}>
@@ -185,7 +186,12 @@ export function MailScanBoxPage({ id }: { id: string }) {
             · {m.contactId ? <a className="text-[var(--accent)] hover:underline" href={href(`contacts/${m.contactId}`, 'start')}>{m.name}</a> : 'Keinem Kunden zugeordnet'} · {m.imapHost}
           </>
         }
-        badge={<StatusChip tone={tone}>{text}</StatusChip>}
+        badge={
+          <span className="inline-flex gap-2">
+            {m.external ? <StatusChip tone="warning">Extern</StatusChip> : null}
+            <StatusChip tone={tone}>{text}</StatusChip>
+          </span>
+        }
         actions={
           <div className="flex gap-2">
             <Button icon={Pencil} onPress={() => setEditing(true)} data-testid="mailscan-edit">
@@ -225,7 +231,22 @@ function MailboxDialog({ box, onClose, onSaved }: { box?: SpamMailbox; onClose: 
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
-  const set = (p: Partial<SpamMailboxInput>) => setD({ ...d, ...p });
+  const set = (p: Partial<SpamMailboxInput>) => setD((x) => ({ ...x, ...p }));
+  // Vorschläge nur beim Hinzufügen; ohne sie lässt sich die Adresse einfach eintippen
+  const { value: found } = useLoad<SpamCandidates | null>(() => (box ? Promise.resolve(null) : api.spam.candidates()), [api, !box]);
+  const [suggested, setSuggested] = useState('');
+  /** Adresse gewählt oder eingetippt: Kunde und IMAP-Server ausfüllen, soweit bekannt */
+  const choose = (address: string) => {
+    const c = found?.items.find((i) => i.address === address.toLowerCase());
+    const domain = address.toLowerCase().split('@')[1] ?? '';
+    const own = found?.server && (c?.own || domain === found.server.domain) ? { ...found.server, imapTls: 'imaps' as const } : undefined;
+    const s = own ?? found?.known.find((k) => k.domain === domain);
+    // was von Hand als IMAP-Server eingetragen ist, bleibt stehen
+    const free = !d.imapHost || d.imapHost === suggested;
+    setSuggested(s?.imapHost ?? '');
+    set({ username: address, ...(c ? { contactId: c.contactId } : {}), ...(!free ? {} : s ? { imapHost: s.imapHost, imapPort: s.imapPort, imapTls: s.imapTls } : { imapHost: '', imapPort: 993, imapTls: 'imaps' as const }) });
+  };
+  const advanced = ['imapPort', 'imapTls', 'folder'].some((f) => fieldError(err, f));
   const save = async () => {
     setBusy(true);
     setErr(null);
@@ -256,24 +277,45 @@ function MailboxDialog({ box, onClose, onSaved }: { box?: SpamMailbox; onClose: 
       }
     >
       <div className="space-y-3">
+        {box ? (
+          <TextField label="Benutzername" value={d.username} onChange={(username) => set({ username })} error={fieldError(err, 'username')} placeholder="meist die E-Mail-Adresse" autoComplete="off" data-testid="mailscan-user" />
+        ) : (
+          <SelectField
+            label="Welches Postfach soll geprüft werden?"
+            value={d.username || null}
+            onChange={(v) => (v ? choose(v) : set({ username: '' }))}
+            options={[
+              ...(found?.items ?? []).map((i) => ({ value: i.address, label: i.address, description: i.name, group: i.own ? 'Eigener Mailserver' : 'Adressen der Kontakte' })),
+              ...(d.username && !found?.items.some((i) => i.address === d.username) ? [{ value: d.username, label: d.username, group: 'Eingegeben' }] : []),
+            ]}
+            onFreeText={choose}
+            placeholder="Adresse suchen oder eingeben"
+            error={fieldError(err, 'username')}
+            data-testid="mailscan-user"
+          />
+        )}
         <ContactField label="Kunde" value={d.contactId} onChange={(contactId) => set({ contactId })} error={fieldError(err, 'contactId')} testId="mailscan-contact" />
         <FormGrid cols={2}>
-          <TextField label="Benutzername" value={d.username} onChange={(username) => set({ username })} error={fieldError(err, 'username')} placeholder="meist die E-Mail-Adresse" autoComplete="off" data-testid="mailscan-user" />
           <TextField label="Kennwort" type="password" value={password} onChange={setPassword} error={fieldError(err, 'password')} placeholder={box ? 'Gespeichert, leer lassen zum Behalten' : ''} autoComplete="new-password" data-testid="mailscan-password" />
           <TextField label="IMAP-Server" value={d.imapHost} onChange={(imapHost) => set({ imapHost })} error={fieldError(err, 'imapHost')} placeholder="z. B. mail.infomaniak.com" data-testid="mailscan-host" />
-          <TextField label="IMAP-Port" type="number" value={String(d.imapPort)} onChange={(v) => set({ imapPort: Number(v) })} error={fieldError(err, 'imapPort')} />
-          <SelectField<SpamMailboxInput['imapTls']>
-            label="Verschlüsselung"
-            value={d.imapTls}
-            allowEmpty={false}
-            onChange={(v) => v && set({ imapTls: v, imapPort: d.imapPort === (d.imapTls === 'imaps' ? 993 : 143) ? (v === 'imaps' ? 993 : 143) : d.imapPort })}
-            options={[
-              { value: 'imaps', label: 'IMAPS (SSL/TLS)' },
-              { value: 'starttls', label: 'STARTTLS' },
-            ]}
-          />
-          <TextField label="Ordner" value={d.folder} onChange={(folder) => set({ folder })} error={fieldError(err, 'folder')} />
         </FormGrid>
+        <details open={advanced || undefined} data-testid="mailscan-advanced">
+          <summary className="cursor-pointer text-sm">Erweitert</summary>
+          <FormGrid cols={2} className="mt-2">
+            <TextField label="IMAP-Port" type="number" value={String(d.imapPort)} onChange={(v) => set({ imapPort: Number(v) })} error={fieldError(err, 'imapPort')} />
+            <SelectField<SpamMailboxInput['imapTls']>
+              label="Verschlüsselung"
+              value={d.imapTls}
+              allowEmpty={false}
+              onChange={(v) => v && set({ imapTls: v, imapPort: d.imapPort === (d.imapTls === 'imaps' ? 993 : 143) ? (v === 'imaps' ? 993 : 143) : d.imapPort })}
+              options={[
+                { value: 'imaps', label: 'IMAPS (SSL/TLS)' },
+                { value: 'starttls', label: 'STARTTLS' },
+              ]}
+            />
+            <TextField label="Ordner" value={d.folder} onChange={(folder) => set({ folder })} error={fieldError(err, 'folder')} />
+          </FormGrid>
+        </details>
         <Checkbox label="Dieses Postfach prüfen" checked={d.active} onChange={(active) => set({ active })} />
         <p className="text-xs text-[var(--muted)]">Nur mit schriftlicher Vereinbarung mit dem Kunden. Am besten ein eigenes App-Passwort verwenden, wenn der Anbieter es kann. Das Kennwort wird verschlüsselt gespeichert und nie wieder angezeigt.</p>
         {err && !(err instanceof ApiError && err.fieldErrors.length) ? (

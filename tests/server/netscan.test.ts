@@ -74,21 +74,58 @@ describe('Netzwerkdokumentation aus cmx-netscan', () => {
     expect((await err(api.contacts.netscan(crypto.randomUUID(), new File([INVENTUR], 'inventur.json')))).code).toBe('not_found');
   });
 
-  it('Seite NetScan: Bericht ohne Kontakt, Liste mit allen Berichten, nur Administration', async () => {
-    netscanHooks.pdf = async () => Buffer.from('%PDF');
+  it('Seite NetScan: Datei prüfen, Kunde oder Name, Netze mit allen Scans, nur Administration', async () => {
+    let html = '';
+    netscanHooks.pdf = async (h) => ((html = h), Buffer.from('%PDF'));
     const { s, api, contact } = await setup();
-    expect(await api.netscan.reports()).toEqual([]);
-    const r = await api.netscan.create(new File([INVENTUR], 'inventur.json', { type: 'application/json' }));
-    expect((await s.db.query('SELECT 1 FROM file_link WHERE file_id = $1', [r.fileId])).rowCount).toBe(0);
-    const c = await api.contacts.netscan(contact.id, new File([INVENTUR], 'inventur.json'));
-    expect((await api.netscan.reports()).map((x) => x.id)).toEqual([c.fileId, r.fileId]);
-    await s.db.query('UPDATE file SET deleted_at = now() WHERE id = $1', [c.fileId]);
-    expect((await api.netscan.reports()).map((x) => x.name)).toEqual([r.name]);
-    expect((await err(api.netscan.create(new File(['hallo'], 'x.txt')))).message).toMatch(/weder eine ZIP-Datei/);
+    const file = (x: Record<string, unknown> = {}) => new File([JSON.stringify({ ...JSON.parse(INVENTUR.toString()), ...x })], 'inventur.json', { type: 'application/json' });
+    const free = (name: string) => ({ networkId: null, contactId: null, name });
+    expect(await api.netscan.overview()).toEqual({ networks: [], older: [] });
+    expect(await api.netscan.check(file())).toEqual({ name: 'Familie Muster', cidr: '192.168.10.0/24', router: '192.168.10.1', scannedAt: '2026-12-18T14:32', devices: 20, known: null });
+    expect((await err(api.netscan.create(file(), free(' ')))).fieldErrors[0]!.field).toBe('name');
+
+    // freier Name steht im Bericht; am Kontakt liegt nichts
+    const r = await api.netscan.create(file(), free('Muster AG, Lager'));
+    expect(r.name).toBe('Netzwerkdokumentation Muster AG Lager 2026-12-18.pdf');
+    expect(html).toContain('Netzwerkplan Muster AG, Lager');
+    expect((await s.db.query('SELECT 1 FROM file_link')).rowCount).toBe(0);
+    // dasselbe Netz wieder: bekannt am Router, auch mit anderem Zeitpunkt
+    const later = file({ erstellt: '2026-12-20T09:00:00' });
+    const { known } = await api.netscan.check(later);
+    expect(known).toEqual({ networkId: expect.any(String), contactId: null, name: 'Muster AG, Lager' });
+    await api.netscan.create(later, known!);
+    // gleiche Netzadresse, anderer Router: ein anderer Kunde
+    const inv = JSON.parse(INVENTUR.toString()) as { geraete: Record<string, unknown>[] };
+    const other = file({ geraete: inv.geraete.map((g) => (g.ist_router ? { ...g, mac: '00:00:00:00:00:09' } : g)) });
+    expect((await api.netscan.check(other)).known).toBeNull();
+    const c = await api.netscan.create(other, { networkId: null, contactId: contact.id, name: '' });
+    expect((await s.db.query("SELECT entity_id FROM file_link WHERE file_id = $1 AND entity_type = 'contact'", [c.fileId])).rows).toEqual([{ entity_id: contact.id }]);
+    expect((await api.netscan.check(other)).known).toMatchObject({ contactId: contact.id, name: 'Muster AG' });
+    // Upload am Kontakt zählt zum selben Netz
+    await api.contacts.netscan(contact.id, other);
+
+    // Bericht aus der Zeit vor der Liste „Netze“
+    await s.db.query("INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, folder_id) SELECT gen_random_uuid(), 'Netzwerkdokumentation Alt 2026-12-01.pdf', mime_type, size_bytes, sha256, gen_random_uuid(), area, folder_id FROM file WHERE id = $1", [r.fileId]);
+    let o = await api.netscan.overview();
+    expect(o.older.map((x) => x.name)).toEqual(['Netzwerkdokumentation Alt 2026-12-01.pdf']);
+    expect(o.networks.map((n) => [n.name, n.contactId, n.cidr, n.scans.map((x) => x.scannedAt)])).toEqual([
+      ['Muster AG, Lager', null, '192.168.10.0/24', ['2026-12-20T09:00', '2026-12-18T14:32']],
+      ['Muster AG', contact.id, '192.168.10.0/24', ['2026-12-18T14:32', '2026-12-18T14:32']],
+    ]);
+    const first = o.networks[0]!.scans[1]!;
+    expect(first).toMatchObject({ router: '192.168.10.1', devices: 20, findings: 13, reportFile: { id: r.fileId, name: r.name } });
+    expect(first.uploadedBy).not.toBe('');
+    expect(JSON.parse(await (await api.files.content(first.dataFile!.id)).text()).netz.cidr).toBe('192.168.10.0/24');
+    // gelöschter Bericht: Der Scan bleibt in der Liste
+    await s.db.query('UPDATE file SET deleted_at = now() WHERE id = $1', [r.fileId]);
+    o = await api.netscan.overview();
+    expect(o.networks[0]!.scans[1]!.reportFile).toBeNull();
+
+    expect((await err(api.netscan.check(new File(['hallo'], 'x.txt')))).message).toMatch(/weder eine ZIP-Datei/);
+    expect((await err(api.netscan.check(file({ erstellt: '2026-13-45T99:99:00' })))).message).toMatch(/Zeitpunkt des Scans/);
     const m = new Client(s.url);
     await m.login('member');
-    expect((await err(m.api().netscan.reports())).code).toBe('forbidden');
-    expect((await err(m.api().netscan.create(new File([INVENTUR], 'inventur.json')))).code).toBe('forbidden');
+    for (const p of [() => m.api().netscan.overview(), () => m.api().netscan.check(file()), () => m.api().netscan.create(file(), free('x'))]) expect((await err(p())).code).toBe('forbidden');
   });
 
   it('Nur-Lesen darf keine Dokumentation erstellen', async () => {
