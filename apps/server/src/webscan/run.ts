@@ -30,10 +30,13 @@ type Result = { code: number | null; stdout: string; stderr: string };
 /** Testersatz für die Python-Skripte; `done` wartet im Test auf das Ende des Hintergrundlaufs */
 export const webscanHooks: { run?: (script: string, args: string[], onLine: (l: string) => void) => Promise<Result>; done?: Promise<void> } = {};
 
-/** im Abbild /app/webscan (neben dist), in der Entwicklung deploy/webscan */
-function scriptDir(): string {
-  for (const p of ['../webscan/', '../../../../deploy/webscan/', '../../../deploy/webscan/']) {
-    const dir = fileURLToPath(new URL(p, import.meta.url));
+/**
+ * Im Abbild /app/webscan neben /app/dist, in der Entwicklung deploy/webscan. Der Build legt gemeinsamen Code nach
+ * dist/assets, darum beide Tiefen (24.12.2026: auf dem Server hiess es sonst „nicht installiert“).
+ */
+export function scriptDir(from: string = import.meta.url): string {
+  for (const p of ['../webscan/', '../../webscan/', '../../../../deploy/webscan/', '../../../deploy/webscan/']) {
+    const dir = fileURLToPath(new URL(p, from));
     if (existsSync(join(dir, 'cmx-webscan.py'))) return dir;
   }
   throw new ApiError('unavailable', 'WebScan ist auf diesem Server nicht installiert.');
