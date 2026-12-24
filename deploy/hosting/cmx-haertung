@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# CMX One – Grundhärtung eines Servers (24.12.2026), nach der Wazuh-Richtlinie CIS Ubuntu 24.04. Ein Skript für beide:
+#   - CMX-Server: cmx.sh bei „up“ (auch Neuinstallation) und nach jedem Update
+#   - Hosting-Server: cmx-host-bootstrap.sh („Server vorbereiten“)
+# Bewusst NICHT dabei, weil es aussperrt oder Docker/NetBird stört: Weiterleitung (ip_forward) aus, strenges rp_filter,
+# DisableForwarding, AllowUsers, Ports, Schlüsselverfahren, getrennte Partitionen, cron.allow.
+# Wiederholbar: ohne Abweichung ändert es nichts und lädt nichts neu. Ein Fehler hält Einrichtung und Update nie auf.
+# Ausgabe: „✓ …“ oder „! …“ je Zeile. Abschalten: CMX_NO_HAERTUNG=1. CMX_HAERTUNG_ROOT: anderes Wurzelverzeichnis (nur Tests).
+set -uo pipefail; shopt -s lastpipe
+R="${CMX_HAERTUNG_ROOT:-}"
+[[ -n "$R" || ( "$(uname -s)" == "Linux" && $EUID -eq 0 ) ]] || exit 0
+[[ "${CMX_NO_HAERTUNG:-0}" != "1" ]] || { echo "✓ Grundhärtung abgewählt (CMX_NO_HAERTUNG=1)"; exit 0; }
+warn=0; changed=0
+note() { echo "! $*"; warn=1; }
+# put <Datei>: Inhalt von stdin, nur bei Abweichung schreiben. 0 = geändert, 1 = unverändert, 2 = Fehler
+put() {
+  local f="$R$1" t
+  mkdir -p "${f%/*}" 2>/dev/null; t="$(mktemp "${f%/*}/.cmx-haertung.XXXXXX" 2>/dev/null)" || { note "$1 nicht geschrieben"; return 2; }
+  cat > "$t"
+  if cmp -s "$t" "$f"; then rm -f "$t"; return 1; fi
+  chmod 644 "$t" && mv -f "$t" "$f" || { rm -f "$t"; note "$1 nicht geschrieben"; return 2; }
+  changed=1
+}
+HEAD='# CMX One – Grundhärtung, von cmx-haertung verwaltet'
+
+# 1. Unbenutzte Netzwerkprotokolle: nicht mehr ladbar. Ein schon geladenes Modul wird benutzt und bleibt darum unberührt.
+{
+  echo "$HEAD"
+  for m in dccp tipc rds sctp; do
+    if grep -q "^$m " "$R/proc/modules" 2>/dev/null; then echo "# $m ist geladen, nicht gesperrt"
+    else printf 'install %s /bin/false\nblacklist %s\n' "$m" "$m"; fi
+  done
+} | put /etc/modprobe.d/cmx-haertung.conf
+
+# 2. Zeitpläne nur für root les- und schreibbar (cron liest sie als root)
+for d in cron.hourly cron.daily cron.weekly cron.monthly cron.d crontab; do
+  f="$R/etc/$d"; want=700; [[ "$d" == crontab ]] && want=600
+  [[ -e "$f" && ! -L "$f" ]] || continue
+  [[ "$(stat -c %a "$f")" == "$want" ]] || { chmod "$want" "$f" && changed=1 || note "Rechte von /etc/$d nicht gesetzt"; }
+done
+
+# 3. Keine Speicherabbilder abgestürzter Programme (können Passwörter enthalten)
+printf '%s\n* hard core 0\n' "$HEAD" | put /etc/security/limits.d/90-cmx-haertung.conf
+printf '%s\n[Coredump]\nStorage=none\nProcessSizeMax=0\n' "$HEAD" | put /etc/systemd/coredump.conf.d/90-cmx-haertung.conf
+if grep -q '^enabled=1' "$R/etc/default/apport" 2>/dev/null; then
+  sed -i 's/^enabled=1/enabled=0/' "$R/etc/default/apport" && changed=1
+  systemctl disable --now apport.service >/dev/null 2>&1 || true   # setzt sonst fs.suid_dumpable wieder auf 2
+fi
+
+# 4. Gefälschte Netzwerk-Umleitungen und vorgegebene Wege ablehnen. „*“ gilt auch für schon vorhandene Anschlüsse.
+put /etc/sysctl.d/90-cmx-haertung.conf <<CONF
+$HEAD
+fs.suid_dumpable = 0
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.*.accept_redirects = 0
+net.ipv4.conf.all.secure_redirects = 0
+net.ipv4.conf.default.secure_redirects = 0
+net.ipv4.conf.*.secure_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.*.send_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv4.conf.*.accept_source_route = 0
+net.ipv4.icmp_ignore_bogus_error_responses = 1
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+net.ipv4.tcp_syncookies = 1
+CONF
+# Direkt setzen statt „sysctl --system“: das würde auch fremde Einstellungen neu laden (Docker, NetBird)
+P="$R/proc/sys"; off=0
+setv() { [[ -e "$1" && "$(cat "$1" 2>/dev/null)" != "$2" ]] || return 0; { echo "$2" > "$1"; } 2>/dev/null; [[ "$(cat "$1" 2>/dev/null)" == "$2" ]] && changed=1 || off=1; }
+setv "$P/fs/suid_dumpable" 0
+for k in accept_redirects secure_redirects send_redirects accept_source_route; do
+  for f in "$P/net/ipv4/conf"/*/"$k"; do setv "$f" 0; done
+done
+for k in icmp_ignore_bogus_error_responses icmp_echo_ignore_broadcasts tcp_syncookies; do setv "$P/net/ipv4/$k" 1; done
+[[ $off -eq 0 ]] || note "Netzwerk-Einstellungen gelten erst nach dem nächsten Neustart vollständig"
+
+# 5. SSH ergänzen: nur, was niemanden aussperrt. In sshd gilt der erste Eintrag, frühere Dateien (00-, 10-) behalten
+# also Vorrang. Vorher und nachher geprüft; passt etwas nicht, bleibt alles beim Alten.
+# /run/sshd fehlt nach einem Neustart, wenn SSH per Socket startet (Ubuntu 24.04); ohne den Ordner scheitert „sshd -T“,
+# und Wazuh meldet alle SSH-Prüfungen als nicht bestanden.
+S=/etc/ssh/sshd_config.d/20-cmx-haertung.conf
+if command -v sshd >/dev/null 2>&1 && grep -qiE '^[[:space:]]*Include[[:space:]].*sshd_config\.d/' "$R/etc/ssh/sshd_config" 2>/dev/null; then
+  printf '%s\nd /run/sshd 0755 root root -\n' "$HEAD" | put /etc/tmpfiles.d/cmx-haertung.conf
+  mkdir -p "$R/run/sshd"
+  CHECK=(sshd -t); [[ -z "$R" ]] || CHECK=(sshd -t -f "$R/etc/ssh/sshd_config")
+  if ! "${CHECK[@]}" >/dev/null 2>&1; then note "SSH-Einstellungen sind schon vorher fehlerhaft, nichts ergänzt"
+  else
+    old="$(mktemp)"; had=0; [[ -f "$R$S" ]] && { cp -p "$R$S" "$old"; had=1; }
+    put "$S" <<CONF
+$HEAD
+HostbasedAuthentication no
+IgnoreRhosts yes
+PermitEmptyPasswords no
+PermitUserEnvironment no
+GSSAPIAuthentication no
+X11Forwarding no
+LoginGraceTime 60
+MaxStartups 10:30:60
+CONF
+    if [[ $? -eq 0 ]]; then
+      if "${CHECK[@]}" >/dev/null 2>&1; then
+        # offene Verbindungen bleiben; läuft SSH per Socket gerade nicht, gilt es ab der nächsten Verbindung
+        systemctl reload ssh >/dev/null 2>&1 || systemctl reload sshd >/dev/null 2>&1 || true
+      else
+        if [[ $had -eq 1 ]]; then cp -p "$old" "$R$S"; else rm -f "$R$S"; fi
+        note "SSH-Ergänzung nicht angenommen, zurückgesetzt"
+      fi
+    fi
+    rm -f "$old"
+  fi
+fi
+
+# 6. Datei „/dev/null“ mit angehängtem Wagenrücklauf (24.12.2026 auf zwei Servern, von Wazuh als Rootkit gemeldet): Ein
+# Skript mit Windows-Zeilenenden legt sie an. Nicht löschen, sondern das Skript nennen, auch im Systemprotokoll.
+cr="$R/dev/null"$'\r'
+if [[ -f "$cr" ]]; then
+  src=""
+  for d in /etc /usr/local /usr/lib/systemd /var/lib/cloud /opt /root; do
+    [[ -d "$R$d" ]] && src+="$(timeout 30 grep -rlIF --exclude-dir=node_modules --exclude-dir=.git "/dev/null"$'\r' "$R$d" 2>/dev/null | head -n 5 | tr '\n' ' ')"
+  done
+  m="Falsch benannte Datei in /dev (null mit Zeilenende von Windows), angelegt $(stat -c '%y von %U' "$cr" 2>/dev/null | sed 's/\.[0-9]* / /'), Ursprung: ${src:-nicht gefunden}"
+  note "$m"
+  logger -t cmx-haertung -- "$m" 2>/dev/null || true
+fi
+
+if [[ $warn -eq 0 ]]; then [[ $changed -eq 1 ]] && echo "✓ Grundhärtung eingerichtet" || echo "✓ Grundhärtung in Ordnung"; fi
+exit 0
