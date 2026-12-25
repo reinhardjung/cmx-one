@@ -28,7 +28,7 @@ WP_VERSION="6.8"
 PHP_VERSION="8.3"
 WP_CLI_VERSION="2.12.0"
 # NetBird-Client = Version des NetBird-Servers von CMX (deploy/services/vpn/compose.yaml, CMX_NETBIRD_IMAGE)
-NETBIRD_VERSION="0.86.0"
+NETBIRD_VERSION="0.85.2"
 
 NAME="" HOSTNAME_FQDN="" MODE=setup MONITOR_ENV=""
 while [ $# -gt 0 ]; do
