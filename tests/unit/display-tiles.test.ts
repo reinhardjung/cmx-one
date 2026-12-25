@@ -1,10 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { canPlace, displayTemplateIssues, displayTileIssues, EMPTY_TILE, fitTile, freePlace, movePlace, publicBlock, READY_TEMPLATES, rearrange, TILE_SOURCES, tileTypesFor, type TemplatePlace } from '../../packages/contracts/src';
+import { canPlace, displayTemplateIssues, displayTileIssues, EMPTY_TILE, fitTile, freePlace, minutesToSeconds, movePlace, publicBlock, READY_TEMPLATES, rearrange, secondsToMinutes, TEMPLATE_SECONDS, TILE_SOURCES, tileTypesFor, type TemplatePlace } from '../../packages/contracts/src';
 import { isAmountColumn, tileColumn, tileScale, tileTrend } from '../../apps/web/src/modules/displays/tile-format';
 
 /** Kacheln und Vorlagen (Regel 113) */
 const id = (i: number) => `00000000-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`;
 const place = (tileId: string, x: number, y: number, w: number, h: number): TemplatePlace => ({ tileId, x, y, w, h });
+
+describe('Dauer im Wechsel', () => {
+  it('Vorgabe 1 Minute, freie Eingabe mit Komma oder Punkt', () => {
+    expect(secondsToMinutes(TEMPLATE_SECONDS.default)).toBe('1');
+    expect(['0,1', '0.5', '1', '2,25', '', '0,', ',5'].map(minutesToSeconds)).toEqual([6, 30, 60, 135, 0, 0, 30]);
+    expect(['abc', '-1', '1,2,3', '1e3'].map(minutesToSeconds)).toEqual([null, null, null, null]);
+  });
+  it('gespeicherte Sekunden bleiben beim Hin und Zurück gleich', () => {
+    expect(secondsToMinutes(20)).toBe('0.33');
+    for (let s = TEMPLATE_SECONDS.min; s <= TEMPLATE_SECONDS.max; s++) expect(minutesToSeconds(secondsToMinutes(s))).toBe(s);
+  });
+});
 
 describe('Kachel', () => {
   it('jeder Messwert hat mindestens einen Typ, und ein Wechsel der Quelle ergibt immer eine gültige Kachel', () => {
@@ -33,7 +45,7 @@ describe('Vorlage', () => {
     for (const r of READY_TEMPLATES) {
       const tiles = r.tiles.map((t, i) => ({ ...t, tileId: id(i) }));
       for (const t of tiles) expect(canPlace(t, tiles.filter((o) => o !== t), r.format), `${r.key} ${t.tileId}`).toBe(true);
-      expect(displayTemplateIssues({ name: r.name, usage: r.usage, design: r.design, format: r.format, tiles: tiles.map(({ tileId, x, y, w, h }) => place(tileId, x, y, w, h)) }, (k) => r.tiles[Number(k.slice(-2))]!.tile), r.key).toEqual([]);
+      expect(displayTemplateIssues({ name: r.name, usage: r.usage, format: r.format, tiles: tiles.map(({ tileId, x, y, w, h }) => place(tileId, x, y, w, h)) }, (k) => r.tiles[Number(k.slice(-2))]!.tile), r.key).toEqual([]);
     }
   });
 

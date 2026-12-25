@@ -1,4 +1,4 @@
-import { contactListName, type DisplayTemplate, type DisplayTemplateInput, type TileView } from '@cmx/contracts';
+import { contactListName, type DisplayTemplate, type DisplayTemplateInput, type TemplateDesign, type TileView } from '@cmx/contracts';
 import { useApp } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { useContactOptions } from '../shared/fields';
@@ -21,7 +21,7 @@ export function useTileViews(ids: string[], usage: DisplayTemplateInput['usage']
   }, [api, key, usage, ...deps]).value;
 }
 /** Vorlage verkleinert, genau wie sie der Bildschirm zeigt */
-export function TemplatePreview({ template: t }: { template: DisplayTemplate }) {
+export function TemplatePreview({ template: t, design = 'dark' }: { template: DisplayTemplate; design?: TemplateDesign }) {
   const views = useTileViews(t.tiles.map((p) => p.tileId), t.usage, [t.version]);
-  return <TemplateScreen design={t.design} format={t.format} company={useCompany()} tiles={t.tiles.map((p) => ({ key: p.tileId, x: p.x, y: p.y, w: p.w, h: p.h, view: views?.get(p.tileId) ?? null }))} className="rounded-xl" />;
+  return <TemplateScreen design={design} format={t.format} company={useCompany()} tiles={t.tiles.map((p) => ({ key: p.tileId, x: p.x, y: p.y, w: p.w, h: p.h, view: views?.get(p.tileId) ?? null }))} className="rounded-xl" />;
 }

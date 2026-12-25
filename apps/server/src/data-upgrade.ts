@@ -12,12 +12,24 @@ import type { Queryable } from './db/pool';
 type Row = Record<string, unknown>;
 const AGREEMENTS = 'data/agreement.json';
 const POSITIONS = 'data/agreement_position.json';
+const DEVICES = 'data/display_device.json';
+
+/** Hell oder Dunkel je Display (25.12.2026, Migration 0155): Vorher stand es an der Vorlage, es gilt das der ersten */
+function deviceDesigns(entries: ZipEntry[], read: (name: string) => Row[] | null): ZipEntry[] {
+  const devices = read(DEVICES);
+  if (!devices?.some((d) => d.design === undefined)) return entries;
+  const designs = new Map((read('data/display_template.json') ?? []).map((t) => [t.id, t.design]));
+  const steps = (read('data/display_device_template.json') ?? []).sort((a, b) => Number(a.position) - Number(b.position));
+  const next = devices.map((d) => ({ ...d, design: d.design ?? designs.get(steps.find((s) => s.device_id === d.id)?.template_id) ?? 'dark' }));
+  return entries.map((e) => (e.name === DEVICES ? { ...e, data: new TextEncoder().encode(JSON.stringify(next)) } : e));
+}
 
 export async function upgradeEntries(q: Queryable, entries: ZipEntry[], mode: 'replace' | 'merge'): Promise<ZipEntry[]> {
   const read = (name: string): Row[] | null => {
     const e = entries.find((x) => x.name === name);
     return e ? (JSON.parse(new TextDecoder().decode(e.data)) as Row[]) : null;
   };
+  entries = deviceDesigns(entries, read);
   let positions =
     read(POSITIONS) ??
     (read(AGREEMENTS) ?? [])

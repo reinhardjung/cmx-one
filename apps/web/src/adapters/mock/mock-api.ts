@@ -860,10 +860,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const iso = (ms: number) => new Date(t - ms).toISOString();
       const o = normalizeDisplayOptions({ greeting: 'Willkommen', wifiSsid: 'Gaeste' });
       db.state.displayDevices = [
-        { id: 'd1500000-0000-4000-8000-000000000001', name: 'Empfang', screen: 'empfang', templates: [], options: o, contactId: null, responsibleUserId: null, notes: [], online: true, lastSeenAt: iso(40_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 2), version: 3 },
-        { id: 'd1500000-0000-4000-8000-000000000002', name: 'Serverraum', screen: 'it-wechsel', templates: [], options: normalizeDisplayOptions({}), contactId: null, responsibleUserId: null, notes: [], online: false, lastSeenAt: iso(3_600_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 9), version: 1 },
+        { id: 'd1500000-0000-4000-8000-000000000001', name: 'Empfang', screen: 'empfang', templates: [], design: 'dark', options: o, contactId: null, responsibleUserId: null, notes: [], online: true, lastSeenAt: iso(40_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 2), version: 3 },
+        { id: 'd1500000-0000-4000-8000-000000000002', name: 'Serverraum', screen: 'it-wechsel', templates: [], design: 'dark', options: normalizeDisplayOptions({}), contactId: null, responsibleUserId: null, notes: [], online: false, lastSeenAt: iso(3_600_000), userAgent: 'Chromium 131 (Raspberry Pi)', createdAt: iso(864e5 * 9), updatedAt: iso(864e5 * 9), version: 1 },
       ];
     }
+    // gespeicherter Stand der Demo von vor dem 25.12.2026
+    for (const d of db.state.displayDevices) d.design ??= 'dark';
     return db.state.displayDevices;
   };
 
@@ -5798,7 +5800,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (code !== '123456') throw new ApiError('validation', 'Diesen Code gibt es nicht (mehr). Der Bildschirm zeigt nach einem Neustart einen neuen.', [{ field: 'code', message: 'Code unbekannt oder abgelaufen.' }]);
         return db.transaction(() => {
           const at = now();
-          const d: DisplayDevice = { id: uuid(), name: input.name.trim(), screen: input.screen, templates: deviceTemplates(input), options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: stampNotes(input.notes ?? [], []), online: true, lastSeenAt: at, userAgent: 'Chromium (simuliert)', createdAt: at, updatedAt: at, version: 1 };
+          const d: DisplayDevice = { id: uuid(), name: input.name.trim(), screen: input.screen, templates: deviceTemplates(input), design: input.design ?? 'dark', options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: stampNotes(input.notes ?? [], []), online: true, lastSeenAt: at, userAgent: 'Chromium (simuliert)', createdAt: at, updatedAt: at, version: 1 };
           displays().push(d);
           audit('display', d.id, 'create', `Bildschirm angemeldet: ${d.name} (${displayScreenTitle(d.screen)})`);
           return d;
@@ -5812,7 +5814,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           const d = displays().find((x) => x.id === id);
           if (!d) throw new ApiError('not_found', 'Bildschirm nicht gefunden.');
           if (version !== undefined && version !== d.version) throw new ApiError('conflict', 'Der Bildschirm wurde inzwischen geändert. Bitte neu laden.');
-          Object.assign(d, { name: input.name.trim(), screen: input.screen, templates: deviceTemplates(input), options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: input.notes ? stampNotes(input.notes, d.notes) : (d.notes ?? []), updatedAt: now(), version: d.version + 1 });
+          Object.assign(d, { name: input.name.trim(), screen: input.screen, templates: deviceTemplates(input), design: input.design ?? d.design, options: normalizeDisplayOptions(input.options), contactId: input.contactId ?? null, responsibleUserId: input.responsibleUserId ?? null, notes: input.notes ? stampNotes(input.notes, d.notes) : (d.notes ?? []), updatedAt: now(), version: d.version + 1 });
           audit('display', d.id, 'update', `Bildschirm geändert: ${d.name} (${displayScreenTitle(d.screen)})`);
           return { ...d };
         });

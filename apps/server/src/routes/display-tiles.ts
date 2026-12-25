@@ -116,7 +116,6 @@ async function loadTemplates(q: Queryable, ids: string[] | null): Promise<Displa
     id: r.id as string,
     name: r.name as string,
     usage: r.usage as DisplayTemplate['usage'],
-    design: r.design as DisplayTemplate['design'],
     format: r.format as DisplayTemplate['format'],
     tiles: places.filter((p) => p.template_id === r.id).map((p) => ({ tileId: p.tile_id as string, x: p.x as number, y: p.y as number, w: p.w as number, h: p.h as number })),
     notes: (notes.get(r.id as string) ?? []) as unknown as Note[],
@@ -138,11 +137,11 @@ async function validTemplate(q: Queryable, b: unknown): Promise<DisplayTemplateI
   const tiles = new Map((await loadTiles(q, ids)).map((t) => [t.id, t]));
   fail(displayTemplateIssues(b, (id) => tiles.get(id), await loadPublicCameras(q)));
   const o = b as DisplayTemplateInput;
-  return { name: o.name.trim(), usage: o.usage, design: o.design, format: o.format, tiles: o.tiles.map(({ tileId, x, y, w, h }) => ({ tileId, x, y, w, h })) };
+  return { name: o.name.trim(), usage: o.usage, format: o.format, tiles: o.tiles.map(({ tileId, x, y, w, h }) => ({ tileId, x, y, w, h })) };
 }
 async function writeTemplate(q: Queryable, id: string, t: DisplayTemplateInput, actor: Actor | null, isNew: boolean): Promise<void> {
-  if (isNew) await q.query('INSERT INTO display_template (id, name, usage, design, format, created_by) VALUES ($1,$2,$3,$4,$5,$6)', [id, t.name, t.usage, t.design, t.format, actor?.user.id ?? null]);
-  else await q.query('UPDATE display_template SET name = $2, usage = $3, design = $4, format = $5, updated_at = now(), version = version + 1 WHERE id = $1', [id, t.name, t.usage, t.design, t.format]);
+  if (isNew) await q.query('INSERT INTO display_template (id, name, usage, format, created_by) VALUES ($1,$2,$3,$4,$5)', [id, t.name, t.usage, t.format, actor?.user.id ?? null]);
+  else await q.query('UPDATE display_template SET name = $2, usage = $3, format = $4, updated_at = now(), version = version + 1 WHERE id = $1', [id, t.name, t.usage, t.format]);
   await q.query('DELETE FROM display_template_tile WHERE template_id = $1', [id]);
   for (const p of t.tiles) await q.query('INSERT INTO display_template_tile (template_id, tile_id, x, y, w, h) VALUES ($1,$2,$3,$4,$5,$6)', [id, p.tileId, p.x, p.y, p.w, p.h]);
 }
@@ -174,7 +173,7 @@ export async function deviceTemplateViews(db: Db, cfg: FactsConfig, deviceId: st
   await logCameras(db, null, `Display ${deviceName}`, [...templates.values()].flatMap((t) => t.tiles.map((p) => tiles.get(p.tileId)!)));
   return list.map((x) => {
     const t = templates.get(x.template_id)!;
-    return { design: t.design, format: t.format, seconds: x.seconds, tiles: t.tiles.map(({ x: px, y, w, h, tileId }) => ({ x: px, y, w, h, view: views.get(`${t.usage}:${tileId}`)! })) };
+    return { format: t.format, seconds: x.seconds, tiles: t.tiles.map(({ x: px, y, w, h, tileId }) => ({ x: px, y, w, h, view: views.get(`${t.usage}:${tileId}`)! })) };
   });
 }
 /** Mitgelieferte Vorlage als eigene anlegen: gleiche Kacheln werden wiederverwendet, fehlende angelegt */
@@ -192,7 +191,7 @@ async function insertReady(q: Queryable, ready: ReadyTemplate, actor: Actor | nu
     tiles.push({ tileId: id, x: p.x, y: p.y, w: p.w, h: p.h });
   }
   const taken = (await q.query('SELECT name FROM display_template')).rows.map((r) => r.name as string);
-  const t = await validTemplate(q, { name: freeTemplateName(ready.name, taken), usage: ready.usage, design: ready.design, format: ready.format, tiles });
+  const t = await validTemplate(q, { name: freeTemplateName(ready.name, taken), usage: ready.usage, format: ready.format, tiles });
   const id = randomUUID();
   await writeTemplate(q, id, t, actor, true);
   await audit(q, actor, 'display_template', id, 'create', `Vorlage angelegt: ${t.name} (mitgeliefert)`);
@@ -362,7 +361,7 @@ export function registerDisplayTileRoutes(r: Router, { db, config }: AppDeps): v
     return withTx(db, async (q) => {
       const cur = await oneTemplate(q, req.params.id ?? '');
       const id = randomUUID();
-      const t = { name: copyName(cur.name), usage: cur.usage, design: cur.design, format: cur.format, tiles: cur.tiles };
+      const t = { name: copyName(cur.name), usage: cur.usage, format: cur.format, tiles: cur.tiles };
       await writeTemplate(q, id, t, actor, true);
       await audit(q, actor, 'display_template', id, 'create', `Vorlage dupliziert: ${t.name}`);
       return oneTemplate(q, id);

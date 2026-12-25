@@ -2,7 +2,7 @@
  * Mitgelieferte Vorlagen (Regeln 113 und 130): Jede Installation erhält sie einmal als gewöhnliche Vorlagen samt Kacheln,
  * danach sind sie frei änderbar und löschbar. Das Menü neben „+“ legt sie bei Bedarf frisch an. Die fertigen Bildschirme (DISPLAY_SCREENS) bleiben daneben unverändert wählbar.
  */
-import { EMPTY_TILE, normalizeTile, tileMetric, type DisplayTileInput, type TemplateDesign, type TemplateFormat, type TemplateUsage } from './display-tiles';
+import { EMPTY_TILE, normalizeTile, tileMetric, type DisplayTileInput, type TemplateFormat, type TemplateUsage } from './display-tiles';
 
 export interface ReadyTile {
   x: number;
@@ -16,7 +16,6 @@ export interface ReadyTemplate {
   name: string;
   text: string;
   usage: TemplateUsage;
-  design: TemplateDesign;
   format: TemplateFormat;
   tiles: ReadyTile[];
 }
@@ -36,7 +35,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'IT-Lage',
     text: 'Dienste, Server, Updates, Vorfälle und Tickets auf einen Blick',
     usage: 'public',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 3, 2], 'reachability', 'online', 'number'),
@@ -53,7 +51,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Geschäft',
     text: 'Offene Rechnungen, Tickets, Projekte und Stunden ohne Beträge und Namen',
     usage: 'public',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 3, 2], 'receipts', 'open', 'number'),
@@ -69,7 +66,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Buchhaltung',
     text: 'Offene, fällige und überfällige Belege, Zahlungen, Umsatz und Lieferanten',
     usage: 'internal',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 3, 1], 'receipts', 'open-amount', 'number'),
@@ -92,7 +88,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Support',
     text: 'Offene Tickets, Fristen und Verlauf',
     usage: 'internal',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 3, 2], 'tickets', 'open', 'number'),
@@ -108,7 +103,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Server',
     text: 'Auslastung und Updates aller Server mit Namen',
     usage: 'internal',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 3, 2], 'servers', 'online', 'number'),
@@ -124,7 +118,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Erreichbarkeit',
     text: 'Dienste, Websites und Antwortzeiten mit Namen',
     usage: 'internal',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 4, 2], 'reachability', 'online', 'number'),
@@ -139,7 +132,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Sicherheit',
     text: 'Meldungen der Sicherheitsüberwachung nach Stufe',
     usage: 'internal',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 4, 2], 'security', 'critical', 'number', { ...RED, period: 'last7' }),
@@ -154,7 +146,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Patches',
     text: 'Offene Updates je Host',
     usage: 'internal',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 4, 2], 'updates', 'security', 'number', { warn: 1, period: 'last7' }),
@@ -169,7 +160,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Sicherungen',
     text: 'Letzte Sicherung, aufbewahrte Stände und Websites',
     usage: 'internal',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 4, 2], 'backups', 'age', 'number'),
@@ -184,7 +174,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Vorfälle',
     text: 'Offene Vorfälle und Verlauf',
     usage: 'internal',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 4, 2], 'incidents', 'open', 'number'),
@@ -198,7 +187,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Geräte',
     text: 'Verwaltete Geräte und bekannte Schwachstellen',
     usage: 'internal',
-    design: 'dark',
     format: 'landscape',
     tiles: [
       at([0, 0, 6, 2], 'devices', 'online', 'number'),
@@ -212,7 +200,6 @@ export const READY_TEMPLATES: readonly ReadyTemplate[] = [
     name: 'Empfang',
     text: 'Begrüssung, Uhr und Wetter im Hochformat',
     usage: 'public',
-    design: 'light',
     format: 'portrait',
     tiles: [at([0, 0, 6, 4], 'general', 'clock', 'clock'), at([0, 4, 6, 4], 'general', 'text', 'text', { text: 'Willkommen' }, 'Begrüssung'), at([0, 8, 6, 4], 'general', 'weather', 'weather')],
   },
