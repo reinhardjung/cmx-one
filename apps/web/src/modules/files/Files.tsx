@@ -4,7 +4,7 @@ import { Briefcase, Button, DateField, FolderKanban, IconButton, Image, Layers, 
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
-import { href } from '../../app/router';
+import { href, useRoute } from '../../app/router';
 import { tileHere } from '../../app/tile-filters';
 import { statTile, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { LookupField } from '../shared/fields';
@@ -224,7 +224,10 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
   const [dav, setDav] = useState(false);
   // Ordner gehören zu einem Bereich; „Alle“ zeigt die allgemeinen Ordner
   const folderArea: FileArea = area ?? 'files';
-  const [folder, setFolder] = useState<string | null>(null);
+  // `folder=<id>` in der Adresse: aus einer Meldung direkt in den Ordner (Regel 133)
+  const linkedFolder = useRoute().params.get('folder');
+  const [folder, setFolder] = useState<string | null>(linkedFolder);
+  useEffect(() => void (linkedFolder && (setArea(start.area), setFolder(linkedFolder))), [linkedFolder, start.area]);
   const [folderTick, setFolderTick] = useState(0);
   const folders = useFolders(folderArea, folderTick);
   const { uploads, start: upload, cancel } = useUploads(() => setK((x) => x + 1), { area: area ?? (folder ? 'files' : undefined), folderId: folder ?? undefined });

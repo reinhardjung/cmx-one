@@ -1,4 +1,4 @@
-import { ApiError, CamtParseError, matchInvoice, parseCamt, receiptTotals, type CamtEntry, type CamtImport, type CamtPreview, type OpenInvoice, type Receipt } from '@cmx/contracts';
+import { ApiError, CamtParseError, matchBills, matchInvoice, openBills, parseCamt, receiptTotals, type CamtEntry, type CamtImport, type CamtPreview, type OpenBill, type OpenInvoice, type Receipt } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -22,12 +22,18 @@ const rowToImport = (r: Record<string, unknown>): CamtImport => ({
 });
 
 async function openInvoices(q: Queryable, actor: Parameters<typeof loadRecords>[3]): Promise<OpenInvoice[]> {
-  const ids = (await q.query("SELECT id FROM receipt WHERE deleted_at IS NULL AND type = 'invoice' AND status <> 'cancelled' AND payment_status <> 'paid' AND number IS NOT NULL")).rows.map((r) => r.id as string);
+  const ids = (await q.query("SELECT id FROM receipt WHERE deleted_at IS NULL AND type = 'invoice' AND area <> 'purchase' AND status <> 'cancelled' AND payment_status <> 'paid' AND number IS NOT NULL")).rows.map((r) => r.id as string);
   const recs = await loadRecords<Receipt>(q, receipts as never, ids, actor);
   return recs.map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(r).open }));
 }
 
-type Planned = { e: CamtEntry; accountId: string | null; iban: string; duplicate: boolean; hit: OpenInvoice | null };
+/** Regel 133: bestätigte, offene Lieferantenrechnungen für den Abgleich der Belastungen */
+async function openSupplierBills(q: Queryable, actor: Parameters<typeof loadRecords>[3]): Promise<OpenBill[]> {
+  const ids = (await q.query("SELECT id FROM receipt WHERE deleted_at IS NULL AND area = 'purchase' AND type IN ('invoice','receipt') AND status NOT IN ('cancelled','draft') AND payment_status <> 'paid'")).rows.map((r) => r.id as string);
+  return openBills(await loadRecords<Receipt>(q, receipts as never, ids, actor));
+}
+
+type Planned = { e: CamtEntry; accountId: string | null; iban: string; duplicate: boolean; hit: Pick<OpenInvoice, 'id' | 'number'> | null };
 
 /** Datei lesen und prüfen (gemeinsam für Vorschau und Import). */
 function readCamt(b: unknown): { fileName: string; content: string; entries: CamtEntry[]; sha: Buffer } {
@@ -49,6 +55,7 @@ function readCamt(b: unknown): { fileName: string; content: string; entries: Cam
 async function plan(q: Queryable, entries: CamtEntry[], actor: Parameters<typeof loadRecords>[3]): Promise<Planned[]> {
   const accounts = (await q.query('SELECT id, iban FROM bank_account WHERE deleted_at IS NULL')).rows.map((a) => ({ id: a.id as string, iban: String(a.iban).replace(/\s+/g, '').toUpperCase() }));
   let open = await openInvoices(q, actor);
+  let bills = await openSupplierBills(q, actor);
   const out: Planned[] = [];
   for (const e of entries) {
     const acc = accounts.find((a) => a.iban === e.accountIban) ?? null;
@@ -58,8 +65,11 @@ async function plan(q: Queryable, entries: CamtEntry[], actor: Parameters<typeof
       const ex = await q.query("SELECT 1 FROM payment_transaction WHERE coalesce(bank_account_id, '00000000-0000-0000-0000-000000000000'::uuid) = coalesce($1::uuid, '00000000-0000-0000-0000-000000000000'::uuid) AND external_ref = $2", [accountId, e.externalRef]);
       duplicate = !!ex.rowCount;
     }
-    const hit = duplicate ? null : matchInvoice(e, open);
-    if (hit) open = open.filter((i) => i.id !== hit.id);
+    const hit = duplicate ? null : (matchInvoice(e, open) ?? matchBills(e, bills).find((m) => m.sure)?.bill ?? null);
+    if (hit) {
+      open = open.filter((i) => i.id !== hit.id);
+      bills = bills.filter((b) => b.id !== hit.id);
+    }
     out.push({ e, accountId, iban: acc?.iban ?? '', duplicate, hit });
   }
   return out;

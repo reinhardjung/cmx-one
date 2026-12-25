@@ -2,7 +2,7 @@ import { dataGroups, type SystemDataImportResult, type SystemDataSummary } from 
 import { AlertTriangle, BarList, Button, cx, Dialog, Download, ErrorState, formatBytes, LoadingState, notify, PageHeader, SectionCard, TextField, TileCard, Trash2, Upload } from '@cmx/core';
 import { useRef, useState, type DragEvent } from 'react';
 import { useApp } from '../../app/context';
-import { errorMessage, useLoad } from '../../app/hooks';
+import { downloadBlob, errorMessage, useLoad } from '../../app/hooks';
 import { DashboardSettingsButton } from '../../app/dashboard-config';
 import { href, navigate } from '../../app/router';
 import { KpiTiles } from '../shared/ModuleOverview';
@@ -42,12 +42,7 @@ export function SystemDataPage() {
     setBusy('export');
     try {
       const { fileName, blob } = await api.systemData.exportZip();
-      const url = URL.createObjectURL(blob);
-      const a = Object.assign(document.createElement('a'), { href: url, download: fileName });
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      downloadBlob(fileName, blob);
       notify.success('Export erstellt', `${fileName} · ${formatBytes(blob.size)}`);
     } catch (e) {
       notify.error('Export nicht möglich', errorMessage(e));

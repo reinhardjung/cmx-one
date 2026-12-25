@@ -83,6 +83,7 @@ import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
+import { IntakeHints, ReceiptFiling } from './ReceiptIntake';
 import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 import { useSigningStatus } from './Signing';
@@ -532,6 +533,7 @@ export function ReceiptEditor({ id }: { id: string }) {
       />
       {/* Kopfkarte über beide Spalten wie im Kontakt (Regel 108) */}
       <section className="cmx-card p-4 md:p-6 mb-4" aria-label="Beleg" data-testid="receipt-head">
+        <IntakeHints receipt={ed.record} />
         <div className="flex flex-wrap gap-x-14 gap-y-4">
           <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => set({ area: v, origin: defaultReceiptOrigin(v), ...(defaultReceiptOrigin(v) === 'created' ? { originalFileId: null } : {}) })} options={AREAS} isDisabled={ro} />
           <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => set({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
@@ -634,7 +636,8 @@ export function ReceiptEditor({ id }: { id: string }) {
             </SectionCard>
           </AsideCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
-          {d.origin === 'received' ? <ReceiptOriginal fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
+          {d.origin === 'received' ? <ReceiptOriginal intake={ed.record?.intake} fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
+          {ed.record?.filedIn ? <ReceiptFiling draft={d} path={ed.record.filedIn} onChange={(filingYear) => set({ filingYear })} disabled={ro} error={ed.fieldErrors.filingYear} /> : null}
           <SectionCard title="Gesamtsumme" icon={Wallet}>
             <SelectField
               label="MWST für alle Positionen"

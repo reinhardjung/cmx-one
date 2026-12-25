@@ -72,6 +72,18 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     navigate(`${opts.baseUrl ?? ''}/auth/login${typeof location !== 'undefined' && location.hash ? `?returnTo=${encodeURIComponent(location.hash)}` : ''}`);
   }
 
+  /** ZIP-Datei laden; der Dateiname kommt vom Server */
+  async function zipDownload(path: string, fallback: string): Promise<{ fileName: string; blob: Blob }> {
+    let res: Response;
+    try {
+      res = await doFetch(`${BASE}${path}`, { credentials: 'same-origin' });
+    } catch {
+      throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
+    }
+    if (!res.ok) throw errorFrom(res.status, await res.json().catch(() => null));
+    return { fileName: /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallback, blob: await res.blob() };
+  }
+
   /** Upload als Rohdaten-Stream: im Browser per XHR (Fortschritt + Abbruch), sonst per fetch. */
   async function upload(file: File, meta: { id?: string; area?: string; folderId?: string | null; tagIds?: string[]; links?: string[] }, onProgress?: (pct: number) => void, signal?: AbortSignal): Promise<FileRecord> {
     const p = new URLSearchParams();
@@ -200,6 +212,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     slaCalendar: { get: () => call('GET', '/sla-calendar'), save: (c) => call('PUT', '/sla-calendar', c) },
     bankAccounts: resource('bank-accounts'),
     transactions: { ...resource('transactions'), imports: () => call('GET', '/transactions/imports'), importCamt: async (file) => call('POST', '/transactions/imports', { fileName: file.name, content: await file.text() }), previewCamt: async (file) => call('POST', '/transactions/imports/preview', { fileName: file.name, content: await file.text() }) },
+    bookkeeping: { yearZip: (year) => zipDownload(`/bookkeeping/${year}`, `Buchhaltung ${year}.zip`) },
+    receiptInboxes: {
+      list: () => call('GET', '/receipt-inboxes'),
+      defaults: () => call('GET', '/receipt-inboxes/defaults'),
+      save: (id, input) => (id ? call('PUT', `/receipt-inboxes/${encodeURIComponent(id)}`, input) : call('POST', '/receipt-inboxes', input)),
+      remove: async (id) => void (await call('DELETE', `/receipt-inboxes/${encodeURIComponent(id)}`)),
+    },
     inventory: resource('inventory'),
     devices: resource('inventory-devices'),
     handovers: resource('inventory-handovers'),
@@ -483,17 +502,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       importRecords: (r, records, mode) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/import`, { records, mode }), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
     systemData: {
       summary: () => call('GET', '/system/data/summary'),
-      exportZip: async () => {
-        let res: Response;
-        try {
-          res = await doFetch(`${BASE}/system/data/export`, { credentials: 'same-origin' });
-        } catch {
-          throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
-        }
-        if (!res.ok) throw errorFrom(res.status, await res.json().catch(() => null));
-        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'cmx-daten.zip';
-        return { fileName: name, blob: await res.blob() };
-      },
+      exportZip: () => zipDownload('/system/data/export', 'cmx-daten.zip'),
       deleteAll: (confirm) => call('POST', '/system/data/delete', { confirm }),
       importZip: (file, mode, onProgress) => rawUpload(`${BASE}/system/data/import?mode=${mode}`, file, onProgress),
     },

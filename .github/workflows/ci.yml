@@ -64,8 +64,8 @@ jobs:
         with:
           path: ~/.npm
           key: npm-${{ hashFiles('package-lock.json') }}
-      # einige Server-Tests erzeugen Testzertifikate mit openssl (fehlt im slim-Abbild)
-      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl >/dev/null
+      # einige Server-Tests erzeugen Testzertifikate mit openssl, der Belegeingang liest echte PDFs mit Poppler (fehlen im slim-Abbild)
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends openssl poppler-utils >/dev/null
       - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npm run test:server
 

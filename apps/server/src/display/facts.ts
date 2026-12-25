@@ -54,7 +54,7 @@ async function receipts(db: Db): Promise<TileReceipt[]> {
   const list = await rows(
     db,
     `SELECT id::text AS id, number, subject, area, type, status, payment_status, receipt_date, due_date, valid_until, paid_on, currency, vat_included, manual_amount, contact_id::text AS contact_id
-       FROM receipt WHERE deleted_at IS NULL AND NOT archived AND (receipt_date >= ${SINCE} OR paid_on >= ${SINCE} OR payment_status <> 'paid')`,
+       FROM receipt WHERE deleted_at IS NULL AND NOT archived AND NOT (status = 'draft' AND EXISTS (SELECT 1 FROM receipt_intake i WHERE i.receipt_id = receipt.id)) AND (receipt_date >= ${SINCE} OR paid_on >= ${SINCE} OR payment_status <> 'paid')`,
   );
   const ids = list.map((x) => x.id);
   const [positions, partial, assigned] = await Promise.all([

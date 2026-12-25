@@ -9,6 +9,7 @@ import { openTile, span, tileHere } from '../../app/tile-filters';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { defaultOverviewTiles, OverviewCard, statTile, useModuleOverview, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { BankAccountsManager } from './BankAccounts';
+import { MissingReceiptsCard, YearDownloadCard } from './Bookkeeping';
 import { budgetText, useBudgetBank } from './BudgetBooking';
 
 type Tab = 'overview' | 'transactions' | 'accounts';
@@ -146,6 +147,10 @@ function Overview() {
         </OverviewCard>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
+        <MissingReceiptsCard />
+        <YearDownloadCard />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
         <OverviewCard title="Zuletzt importierte CAMT-Dateien" onOpen={tileHere('all', { tab: 'transactions' })} testId="pay-camt-list">
           {api.kind === 'mock' ? <SimulatedBadge /> : null}
           {value?.imports.length ? (
@@ -250,7 +255,7 @@ function CamtImportButton() {
         {!preview ? (
           <>
             <p className="text-sm text-[var(--muted)] mb-3">
-              CAMT.053 oder CAMT.054 aus dem E-Banking. Die Datei wird zuerst geprüft: Du siehst neue Buchungen, Duplikate und erkannte Rechnungen, bevor etwas gebucht wird. Gutschriften werden einer offenen Rechnung zugeordnet, wenn die Zahlungsreferenz die Rechnungsnummer enthält und der Betrag exakt dem offenen Betrag entspricht.
+              CAMT.053 oder CAMT.054 aus dem E-Banking. Die Datei wird zuerst geprüft: Du siehst neue Buchungen, Duplikate und erkannte Rechnungen, bevor etwas gebucht wird. Gutschriften werden einer offenen Rechnung zugeordnet, wenn die Zahlungsreferenz die Rechnungsnummer enthält und der Betrag exakt dem offenen Betrag entspricht. Belastungen werden einer bestätigten Lieferantenrechnung zugeordnet, wenn Referenz, Rechnungsnummer oder IBAN und der Betrag eindeutig passen.
             </p>
             <FileDrop accept=".xml" multiple={false} hint={busy ? 'Datei wird geprüft …' : 'CAMT.053/054-XML hier ablegen'} onFiles={([f]) => void check(f!)} />
           </>

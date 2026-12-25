@@ -30,6 +30,7 @@ import { readJson, type Router } from '../http/http';
 import type { AgreementSendOpts } from '../agreement-send';
 import { createRecurringInvoice } from './recurring-invoice';
 import { sendMail, SmtpError, type MailMessage, type SmtpConfig } from './smtp';
+import { fileSentReceipts } from './sent-receipts';
 
 /**
  * Altversion „Beleg per E-Mail versenden“ (3.5). Ein bestätigter Auftrag gilt für genau diesen Beleg (Version),
@@ -485,6 +486,7 @@ export function startDeliveryWorker(db: Db, keys: KeyRing, log: (m: string) => v
     running = true;
     try {
       const r = await runDeliveryTick(db, keys, opts);
+      if (opts.storageDir) await fileSentReceipts(db, opts.storageDir, log);
       if (r.accepted || r.failed || r.unknown || r.scheduled) log(`[mail] geplant ${r.scheduled}, übergeben ${r.accepted}, fehlgeschlagen ${r.failed}, unklar ${r.unknown}, erneut ${r.retried}`);
     } catch (e) {
       log(`[mail] Worker-Fehler: ${(e as Error).message}`);
