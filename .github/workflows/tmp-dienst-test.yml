@@ -1,0 +1,68 @@
+# Vorübergehend (25.12.2026): Prüfungen, die in der Cloud-Umgebung nicht gehen. Wird vor dem Merge wieder entfernt.
+name: Dienst-Test (vorübergehend)
+on:
+  push:
+    branches: [claude/project-thread-2k4gpu]
+permissions:
+  contents: read
+jobs:
+  versionen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check-service-versions.py
+  netbird-paket:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          curl -fsSL https://pkgs.netbird.io/debian/public.key | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/netbird-archive-keyring.gpg
+          echo 'deb [signed-by=/usr/share/keyrings/netbird-archive-keyring.gpg] https://pkgs.netbird.io/debian stable main' | sudo tee /etc/apt/sources.list.d/netbird.list
+          sudo apt-get update -qq || true
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --allow-downgrades netbird=0.85.2
+          sudo netbird service install || true; sudo netbird service start || true; netbird version
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --allow-downgrades netbird=0.86.0
+          dpkg-query -W netbird; netbird version; sleep 3; systemctl is-active netbird; sudo netbird status || true
+  ollama:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          run() { docker rm -f o >/dev/null 2>&1; docker run -d --name o -p 11434:11434 -e OLLAMA_HOST=0.0.0.0:11434 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_NOPRUNE=1 -v ollama:/root/.ollama ollama/ollama:$1; for i in $(seq 30); do curl -sf localhost:11434/api/version && break; sleep 1; done; echo; }
+          chat() { curl -sf localhost:11434/api/chat -d '{"model":"qwen2.5:0.5b","stream":false,"format":{"type":"object","properties":{"stadt":{"type":"string"}},"required":["stadt"]},"messages":[{"role":"user","content":"Hauptstadt der Schweiz? Antworte als JSON."}]}'; echo; }
+          run 0.40.25; docker exec o ollama pull qwen2.5:0.5b >/dev/null 2>&1; curl -sf localhost:11434/api/tags; chat
+          run 0.40.26; curl -sf localhost:11434/api/tags; echo; chat | tee r; grep -q stadt r
+  forgejo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eu
+          mkdir -p t/secrets && cp deploy/services/git/compose.yaml t/ && cd t
+          for f in forgejo_token forgejo_deploy_token forgejo_package_token; do : > secrets/$f; done
+          printf 'services:\n  app: { image: "caddy:2-alpine", networks: [internal] }\n  web: { image: "caddy:2-alpine", networks: [internal], volumes: !reset [] }\n  forgejo: { ports: ["3000:3000"] }\nnetworks: { internal: {} }\n' > base.yaml
+          export CMX_GIT_HOST=git.cmx.test
+          dc() { docker compose -p g -f compose.yaml -f base.yaml "$@"; }
+          up() { CMX_FORGEJO_IMAGE=$1 dc up -d --wait forgejo; curl -sf localhost:3000/api/healthz | head -5; }
+          fx() { dc exec -T -u git forgejo forgejo "$@"; }
+          NEU=$(sed -n 's/.*CMX_FORGEJO_IMAGE:-\([^}]*\)}.*/\1/p' compose.yaml)
+          up data.forgejo.org/forgejo/forgejo:17.0.4
+          fx admin user create --admin --username cmx-admin --email git@cmx.test --password Abc12345xyz789 --must-change-password=false
+          T=$(fx admin user generate-access-token --username cmx-admin --token-name x --scopes write:organization,write:repository,write:user,write:package --raw | tr -d '\r\n')
+          api() { curl -sS --fail-with-body -H "Authorization: token $T" -H 'Content-Type: application/json' "$@"; }
+          A=http://localhost:3000/api/v1
+          api -X POST $A/orgs -d '{"username":"cmx-websites","visibility":"private"}' >/dev/null
+          api -X POST $A/orgs/cmx-websites/repos -d '{"name":"seite","private":true,"auto_init":true,"default_branch":"main"}' >/dev/null
+          echo inhalt > p.txt; curl -sS -f -u cmx-admin:$T --upload-file p.txt http://localhost:3000/api/packages/cmx-websites/generic/seite/1/p.txt
+          up "$NEU"; dc images forgejo; fx --version
+          api $A/repos/cmx-websites/seite | grep -o '"full_name":"[^"]*"'
+          curl -sf -u cmx-admin:$T http://localhost:3000/api/packages/cmx-websites/generic/seite/1/p.txt
+          S=$(openssl rand -hex 20); fx forgejo-cli actions register --secret $S --name r --labels t --scope cmx-websites
+          R=$(sed -n 's/.*CMX_FORGEJO_RUNNER_IMAGE:-\([^}]*\)}.*/\1/p' ../deploy/services/gitrunner/compose.yaml)
+          docker run -d --name r --network g_internal --entrypoint sh $R -c "cd /tmp && forgejo-runner create-runner-file --instance http://forgejo:3000 --secret $S --name r && printf 'runner:\n  labels: [\"t:host\"]\n' > c.yaml && forgejo-runner daemon -c c.yaml"
+          W=$(printf 'on: [push]\njobs:\n  b:\n    runs-on: t\n    steps:\n      - run: echo gebaut\n' | base64 -w0)
+          api -X POST $A/repos/cmx-websites/seite/contents/.forgejo/workflows/b.yml -d "{\"content\":\"$W\",\"message\":\"w\",\"branch\":\"main\"}" >/dev/null
+          for i in $(seq 40); do api $A/repos/cmx-websites/seite/actions/tasks > s.json; grep -q '"status":"success"' s.json && break; sleep 2; done
+          cat s.json; docker logs r 2>&1 | tail -8; dc logs forgejo 2>&1 | grep -i -E 'fatal|panic|\[E\]' | tail; grep -q '"status":"success"' s.json
