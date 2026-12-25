@@ -200,6 +200,7 @@ mon_patchmon() {
     (umask 077; printf '%s\n%s\n' "$aid" "$akey" >"$cred")
   fi
   aid=$(sed -n 1p "$cred"); akey=$(sed -n 2p "$cred")
+  rm -f /var/log/cmx-patchmon-install.log; (umask 077; : >/var/log/cmx-patchmon-install.log)
   if curl -fsS --max-time 60 -H "X-API-ID: $aid" -H "X-API-KEY: $akey" "$PATCHMON_URL/api/v1/hosts/install" -o /tmp/cmx-patchmon-install.sh \
      && bash /tmp/cmx-patchmon-install.sh >/var/log/cmx-patchmon-install.log 2>&1; then echo "PatchMon ok"
   else echo "PatchMon fehlgeschlagen (Installation, /var/log/cmx-patchmon-install.log)"; fi
@@ -242,6 +243,9 @@ mon_fleet() {
 
 # -------------------------------------------------------------------------------- Direkter Aufruf (nicht eingebunden)
 agents_main() {
+  # Der Auftrag startet mit umask 077 (Anmeldedaten). Für Pakete gelten die üblichen Rechte: fleetctl bricht sonst ab
+  # („create orbit dir … already exists with mode“, 25.12.2026). Dateien mit Geheimnissen entstehen einzeln mit 077.
+  umask 022
   AUTO=1 NAME="" MONITOR_ENV="" HOSTNAME_FQDN=$(hostname -f 2>/dev/null || hostname) CMX=/srv/cmx
   export DEBIAN_FRONTEND=noninteractive LC_ALL=C
   while [ $# -gt 0 ]; do
