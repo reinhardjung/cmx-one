@@ -79,4 +79,5 @@ export * from './sla';
 export * from './sla-calendar';
 export * from './main-domain';
 export * from './spam';
+export * from './spam-facts';
 export * from './data-groups';

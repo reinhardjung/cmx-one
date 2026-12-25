@@ -335,8 +335,10 @@ export class ImapSession {
       if (flags.includes('\\sent') && !out.sent) out.sent = name;
       if (flags.includes('\\junk') && !out.junk) out.junk = name;
     }
-    out.sent ??= names.find((n) => /^(sent( items| messages)?|gesendet(e (objekte|elemente))?)$/i.test(n)) ?? null;
-    out.junk ??= names.find((n) => /^(junk( mail| e-?mail)?|spam)$/i.test(n)) ?? null;
+    // ohne Angabe des Servers: Name samt Vorsatz, z. B. „INBOX.Spam“ oder „INBOX/Gesendet“
+    const byName = (re: RegExp) => names.find((n) => re.test(n.replace(/^INBOX[./]/i, ''))) ?? null;
+    out.sent ??= byName(/^(sent([ -]?(items|messages|mail))?|gesendet(e (objekte|elemente|nachrichten))?)$/i);
+    out.junk ??= byName(/^(junk([ -]?e?-?mail)?|spam(verdacht)?|unerwünscht|unerw&APw-nscht)$/i);
     return out;
   }
 

@@ -6,7 +6,7 @@
  *   „Kein Spam“) bleiben unberührt; den Rest beurteilt die lokale KI. Verschoben wird nur, wenn sie sicher ist.
  * Gelöscht wird nie etwas, und bei jedem Fehler bleibt die Mail im Posteingang. Der Inhalt wird nicht gespeichert.
  */
-import { SPAM_ITEMS, SPAM_SCHEMA, SPAM_TOKENS, SpamAnswerError, parseSpamAnswer, spamCanMove, spamMessages, spamSenderMatches, spamSieve, type SpamCandidates, type SpamItem, type SpamMailbox, type SpamMailboxDetail, type SpamMode, type SpamOverview, type SpamSender, type SpamStatus, type SpamVerdict } from '@cmx/contracts';
+import { SPAM_CONFIRM_SCHEMA, SPAM_ITEMS, SPAM_SCHEMA, SPAM_TOKENS, SpamAnswerError, parseSpamAnswer, parseSpamConfirm, spamCanMove, spamConfirmMessages, spamMessages, spamNeedsConfirm, spamSenderMatches, spamSieve, type SpamCandidates, type SpamItem, type SpamMailbox, type SpamMailboxDetail, type SpamMode, type SpamOverview, type SpamSender, type SpamStatus, type SpamVerdict } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { AiError, ollamaCheck, ollamaForm } from '../ai/ollama';
 import { aiQueue } from '../ai/queue';
@@ -116,7 +116,7 @@ async function knownInCmx(q: Queryable, userId: string | null, address: string):
   ).rowCount;
 }
 
-async function askAi(config: ServerConfig, mail: ParsedMail): Promise<{ verdict: 'ok' | 'spam' | 'phishing'; reason: string; elapsed: number }> {
+async function askAi(config: ServerConfig, mail: ParsedMail, mailbox: string): Promise<{ verdict: 'ok' | 'spam' | 'phishing'; reason: string; elapsed: number }> {
   const cfg = config.ai!;
   return new Promise((resolve, reject) => {
     aiQueue.addBackground(async (signal) => {
@@ -124,7 +124,7 @@ async function askAi(config: ServerConfig, mail: ParsedMail): Promise<{ verdict:
       try {
         const deadline = start + spamLimits.inferenceMs;
         await ollamaCheck(cfg, deadline);
-        const messages = spamMessages({
+        const question = {
           fromAddress: mail.from[0]?.address ?? '',
           fromName: mail.from[0]?.name ?? '',
           replyTo: mail.replyTo,
@@ -133,9 +133,13 @@ async function askAi(config: ServerConfig, mail: ParsedMail): Promise<{ verdict:
           linkHosts: mail.linkHosts,
           attachments: mail.attachments.map((a) => a.name),
           auth: authSummary(mail.authResults),
-        });
-        const raw = await ollamaForm(cfg, messages, SPAM_SCHEMA as unknown as Record<string, unknown>, SPAM_TOKENS, deadline, signal);
-        resolve({ ...parseSpamAnswer(raw), elapsed: Date.now() - start });
+          mailbox,
+        };
+        const ask = (messages: ReturnType<typeof spamMessages>, schema: object) => ollamaForm(cfg, messages, schema as Record<string, unknown>, SPAM_TOKENS, deadline, signal);
+        let a = parseSpamAnswer(await ask(spamMessages(question), SPAM_SCHEMA), question);
+        // Treffer ein zweites Mal prüfen, bevor er zählt (25.12.2026: ein 7B-Modell liegt beim ersten Mal zu oft falsch)
+        if (spamNeedsConfirm(a, question)) a = parseSpamConfirm(await ask(spamConfirmMessages(question), SPAM_CONFIRM_SCHEMA), a);
+        resolve({ ...a, elapsed: Date.now() - start });
       } catch (e) {
         // unbrauchbare Antwort: im Zweifel kein Spam
         if (e instanceof SpamAnswerError) resolve({ verdict: 'ok', reason: '', elapsed: Date.now() - start });
@@ -244,7 +248,7 @@ export async function checkMailbox(db: Db, config: ServerConfig, keys: KeyRing, 
     else if (f.known || (f.address && pulledBack.some((p) => p.address === f.address))) add('ok', '', false);
     else if (config.ai) {
       try {
-        const a = await askAi(config, f.mail);
+        const a = await askAi(config, f.mail, String(opened.row.username ?? ''));
         add(a.verdict, a.reason, a.verdict !== 'ok' && canMove, config.ai.model, a.elapsed);
       } catch (e) {
         if (!(e instanceof Interrupted) && !(e instanceof AiError)) throw e;
