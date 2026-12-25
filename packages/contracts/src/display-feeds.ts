@@ -8,7 +8,7 @@ import type { IsoDateTime } from './common';
 import type { Note } from './domain';
 import type { Weather } from './dashboard-info';
 import type { MonitorHealth, MonitorSourceKey } from './monitor';
-import { DEVICE_TEMPLATES_MAX, TEMPLATE_SECONDS, type DeviceTemplate, type TemplateDesign, type TemplateFormat, type TemplatePlace } from './display-tiles';
+import { DEVICE_TEMPLATES_MAX, TEMPLATE_DESIGNS, TEMPLATE_SECONDS, type DeviceTemplate, type TemplateDesign, type TemplateFormat, type TemplatePlace } from './display-tiles';
 import type { TileView } from './display-tile-data';
 
 export const DISPLAY_FEEDS = [
@@ -82,7 +82,7 @@ export const isDisplayScreen = (k: unknown): k is DisplayScreenKey => typeof k =
 export const displayScreenTitle = (k: string) => (k === OWN_TEMPLATES_SCREEN ? 'Eigene Vorlagen' : (DISPLAY_SCREENS.find((s) => s.key === k)?.title ?? k));
 /** „IT-Lage im Wechsel“: Reihenfolge und Dauer je Seite */
 export const DISPLAY_ROTATION: readonly DisplayFeedKey[] = ['it-lage', 'sicherheit', 'patches', 'erreichbarkeit', 'server', 'sicherungen', 'vorfaelle'];
-export const DISPLAY_ROTATION_SECONDS = 20;
+export const DISPLAY_ROTATION_SECONDS = 60;
 /** Gerät gilt als offline, wenn es sich so lange nicht gemeldet hat (Anzeige holt alle 2 Minuten) */
 export const DISPLAY_OFFLINE_MINUTES = 5;
 export const DISPLAY_REFRESH_SECONDS = 120;
@@ -107,6 +107,8 @@ export interface DisplayDevice {
   screen: DisplayScreenKey;
   /** eigene Vorlagen in der Reihenfolge des Wechsels; nur bei screen = „vorlagen“ */
   templates: (DeviceTemplate & { name: string })[];
+  /** Hell oder Dunkel für alles, was auf dem Display läuft */
+  design: TemplateDesign;
   options: DisplayOptions;
   contactId: string | null;
   responsibleUserId: string | null;
@@ -124,6 +126,8 @@ export interface DisplayDeviceInput {
   name: string;
   screen: DisplayScreenKey;
   templates?: DeviceTemplate[];
+  /** fehlt = unverändert, beim Anmelden dunkel */
+  design?: TemplateDesign;
   options: DisplayOptions;
   /** Kontakt und Verantwortliche: freiwillig (Reiny 22.12.2026) */
   contactId?: string | null;
@@ -144,7 +148,6 @@ export interface DisplayPairStart {
 }
 /** Eigene Vorlage, wie sie der Bildschirm erhält: Raster und fertig gerechnete Kacheln, ohne interne Namen */
 export interface TemplateView {
-  design: TemplateDesign;
   format: TemplateFormat;
   seconds: number;
   tiles: (Omit<TemplatePlace, 'tileId'> & { view: TileView })[];
@@ -156,6 +159,7 @@ export type DisplayView =
       state: 'ready';
       name: string;
       screen: DisplayScreenKey;
+      design: TemplateDesign;
       options: DisplayOptions;
       company: string;
       /** ein Feed, bei „IT-Lage im Wechsel“ mehrere */
@@ -180,8 +184,9 @@ export function displayDeviceIssues(v: unknown): { field: string; message: strin
     if (!Array.isArray(t) || !t.length) out.push({ field: 'templates', message: 'Bitte eine Vorlage wählen.' });
     else if (t.length > DEVICE_TEMPLATES_MAX) out.push({ field: 'templates', message: `Höchstens ${DEVICE_TEMPLATES_MAX} Vorlagen im Wechsel.` });
     else if (t.some((x) => !x || !UUID_RE.test(String(x.templateId)))) out.push({ field: 'templates', message: 'Ungültige Vorlage.' });
-    else if (t.some((x) => !Number.isInteger(x.seconds) || x.seconds < TEMPLATE_SECONDS.min || x.seconds > TEMPLATE_SECONDS.max)) out.push({ field: 'templates', message: `Dauer zwischen ${TEMPLATE_SECONDS.min} und ${TEMPLATE_SECONDS.max} Sekunden.` });
+    else if (t.some((x) => !Number.isInteger(x.seconds) || x.seconds < TEMPLATE_SECONDS.min || x.seconds > TEMPLATE_SECONDS.max)) out.push({ field: 'templates', message: `Dauer zwischen 0.1 und ${TEMPLATE_SECONDS.max / 60} Minuten.` });
   }
+  if (o.design !== undefined && !TEMPLATE_DESIGNS.some((d) => d.key === o.design)) out.push({ field: 'design', message: 'Dunkel oder Hell.' });
   if (o.contactId != null && !UUID_RE.test(String(o.contactId))) out.push({ field: 'contactId', message: 'Ungültiger Kontakt.' });
   if (o.responsibleUserId != null && !UUID_RE.test(String(o.responsibleUserId))) out.push({ field: 'responsibleUserId', message: 'Ungültige Person.' });
   const op = (o.options ?? {}) as Partial<DisplayOptions>;

@@ -315,8 +315,8 @@ function Templates({ v, at, offline }: { v: Ready; at: number; offline: boolean 
   }, [n, i, seconds]);
   if (!cur) return <div className="msg">Keine Vorlage gewählt.</div>;
   return (
-    <div className={`own ${designClass(cur.design)}`}>
-      <TemplateScreen key={i % n} design={cur.design} format={cur.format} company={v.company} stale={offline ? `Keine Verbindung, Stand ${hhmm(new Date(at))}` : undefined} fit="both" tiles={cur.tiles.map((t, k) => ({ key: String(k), ...t }))} />
+    <div className={`own ${designClass(v.design)}`}>
+      <TemplateScreen key={i % n} design={v.design} format={cur.format} company={v.company} stale={offline ? `Keine Verbindung, Stand ${hhmm(new Date(at))}` : undefined} fit="both" tiles={cur.tiles.map((t, k) => ({ key: String(k), ...t }))} />
     </div>
   );
 }
@@ -370,7 +370,7 @@ export function DisplayApp() {
     document.documentElement.classList.add('cmx-display-root');
   }, [s]);
   return (
-    <div className={`cmx-display t-dark${portrait ? ' portrait' : ''}${layout === 'phone' ? ' phone' : ''}`} data-testid="display-screen">
+    <div className={`cmx-display ${designClass(s.kind === 'ready' ? s.view.design : 'dark')}${portrait ? ' portrait' : ''}${layout === 'phone' ? ' phone' : ''}`} data-testid="display-screen">
       <div className="app">
         {s.kind === 'start' ? null : s.kind === 'pairing' ? (
           <Pairing code={s.code} />

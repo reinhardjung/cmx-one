@@ -99,7 +99,7 @@ describe('Vorlagen', () => {
 
   it('fertige Vorlagen kopieren: alle, gleiche Kacheln nur einmal', async () => {
     const { api } = await setup();
-    for (const r of READY_TEMPLATES) expect(await api.displayTemplates.copyReady(r.key), r.key).toMatchObject({ usage: r.usage, design: r.design, format: r.format });
+    for (const r of READY_TEMPLATES) expect(await api.displayTemplates.copyReady(r.key), r.key).toMatchObject({ usage: r.usage, format: r.format });
     const n = (await api.displayTiles.list()).length;
     await api.displayTemplates.copyReady(READY_TEMPLATES[0]!.key);
     expect((await api.displayTiles.list()).length).toBe(n);
