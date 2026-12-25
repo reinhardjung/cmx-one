@@ -8,6 +8,9 @@ services:
     image: ${CMX_WAZUH_MANAGER_IMAGE:-wazuh/wazuh-manager:5.0.0}
     hostname: wazuh.manager
     restart: unless-stopped
+    # Selbstprüfung des Abbilds mit 30 statt 5 s Frist; geordnetes Beenden darf deshalb länger dauern
+    entrypoint: ["/usr/local/bin/tini", "--", "bash", "/cmx-entrypoint.sh"]
+    stop_grace_period: 90s
     ulimits:
       memlock: { soft: -1, hard: -1 }
       nofile: { soft: 655360, hard: 655360 }
@@ -22,6 +25,7 @@ services:
       WAZUH_CLUSTER_NODES: wazuh.manager
       WAZUH_CLUSTER_BIND_ADDR: wazuh.manager
     volumes:
+      - ./services/wazuh/manager-entrypoint.sh:/cmx-entrypoint.sh:ro
       - wazuh5_api_configuration:/var/wazuh-manager/api/configuration
       - wazuh5_etc:/etc/wazuh-manager
       - wazuh5_logs:/var/wazuh-manager/logs
