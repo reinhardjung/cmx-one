@@ -33,7 +33,11 @@ afterEach(async () => {
 
 const mail = (from: string, subject: string, extra = '', body = 'Guten Tag') => `From: ${from}\nTo: ada@kmu.example\nSubject: ${subject}\nMessage-ID: <${subject.replace(/\W/g, '')}@x.example>\nDate: Thu, 24 Dec 2026 08:00:00 +0100\n${extra}\n${body}\n`;
 
-async function setup(opts: { model?: string | null; junk?: boolean } = {}) {
+/** zweite Frage, die jeden Treffer bestätigen muss */
+const isConfirm = (b: Record<string, unknown>) => JSON.stringify(b.format).includes('aussortieren');
+const first = (requests: Record<string, unknown>[]) => requests.filter((b) => !isConfirm(b));
+
+async function setup(opts: { model?: string | null; junk?: boolean; prefix?: boolean } = {}) {
   const { srv, idp } = await setupOidc();
   const model = opts.model === undefined ? 'qwen2.5:7b' : opts.model;
   const ollama = await startFakeOllama(model ?? undefined);
@@ -42,9 +46,10 @@ async function setup(opts: { model?: string | null; junk?: boolean } = {}) {
   // „SPAM“ und „PHISH“ im Betreff steuern das Urteil
   ollama.answer = (b) => {
     const text = (b.messages as { content: string }[])[1]!.content;
-    return JSON.stringify({ reason: 'Klare Anzeichen.', kind: text.includes('PHISH') ? 'phishing' : text.includes('SPAM') ? 'spam' : 'normal', sure: !text.includes('UNSICHER') });
+    if (isConfirm(b)) return JSON.stringify({ grund: 'Zweimal geprüft.', urteil: /ZWEIFEL|UNSICHER/.test(text) ? 'behalten' : 'aussortieren' });
+    return JSON.stringify({ grund: 'Klare Anzeichen.', kind: text.includes('PHISH') ? 'phishing' : text.includes('SPAM') ? 'spam' : 'normal' });
   };
-  const imap = await fakeImap(key, cert, { user: 'ada@kmu.example', password: 'Post-Geheim-9', junk: opts.junk ?? true });
+  const imap = await fakeImap(key, cert, { user: 'ada@kmu.example', password: 'Post-Geheim-9', junk: opts.junk ?? true, prefix: opts.prefix });
   closers.push(() => imap.close());
   dashboardHooks.imap = (cfg) => ImapSession.open({ ...cfg, ca: cert, timeoutMs: 3000 });
   const ada = await loginAs(srv, idp, 'ada', 'cmx_member', 'Ada Muster');
@@ -101,7 +106,7 @@ describe('MailScan', () => {
     imap.box.folders.Gesendet.push({ uid: 900, seen: true, raw: Buffer.from('To: kunde@bekannt.example\r\nSubject: x\r\n\r\n') });
     await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
     await run(); // setzt nur den Anfang
-    expect(ollama.requests).toHaveLength(0);
+    expect(first(ollama.requests)).toHaveLength(0);
 
     imap.add(mail('Mark <mark@seo.example>', 'SPAM Angebot'));
     imap.add(mail('Post <info@paket.example>', 'PHISH Paket', 'Content-Type: text/html\n', '<a href="https://login.boese.example/x">Hier</a>'));
@@ -116,9 +121,9 @@ describe('MailScan', () => {
     expect(inbox()).toEqual(['SPAM von frueher', 'Anfrage Offerte', 'SPAM UNSICHER', 'SPAM vom Chef', 'SPAM vom Kunden']);
     expect(imap.box.folders.Spam.every((m) => !m.seen)).toBe(true);
     expect(imap.box.commands.some((c) => /STORE|EXPUNGE|COPY/.test(c))).toBe(false);
-    expect(ollama.requests).toHaveLength(5);
-    expect(JSON.stringify(ollama.requests)).toContain('login.boese.example');
-    expect(JSON.stringify(ollama.requests)).toContain('dmarc=fail');
+    expect(first(ollama.requests)).toHaveLength(5);
+    expect(JSON.stringify(ollama.requests)).toContain('boese.example');
+    expect(JSON.stringify(ollama.requests)).toContain('ist gefälscht');
 
     const s = await ada.api.spam.status();
     expect(s).toMatchObject({ mode: 'move', checkedWeek: 7, spamWeek: 3, mailbox: { configured: true, error: '' } });
@@ -134,7 +139,7 @@ describe('MailScan', () => {
     // von unauffälligen Mails bleibt kein Betreff gespeichert
     expect((await srv.db.query("SELECT 1 FROM spam_check WHERE verdict = 'ok' AND (subject <> '' OR from_address <> '')")).rowCount).toBe(0);
     await run();
-    expect(ollama.requests).toHaveLength(5);
+    expect(first(ollama.requests)).toHaveLength(5);
   });
 
   it('„Kein Spam“ und selbst Zurückgeholtes: Mail kommt zurück, Absender wird nie mehr aussortiert', async () => {
@@ -155,10 +160,37 @@ describe('MailScan', () => {
     await run();
     expect([inbox(), junk()]).toEqual([['SPAM eins', 'SPAM zwei', 'SPAM drei', 'SPAM vier'], []]);
     expect((await ada.api.spam.status()).items.map((x) => x.action)).toEqual(['restored', 'restored']);
-    const n = ollama.requests.length;
+    const n = first(ollama.requests).length;
     imap.add(mail('b@zwei.example', 'SPAM fuenf'));
     await run();
-    expect(ollama.requests).toHaveLength(n);
+    expect(first(ollama.requests)).toHaveLength(n);
+  });
+
+  it('ein Treffer zählt erst nach der zweiten Prüfung; bestätigt sie ihn nicht, bleibt die Mail im Posteingang', async () => {
+    const { ollama, imap, ada, ben, run, inbox, junk } = await setup();
+    await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
+    await run();
+    imap.add(mail('code@dienst.example', 'PHISH ZWEIFEL', '', 'https://x.example/a'));
+    imap.add(mail('a@eins.example', 'SPAM eins'));
+    imap.add(mail('neu@firma.example', 'Anfrage'));
+    await run();
+    expect([inbox(), junk()]).toEqual([['PHISH ZWEIFEL', 'Anfrage'], ['SPAM eins']]);
+    expect(ollama.requests).toHaveLength(5);
+    expect((await ada.api.spam.status()).items).toMatchObject([{ subject: 'SPAM eins', reason: 'Zweimal geprüft.' }]);
+  });
+
+  it('Spam-Ordner und „Gesendet“ unter „INBOX.“ ohne Kennzeichen des Servers werden gefunden', async () => {
+    const { imap, ada, ben, run, inbox, junk } = await setup({ prefix: true });
+    await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
+    await run();
+    imap.box.folders.Gesendet.push({ uid: 900, seen: true, raw: Buffer.from('To: kunde@bekannt.example\r\nSubject: x\r\n\r\n') });
+    imap.add(mail('a@eins.example', 'SPAM eins'));
+    imap.add(mail('kunde@bekannt.example', 'SPAM vom Kunden'));
+    await run();
+    expect([inbox(), junk()]).toEqual([['SPAM vom Kunden'], ['SPAM eins']]);
+    const [item] = (await ada.api.spam.status()).items;
+    await ada.api.spam.restore(item!.id);
+    expect([inbox(), junk()]).toEqual([['SPAM vom Kunden', 'SPAM eins'], []]);
   });
 
   it('Beobachten verschiebt nichts und sieht die letzten Mails an; kleines Modell darf nicht aussortieren', async () => {
@@ -179,7 +211,7 @@ describe('MailScan', () => {
     imap.add(mail('a@eins.example', 'SPAM eins'));
     ollama.chatStatus = 500;
     for (let i = 0; i < 4; i++) await run();
-    expect(ollama.requests).toHaveLength(3); // drei Versuche, dann weiter
+    expect(first(ollama.requests)).toHaveLength(3); // drei Versuche, dann weiter
     ollama.chatStatus = 200;
     imap.add(mail('b@zwei.example', 'SPAM zwei'));
     await run();
@@ -259,7 +291,7 @@ describe('MailScan', () => {
     };
     await tick();
     box.add(mail('a@eins.example', 'SPAM eins'));
-    box.add(mail('b@zwei.example', 'PHISH zwei'));
+    box.add(mail('b@zwei.example', 'PHISH zwei', '', 'https://x.example/a'));
     box.add(mail('c@drei.example', 'Bestellung'));
     await tick();
     expect(box.box.messages).toHaveLength(1);

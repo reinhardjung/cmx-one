@@ -470,6 +470,21 @@ record_images() {
   [[ -n "$imgs" ]] && set_env CMX_SERVICE_IMAGES "\"$imgs\"" || true
 }
 
+# Alte Abbilder von CMX One nach einem Update löschen (26.12.2026: 14 alte Versionen belegten 19 GB). Es bleiben die neue und
+# die vorherige Version (Rückweg); was ein Container noch benutzt, lässt Docker stehen. Ältere Versionen lädt cmx.sh neu.
+images_tidy() {  # images_tidy <neu> <vorher>
+  release_mode || return 0
+  local i t n=0
+  for i in app web backup; do
+    while read -r t; do
+      [[ "$t" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$t" != "$1" && "$t" != "$2" ]] || continue
+      docker image rm "${CMX_REGISTRY}$i:$t" >/dev/null 2>&1 && n=$((n + 1))
+    done < <(docker image ls --format '{{.Tag}}' "${CMX_REGISTRY}$i" 2>/dev/null)
+  done
+  ((n)) && echo "    ✓ $n alte Abbilder von CMX One gelöscht"
+  return 0
+}
+
 # Wert in deploy/.env setzen (nur geprüfte Werte, z. B. Versionsnummern)
 set_env() {
   if grep -q "^$1=" .env; then sed -i.bak "s|^$1=.*|$1=$2|" .env && rm -f .env.bak
@@ -833,6 +848,7 @@ case "${1:-}" in
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
+      images_tidy "$new" "$old" || true
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else
       echo "Version $new startet nicht sauber – zurück auf $old." >&2

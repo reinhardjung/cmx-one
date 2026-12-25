@@ -13,10 +13,12 @@ export function testCert(): { key: Buffer; cert: Buffer; cleanup: () => void } {
 }
 
 /** Minimaler IMAP-Server (IMAPS oder STARTTLS): CAPABILITY, LOGIN, EXAMINE, SELECT, LIST, UID SEARCH/FETCH/MOVE, LOGOUT */
-export async function fakeImap(key: Buffer, cert: Buffer, opts: { starttls?: boolean; user?: string; password?: string; uidValidity?: number; junk?: boolean } = {}) {
+export async function fakeImap(key: Buffer, cert: Buffer, opts: { starttls?: boolean; user?: string; password?: string; uidValidity?: number; junk?: boolean; prefix?: boolean } = {}) {
   type Msg = { uid: number; raw: Buffer; seen: boolean };
   // weitere Ordner nur für MailScan; `messages` ist immer der Posteingang
   const folders = { Spam: [] as Msg[], Gesendet: [] as Msg[] };
+  // „prefix“: Ordner heissen „INBOX.Spam“ und tragen keine Kennzeichen (z. B. Courier, cPanel)
+  const short = (name: string) => (opts.prefix ? name.replace(/^INBOX\./, '') : name);
   const box = {
     password: opts.password ?? 'Imap-Geheim-7',
     folders, uidValidity: opts.uidValidity ?? 42, messages: [] as { uid: number; raw: Buffer; seen: boolean }[], nextUid: 1, commands: [] as string[] };
@@ -47,9 +49,9 @@ export async function fakeImap(key: Buffer, cert: Buffer, opts: { starttls?: boo
         authed = !!m && m[1] === (opts.user ?? 'support@example.ch') && m[2]!.replace(/\\(.)/g, '$1') === box.password;
         out(authed ? `${tag} OK angemeldet\r\n` : `${tag} NO [AUTHENTICATIONFAILED] falsch\r\n`);
       } else if (!authed) out(`${tag} BAD nicht angemeldet\r\n`);
-      else if (up === 'LIST "" "*"') out(`* LIST () "/" "INBOX"\r\n${opts.junk ? '* LIST (\\Junk) "/" "Spam"\r\n* LIST (\\Sent) "/" "Gesendet"\r\n' : ''}${tag} OK\r\n`);
+      else if (up === 'LIST "" "*"') out(opts.prefix ? `* LIST () "." "INBOX"\r\n* LIST () "." "INBOX.Spam"\r\n* LIST () "." "INBOX.Gesendet"\r\n${tag} OK\r\n` : `* LIST () "/" "INBOX"\r\n${opts.junk ? '* LIST (\\Junk) "/" "Spam"\r\n* LIST (\\Sent) "/" "Gesendet"\r\n' : ''}${tag} OK\r\n`);
       else if (opts.junk && /^(EXAMINE|SELECT) /.test(up)) {
-        const name = /"(.*)"/.exec(cmd)![1]!;
+        const name = short(/"(.*)"/.exec(cmd)![1]!);
         writable = up.startsWith('SELECT');
         cur = name in folders ? folders[name as keyof typeof folders] : box.messages;
         out(`* ${cur.length} EXISTS\r\n* OK [UIDVALIDITY ${box.uidValidity}] ok\r\n* OK [UIDNEXT ${box.nextUid}] ok\r\n${tag} OK fertig\r\n`);
@@ -58,7 +60,7 @@ export async function fakeImap(key: Buffer, cert: Buffer, opts: { starttls?: boo
         const i = cur.findIndex((x) => x.uid === Number(m[1]));
         if (!writable || i < 0) return void out(`${tag} NO nicht möglich\r\n`);
         const [msg] = cur.splice(i, 1);
-        (m[2]! in folders ? folders[m[2] as keyof typeof folders] : box.messages).push({ ...msg!, uid: box.nextUid++ });
+        (short(m[2]!) in folders ? folders[short(m[2]!) as keyof typeof folders] : box.messages).push({ ...msg!, uid: box.nextUid++ });
         out(`${tag} OK\r\n`);
       } else if (/^UID SEARCH TO /.test(up)) {
         const m = /^UID SEARCH TO "(.*)"$/i.exec(cmd)!;
