@@ -1,3 +1,4 @@
+import type { ReceiptIntake } from './receipt-intake';
 import type { NotifyEvent, NotifyRule, VipMail } from './mail-dashboard';
 import type { Id, IsoDate, IsoDateTime, RecordMeta } from './common';
 import { joinLight, lightEmpty } from './light-text';
@@ -436,6 +437,14 @@ export interface Receipt extends RecordMeta {
   templateReceiptId?: Id | null;
   /** berechnet: dieser Beleg ist Vorlage eines aktiven Plans „Jedes Mal neue Rechnung“ */
   recurringTemplate?: boolean;
+  /** Regel 133: von Hand gewähltes Jahr der Ablage; null = aus Leistungszeitraum und Belegdatum (filingYear) */
+  filingYear?: number | null;
+  /** berechnet: Angaben aus dem Belegeingang; null = nicht aus einem Postfach */
+  intake?: ReceiptIntake | null;
+  /** berechnet: beim Versenden abgelegte PDFs, die neuste zuerst */
+  sentFileIds?: Id[];
+  /** berechnet: Ordner, in dem das PDF jetzt liegt («Business / 2026 / Lieferanten / Rechnungen») */
+  filedIn?: string | null;
 }
 export type ReceiptInput = Omit<Receipt, keyof RecordMeta>;
 

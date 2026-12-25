@@ -73,6 +73,8 @@ export * from './knowledge';
 export * from './business-dashboard';
 export * from './budget';
 export * from './budget-bank';
+export * from './receipt-intake';
+export * from './bookkeeping';
 export * from './sla';
 export * from './sla-calendar';
 export * from './main-domain';

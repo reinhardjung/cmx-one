@@ -92,6 +92,7 @@ import {
   type TimeEntry,
   type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import { syncServiceClaims } from './service-claims';
+import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { assignTicketSla, decorateTicketSla } from './sla';
@@ -487,6 +488,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     light('paymentTerms', 'payment_terms'),
     oneOf('status', 'status', ['draft', 'review', 'sent', 'accepted', 'cancelled']),
     ref('responsibleUserId', 'responsible_user_id'),
+    int('filingYear', 'filing_year'),
   ],
   children: [
     {
@@ -516,6 +518,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       rec.assignedPayments = r.rows.filter((x) => x.receipt_id === rec.id).map((x) => ({ transactionId: x.transaction_id as string, date: x.d as string, amount: Number(x.amount), counterparty: x.counterparty as string }));
       rec.recurringTemplate = rec2.has(rec.id);
     }
+    await decorateFiling(recs, tx);
   },
   listExpr: {
     customer: contactNameOf('t.contact_id'),
@@ -534,6 +537,9 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   // Originalbeleg gehört nur zum Ursprungsbeleg
   duplicate: (d) => {
     d.originalFileId = null;
+    d.filingYear = null;
+    // versendete PDFs ebenso
+    d.fileIds = (d.fileIds as string[]).filter((id) => !(d.sentFileIds as string[] | undefined)?.includes(id));
     d.positions = (d.positions as ReceiptPosition[]).map(withoutSource); // die Leistungen bleiben beim Ursprungsbeleg
   },
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
@@ -570,6 +576,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       }
     }
     if (r.servicePeriod && !/^\d{4}-(0[1-9]|1[0-2])$/.test(r.servicePeriod)) errs.push({ field: 'servicePeriod', message: 'Leistungszeitraum als Monat (JJJJ-MM).' });
+    if (r.filingYear && (r.filingYear < 1990 || r.filingYear > 2100)) errs.push({ field: 'filingYear', message: 'Jahr zwischen 1990 und 2100.' });
     if (r.serviceFrom && r.serviceTo && r.serviceTo < r.serviceFrom) errs.push({ field: 'serviceTo', message: '„Leistung bis“ liegt vor „Leistung von“.' });
     r.positions.forEach((p, i) => {
       if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
@@ -613,6 +620,8 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   /** Erste Rechnung an einen Kontakt: leeres „Kunde seit“ erhält das Rechnungsdatum (17.12.2026). */
   async after(rec, _input, existing, { tx, actor }) {
     await syncServiceClaims(tx, rec, existing, actor);
+    await keepSentFiles(tx, rec.id);
+    await fileReceiptDocuments(tx, rec);
     if (rec.type !== 'invoice' || rec.area === 'purchase' || rec.status === 'cancelled' || !rec.contactId || !rec.receiptDate) return;
     await tx.query('UPDATE contact SET customer_since = $2, version = version + 1, updated_at = now(), updated_by = $3 WHERE id = $1 AND customer_since IS NULL AND deleted_at IS NULL', [rec.contactId, rec.receiptDate, actor.user.id]);
   },
@@ -620,6 +629,9 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   async afterTouch(rec, action, { tx, actor }) {
     // Vorher lag der Beleg im Papierkorb und verrechnete nichts: Festpreise werden neu geprüft
     if (action !== 'archive') await syncServiceClaims(tx, rec, action === 'restore' ? { ...rec, deletedAt: rec.updatedAt } : rec, actor);
+    // PDF aus dem Postfach: ohne Beleg gehört es zurück nach «Noch zu prüfen»
+    if (action === 'delete') await reviewReceiptDocuments(tx, rec);
+    if (action === 'restore') await fileReceiptDocuments(tx, rec);
   },
 };
 /* ================================================================== Zahlungen */

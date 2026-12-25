@@ -88,7 +88,9 @@ export function useUnsavedGuard(dirty: boolean, save?: () => Promise<unknown>) {
 
 export function downloadText(fileName: string, content: string, mime = 'text/csv;charset=utf-8') {
   // BOM nur für CSV (Excel erkennt sonst UTF-8 nicht); vCard und andere Formate ohne BOM
-  const blob = new Blob(mime.startsWith('text/csv') ? ['\uFEFF', content] : [content], { type: mime });
+  downloadBlob(fileName, new Blob(mime.startsWith('text/csv') ? ['\uFEFF', content] : [content], { type: mime }));
+}
+export function downloadBlob(fileName: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -96,7 +98,7 @@ export function downloadText(fileName: string, content: string, mime = 'text/csv
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /**

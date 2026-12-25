@@ -5,11 +5,11 @@ const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.ur
 
 /**
  * Server-Bundle über Vite (bereits im Stack, kein zusätzliches Build-Werkzeug).
- * @cmx/contracts wird eingebunden; `pg` und das Claude-SDK bleiben externe Laufzeitabhängigkeiten.
+ * @cmx/contracts und jsqr (QR-Rechnungen im Belegeingang) werden eingebunden; `pg` und das Claude-SDK bleiben externe Laufzeitabhängigkeiten.
  */
 export default defineConfig({
   define: { __CMX_VERSION__: JSON.stringify(pkg.version) },
-  ssr: { noExternal: ['@cmx/contracts'], external: ['pg', '@anthropic-ai/sdk'] },
+  ssr: { noExternal: ['@cmx/contracts', 'jsqr'], external: ['pg', '@anthropic-ai/sdk'] },
   build: {
     ssr: true,
     outDir: 'dist',

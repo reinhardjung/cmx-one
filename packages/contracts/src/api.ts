@@ -33,6 +33,7 @@ import type { AlarmDeliveryState, AlarmIncident, AlarmKey, AlarmSettings, AlarmS
 import type { MailHistory, MailOverview, TicketSignal } from './mail-dashboard';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
 import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSettings, MapSource } from './geo';
+import type { ReceiptInbox, ReceiptInboxInput } from './receipt-intake';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
 import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
 import type { AuditEntry, ExportScope, Id, IsoDateTime, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
@@ -359,6 +360,19 @@ export interface CmxApi {
     importCamt(file: File): Promise<CamtImport>;
     /** Altversion „CAMT-Datei prüfen“: Vorschau ohne Buchung (neu, Duplikat, erkannte Zuordnung). */
     previewCamt(file: File): Promise<CamtPreview>;
+  };
+  /** Regel 133: Download pro Jahr mit allen Beleg-PDFs und der Übersicht Zahlung → Beleg (für den Treuhänder) */
+  bookkeeping: {
+    yearZip(year: number): Promise<{ fileName: string; blob: Blob }>;
+  };
+  /** Regel 133: Postfächer, aus denen Lieferantenbelege als Entwurf übernommen werden (nur Administration) */
+  receiptInboxes: {
+    list(): Promise<ReceiptInbox[]>;
+    /** Vorschlag für ein neues Postfach: der eigene Mailserver */
+    defaults(): Promise<{ imapHost: string; imapPort: number }>;
+    /** prüft zuerst die Verbindung; übernommen wird nur, was danach eintrifft */
+    save(id: Id | null, input: ReceiptInboxInput): Promise<ReceiptInbox>;
+    remove(id: Id): Promise<void>;
   };
   inventory: ResourceService<InventoryItem, InventoryItemInput>;
   devices: ResourceService<InventoryDevice, InventoryDeviceInput>;

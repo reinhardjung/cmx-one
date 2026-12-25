@@ -12,6 +12,8 @@ import {
   HEALTH_TEXT,
   invoicesByAge,
   isReceiptOverdue,
+  isUnconfirmedIntake,
+  lacksProof,
   openInvoices,
   openQuotes,
   PART_STATUS_TEXT,
@@ -34,6 +36,7 @@ import {
   type IsoDate,
   type LookupValue,
   type Meeting,
+  type PaymentProofContext,
   type PaymentTransaction,
   type Priority,
   type Project,
@@ -47,6 +50,7 @@ import {
 import { articleSales } from '../modules/articles/article-sales';
 import { contactEvents } from '../modules/contacts/contact-events';
 import { listAll } from '../modules/projects/boards';
+import { loadPaymentProof } from './payment-proof';
 import { href, navigate, parseHash } from './router';
 
 export interface TileContext {
@@ -153,7 +157,7 @@ const TIME: Registry = {
 const AREA_TEXT: Record<string, string> = { sales: 'Einnahmen', purchase: 'Ausgaben', both: 'Einnahmen und Ausgaben' };
 const areas = (a: string | undefined): ('sales' | 'purchase')[] => (a === 'both' ? ['sales', 'purchase'] : [a as 'sales' | 'purchase']);
 const AGE = ['nicht fällig', '1 bis 30 Tage fällig', '31 bis 60 Tage fällig', 'über 60 Tage fällig'];
-const supplierOpen = (r: Receipt) => r.type === 'invoice' && r.area === 'purchase' && r.status !== 'cancelled' && r.paymentStatus !== 'paid';
+const supplierOpen = (r: Receipt) => r.type === 'invoice' && r.area === 'purchase' && r.status !== 'cancelled' && !isUnconfirmedIntake(r) && r.paymentStatus !== 'paid';
 const FLOW_TEXT: Record<string, string> = { in: 'Erwartete Eingänge', out: 'Erwartete Ausgänge', both: 'Erwartete Ein- und Ausgänge' };
 const RECEIPTS: Registry = {
   open: def<Receipt>({ label: 'Offene Rechnungen', match: (r) => openInvoices([r]).length > 0 }),
@@ -199,6 +203,8 @@ const RECEIPTS: Registry = {
   'known-contact': def<Receipt, Set<string>>(knownContact),
 };
 const TRANSACTIONS: Registry = {
+  // Regel 133: Zahlungen, zu denen ein Beleg oder dessen PDF fehlt
+  'missing-receipt': def<PaymentTransaction, PaymentProofContext>({ label: 'Ohne Beleg', load: loadPaymentProof, match: (t, _a, x) => lacksProof(t, x.data) }),
   unassigned: def<PaymentTransaction>({ label: 'Nicht zugeordnet', match: (t) => ['open', 'partial'].includes(transactionState(t)) }),
   incoming: def<PaymentTransaction>({ label: (a) => `Eingänge ${rangeText(a[0])}`, match: (t, a) => t.amount > 0 && !t.reversalOfId && within(t.bookingDate, a[0]) }),
   outgoing: def<PaymentTransaction>({ label: (a) => `Ausgänge ${rangeText(a[0])}`, match: (t, a) => t.amount < 0 && !t.reversalOfId && within(t.bookingDate, a[0]) }),

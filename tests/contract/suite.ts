@@ -1000,6 +1000,46 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Regel 133: Belegeingang, Lieferantenrechnungen im Bankabgleich, Unterlagen pro Jahr', () => {
+    const inbox = { label: 'Belege', enabled: false, imapHost: 'imap.example.ch', imapPort: 993, imapTls: 'imaps' as const, imapFolder: 'INBOX', username: 'belege@example.ch', responsibleUserId: null as string | null, password: 'geheim', expectedVersion: 0 };
+    it('Postfach: Pflichtfelder, Passwort bei neuem Server, keine Dublette, nie im Klartext', async () => {
+      expect(await code(api.receiptInboxes.save(null, inbox))).toBe('validation'); // ohne zuständige Person
+      inbox.responsibleUserId = (await api.receipts.get(sid(5, 2))).responsibleUserId;
+      expect(await code(api.receiptInboxes.save(null, { ...inbox, imapHost: '' }))).toBe('validation');
+      expect(await code(api.receiptInboxes.save(null, { ...inbox, password: undefined }))).toBe('validation');
+      const b = await api.receiptInboxes.save(null, inbox);
+      expect(b).toMatchObject({ label: 'Belege', passwordConfigured: true, version: 1 });
+      expect(JSON.stringify(await api.receiptInboxes.list())).not.toContain('geheim');
+      expect(await code(api.receiptInboxes.save(null, inbox))).toBe('conflict');
+      // das gespeicherte Passwort geht nie an einen anderen Server
+      expect(await code(api.receiptInboxes.save(b.id, { ...inbox, imapHost: 'imap.example.com', password: undefined, expectedVersion: 1 }))).toBe('validation');
+      expect((await api.receiptInboxes.save(b.id, { ...inbox, label: 'Rechnungen', password: undefined, expectedVersion: 1 })).label).toBe('Rechnungen');
+      await api.receiptInboxes.remove(b.id);
+      expect(await api.receiptInboxes.list()).toEqual([]);
+    });
+    it('Postfächer verwaltet nur die Administration', async () => {
+      await h().setRole('member');
+      expect(await code(api.receiptInboxes.list())).toBe('forbidden');
+      expect(await code(api.receiptInboxes.save(null, inbox))).toBe('forbidden');
+    });
+    it('Belastung nur mit gleichem Betrag wird nicht von selbst zugeordnet; das Jahr der Ablage ist wählbar', async () => {
+      const { id, version, ...data } = await api.receipts.get(sid(5, 2));
+      const bill = await api.receipts.save({ id, expectedVersion: version, data: { ...data, area: 'purchase', origin: 'received', status: 'accepted', paymentStatus: 'open', qrStandard: 'none', filingYear: 2025 } });
+      expect(bill).toMatchObject({ area: 'purchase', filingYear: 2025 });
+      expect(await code(api.receipts.save({ id, expectedVersion: bill.version, data: { ...bill, filingYear: 12 } }))).toBe('validation');
+      const xml = camt053('CH9300762011623852957', [{ amount: 765.35, credit: false, date: '2026-12-20', ref: 'Zahlung', party: 'Bergwerk Studio', acctSvcrRef: 'L-1' }]);
+      expect(await api.transactions.importCamt(new File([xml], 'belastung.xml', { type: 'application/xml' }))).toMatchObject({ transactionCount: 1, matchedCount: 0 });
+      expect((await api.receipts.get(id)).paymentStatus).toBe('open');
+    });
+    it('Download pro Jahr heisst «Buchhaltung JJJJ.zip» und braucht eine Anmeldung', async () => {
+      const z = await api.bookkeeping.yearZip(2026);
+      expect(z.fileName).toBe('Buchhaltung 2026.zip');
+      expect(new TextDecoder().decode((await z.blob.arrayBuffer()).slice(0, 2))).toBe('PK');
+      await h().signOut();
+      expect(await code(api.bookkeeping.yearZip(2026))).not.toBe('ok');
+    });
+  });
+
   describe('Regel 115: Bankbuchungen im Budget', () => {
     const rent = sid(62, 1);
     const debit = (date: string, ref: string, o = {}) => ({ amount: 2400, credit: false, date, ref: 'Miete', party: 'Immo Muster AG', iban: 'CH5604835012345678009', acctSvcrRef: ref, ...o });

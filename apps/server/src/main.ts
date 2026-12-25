@@ -25,6 +25,7 @@ import { startMonitoringWorker } from './monitoring/poller';
 import { startDisplayHistory } from './display/history';
 import { startDisplayWatch } from './display/watch';
 import { startFleetWorker } from './fleet/hosts';
+import { startReceiptInboxWorker } from './mail/receipt-inbox';
 import { startSpamWorker } from './mail/spam';
 import { startNoticeWorker } from './notices';
 import { startTicketMailWorker } from './mail/ticket-mail';
@@ -116,6 +117,8 @@ async function main(): Promise<void> {
   const stopEmployee = config.env === 'test' ? () => undefined : startEmployeeWorker(db, config, (m) => console.log(m));
   // MailScan (Regel 125): Sperrliste und neue Mails unbekannter Absender, im Minutentakt
   const stopSpam = config.env === 'test' || process.env.CMX_SPAM_WORKER === '0' ? () => undefined : startSpamWorker(db, config, (m) => console.log(m));
+  // Belegeingang (Regel 133): PDF-Belege aus ausgewählten Postfächern, alle zwei Minuten
+  const stopReceipts = config.env === 'test' || process.env.CMX_RECEIPT_INBOX_WORKER === '0' ? () => undefined : startReceiptInboxWorker(db, config, (m) => console.log(m));
   // Aktuelle Warnungen des BACS (Regel 126): einmal am Tag Titel, Datum und Link
   const stopNotices = config.env === 'test' || process.env.CMX_NOTICE_WORKER === '0' ? () => undefined : startNoticeWorker(db, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren
@@ -142,6 +145,7 @@ async function main(): Promise<void> {
     stopSla();
     stopEmployee();
     stopSpam();
+    stopReceipts();
     stopNotices();
     stopTrash();
     stopMonitoring();

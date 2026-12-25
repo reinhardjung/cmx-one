@@ -6,6 +6,7 @@ import { addMonths, type Agreement } from './agreements';
 import type { IsoDate, IsoDateTime } from './common';
 import { addDays, openInvoices } from './dashboards';
 import type { Contact, Receipt, Ticket } from './domain';
+import { isUnconfirmedIntake } from './receipt-intake';
 import { isReceiptOverdue, receiptTotals, round2 } from './rules';
 
 const live = <T extends { archived?: boolean; deletedAt?: string | null }>(xs: T[]) => xs.filter((x) => !x.archived && !x.deletedAt);
@@ -16,7 +17,7 @@ export const changePercent = (now: number, before: number): number | null => (be
 /** Einnahmen (Verkauf) bzw. Ausgaben (Einkauf) ohne MWST nach Belegdatum; Gutschriften zählen negativ */
 export function bookings(receipts: Receipt[], area: 'sales' | 'purchase', currency: string): { id: string; date: IsoDate; amount: number; contactId: string | null }[] {
   return live(receipts)
-    .filter((r) => r.area === area && r.status !== 'cancelled' && r.currency === currency && (r.type === 'invoice' || r.type === 'credit_note' || (area === 'purchase' && r.type === 'receipt')))
+    .filter((r) => r.area === area && r.status !== 'cancelled' && !isUnconfirmedIntake(r) && r.currency === currency && (r.type === 'invoice' || r.type === 'credit_note' || (area === 'purchase' && r.type === 'receipt')))
     .map((r) => ({ id: r.id, date: r.receiptDate.slice(0, 10), amount: (r.type === 'credit_note' ? -1 : 1) * receiptTotals(r).net, contactId: r.contactId }));
 }
 
@@ -109,7 +110,7 @@ export function expectedFlows(receipts: Receipt[], agreements: Agreement[], toda
     if (due < today || i > 0) to[i] = round2(to[i]! + amount);
   };
   for (const r of live(receipts)) {
-    if (r.type !== 'invoice' || r.status === 'cancelled' || r.paymentStatus === 'paid' || r.currency !== currency) continue;
+    if (r.type !== 'invoice' || r.status === 'cancelled' || isUnconfirmedIntake(r) || r.paymentStatus === 'paid' || r.currency !== currency) continue;
     const open = receiptTotals(r).open;
     if (open > 0.004) add(r.area === 'purchase' ? outgoing : incoming, (r.dueDate ?? today).slice(0, 10), open);
   }

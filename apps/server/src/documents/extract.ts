@@ -18,6 +18,8 @@ export interface ExtractResult {
   text: string;
   /** Texterkennung (OCR) wurde verwendet */
   ocr: boolean;
+  /** nur PDF: Text je Seite */
+  pages?: string[];
 }
 
 /* ------------------------------------------------------------------ Werkzeuge */
@@ -192,6 +194,8 @@ export interface ExtractInput {
   /** privates Arbeitsverzeichnis (wird vom Aufrufer angelegt und entfernt) */
   workDir: string;
   forceOcr?: boolean;
+  /** PDF: Spalten und Zeilen wie auf der Seite (für Belege) statt Lesereihenfolge */
+  layout?: boolean;
 }
 
 export const supportsText = (name: string, mimeType: string) => textFormat(name, mimeType) !== '';
@@ -227,12 +231,12 @@ async function pdf(cfg: OcrConfig, input: ExtractInput, o: { cwd: string; deadli
   const pages = Number(/^Pages:\s+(\d+)\s*$/m.exec(info)?.[1] ?? 0);
   if (pages < 1 || pages > TEXT_LIMITS.pdfPages || !/^Encrypted:\s+no\s*$/m.test(info)) throw new TextExtractionError('PDF ist verschlüsselt oder überschreitet die Seitengrenze');
   const txt = join(input.workDir, 'pdf.txt');
-  await runTool(cfg, 'pdftotext', ['-enc', 'UTF-8', input.path, txt], { ...o, maxSeconds: 60 });
+  await runTool(cfg, 'pdftotext', ['-enc', 'UTF-8', ...(input.layout ? ['-layout'] : []), input.path, txt], { ...o, maxSeconds: 60 });
   const parts = (await readText(txt)).split('\f');
   if (parts.length === pages + 1 && !parts[pages]!.trim()) parts.pop();
   const hasText = (s: string | undefined) => !!s && /[^\p{Z}\s]/u.test(s);
   const missing = Array.from({ length: pages }, (_, i) => i).filter((i) => input.forceOcr || !hasText(parts[i]));
-  if (!missing.length) return { text: validText(parts.join('\n')), ocr: false };
+  if (!missing.length) return { text: validText(parts.join('\n')), ocr: false, pages: parts };
   const out = Array.from({ length: pages }, (_, i) => (hasText(parts[i]) ? parts[i]! : ''));
   for (const i of missing) {
     const base = join(input.workDir, `page-${i + 1}`);
@@ -240,5 +244,5 @@ async function pdf(cfg: OcrConfig, input: ExtractInput, o: { cwd: string; deadli
     await runTool(cfg, 'pdftoppm', ['-f', String(i + 1), '-l', String(i + 1), '-singlefile', '-gray', '-png', '-scale-to', '3500', input.path, base], { ...o, maxSeconds: 60 });
     out[i] = await tesseract(cfg, `${base}.png`, o);
   }
-  return { text: validText(out.join('\n')), ocr: true };
+  return { text: validText(out.join('\n')), ocr: true, pages: out };
 }

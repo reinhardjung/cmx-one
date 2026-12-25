@@ -183,7 +183,10 @@ import {
   ENTITY_LABEL,
   INTEGRATION_SERVICES,
   parseCamt,
+  matchBills,
   matchInvoice,
+  openBills,
+  receiptFolderPath,
   receiptTotals,
   CamtParseError,
   type CamtEntry,
@@ -345,6 +348,14 @@ import {
   nextPeriodStart,
   agreementDueDate,
   siteBackupState,
+  yearArchive,
+  yearArchiveName,
+  exemptPayments,
+  cleanIban,
+  buildReceiptPdf,
+  renderReceiptPdf,
+  receiptInboxIssues,
+  type ReceiptInbox,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { mockDisplayTiles } from './display-tiles';
@@ -1073,6 +1084,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (NOTES_NOT_COPIED.has(o.coll)) data.notes = [];
         if ('number' in data && o.coll === 'receipts') data.number = '';
         if ('originalFileId' in data) data.originalFileId = null; // Originalbeleg gehört nur zum Ursprungsbeleg
+        if (o.coll === 'receipts') Object.assign(data, { intake: null, filingYear: null });
         if (o.coll === 'receipts') data.positions = (data.positions as ReceiptPosition[]).map(withoutSource); // die Leistungen bleiben beim Ursprungsbeleg
         if (o.coll === 'transactions') Object.assign(data, { allocations: [], receiptId: null }); // Kopie = neue Zahlung ohne Zuordnung
         const saved = await svc.save({ data: data as unknown as I });
@@ -1301,7 +1313,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
 
   const receipts = resource<Receipt, Omit<Receipt, keyof RecordMeta>>({
-    decorate: (r, st) => ({ ...withAssigned(st, r), recurringTemplate: (st.deliveryRules ?? []).some((x) => x.receiptId === r.id && x.mode === 'invoice' && (x.state === 'active' || x.state === 'blocked')) }),
+    decorate: (r, st) => ({ ...withAssigned(st, r), filingYear: r.filingYear ?? null, intake: r.intake ?? null, sentFileIds: [], filedIn: r.intake && r.originalFileId ? `Business / ${receiptFolderPath(r).join(' / ')}` : null, recurringTemplate: (st.deliveryRules ?? []).some((x) => x.receiptId === r.id && x.mode === 'invoice' && (x.state === 'active' || x.state === 'blocked')) }),
     entity: 'receipt',
     coll: 'receipts',
     module: 'receipts',
@@ -1320,6 +1332,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       }
       if (!allowedOrUnchanged(r.currency, currenciesFor(selectedCountries(st.settings.moduleCountries, 'receipts')), existing ? [existing.currency] : []))
         errs.push({ field: 'currency', message: `Währung ${r.currency} gehört zu keinem Land der Beleg-Länderauswahl.` });
+      if (r.filingYear && !(r.filingYear >= 2000 && r.filingYear <= 2100)) errs.push({ field: 'filingYear', message: 'Bitte ein Jahr wählen.' });
       if (r.serviceFrom && r.serviceTo && r.serviceTo < r.serviceFrom) errs.push({ field: 'serviceTo', message: '„Leistung bis“ liegt vor „Leistung von“.' });
       if (r.contactId && !st.collections.contacts.some((c) => c.id === r.contactId && !c.deletedAt)) errs.push({ field: 'contactId', message: 'Kontakt existiert nicht.' });
       r.positions.forEach((p, i) => {
@@ -2596,13 +2609,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         }
         const st = db.state;
         let open: OpenInvoice[] = st.collections.receipts
-          .filter((r) => !r.deletedAt && r.type === 'invoice' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
+          .filter((r) => !r.deletedAt && r.type === 'invoice' && r.area !== 'purchase' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
           .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(withAssigned(st, r)).open }));
+        let bills = openBills(st.collections.receipts.map((r) => withAssigned(st, r)));
         const out = entries.map((e) => {
           const account = st.collections.bankAccounts.find((b) => b.iban.replace(/\s+/g, '').toUpperCase() === e.accountIban) ?? null;
           const duplicate = !!e.externalRef && st.collections.transactions.some((t) => t.externalRef === e.externalRef && t.bankAccountId === (account?.id ?? null));
-          const hit = duplicate ? null : matchInvoice(e, open);
-          if (hit) open = open.filter((i) => i.id !== hit.id);
+          const hit = duplicate ? null : (matchInvoice(e, open) ?? matchBills(e, bills).find((m) => m.sure)?.bill ?? null);
+          if (hit) {
+            open = open.filter((i) => i.id !== hit.id);
+            bills = bills.filter((b) => b.id !== hit.id);
+          }
           return { bookingDate: e.bookingDate, amount: e.amount, currency: e.currency, counterparty: e.counterparty, reference: e.reference, status: duplicate ? ('duplicate' as const) : ('new' as const), match: hit ? { id: hit.id, number: hit.number } : null, account: account ? account.iban.replace(/\s+/g, '').toUpperCase() : '' };
         });
         return {
@@ -2638,9 +2655,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
               continue;
             }
             const open: OpenInvoice[] = st.collections.receipts
-              .filter((r) => !r.deletedAt && r.type === 'invoice' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
+              .filter((r) => !r.deletedAt && r.type === 'invoice' && r.area !== 'purchase' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
               .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(withAssigned(st, r)).open }));
-            const hit = matchInvoice(e, open);
+            const hit = matchInvoice(e, open) ?? matchBills(e, openBills(st.collections.receipts.map((r) => withAssigned(st, r)))).find((m) => m.sure)?.bill ?? null;
             st.collections.transactions.push({
               allocations: hit ? [{ id: uuid(), receiptId: hit.id, amount: e.amount }] : [],
               id: uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false,
@@ -2659,6 +2676,72 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           st.camtHashes = [...(st.camtHashes ?? []), hash];
           audit('payments', imp.id, 'import', `CAMT ${file.name}: ${imp.transactionCount} Buchungen, ${imp.matchedCount} zugeordnet, ${imp.duplicateCount} Duplikate`);
           return imp;
+        });
+      },
+    },
+    /* Regel 133: dieselbe Zusammenstellung wie das Backend; Dateiinhalte gibt es hier nur für Dateien dieser Sitzung */
+    bookkeeping: {
+      async yearZip(year) {
+        for (const p of ['payments.read', 'receipts.read', 'files.read'] as const) await gate(p, 'read');
+        if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new ApiError('validation', 'Bitte ein Jahr wählen.');
+        const st = db.state;
+        const recs = st.collections.receipts.filter((r) => !r.deletedAt).map((r) => withAssigned(st, r));
+        const accounts = st.collections.bankAccounts;
+        const budget = user().permissions.includes('budget.read') ? budgetContext(st) : null;
+        const date = (v: string | null | undefined) => (v ? v.slice(0, 10).split('-').reverse().join('.') : '');
+        const { entries } = await yearArchive({
+          year,
+          receipts: recs,
+          transactions: st.collections.transactions.filter((t) => !t.deletedAt),
+          accounts,
+          contactName: (id) => contactName(st, id),
+          proof: { receipts: new Map(recs.map((r) => [r.id, r])), ownIbans: new Set(accounts.map((a) => cleanIban(a.iban)).filter(Boolean)), exempt: budget ? exemptPayments(budget.transactions, budget.items) : new Set() },
+          readFile: async (id) => {
+            const f = st.collections.files.find((x) => x.id === id && !x.deletedAt);
+            const blob = mockFileContent.get(id);
+            return f && blob ? { name: f.name, data: new Uint8Array(await blob.arrayBuffer()) } : null;
+          },
+          render: async (r) => {
+            const pdf = buildReceiptPdf(r, { contacts: st.collections.contacts, banks: accounts, servers: st.collections.servers, articles: st.collections.articles, lookupLabel: (id) => (id ? lookupLabel(st, id) : ''), date, print: st.settings.receiptPrint, logo: null });
+            return pdf.missingIssuer ? null : { name: pdf.fileName, data: renderReceiptPdf(pdf.data) };
+          },
+        });
+        return { fileName: yearArchiveName(year), blob: new Blob([(await writeZip(entries)) as BlobPart], { type: 'application/zip' }) };
+      },
+    },
+    /* Belegeingang (Frontend Edition): Verwaltung echt, Abruf simuliert – nie eine echte Verbindung */
+    receiptInboxes: {
+      list: async () => (await gate('settings.manage', 'read'), structuredClone(db.state.receiptInboxes ?? []).sort((a, b) => a.label.localeCompare(b.label, 'de-CH'))),
+      defaults: async () => (await gate('settings.manage', 'read'), { imapHost: '', imapPort: 993 }),
+      async save(id, input) {
+        await gate('settings.manage', 'write');
+        const issues = receiptInboxIssues(input);
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        const all = (db.state.receiptInboxes ??= []);
+        const cur = id ? all.find((b) => b.id === id) : null;
+        if (id && !cur) throw new ApiError('not_found', 'Postfach nicht gefunden.');
+        if ((cur?.version ?? 0) !== input.expectedVersion) throw new ApiError('conflict', 'Das Postfach wurde inzwischen geändert. Bitte neu laden.');
+        const host = input.imapHost.trim().toLowerCase();
+        const moved = !cur || cur.imapHost !== host || cur.imapPort !== input.imapPort || cur.username !== input.username.trim();
+        if (moved && !input.password) throw new ApiError('validation', 'Passwort des Postfachs angeben.', [{ field: 'password', message: 'Erforderlich.' }]);
+        if (all.some((b) => b.id !== id && b.imapHost === host && b.username.toLowerCase() === input.username.trim().toLowerCase() && b.imapFolder === (input.imapFolder.trim() || 'INBOX')))
+          throw new ApiError('conflict', 'Dieses Postfach ist schon eingetragen.', [{ field: 'username', message: 'Schon eingetragen.' }]);
+        const { password, expectedVersion, ...rest } = input;
+        void password;
+        const next: ReceiptInbox = { id: cur?.id ?? uuid(), lastPollAt: cur?.lastPollAt ?? null, lastError: '', ...rest, label: rest.label.trim(), imapHost: host, imapFolder: rest.imapFolder.trim() || 'INBOX', username: rest.username.trim(), version: expectedVersion + 1, passwordConfigured: true };
+        db.transaction(() => {
+          db.state.receiptInboxes = cur ? all.map((b) => (b.id === id ? next : b)) : [...all, next];
+          audit('settings', next.id, cur ? 'update' : 'create', `Belegeingang ${next.label} ${cur ? 'geändert' : 'angelegt'}`);
+        });
+        return structuredClone(next);
+      },
+      async remove(id) {
+        await gate('settings.manage', 'write');
+        const cur = db.state.receiptInboxes?.find((b) => b.id === id);
+        if (!cur) throw new ApiError('not_found', 'Postfach nicht gefunden.');
+        db.transaction(() => {
+          db.state.receiptInboxes = db.state.receiptInboxes!.filter((b) => b.id !== id);
+          audit('settings', id, 'delete', `Belegeingang ${cur.label} entfernt`);
         });
       },
     },
