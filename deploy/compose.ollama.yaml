@@ -3,7 +3,7 @@
 # geladen: `deploy/cmx.sh ai-model qwen2.5:7b` lädt ein Qwen-Modell und zeigt Name + Digest zur Freigabe an.
 services:
   ollama:
-    image: ${CMX_OLLAMA_IMAGE:-ollama/ollama:0.40.25}
+    image: ${CMX_OLLAMA_IMAGE:-ollama/ollama:0.40.26}
     restart: unless-stopped
     environment:
       OLLAMA_HOST: 0.0.0.0:11434

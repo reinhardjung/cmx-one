@@ -4,7 +4,7 @@
 # Token selbst ein (services/vpn/netbird.py). Ein Container für Management, Signal, Relay und STUN, dazu das Dashboard.
 services:
   netbird:
-    image: ${CMX_NETBIRD_IMAGE:-netbirdio/netbird-server:0.85.2}
+    image: ${CMX_NETBIRD_IMAGE:-netbirdio/netbird-server:0.86.0}
     restart: unless-stopped
     command: ["--config", "/etc/netbird/config.yaml"]
     environment:
@@ -24,7 +24,7 @@ services:
       - ./secrets/netbird.yaml:/etc/netbird/config.yaml:ro
     networks: [internal]
   netbird-dashboard:
-    image: ${CMX_NETBIRD_DASHBOARD_IMAGE:-netbirdio/dashboard:v2.103.1}
+    image: ${CMX_NETBIRD_DASHBOARD_IMAGE:-netbirdio/dashboard:v2.104.0}
     restart: unless-stopped
     # CMX-Server laufen nur mit IPv4: nginx des Dashboards lauscht sonst auch auf [::]:80 und startet nicht
     entrypoint: ["sh", "-c", "sed -i '/listen \\[::\\]/d' /etc/nginx/http.d/default.conf && exec /usr/bin/supervisord -c /etc/supervisord.conf"]
