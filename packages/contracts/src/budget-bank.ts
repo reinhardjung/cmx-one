@@ -5,6 +5,7 @@
 import { budgetDueIn, type BudgetItem, type BudgetKind } from './budget';
 import type { FieldError, Id, IsoDate } from './common';
 import type { PaymentAllocation, Receipt } from './domain';
+import { isUnconfirmedIntake } from './receipt-intake';
 import { receiptTotals, round2 } from './rules';
 
 /** assigned = zählt bei Posten, transfer = Umbuchung zwischen eigenen Konten, dismissed = Zuordnung von Hand entfernt */
@@ -127,7 +128,7 @@ const nearestDue = (b: BudgetItem, date: IsoDate): IsoDate | null =>
     .sort((a, c) => daysApart(a, date) - daysApart(c, date))[0] ?? null;
 
 const signedGross = (r: Receipt) => (r.type === 'credit_note' ? -1 : 1) * receiptTotals(r).gross;
-const countsAsBooking = (r: Receipt) => !r.archived && !r.deletedAt && r.status !== 'cancelled' && (r.type === 'invoice' || r.type === 'credit_note' || (r.area === 'purchase' && r.type === 'receipt'));
+const countsAsBooking = (r: Receipt) => !r.archived && !r.deletedAt && r.status !== 'cancelled' && !isUnconfirmedIntake(r) && (r.type === 'invoice' || r.type === 'credit_note' || (r.area === 'purchase' && r.type === 'receipt'));
 /** Noch nicht verknüpfte Belege, deren Betrag und Datum zur Buchung passen; zuerst der letzte vor der Zahlung */
 function twins(t: Tx, value: number, kind: BudgetKind, receipts: Receipt[]): Receipt[] {
   const near = (r: Receipt) => daysApart(r.receiptDate.slice(0, 10), t.bookingDate) + (r.receiptDate.slice(0, 10) > t.bookingDate ? 100 : 0);

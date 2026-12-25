@@ -5,7 +5,7 @@
  * den Optionen des Bildschirms (Empfang: Begrüssung und WLAN, Tickets: Gruppen). „Neu laden“ lädt die Anzeige neu,
  * Abmelden sperrt das Gerät (es zeigt danach wieder einen Code). Offline-Geräte meldet der Server (Dashboard + System-Ticket).
  */
-import { ApiError, DEFAULT_DISPLAY_OPTIONS, DISPLAY_ROTATION, readyTemplate, DISPLAY_SCREENS, DEVICE_TEMPLATES_MAX, displayScreenTitle, OWN_TEMPLATES_SCREEN, TEMPLATE_SECONDS, type DisplayDevice, type DisplayDeviceInput, type DisplayScreenKey, type DisplayTemplate, type RecordMeta } from '@cmx/contracts';
+import { ApiError, DEFAULT_DISPLAY_OPTIONS, DISPLAY_ROTATION, readyTemplate, DISPLAY_SCREENS, DEVICE_TEMPLATES_MAX, displayScreenTitle, minutesToSeconds, OWN_TEMPLATES_SCREEN, secondsToMinutes, TEMPLATE_DESIGNS, TEMPLATE_SECONDS, type DisplayDevice, type DisplayDeviceInput, type DisplayScreenKey, type DisplayTemplate, type RecordMeta } from '@cmx/contracts';
 import {
   ArrowDown,
   ArrowUp,
@@ -19,7 +19,6 @@ import {
   LoadingState,
   Monitor,
   notify,
-  NumberField,
   Pencil,
   RefreshCw,
   Repeat,
@@ -41,6 +40,7 @@ import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { tileHere } from '../../app/tile-filters';
 import { TemplatePreview } from '../displays/TemplatePreview';
+import { Choice } from '../displays/Tiles';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
@@ -55,6 +55,7 @@ const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fie
 const READY_OPTIONS = DISPLAY_SCREENS.map((s) => ({ value: s.key as string, label: s.title, group: 'Feste Bildschirme' }));
 /** Bezeichnung dessen, was der Bildschirm zeigt: Namen der eigenen Vorlagen oder die fertige */
 const showsText = (d: Pick<DisplayDevice, 'screen' | 'templates'>) => (d.screen === OWN_TEMPLATES_SCREEN ? d.templates.map((t) => t.name).join(', ') : displayScreenTitle(d.screen));
+const designText = (d: Pick<DisplayDevice, 'design'>) => TEMPLATE_DESIGNS.find((x) => x.key === d.design)!.label;
 /** Adresse, die der Pi im Vollbild öffnet */
 export const displayPageUrl = () => `${window.location.origin}/display`;
 
@@ -83,7 +84,7 @@ function DisplaysList() {
   rows.current = (value ?? []).map(toRow);
   const signature = rows.current.map((r) => `${r.id}:${r.version}:${r.online}`).join('|');
   const service = useMemo(() => {
-    const text = (r: Row, k: string) => (k === 'screen' ? showsText(r) : k === 'state' ? (!r.lastSeenAt ? 'Noch nie gemeldet' : r.online ? 'Online' : 'Offline') : k === 'lastSeenAt' ? (r.lastSeenAt ?? '') : String((r as unknown as Record<string, unknown>)[k] ?? ''));
+    const text = (r: Row, k: string) => (k === 'screen' ? showsText(r) : k === 'design' ? designText(r) : k === 'state' ? (!r.lastSeenAt ? 'Noch nie gemeldet' : r.online ? 'Online' : 'Offline') : k === 'lastSeenAt' ? (r.lastSeenAt ?? '') : String((r as unknown as Record<string, unknown>)[k] ?? ''));
     return localListService<Row>({
       rows: () => rows.current,
       text,
@@ -99,6 +100,7 @@ function DisplaysList() {
   const columns: ColumnDef<Row>[] = [
     { key: 'name', label: 'Name', width: 240, primary: true, render: (d) => <span className="truncate">{d.name}</span> },
     { key: 'screen', label: 'Vorlage', width: 220, render: (d) => <span className="truncate">{showsText(d)}</span> },
+    { key: 'design', label: 'Design', width: 120, render: (d) => designText(d) },
     { key: 'state', label: 'Status', width: 170, render: (d) => <StateChip d={d} /> },
     { key: 'lastSeenAt', label: 'Zuletzt gemeldet', width: 190, filter: 'date', render: (d) => (d.lastSeenAt ? fmt.dateTime(d.lastSeenAt) : '–') },
   ];
@@ -177,8 +179,27 @@ function DisplaysList() {
   );
 }
 
-type Draft = DisplayDeviceInput & { code: string; templates: NonNullable<DisplayDeviceInput['templates']> };
-const EMPTY: Draft = { code: '', name: '', screen: 'it-lage', templates: [], options: DEFAULT_DISPLAY_OPTIONS, contactId: null, responsibleUserId: null, notes: [] };
+type Draft = DisplayDeviceInput & { code: string; design: DisplayDevice['design']; templates: NonNullable<DisplayDeviceInput['templates']> };
+const EMPTY: Draft = { code: '', name: '', screen: 'it-lage', design: 'dark', templates: [], options: DEFAULT_DISPLAY_OPTIONS, contactId: null, responsibleUserId: null, notes: [] };
+
+/** Dauer im Wechsel in Minuten, freie Zahl mit Komma oder Punkt; der getippte Text bleibt stehen, solange er zur Dauer passt */
+function MinutesField({ seconds, onChange, ...rest }: { seconds: number; onChange: (seconds: number) => void; label?: string; 'aria-label': string }) {
+  const [text, setText] = useState('');
+  return (
+    <TextField
+      {...rest}
+      inputMode="decimal"
+      className="w-28"
+      value={minutesToSeconds(text) === seconds ? text : secondsToMinutes(seconds)}
+      onChange={(v) => {
+        const n = minutesToSeconds(v);
+        if (n == null) return;
+        setText(v);
+        onChange(n);
+      }}
+    />
+  );
+}
 
 function DisplayEditor({ id }: { id: string }) {
   const { api, session } = useApp();
@@ -199,7 +220,7 @@ function DisplayEditor({ id }: { id: string }) {
   const [saving, setSaving] = useState(false);
 
   const apply = (r: DisplayDevice) => {
-    const next: Draft = { code: '', name: r.name, screen: r.screen, templates: r.templates.map(({ templateId, seconds }) => ({ templateId, seconds })), options: r.options, contactId: r.contactId ?? null, responsibleUserId: r.responsibleUserId ?? null, notes: r.notes ?? [] };
+    const next: Draft = { code: '', name: r.name, screen: r.screen, design: r.design, templates: r.templates.map(({ templateId, seconds }) => ({ templateId, seconds })), options: r.options, contactId: r.contactId ?? null, responsibleUserId: r.responsibleUserId ?? null, notes: r.notes ?? [] };
     setRec(r);
     setD(next);
     setBase(JSON.stringify(next));
@@ -226,7 +247,7 @@ function DisplayEditor({ id }: { id: string }) {
     setSaving(true);
     setErr(null);
     try {
-      const input = { name: d.name, screen: d.screen, templates: d.templates, options: d.options, contactId: d.contactId, responsibleUserId: d.responsibleUserId, notes: d.notes };
+      const input = { name: d.name, screen: d.screen, design: d.design, templates: d.templates, options: d.options, contactId: d.contactId, responsibleUserId: d.responsibleUserId, notes: d.notes };
       const r = rec ? await api.displays.save(rec.id, input, rec.version) : await api.displays.claim({ ...input, code: d.code });
       apply(r);
       leaveGuard.markSaved();
@@ -276,7 +297,11 @@ function DisplayEditor({ id }: { id: string }) {
   const swap = (i: number, k: number) => set({ templates: d.templates.map((t, n) => (n === i ? d.templates[k]! : n === k ? d.templates[i]! : t)) });
   const addStep = () => {
     const next = own.find((t) => !d.templates.some((x) => x.templateId === t.id)) ?? own[0];
-    if (next) set({ templates: [...d.templates, { templateId: next.id, seconds: d.templates.at(-1)?.seconds ?? TEMPLATE_SECONDS.default }] });
+    if (!next) return;
+    // Bei nur einer Vorlage war die Dauer nie sichtbar: Der Wechsel beginnt für beide mit der Vorgabe
+    const first = d.templates.length < 2;
+    const seconds = first ? TEMPLATE_SECONDS.default : d.templates.at(-1)!.seconds;
+    set({ templates: [...(first ? d.templates.map((t) => ({ ...t, seconds })) : d.templates), { templateId: next.id, seconds }] });
   };
   const shown = isOwn ? d.templates.flatMap((x) => own.find((t) => t.id === x.templateId) ?? []) : [];
   const toggleGroup = (gid: string, on: boolean) => setOpt({ ticketGroups: on ? [...d.options.ticketGroups, gid] : d.options.ticketGroups.filter((x) => x !== gid) });
@@ -329,6 +354,7 @@ function DisplayEditor({ id }: { id: string }) {
               ) : null}
               <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={fieldError(err, 'name')} maxLength={80} hint="z. B. Empfang, Serverraum, Büro 2. OG" data-testid="display-name" />
               <SelectField searchable label="Vorlage" required allowEmpty={false} value={isOwn ? `own:${d.templates[0]?.templateId ?? ''}` : d.screen} onChange={(v) => v && pick(v)} options={options} error={fieldError(err, 'screen') ?? fieldError(err, 'templates')} data-testid="display-screen-select" />
+              <Choice label="Design" value={d.design} options={TEMPLATE_DESIGNS} onChange={(design) => set({ design })} testId="display-design" />
             </FormGrid>
             {ready.length ? (
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -346,7 +372,7 @@ function DisplayEditor({ id }: { id: string }) {
               <div className={`mt-4 grid gap-4 items-start ${shown.length > 1 ? 'md:grid-cols-2' : ''}`} data-testid="display-preview">
                 {shown.map((t, i) => (
                   <div key={`${t.id}-${i}`} className={t.format === 'portrait' ? 'max-w-[420px]' : undefined}>
-                    <TemplatePreview template={t} />
+                    <TemplatePreview template={t} design={d.design} />
                   </div>
                 ))}
               </div>
@@ -361,7 +387,7 @@ function DisplayEditor({ id }: { id: string }) {
                   {d.templates.map((x, i) => (
                     <li key={i} className="flex items-end gap-2">
                       <SelectField searchable label={i ? undefined : 'Vorlage'} aria-label={`Vorlage ${i + 1}`} allowEmpty={false} value={x.templateId} onChange={(v) => v && setStep(i, { templateId: v })} options={ownOptions} className="flex-1" />
-                      <NumberField label={i ? undefined : 'Sekunden'} aria-label={`Sekunden für Vorlage ${i + 1}`} step={1} value={x.seconds} onChange={(v) => setStep(i, { seconds: Math.round(v ?? 0) })} className="w-28" />
+                      <MinutesField label={i ? undefined : 'Minuten'} aria-label={`Minuten für Vorlage ${i + 1}`} seconds={x.seconds} onChange={(seconds) => setStep(i, { seconds })} />
                       <span className="flex pb-0.5">
                         <IconButton icon={ArrowUp} label="Früher zeigen" size="sm" isDisabled={!i} onPress={() => swap(i, i - 1)} />
                         <IconButton icon={ArrowDown} label="Später zeigen" size="sm" isDisabled={i === d.templates.length - 1} onPress={() => swap(i, i + 1)} />

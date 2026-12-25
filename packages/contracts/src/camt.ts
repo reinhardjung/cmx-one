@@ -6,6 +6,9 @@
  * vordefinierten Entities und numerische Zeichenreferenzen werden aufgelöst.
  */
 
+import type { Receipt } from './domain';
+import { receiptTotals } from './rules';
+
 export interface CamtEntry {
   /** Konto (IBAN ohne Leerzeichen), falls in der Datei angegeben */
   accountIban: string;
@@ -169,3 +172,77 @@ export function matchInvoice(entry: Pick<CamtEntry, 'amount' | 'currency' | 'ref
   const hits = found.filter((i) => !found.some((o) => o !== i && normalizeRef(o.number).length > normalizeRef(i.number).length && normalizeRef(o.number).includes(normalizeRef(i.number))));
   return hits.length === 1 ? hits[0]! : null;
 }
+
+/* ------------------------------------------------------------------------------- Zahlungen an Lieferanten (Regel 133) */
+/** Bestätigte, noch offene Lieferantenrechnung */
+export interface OpenBill {
+  id: string;
+  /** eigene Belegnummer */
+  number: string;
+  /** Rechnungsnummer des Lieferanten */
+  externalNumber: string;
+  currency: string;
+  open: number;
+  receiptDate: string;
+  iban: string;
+  reference: string;
+  supplier: string;
+}
+/** `sure` = eindeutig, wird beim Einlesen der Bankdatei von selbst zugeordnet */
+export interface BillMatch {
+  bill: OpenBill;
+  reason: 'reference' | 'number' | 'iban' | 'amount';
+  sure: boolean;
+}
+type Outgoing = Pick<CamtEntry, 'bookingDate' | 'amount' | 'currency' | 'counterparty' | 'counterpartyIban' | 'reference' | 'purpose'>;
+const wordsOf = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]/g, ' ').split(' ').filter((w) => w.length > 3);
+
+/**
+ * Passende Lieferantenrechnungen zu einer Belastung, beste zuerst. Sicher ist ein Treffer nur, wenn der Betrag genau
+ * stimmt, die Bank keinen anderen Empfänger nennt und genau eine Rechnung über Referenz, Nummer oder IBAN passt.
+ */
+export function matchBills(entry: Outgoing, bills: OpenBill[]): BillMatch[] {
+  if (entry.amount >= 0) return [];
+  const text = normalizeRef(`${entry.reference} ${entry.purpose}`);
+  const qrRef = /\d{27}/.exec(entry.reference.replace(/\s+/g, ''))?.[0] ?? '';
+  const names = new Set(wordsOf(entry.counterparty));
+  const rank = { reference: 0, number: 1, iban: 2, amount: 3 };
+  const found = bills
+    .filter((b) => b.currency === entry.currency && b.open > 0.004)
+    .flatMap((b) => {
+      const exact = Math.abs(b.open + entry.amount) < 0.005;
+      const sameIban = !!b.iban && b.iban === entry.counterpartyIban;
+      const otherIban = !!b.iban && !!entry.counterpartyIban && !sameIban;
+      const ref = normalizeRef(b.reference);
+      const no = normalizeRef(b.externalNumber);
+      const byRef = ref.length >= 5 && text.includes(ref);
+      const byNumber = no.length >= 4 && /\d{3}/.test(no) && text.includes(no);
+      // eine Rechnung kann nicht vor ihrem Datum bezahlt sein; eine andere QR-Referenz ist eine andere Rechnung
+      const possible = b.receiptDate <= entry.bookingDate && !(qrRef && ref && !byRef);
+      const sameName = wordsOf(b.supplier).some((w) => names.has(w));
+      const reason = byRef ? 'reference' : byNumber ? 'number' : sameIban && possible ? 'iban' : exact && possible && !otherIban && (sameName || !names.size) ? 'amount' : null;
+      return reason ? [{ bill: b, reason, exact, strong: exact && !otherIban && reason !== 'amount' } as const] : [];
+    });
+  const strong = found.filter((f) => f.strong);
+  const best = strong.length ? Math.min(...strong.map((f) => rank[f.reason])) : -1;
+  const top = strong.filter((f) => rank[f.reason] === best);
+  return found
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || rank[a.reason] - rank[b.reason] || b.bill.receiptDate.localeCompare(a.bill.receiptDate))
+    .map((f) => ({ bill: f.bill, reason: f.reason, sure: top.length === 1 && top[0] === f }));
+}
+
+/** Offene, bestätigte Lieferantenrechnungen für den Abgleich */
+export const openBills = (receipts: Receipt[], supplierName: (contactId: string) => string = () => ''): OpenBill[] =>
+  receipts
+    .filter((r) => !r.deletedAt && r.area === 'purchase' && (r.type === 'invoice' || r.type === 'receipt') && r.status !== 'cancelled' && r.status !== 'draft' && r.paymentStatus !== 'paid')
+    .map((r) => ({
+      id: r.id,
+      number: r.number,
+      externalNumber: r.intake?.externalNumber ?? '',
+      currency: r.currency,
+      open: receiptTotals(r).open,
+      receiptDate: r.receiptDate.slice(0, 10),
+      iban: r.intake?.iban ?? '',
+      reference: r.intake?.reference ?? '',
+      supplier: [r.intake?.supplier, r.contactId ? supplierName(r.contactId) : ''].filter(Boolean).join(' '),
+    }));

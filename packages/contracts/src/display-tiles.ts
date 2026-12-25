@@ -530,6 +530,7 @@ export function publicBlock(t: Blockable, publicCameras: ReadonlySet<string> = n
 /* ------------------------------------------------------------------------------- Vorlagen */
 export type TemplateFormat = 'landscape' | 'portrait';
 export type TemplateUsage = 'public' | 'internal';
+/** Hell oder Dunkel: gilt je Display, nicht je Vorlage */
 export type TemplateDesign = 'dark' | 'light';
 export const TEMPLATE_DESIGNS: readonly { key: TemplateDesign; label: string }[] = [
   { key: 'dark', label: 'Dunkel' },
@@ -550,7 +551,6 @@ export interface TemplatePlace {
 export interface DisplayTemplateInput {
   name: string;
   usage: TemplateUsage;
-  design: TemplateDesign;
   format: TemplateFormat;
   tiles: TemplatePlace[];
   notes?: Note[];
@@ -564,7 +564,7 @@ export interface DisplayTemplate extends DisplayTemplateInput {
   updatedAt: IsoDateTime;
   version: number;
 }
-export const EMPTY_TEMPLATE: DisplayTemplateInput = { name: '', usage: 'public', design: 'dark', format: 'landscape', tiles: [], notes: [] };
+export const EMPTY_TEMPLATE: DisplayTemplateInput = { name: '', usage: 'public', format: 'landscape', tiles: [], notes: [] };
 
 type Box = Omit<TemplatePlace, 'tileId'>;
 export const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -625,7 +625,6 @@ export function displayTemplateIssues(v: unknown, tileOf: (id: string) => (Block
   if (typeof o.name !== 'string' || !o.name.trim()) out.push({ field: 'name', message: 'Name ist erforderlich.' });
   else if (o.name.trim().length > TILE_LIMITS.name) out.push({ field: 'name', message: `Höchstens ${TILE_LIMITS.name} Zeichen.` });
   if (o.usage !== 'public' && o.usage !== 'internal') out.push({ field: 'usage', message: 'Öffentlich oder Intern.' });
-  if (!TEMPLATE_DESIGNS.some((d) => d.key === o.design)) out.push({ field: 'design', message: 'Dunkel oder Hell.' });
   if (o.format !== 'landscape' && o.format !== 'portrait') return [...out, { field: 'format', message: 'Quer oder Hoch.' }];
   if (!Array.isArray(o.tiles) || o.tiles.length > TEMPLATE_TILES_MAX || o.tiles.some((t) => !t || !UUID.test(String(t.tileId)) || ![t.x, t.y, t.w, t.h].every(Number.isInteger)))
     return [...out, { field: 'tiles', message: `Ungültige Kacheln (höchstens ${TEMPLATE_TILES_MAX}).` }];
@@ -645,7 +644,14 @@ export function displayTemplateIssues(v: unknown, tileOf: (id: string) => (Block
 }
 
 /* ------------------------------------------------------------------------------- Vorlagen auf einem Display */
-export const TEMPLATE_SECONDS = { min: 5, max: 3600, default: 20 } as const;
+export const TEMPLATE_SECONDS = { min: 5, max: 3600, default: 60 } as const;
+/** Dauer im Wechsel: gespeichert in Sekunden, angezeigt in Minuten. Zwei Stellen genügen, damit jede Sekunde wieder dieselbe ergibt. */
+export const secondsToMinutes = (seconds: number): string => (seconds > 0 ? String(Math.round((seconds / 60) * 100) / 100) : '');
+/** Freie Eingabe in Minuten mit Komma oder Punkt; leer = 0, null = keine Zahl */
+export const minutesToSeconds = (text: string): number | null => {
+  const t = text.trim().replace(',', '.');
+  return /^\d*\.?\d*$/.test(t) ? Math.round(Number(t === '.' ? 0 : t) * 60) : null;
+};
 export const DEVICE_TEMPLATES_MAX = 12;
 export interface DeviceTemplate {
   templateId: string;

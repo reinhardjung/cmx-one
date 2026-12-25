@@ -9,6 +9,7 @@ import { SigningSettings } from '../modules/receipts/Signing';
 import { SmsSettingsPanel } from '../modules/contacts/Sms';
 import { AlarmSettingsPanel } from '../modules/contacts/Alarms';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
+import { ReceiptInboxesPanel } from '../modules/receipts/ReceiptInboxesPanel';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
 import { SlaCalendarPanel } from '../modules/projects/SlaCalendar';
 import { CalendarSyncPanel } from '../modules/projects/CalendarSync';
@@ -218,6 +219,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
             <PayrexxSettingsPanel manage={manage} />
             <SigningSettings manage={manage} />
             <MailSettingsPanel />
+            {manage ? <ReceiptInboxesPanel onLeave={onClose} /> : null}
           </div>
         ) : active === 'sms' ? (
           manage ? (

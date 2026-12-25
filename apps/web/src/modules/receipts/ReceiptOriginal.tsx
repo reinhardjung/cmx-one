@@ -1,5 +1,5 @@
-import { ORIGINAL_RECEIPT_MIME, type FileRecord } from '@cmx/contracts';
-import { Button, FileText, formatBytes, IconButton, notify, SectionCard, Trash2, Upload } from '@cmx/core';
+import { ORIGINAL_RECEIPT_MIME, type FileRecord, type ReceiptIntake } from '@cmx/contracts';
+import { Button, FileText, formatBytes, IconButton, notify, SectionCard, Trash2, Upload, useFormat } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -8,8 +8,9 @@ import { errorMessage } from '../../app/hooks';
  * Altversion „Originalbeleg“: beim Fremdbeleg genau eine PDF-, PNG- oder JPEG-Datei des erhaltenen Belegs.
  * Die Datei liegt in der Ablage „Business“ und ist mit dem Beleg verknüpft.
  */
-export function ReceiptOriginal({ fileId, receiptId, onChange, disabled, error }: { fileId: string | null; receiptId: string | null; onChange: (id: string | null) => void; disabled?: boolean; error?: string }) {
+export function ReceiptOriginal({ intake, fileId, receiptId, onChange, disabled, error }: { intake?: ReceiptIntake | null; fileId: string | null; receiptId: string | null; onChange: (id: string | null) => void; disabled?: boolean; error?: string }) {
   const { api } = useApp();
+  const fmt = useFormat();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<FileRecord | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,6 +66,12 @@ export function ReceiptOriginal({ fileId, receiptId, onChange, disabled, error }
           ) : null}
         </>
       )}
+      {intake ? (
+        <p className="mt-2 text-xs text-[var(--muted)] break-words" data-testid="original-source">
+          Per E-Mail am {fmt.date(intake.receivedAt)} von {intake.sender || 'unbekannt'}
+          {intake.externalNumber ? <span className="block">Nummer des Lieferanten: {intake.externalNumber}</span> : null}
+        </p>
+      ) : null}
       {error ? <p className="mt-2 text-sm text-[var(--danger)]">{error}</p> : null}
     </SectionCard>
   );

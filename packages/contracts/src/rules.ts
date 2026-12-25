@@ -110,8 +110,14 @@ export const round5Rappen = (n: number): number => round2(Math.round((n + Math.s
  * Belegsummen. Altversion: Preise exkl. MWST („zzgl. MWST“) oder inkl. MWST („davon MWST“, aus dem Betrag
  * herausgerechnet); ohne Betragspositionen gilt der manuell erfasste Belegbetrag (z. B. Fremdbeleg).
  */
-export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> & { currency?: string; vatIncluded?: boolean; manualAmount?: number | null; assignedPayments?: Receipt['assignedPayments'] }) {
-  const paidSum = () => round2(r.partialPayments.reduce((s, p) => s + p.amount, 0) + (r.assignedPayments ?? []).reduce((s, p) => s + p.amount, 0));
+/**
+ * Anteil einer Bankzahlung, der einen Beleg begleicht: Eine Kundenrechnung begleicht ein Eingang, eine Lieferantenrechnung
+ * eine Belastung (in der Transaktion negativ). Bei Gutschriften ist es umgekehrt.
+ */
+export const settledBy = (r: { area?: Receipt['area']; type?: Receipt['type'] }, amount: number) => ((r.area === 'purchase') !== (r.type === 'credit_note') ? -amount : amount);
+
+export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> & { area?: Receipt['area']; type?: Receipt['type']; currency?: string; vatIncluded?: boolean; manualAmount?: number | null; assignedPayments?: Receipt['assignedPayments'] }) {
+  const paidSum = () => round2(r.partialPayments.reduce((s, p) => s + p.amount, 0) + (r.assignedPayments ?? []).reduce((s, p) => s + settledBy(r, p.amount), 0));
   const byRate = new Map<number, number>();
   for (const p of r.positions) {
     if (!positionHasAmount(p.kind)) continue;
@@ -167,7 +173,7 @@ export function allocationIssues(t: Pick<PaymentTransaction, 'amount' | 'currenc
  * Zahlungsstatus eines Belegs nach einer Änderung der Zuordnungen: bezahlt, teilweise oder wieder offen.
  * null = unverändert lassen (z. B. „nicht erfasst“ ohne Zahlungen).
  */
-export function derivedPaymentStatus(r: Pick<Receipt, 'positions' | 'partialPayments' | 'currency' | 'vatIncluded' | 'manualAmount' | 'assignedPayments' | 'paymentStatus' | 'paidOn'>): { paymentStatus: PaymentStatus; paidOn: string | null } | null {
+export function derivedPaymentStatus(r: Pick<Receipt, 'positions' | 'partialPayments' | 'currency' | 'vatIncluded' | 'manualAmount' | 'assignedPayments' | 'paymentStatus' | 'paidOn'> & Partial<Pick<Receipt, 'area' | 'type'>>): { paymentStatus: PaymentStatus; paidOn: string | null } | null {
   const t = receiptTotals(r);
   const dates = [...r.partialPayments.map((p) => p.date), ...(r.assignedPayments ?? []).map((p) => p.date)].sort();
   let next: { paymentStatus: PaymentStatus; paidOn: string | null } | null = null;

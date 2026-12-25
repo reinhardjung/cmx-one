@@ -4,6 +4,15 @@ import { ActionMenu, ConfirmDialog, type MenuAction } from './feedback';
 import { ArrowLeft, LayoutGrid, Plus, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
 
+/**
+ * „+“ neben dem Seitentitel: kleiner runder Knopf, 10 px neben dem Titel (Regel 9, 25.12.2026).
+ * Sichtbar 32 px, die Tippfläche (before) ist rundum 40 px gross.
+ */
+const titleAddClass =
+  "relative -ml-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--foreground)] hover:bg-[var(--default)] cursor-pointer before:absolute before:-inset-[5px] before:rounded-full before:content-[''] [&_svg]:m-0 [&_svg]:size-[18px]";
+/** Hält die Zeilenhöhe des Seitenkopfs (40 px am Handy, 36 px am Computer), damit die Unterzeile an ihrer Stelle bleibt */
+const titleAddSpace = 'my-1 md:my-0.5';
+
 /** Seitenkopf einer Liste (Referenz Kontakte): Symbol, Titel, „+“, Untertitel. */
 export function PageHeader({
   title,
@@ -46,13 +55,13 @@ export function PageHeader({
             )}
           </h1>
           {badge}
-          {onAdd ? <IconButton icon={Plus} label={addLabel ?? `${title}: neu anlegen`} onPress={onAdd} data-testid="page-add" /> : null}
+          {onAdd ? <IconButton icon={Plus} label={addLabel ?? `${title}: neu anlegen`} onPress={onAdd} className={cx(titleAddClass, titleAddSpace)} data-testid="page-add" /> : null}
           {!onAdd && addActions?.length ? (
             <ActionMenu
               label="Neu anlegen in …"
               actions={addActions}
-              trigger={<Plus size={20} aria-hidden />}
-              triggerClassName="inline-flex size-8 items-center justify-center rounded-lg shrink-0 text-[var(--muted)] hover:bg-[var(--default)] hover:text-[var(--foreground)] cursor-pointer"
+              trigger={<Plus size={18} aria-hidden />}
+              triggerClassName={titleAddClass}
               testId="page-add-menu"
             />
           ) : null}
@@ -166,7 +175,7 @@ export function EditorHeader({
               {title}
             </button>
           </h1>
-          {onAdd ? <IconButton icon={Plus} label={addLabel ?? 'Neu anlegen'} onPress={() => (dirty ? setAsk(true) : onAdd())} data-testid="editor-add" /> : null}
+          {onAdd ? <IconButton icon={Plus} label={addLabel ?? 'Neu anlegen'} onPress={() => (dirty ? setAsk(true) : onAdd())} className={cx(titleAddClass, titleAddSpace)} data-testid="editor-add" /> : null}
         </div>
         {subtitle ? <p className="mt-2 text-sm text-[var(--muted)] truncate">{subtitle}</p> : null}
       </div>

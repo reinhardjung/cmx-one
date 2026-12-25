@@ -41,6 +41,9 @@ test('Vorlage: mitgelieferte öffnen, Kachel dazu, verschieben, Grösse ändern,
   const tiles = ed.getByTestId('placed-tile');
   const before = await tiles.count();
   const tile = tiles.filter({ hasText: 'Offene Vorfälle' });
+  // Hell oder Dunkel ist hier nur Vorschau und ändert die Vorlage nicht
+  await ed.getByRole('tab', { name: 'Hell' }).click();
+  await expect(ed.getByTestId('template-screen')).toHaveAttribute('data-design', 'light');
   await tile.focus();
   await expect(ed.getByTestId('tile-size')).toBeVisible();
   await tile.getByTestId('remove-tile').click();
@@ -94,14 +97,25 @@ test('Display: eigene Vorlagen zuweisen und im Wechsel zeigen', async ({ page })
   await expect(own).toContainText('Feste Bildschirme');
   await page.getByRole('option', { name: 'Support', exact: true }).click();
   await expect(page.getByTestId('display-preview').locator('.cmx-screen')).toHaveCount(1);
+  await page.getByTestId('display-design').getByText('Hell').click();
   await page.getByRole('button', { name: 'Weitere Vorlage im Wechsel zeigen' }).last().click();
   const steps = page.getByTestId('display-rotation').getByRole('listitem');
   await expect(steps).toHaveCount(2);
-  await page.getByLabel('Sekunden für Vorlage 2').fill('45');
+  // Dauer in Minuten: Vorgabe 1, jede Zahl mit Komma oder Punkt, auch getippt
+  await expect(page.getByLabel('Minuten für Vorlage 1')).toHaveValue('1');
+  await expect(page.getByLabel('Minuten für Vorlage 2')).toHaveValue('1');
+  // Hell oder Dunkel gilt für alle Vorlagen des Displays
+  await expect(page.getByTestId('display-preview').locator('.cmx-screen[data-design=light]')).toHaveCount(2);
+  await page.getByLabel('Minuten für Vorlage 2').fill('');
+  await page.getByLabel('Minuten für Vorlage 2').pressSequentially('0,1');
+  await expect(page.getByLabel('Minuten für Vorlage 2')).toHaveValue('0,1');
   await steps.nth(1).getByRole('button', { name: 'Früher zeigen' }).last().click();
   await save(page);
   await page.goto('/#/displays?module=display');
   await expect(page.getByTestId('row').filter({ hasText: 'Empfang' })).toContainText('Buchhaltung, Support');
+  await expect(page.getByTestId('row').filter({ hasText: 'Empfang' })).toContainText('Hell');
+  await page.getByTestId('row').filter({ hasText: 'Empfang' }).getByRole('link').first().click();
+  await expect(page.getByLabel('Minuten für Vorlage 1')).toHaveValue('0.1');
 });
 
 test('Mitgelieferte Vorlage: vom festen Bildschirm umstellen, bearbeiten, frisch anlegen', async ({ page }) => {
@@ -140,10 +154,10 @@ test('Anzeige-Seite: eigene Vorlagen im Wechsel, Hochformat dreht das Raster', a
   await page.route('**/api/v1/display/view', (r) =>
     r.fulfill({
       json: {
-        state: 'ready', name: 'Empfang', screen: 'vorlagen', options: { ticketGroups: [], greeting: '', line: '', wifiSsid: '', wifiPassword: '', wifiShowPassword: false }, company: 'Muster AG', feeds: [], weather: null, reloadToken: 'a', serverTime: '2026-12-22T10:00:00Z',
+        state: 'ready', name: 'Empfang', screen: 'vorlagen', design: 'light', options: { ticketGroups: [], greeting: '', line: '', wifiSsid: '', wifiPassword: '', wifiShowPassword: false }, company: 'Muster AG', feeds: [], weather: null, reloadToken: 'a', serverTime: '2026-12-22T10:00:00Z',
         templates: [
-          { design: 'dark', format: 'landscape', seconds: 5, tiles: [tile('Erste Vorlage', 'landscape')] },
-          { design: 'light', format: 'portrait', seconds: 5, tiles: [tile('Zweite Vorlage', 'portrait')] },
+          { format: 'landscape', seconds: 5, tiles: [tile('Erste Vorlage', 'landscape')] },
+          { format: 'portrait', seconds: 5, tiles: [tile('Zweite Vorlage', 'portrait')] },
         ],
       },
     }),
@@ -152,6 +166,7 @@ test('Anzeige-Seite: eigene Vorlagen im Wechsel, Hochformat dreht das Raster', a
   await page.goto('/display');
   await expect(page.getByText('Erste Vorlage')).toBeVisible();
   await expect(page.getByText('Zweite Vorlage')).toBeVisible({ timeout: 8_000 });
+  await expect(page.getByTestId('template-screen')).toHaveAttribute('data-design', 'light');
   const screen = (await page.locator('.cmx-screen > .screen').boundingBox())!;
   expect(screen.height).toBeGreaterThan(screen.width);
   expect(screen.height).toBeLessThanOrEqual(901);

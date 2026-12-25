@@ -9,7 +9,7 @@ import type { Weather } from './dashboard-info';
 import { addMonths } from './agreements';
 import type { MonitorHealth } from './monitor';
 import type { Receipt } from './domain';
-import { positionTotal, receiptTotals } from './rules';
+import { positionTotal, receiptTotals, settledBy } from './rules';
 import { publicBlock, TILE_LIMITS, TILE_TYPES, tileMetric, tilePeriodsFor, tileSource, tileTitle, tileTypesFor, type DisplayTileInput, type TileMetric, type TilePeriod, type TileShape, type TileType, type TileUnit } from './display-tiles';
 
 /* ------------------------------------------------------------------------------- Ergebnis */
@@ -251,7 +251,7 @@ function openAt(x: TileReceipt, day: IsoDate, today: IsoDate): boolean {
   return !!p && p > day;
 }
 const openAmountAt = (x: TileReceipt, day: IsoDate, today: IsoDate) =>
-  day >= today ? receiptTotals(x).open : r2(gross(x) - sum([...x.partialPayments, ...(x.assignedPayments ?? [])].filter((p) => p.date <= day).map((p) => p.amount)));
+  day >= today ? receiptTotals(x).open : r2(gross(x) - sum([...x.partialPayments, ...(x.assignedPayments ?? [])].filter((p) => p.date <= day).map((p) => ('transactionId' in p ? settledBy(x, p.amount) : p.amount))));
 function receipts(r: Run): Part {
   const names = r.f.contactNames ?? new Map<string, string>();
   const who = (x: TileReceipt) => (x.contactId ? (names.get(x.contactId) ?? '–') : '–');

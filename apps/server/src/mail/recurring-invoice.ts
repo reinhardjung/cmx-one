@@ -43,13 +43,14 @@ export async function createRecurringInvoice(
   const to = nextDate && nextDate > date ? addDays(nextDate, -1) : date;
   const term = t.dueDate ? Math.max(0, days(t.receiptDate, t.dueDate)) : null;
   /* eslint-disable @typescript-eslint/no-unused-vars */
-  const { id, version, createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived, assignedPayments, recurringTemplate, templateReceiptId, ...base } = t;
+  const { id, version, createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived, assignedPayments, recurringTemplate, templateReceiptId, intake, sentFileIds, filedIn, ...base } = t;
   /* eslint-enable @typescript-eslint/no-unused-vars */
   const data: ReceiptInput = {
     ...base,
     number: '',
     origin: 'created',
     originalFileId: null,
+    filingYear: null,
     positions: t.positions.map((p) => ({ ...withoutSource(p), id: randomUUID() })),
     receiptDate: date,
     dueDate: term === null ? null : addDays(date, term),

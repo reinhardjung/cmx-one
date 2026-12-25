@@ -210,7 +210,7 @@ export function mockDisplayTiles(d: Deps): Pick<CmxApi, 'displayTiles' | 'displa
   const checkTemplate = (i: DisplayTemplateInput) => fail(displayTemplateIssues(i, (id) => tiles().find((x) => x.id === id), publicCameras()));
   const addTemplate = (i: DisplayTemplateInput, log = true) => {
     checkTemplate(i);
-    const t = { ...EMPTY_TEMPLATE, name: i.name.trim(), usage: i.usage, design: i.design, format: i.format, tiles: structuredClone(i.tiles), notes: stampNotes(i.notes ?? [], []), ...stamp() };
+    const t = { ...EMPTY_TEMPLATE, name: i.name.trim(), usage: i.usage, format: i.format, tiles: structuredClone(i.tiles), notes: stampNotes(i.notes ?? [], []), ...stamp() };
     templates().push(t);
     if (log) audit('display_template', t.id, 'create', `Vorlage angelegt: ${t.name}`);
     return t;
@@ -220,7 +220,7 @@ export function mockDisplayTiles(d: Deps): Pick<CmxApi, 'displayTiles' | 'displa
     if (!ready) throw new ApiError('not_found', 'Diese fertige Vorlage gibt es nicht.');
     const same = (t: DisplayTileInput) => JSON.stringify(normalizeTile(t));
     const places = ready.tiles.map((p) => ({ tileId: (tiles().find((t) => same(t) === same(p.tile)) ?? addTile(p.tile, [], log)).id, x: p.x, y: p.y, w: p.w, h: p.h }));
-    return addTemplate({ name: freeTemplateName(ready.name, templates().map((t) => t.name)), usage: ready.usage, design: ready.design, format: ready.format, tiles: places }, log);
+    return addTemplate({ name: freeTemplateName(ready.name, templates().map((t) => t.name)), usage: ready.usage, format: ready.format, tiles: places }, log);
   }
   const copyName = (name: string) => `${name.slice(0, 72)} (Kopie)`;
   const conflict = (what: string) => new ApiError('conflict', `${what} wurde inzwischen geändert. Bitte neu laden.`);
@@ -316,7 +316,7 @@ export function mockDisplayTiles(d: Deps): Pick<CmxApi, 'displayTiles' | 'displa
           const t = template(id);
           if (version !== undefined && version !== t.version) throw conflict('Die Vorlage');
           checkTemplate(input);
-          Object.assign(t, { name: input.name.trim(), usage: input.usage, design: input.design, format: input.format, tiles: structuredClone(input.tiles), notes: input.notes ? stampNotes(input.notes, t.notes) : t.notes, updatedAt: now(), version: t.version + 1 });
+          Object.assign(t, { name: input.name.trim(), usage: input.usage, format: input.format, tiles: structuredClone(input.tiles), notes: input.notes ? stampNotes(input.notes, t.notes) : t.notes, updatedAt: now(), version: t.version + 1 });
           audit('display_template', t.id, 'update', `Vorlage geändert: ${t.name}`);
           return templateOut(t);
         });

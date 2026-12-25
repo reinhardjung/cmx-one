@@ -1,5 +1,5 @@
 import { allocationSummary, receiptTotals, suggestAllocation, type PaymentAllocation, type PaymentTransaction, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
-import { ArrowLeftRight, DateField, EditorHeader, ErrorState, ForbiddenState, FormGrid, formatMoney, IconButton, Link, LoadingState, notify, NumberField, SectionCard, SelectField, TextField, todayIso, Trash2, Undo2, useFormat, Users } from '@cmx/core';
+import { ArrowLeftRight, Button, DateField, EditorHeader, ErrorState, ForbiddenState, FormGrid, formatMoney, IconButton, Link, LoadingState, notify, NumberField, SectionCard, SelectField, TextField, todayIso, Trash2, Undo2, useFormat, Users } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { href, navigate } from '../../app/router';
@@ -8,6 +8,7 @@ import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
 import { useUnsavedGuard } from '../../app/hooks';
+import { billSuggestions, useSupplierNames } from './Bookkeeping';
 import { BudgetBookingCard, useBudgetBooking } from './BudgetBooking';
 
 /** Transaktion auf eigener Seite (Regel 111). Kontakt und Zuständig sind Zuordnungen; den Zahlungsstand der Belege bestimmen nur die Belegzuordnungen. */
@@ -154,6 +155,7 @@ export function TransactionEditor({ id }: { id: string }) {
  */
 function Allocations({ value, receipts, onChange, disabled }: { value: PaymentTransactionInput; receipts: Receipt[]; onChange: (a: PaymentAllocation[]) => void; disabled: boolean }) {
   const list = value.allocations;
+  const supplier = useSupplierNames();
   const { allocated, remaining } = allocationSummary({ amount: value.amount, allocations: list });
   const label = (r: Receipt) => `${r.number || 'ohne Nummer'} ${r.subject} · offen ${formatMoney(receiptTotals(r).open, r.currency)}`;
   const candidates = receipts.filter((r) => r.currency === value.currency && r.status !== 'cancelled' && !list.some((a) => a.receiptId === r.id));
@@ -174,6 +176,18 @@ function Allocations({ value, receipts, onChange, disabled }: { value: PaymentTr
           </div>
         );
       })}
+      {disabled || list.length
+        ? null
+        : billSuggestions(value, receipts, supplier).map((s) => (
+            <div key={s.bill.id} className="mb-2 flex items-center gap-2 text-sm" data-testid="alloc-suggestion">
+              <span className="min-w-0 flex-1">
+                Vorschlag: {s.bill.number} {s.bill.supplier || receipts.find((r) => r.id === s.bill.id)?.subject}, offen {formatMoney(s.bill.open, s.bill.currency)} <span className="text-[var(--muted)]">({s.why})</span>
+              </span>
+              <Button size="sm" onPress={() => onChange([{ id: crypto.randomUUID(), receiptId: s.bill.id, amount: suggestAllocation(remaining, s.bill.open) }])} data-testid="alloc-suggestion-take">
+                Übernehmen
+              </Button>
+            </div>
+          ))}
       <SelectField searchable
         label={list.length ? 'Weiteren Beleg zuordnen' : 'Beleg zuordnen'}
         placeholder={remaining === 0 && value.amount !== 0 ? 'Vollständig zugeordnet' : 'Beleg wählen'}

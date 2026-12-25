@@ -6,7 +6,7 @@
 set -euo pipefail
 NAME=cmx-pocketid-test
 PORT=${CMX_POCKETID_TEST_PORT:-1412}
-IMAGE=pocketid/pocket-id:v3.3.0
+IMAGE=pocketid/pocket-id:v3.4.0
 ENVFILE="$(cd "$(dirname "$0")/.." && pwd)/var/pocketid-test.env"
 case "${1:-up}" in
   up)

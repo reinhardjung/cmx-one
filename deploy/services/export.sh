@@ -4,7 +4,7 @@
 #   services/export.sh restore <verzeichnis>   → Dienste aus einem Export wiederherstellen (überschreibt deren Daten)
 # Datenbanken als Abzug (pg_dump/mysqldump), SQLite-/RocksDB-Daten bei kurz angehaltenem Dienst, Zugänge (secrets/)
 # nur verschlüsselt für den Betreiber (age, CMX_RECOVERY_RECIPIENTS). Nicht gesichert: Frigate-Aufnahmen,
-# Wazuh-Indexer-Ereignisse (gross, bauen sich neu auf). Siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md.
+# Wazuh-Indexer-Ereignisse und -Schwachstellen-Datenbank (gross, bauen sich neu auf). Siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . ./.env
@@ -19,7 +19,7 @@ vol_tar() {  # vol_tar <volume> <datei> [ausschluss …]
   docker volume inspect "$v" >/dev/null 2>&1 || { echo "  – Volume $v fehlt"; return 0; }
   docker run --rm -v "$v:/v:ro" -v "$PWD/$TMP:/o" alpine:3.20 tar -C /v "${ex[@]}" -czf "/o/$f" . </dev/null
 }
-live_tar() {  # live_tar <volume> <datei>: Volume eines laufenden Dienstes; ändert sich eine Datei während tar läuft,
+live_tar() {  # live_tar <volume> <datei> [ausschluss …]: Volume eines laufenden Dienstes; ändert sich eine Datei während tar läuft,
   # bricht tar ab → bis zu dreimal versuchen (Sicherung vor Update 1.0.44 auf blumio, 22.12.2026: wazuh5_queue)
   local i
   for i in 1 2 3; do
@@ -58,9 +58,12 @@ export_all() {
   if has wazuh; then
     # Wazuh 5: Konfiguration und Schlüsselspeicher (etc), API-Benutzer (api) und Agenten-Register (queue: global.db
     # gehört zu client.keys in etc – beide zusammen, sonst passen Agenten und Register nicht mehr zusammen)
+    # Ohne queue/vd (Schwachstellen-Datenbank samt Ladestand, 10 GB): Fehlt sie, lädt Wazuh sie beim Start vollständig neu
+    # (Quellcode v5.0.0, databaseFeedManager.hpp); bis dahin ruhen nur die Schwachstellen-Prüfungen. Sie brauchte auf blumio
+    # 8,5 von 23 Minuten eines Updates und 790 MB je Sicherung (25.12.2026).
     # (wie bisher bei laufendem Manager: ein Anhalten dauert bei Wazuh 5 bis zu einer Minute)
     # Klappt es nicht, gilt für Wazuh der letzte Export; die übrigen Dienste werden trotzdem frisch gesichert
-    if live_tar wazuh5_etc wazuh5-etc.tgz && live_tar wazuh5_api_configuration wazuh5-api.tgz && live_tar wazuh5_queue wazuh5-queue.tgz; then
+    if live_tar wazuh5_etc wazuh5-etc.tgz && live_tar wazuh5_api_configuration wazuh5-api.tgz && live_tar wazuh5_queue wazuh5-queue.tgz ./vd; then
       n=$((n+1))
     else
       echo "WARNUNG: Wazuh nicht frisch exportiert – es gilt der letzte Export" >&2

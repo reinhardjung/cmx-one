@@ -30,7 +30,8 @@ function server(opts: { journal?: string; files?: Record<string, string>; env?: 
   // Downloads: kleine Archive mit Programm, dazu passende Prüfsummen
   mkdirSync(join(d, 'dl/x'), { recursive: true });
   writeFileSync(join(d, 'dl/beszel-agent'), '#!/bin/bash\necho "beszel-agent 0.0.0"\n', { mode: 0o755 });
-  writeFileSync(join(d, 'dl/x/fleetctl'), `#!/bin/bash\necho "fleetctl $*" >>${d}/calls\n: >fleet.deb\n`, { mode: 0o755 });
+  // wie fleetctl 5.0.1: bricht ab, wenn die umask keinen Ordner mit 0755 zulässt
+  writeFileSync(join(d, 'dl/x/fleetctl'), `#!/bin/bash\necho "fleetctl $*" >>${d}/calls\n[ "$(umask)" = 0022 ] || { echo "Error: create orbit dir: mode"; exit 1; }\n: >fleet.deb\n`, { mode: 0o755 });
   execFileSync('tar', ['-czf', 'b.tgz', 'beszel-agent'], { cwd: join(d, 'dl') });
   execFileSync('tar', ['-czf', 'f.tgz', 'x'], { cwd: join(d, 'dl') });
   sh('curl', `for a; do u=$a; done; while [ $# -gt 0 ]; do [ "$1" = -o ] && o=$2; shift; done
@@ -42,7 +43,7 @@ case "$u" in *checksums.txt) for f in "beszel-agent_linux_amd64.tar.gz:b" "besze
   writeFileSync(join(d, 'cmx-agents'), script);
   writeFileSync(join(d, 'env'), (opts.env ?? ALL).join('\n') + '\n');
   const run = () => {
-    const r = spawnSync('bash', [join(d, 'cmx-agents'), '--name', 'CMX · Scanner', '--monitor-env', join(d, 'env')], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, TMPDIR: join(d, 'tmp') } });
+    const r = spawnSync('bash', ['-c', 'umask 077; exec bash "$@"', '-', join(d, 'cmx-agents'), '--name', 'CMX · Scanner', '--monitor-env', join(d, 'env')], { encoding: 'utf8', env: { PATH: `${bin}:${process.env.PATH}`, TMPDIR: join(d, 'tmp') } });
     const steps = r.stdout.trim().split('\n').map((l) => JSON.parse(l) as { step: string; state: string; msg: string });
     return { code: r.status, steps, of: (s: string) => steps.find((x) => x.step === s) };
   };

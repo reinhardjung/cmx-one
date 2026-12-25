@@ -24,12 +24,13 @@ import {
   type DisplayTemplateInput,
   type DisplayTile,
   type RecordMeta,
+  type TemplateDesign,
   type TemplateFormat,
   type TemplatePlace,
   type TemplateUsage,
   ApiError,
 } from '@cmx/contracts';
-import { Button, Check, EditorHeader, ErrorState, ForbiddenState, LayoutGrid, LayoutTemplate, LoadingState, Monitor, notify, Pencil, Plus, SectionCard, SelectField, TextField, X, type ColumnDef } from '@cmx/core';
+import { Button, Check, EditorHeader, ErrorState, ForbiddenState, LayoutGrid, LayoutTemplate, LoadingState, Monitor, notify, Pencil, Plus, SectionCard, SelectField, Tabs, TextField, X, type ColumnDef } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
@@ -71,7 +72,7 @@ function TemplatesList() {
   rows.current = (value ?? []).map(toRow);
   const signature = rows.current.map((r) => `${r.id}:${r.version}`).join('|');
   const service = useMemo(() => {
-    const text = (r: Row, k: string) => (k === 'design' ? labelOf(TEMPLATE_DESIGNS, r.design) : k === 'format' ? labelOf(FORMATS, r.format) : k === 'usage' ? labelOf(USAGES, r.usage) : k === 'tiles' ? String(r.tiles.length) : k === 'usedOn' ? r.usedOn.map((u) => u.name).join(', ') : String((r as unknown as Record<string, unknown>)[k] ?? ''));
+    const text = (r: Row, k: string) => (k === 'format' ? labelOf(FORMATS, r.format) : k === 'usage' ? labelOf(USAGES, r.usage) : k === 'tiles' ? String(r.tiles.length) : k === 'usedOn' ? r.usedOn.map((u) => u.name).join(', ') : String((r as unknown as Record<string, unknown>)[k] ?? ''));
     return localListService<Row>({
       rows: () => rows.current,
       text,
@@ -101,7 +102,6 @@ function TemplatesList() {
   const columns: ColumnDef<Row>[] = [
     { key: 'name', label: 'Name', width: 260, primary: true, render: (t) => <span className="truncate">{t.name}</span> },
     { key: 'usage', label: 'Einsatz', width: 130, render: (t) => labelOf(USAGES, t.usage) },
-    { key: 'design', label: 'Design', width: 120, render: (t) => labelOf(TEMPLATE_DESIGNS, t.design) },
     { key: 'format', label: 'Format', width: 120, render: (t) => labelOf(FORMATS, t.format) },
     { key: 'tiles', label: 'Kacheln', width: 120, render: (t) => t.tiles.length },
     { key: 'usedOn', label: 'Displays', width: 240, render: (t) => <span className="truncate">{t.usedOn.map((u) => u.name).join(', ') || '–'}</span> },
@@ -156,6 +156,8 @@ function TemplateEditor({ id }: { id: string }) {
   const [saving, setSaving] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  /** nur für die Vorschau: Hell oder Dunkel wählt das Display */
+  const [design, setDesign] = useState<TemplateDesign>('dark');
   /** Kachel-Editor an Ort und Stelle: Kennung oder „new“ */
   const [tileId, setTileId] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -167,7 +169,7 @@ function TemplateEditor({ id }: { id: string }) {
   const drag = useRef<Drag | null>(null);
 
   const apply = (r: DisplayTemplate) => {
-    const next: DisplayTemplateInput = { name: r.name, usage: r.usage, design: r.design, format: r.format, tiles: r.tiles, notes: r.notes ?? [] };
+    const next: DisplayTemplateInput = { name: r.name, usage: r.usage, format: r.format, tiles: r.tiles, notes: r.notes ?? [] };
     setRec(r);
     setD(next);
     setBase(JSON.stringify(next));
@@ -408,16 +410,15 @@ function TemplateEditor({ id }: { id: string }) {
           <SectionCard title="Vorlage" icon={LayoutTemplate}>
             <div className="flex flex-wrap gap-4 items-start">
               <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={fieldError(err, 'name')} maxLength={80} autoFocus={isNew} className="flex-1 basis-56" data-testid="template-name" />
-              <Choice label="Design" value={d.design} options={TEMPLATE_DESIGNS} onChange={(design) => set({ design })} testId="template-design" />
               <Choice label="Format" value={d.format} options={FORMATS} onChange={setFormat} testId="template-format" />
               <Choice label="Einsatz" value={d.usage} options={USAGES} onChange={(usage) => set({ usage })} testId="template-usage" />
             </div>
             {fieldError(err, 'usage') ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{fieldError(err, 'usage')}</p> : null}
           </SectionCard>
-          <SectionCard title="Bildschirm" icon={Monitor} onAdd={() => setTileId('new')} addLabel="Neue Kachel anlegen">
+          <SectionCard title="Bildschirm" icon={Monitor} onAdd={() => setTileId('new')} addLabel="Neue Kachel anlegen" actions={<Tabs variant="pills" label="Design der Vorschau" selected={design} onChange={setDesign} tabs={TEMPLATE_DESIGNS.map((x) => ({ key: x.key, label: x.label }))} />}>
             <div className={d.format === 'portrait' ? 'max-w-[560px] mx-auto' : undefined}>
               <TemplateScreen
-                design={d.design}
+                design={design}
                 format={d.format}
                 company={company}
                 tiles={d.tiles.map((p) => ({ key: p.tileId, x: p.x, y: p.y, w: p.w, h: p.h, view: views?.get(p.tileId) ?? null }))}
@@ -480,7 +481,7 @@ function TemplateEditor({ id }: { id: string }) {
                             data-testid="tile-option"
                             data-on={on || undefined}
                           >
-                            <span className={`${designClass(d.design)} block rounded-xl overflow-hidden ring-2 ring-offset-2 ring-offset-[var(--surface)] ${sel === t.id ? 'ring-[var(--accent)]' : 'ring-transparent'}`} style={{ aspectRatio: '3 / 2', ['--t-shadow' as string]: 'none' }} aria-hidden>
+                            <span className={`${designClass(design)} block rounded-xl overflow-hidden ring-2 ring-offset-2 ring-offset-[var(--surface)] ${sel === t.id ? 'ring-[var(--accent)]' : 'ring-transparent'}`} style={{ aspectRatio: '3 / 2', ['--t-shadow' as string]: 'none' }} aria-hidden>
                               {view ? <TileCard view={view} /> : <span className="cmx-tile" />}
                             </span>
                             {why && !on ? null : (
