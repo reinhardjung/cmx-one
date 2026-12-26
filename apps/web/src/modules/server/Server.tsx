@@ -21,6 +21,8 @@ import {
   notify,
   NumberField,
   PageHeader,
+  Plus,
+  Upload,
   SectionCard,
   SelectField,
   SimulatedBadge,
@@ -58,6 +60,7 @@ import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
 import { WebsiteFormsCard } from './WebsiteForms';
 import { SiteGeneratorCard, useSiteBrief } from './SiteGenerator';
+import { SiteExportButton, useSiteImport } from './SiteTransfer';
 import { WebscanReportsCard } from './Webscan';
 import { HostSecurityCard, SiteSecurityCard } from './HostSecurity';
 import { downloadWordPressReport, openWordPressLogin, WordPressCards } from './WordPress';
@@ -343,12 +346,13 @@ export function ServerEditor({ id }: { id: string }) {
 }
 
 export function InstancesList() {
-  const { api } = useApp();
+  const { api, session } = useApp();
   const can = useCan();
   const [tick, setTick] = useState(0);
   const route = useRoute();
   const mod = route.params.get('module') ?? 'server';
   const contacts = useContactOptions();
+  const siteImport = useSiteImport(mod);
   const [servers, setServers] = useState<Server[]>([]);
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
@@ -367,21 +371,32 @@ export function InstancesList() {
     { key: 'appVersion', label: 'Installierte Version', width: 150, render: (s) => s.appVersion },
   ];
   return (
-    <ResourceListPage<Instance>
-      reloadKey={tick}
-      listKey="instances"
-      pageKey="instances"
-      perm="instances"
-      entity="instance"
-      backup="instances"
-      service={api.instances}
-      columns={columns}
-      rowLabel={(s) => s.name}
-      defaultSort={{ field: 'name', direction: 'asc' }}
-      onOpen={(s) => navigate(href(`instances/${s.id}`, mod))}
-      onNew={() => navigate(href('instances/new', mod))}
-      overview={(defaults) => [...defaults, ...wpTiles]}
-    />
+    <>
+      <ResourceListPage<Instance>
+        reloadKey={tick}
+        listKey="instances"
+        pageKey="instances"
+        perm="instances"
+        entity="instance"
+        backup="instances"
+        service={api.instances}
+        columns={columns}
+        rowLabel={(s) => s.name}
+        defaultSort={{ field: 'name', direction: 'asc' }}
+        onOpen={(s) => navigate(href(`instances/${s.id}`, mod))}
+        onNew={() => navigate(href('instances/new', mod))}
+        addActions={
+          session.user.role === 'admin'
+            ? [
+                { key: 'new', label: 'Neue Instanz', icon: Plus, onAction: () => navigate(href('instances/new', mod)) },
+                { key: 'import', label: 'Website importieren …', icon: Upload, onAction: siteImport.open },
+              ]
+            : undefined
+        }
+        overview={(defaults) => [...defaults, ...wpTiles]}
+      />
+      {siteImport.view}
+    </>
   );
 }
 
@@ -534,6 +549,7 @@ export function InstanceEditor({ id }: { id: string }) {
                 ) : null}
               </>
             }
+            exports={isAdmin && generated ? <SiteExportButton key={ed.record!.id} instanceId={ed.record!.id} isDisabled={dirty} /> : null}
             onDuplicate={(rid) => api.instances.duplicate(rid)}
             onArchive={(rid, a) => api.instances.setArchived(rid, a)}
             onRemove={(rid, v) => api.instances.remove(rid, v)}

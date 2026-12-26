@@ -97,7 +97,7 @@ export async function loadForms(db: Db, config: ServerConfig, instanceId: string
   return dto(r, config, !!(await mailProvision(config).catch(() => null)));
 }
 
-export async function saveForms(db: Db, config: ServerConfig, keys: KeyRing, actor: Actor, instanceId: string, input: WebsiteFormsInput): Promise<WebsiteForms> {
+export async function saveForms(db: Db, config: ServerConfig, keys: KeyRing, actor: Actor, instanceId: string, input: WebsiteFormsInput, apply = true): Promise<WebsiteForms> {
   const clean: WebsiteFormsInput = {
     ...input,
     smtpHost: input.smtpHost.trim().toLowerCase(),
@@ -149,7 +149,7 @@ export async function saveForms(db: Db, config: ServerConfig, keys: KeyRing, act
     return dto(await rowOf(tx, instanceId), config, !!mail);
   });
   // WordPress: Zugangsdaten gleich auf den Server übernehmen (wp_mail sendet damit, ohne SMTP-Plugin)
-  if (wp) saved.applied = await applyToWordPress(db, config, keys, actor, instanceId);
+  if (wp && apply) saved.applied = await applyToWordPress(db, config, keys, actor, instanceId);
   return saved;
 }
 

@@ -485,6 +485,20 @@ images_tidy() {  # images_tidy <neu> <vorher>
   return 0
 }
 
+# Nie zwei Sicherungen gleichzeitig und keine während eines Updates (26.12.2026: Die nächtliche Sicherung startete während
+# der Sicherung vor dem Update, der Export der Zusatzdienste scheiterte). Wer später kommt, wartet bis zu 2 Stunden. Ein
+# Update hält die Sperre bis zum Schluss; Datei 9 und die Variable gehen an die aufgerufenen cmx.sh über.
+backup_lock() {
+  [[ "${CMX_BACKUP_LOCKED:-}" != 1 ]] && command -v flock >/dev/null || return 0
+  mkdir -p backups
+  exec 9>backups/.lock
+  if ! flock -n 9; then
+    echo "Es läuft schon eine Sicherung oder ein Update – warte, bis sie fertig ist …" >&2
+    flock -w "${CMX_BACKUP_WAIT:-7200}" 9 || { echo "Die andere Sicherung ist nicht fertig geworden – abgebrochen, nichts verändert." >&2; exit 1; }
+  fi
+  export CMX_BACKUP_LOCKED=1
+}
+
 # Wert in deploy/.env setzen (nur geprüfte Werte, z. B. Versionsnummern)
 set_env() {
   if grep -q "^$1=" .env; then sed -i.bak "s|^$1=.*|$1=$2|" .env && rm -f .env.bak
@@ -717,6 +731,7 @@ case "${1:-}" in
         *) echo "Abgebrochen, nichts verändert."; exit 0 ;;
       esac
     fi
+    backup_lock
     # 1. Abbilder zuerst laden – fehlt die Version in der Registry, ist noch nichts verändert
     imgs=(app web); if [[ "${CMX_KOPIA:-0}" == "1" ]]; then imgs+=(backup); fi
     echo "1/4 Abbilder von Version $new laden …"
@@ -996,6 +1011,7 @@ for n,s in json.load(sys.stdin)["services"].items():
   # Durchreichen an docker compose mit allen aktiven Dateien (z. B. für deploy/lab/lab.sh)
   compose) load_env; shift; compose "$@" ;;
   backup)
+    backup_lock
     load_env
     dir="${CMX_BACKUP_DIR:-./backups}"
     mkdir -p "$dir"
