@@ -36,6 +36,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
+import type { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import { withTx, type Db } from '../db/pool';
 import { requirePerm } from '../engine/repo';
@@ -48,6 +49,7 @@ import { insertFile, objectPath } from './files';
 import { syncServer, vpnIpOf } from './terminal';
 import { enqueueServerJob } from '../hostsec/jobs';
 import { removeFormMailbox } from '../websites/forms';
+import { importHooks } from '../websites/site-transfer';
 import { wpAdminResult, wpRemoveMailbox, wpSetupAfterCreate, wpSetupAfterFirstLive, wpSetupForCreate } from '../wordpress/setup';
 
 const PLUGIN = '/plugin-api/cmx-one';
@@ -492,14 +494,25 @@ async function kumaSync(db: Db, actor: Actor, inst: InstanceRow, kumaUrl: string
 /** WordPress fertig einrichten nach dem Anlegen bzw. dem ersten Livegang (20.12.2026); null = nicht WordPress */
 type WpFollowUp = { config: ServerConfig; choice: WpSetupChoice } | null;
 
-async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>, kumaUrl: string | null = null, wp: WpFollowUp = null, appConfig: ServerConfig | null = null) {
+/** Zusätze zum Auftrag beim Exportieren und Importieren einer Website (Regel 134) */
+export interface RunHooks {
+  /** Angaben zur Übertragung zwischen Hosting-Server und CMX, nur an das Termix-Plugin */
+  transfer?: Record<string, string>;
+  before?: (onStep: (s: HostingStep) => Promise<void>) => Promise<void>;
+  after?: (onStep: (s: HostingStep) => Promise<void>) => Promise<void>;
+  done?: (error: string | null) => Promise<void>;
+}
+
+async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: InstanceRow, hostId: number, fingerprint: string, runId: string, body: Record<string, unknown>, kumaUrl: string | null = null, wp: WpFollowUp = null, appConfig: ServerConfig | null = null, hooks: RunHooks = {}) {
+  let failed: string | null = 'Unterbrochen.';
   try {
     if (inst.server_id) await helpersStep(db, runId, (path, b, t) => plugin(cfg, path, { host_id: hostId, fingerprint, ...b }, t), inst.server_id);
     const onStep = (x: HostingStep) => setStep(db, runId, x);
+    await hooks.before?.(onStep);
     // WordPress: Zugangsdaten und Angaben zuerst, der Server installiert damit, bevor die Website online geht (23.12.2026)
     const wpCreate = wp && body.type === 'wordpress' && body.action === 'create' ? wp : null;
     const setup = wpCreate ? await wpSetupForCreate(db, wpCreate.config, actor, inst, typeof body.stage === 'string' ? body.stage : null, wpCreate.choice, onStep) : null;
-    const started = await job(cfg, hostId, fingerprint, setup ? { ...body, setup } : body);
+    const started = await job(cfg, hostId, fingerprint, { ...body, ...(setup ? { setup } : {}), ...(hooks.transfer ? { transfer: hooks.transfer } : {}) });
     if (started.exit_code !== 0 || !started.job) throw new ApiError('unavailable', 'Auftrag liess sich nicht starten.');
     const adminStates = new Set<string>();
     const res = await follow(db, cfg, hostId, fingerprint, runId, started.job, (x) => void (x.step === 'admin' && adminStates.add(x.state)));
@@ -518,6 +531,16 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
         await setStep(db, runId, { step: 'setup', state: 'fail', msg: error }).catch(() => undefined);
       }
     }
+    if (ok && hooks.after) {
+      try {
+        await hooks.after(onStep);
+      } catch (e) {
+        ok = false;
+        error = e instanceof Error ? e.message.slice(0, 500) : 'Fehler beim Abschliessen.';
+        await setStep(db, runId, { step: 'finish', state: 'fail', msg: error }).catch(() => undefined);
+      }
+    }
+    failed = error;
     await finishRun(db, runId, ok ? 'ok' : 'fail', error);
     if (!ok && res.result?.state === 'wartet-auf-dns') await db.query('UPDATE hosting_run SET waiting_dns = true WHERE id = $1', [runId]);
     if (ok && body.action === 'create') {
@@ -560,15 +583,25 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
     if (ok && body.action === 'rollback') await audit(db, actor, 'instance', inst.id, 'update', `Rollback auf ${String(res.result?.release ?? '').slice(0, 100)}${body.content ? ' mit Inhalten der Seiten' : ''}`);
     if (ok && body.action === 'deploy') await audit(db, actor, 'instance', inst.id, 'update', `Ausgeliefert: ${String(res.result?.release ?? '').slice(0, 100)}`);
   } catch (e) {
-    await setStep(db, runId, { step: 'error', state: 'fail', msg: pluginText(e) }).catch(() => undefined);
-    await finishRun(db, runId, 'fail', pluginText(e)).catch(() => undefined);
+    failed = pluginText(e);
+    await setStep(db, runId, { step: 'error', state: 'fail', msg: failed }).catch(() => undefined);
+    await finishRun(db, runId, 'fail', failed).catch(() => undefined);
   } finally {
+    await hooks.done?.(failed).catch(() => undefined);
     active.delete(runId);
   }
 }
 
+/** für „Website exportieren“ und „Website importieren“ (routes/site-transfer.ts) */
+export interface HostingOps {
+  /** prüft Server, Typ und Domain, ohne etwas zu ändern */
+  target(i: InstanceRow): Promise<{ s: ServerRow }>;
+  provision(actor: Actor, keys: KeyRing, instanceId: string, x: { aliases: string[]; php?: string; wpChoice: WpSetupChoice }): Promise<InstanceHosting>;
+  startExport(actor: Actor, instanceId: string, hooks: RunHooks): Promise<void>;
+}
+
 /* -------------------------------------------------------------------------------------------- Routen */
-export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void {
+export function registerHostingRoutes(r: Router, { db, config }: AppDeps): HostingOps {
   async function serverRow(id: string): Promise<ServerRow> {
     if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Server nicht gefunden.');
     const s = (await db.query('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user, access_fingerprint, external FROM server WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
@@ -761,14 +794,19 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     const wpChoice: WpSetupChoice = { plugins: wt.plugins === true, settings: wt.settings === true };
     const actor = actorOf(req);
     requireAdmin(actor, 'instances.write');
-    const i = await instanceRow(req.params.id!);
+    return provision(actor, req.keys, req.params.id!, { aliases, php, wpChoice });
+  });
+  async function provision(actor: Actor, keys: KeyRing, instanceId: string, { aliases, php, wpChoice }: { aliases: string[]; php?: string; wpChoice: WpSetupChoice }): Promise<InstanceHosting> {
+    const i = await instanceRow(instanceId);
     const t = await target(i);
     const stage = await stageFor(i, t.type, t.s);
     const names = aliases.length ? aliases : await websiteAliases(i);
+    // Website aus einer Export-Datei (Regel 134): solange der Import nicht fertig ist, gehört er zu jedem Anlegen
+    const hooks = await importHooks({ db, config }, keys, actor, i.id, stage);
     const runId = await startRun(db, actor, t.s.id, i.id, 'create', i.domain);
-    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'create', type: t.type, domain: i.domain, ...(names.length ? { aliases: names } : {}), ...(php && t.type === 'wordpress' ? { php } : {}), ...(stage ? { stage } : {}) }, config.monitoring.uptimeKuma?.url ?? null, t.type === 'wordpress' ? { config, choice: wpChoice } : null);
+    void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'create', type: t.type, domain: i.domain, ...(names.length ? { aliases: names } : {}), ...(php && t.type === 'wordpress' ? { php } : {}), ...(stage ? { stage } : {}) }, config.monitoring.uptimeKuma?.url ?? null, t.type === 'wordpress' ? { config, choice: wpChoice } : null, null, hooks);
     return instanceHosting(i.id);
-  });
+  }
 
   /** Stage auf Live übernehmen; beim ersten Mal richtet der Server die gewünschte Domain ein (DNS-Prüfung, HTTPS) */
   r.post('/api/v1/instances/:id/hosting/promote', async (req) => {
@@ -868,4 +906,15 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): void 
     if (!isRecord(b) || b.confirm !== i.domain) throw new ApiError('validation', `Zum Bestätigen die Domain „${i.domain}“ eingeben.`, [{ field: 'confirm', message: 'Domain eingeben.' }]);
     return startInstance(req, 'remove', (x) => ({ action: 'remove', domain: x.domain, confirm: true }));
   });
+
+  return {
+    target,
+    provision,
+    async startExport(actor, instanceId, hooks) {
+      const i = await instanceRow(instanceId);
+      const t = await target(i);
+      const runId = await startRun(db, actor, t.s.id, i.id, 'export', i.domain);
+      void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'export', type: t.type, domain: i.domain }, null, null, null, hooks);
+    },
+  };
 }

@@ -583,25 +583,28 @@ export const uploadScript = (p) =>
   ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(gzipSync(Buffer.from(p.content, 'base64'), { level: 9 }).toString('base64'))} | base64 -d | gzip -dc > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
 
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
-export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'helpers', 'create', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'backups', 'remove'];
-export const LONG_ACTIONS = ['bootstrap', 'create', 'deploy', 'promote', 'backup', 'remove'];
+export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'helpers', 'create', 'export', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'backups', 'remove'];
+export const LONG_ACTIONS = ['bootstrap', 'create', 'export', 'deploy', 'promote', 'backup', 'remove'];
 /** Rücknahme bei WordPress sichert vorher und prüft danach, läuft darum auch losgelöst */
 export const isLong = (p) => LONG_ACTIONS.includes(p.action) || (p.action === 'rollback' && p.type === 'wordpress');
 const MONITOR_ANY = /^[A-Z][A-Z0-9_]{0,40}=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|FLEET_URL|FLEET_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 export function validateJob(p) {
-  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup', 'overwrite_pages', 'content']);
+  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup', 'overwrite_pages', 'content', 'transfer']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();
   // WordPress gleich beim Anlegen einrichten, bevor die Website online geht (23.12.2026)
   if (p.setup !== undefined && (p.action !== 'create' || p.type !== 'wordpress' || !setupOk(p.setup))) throw hbad();
   const dom = (d) => typeof d === 'string' && d.length <= 253 && DOMAIN.test(d);
+  // Website exportieren und importieren (Regel 134): Einmal-Schlüssel und Adresse der Übertragung zwischen Server und CMX
+  if (p.action === 'export' && (p.type !== 'wordpress' || !transferOk(p.transfer, false))) throw hbad();
+  if (p.transfer !== undefined && p.action !== 'export' && (p.action !== 'create' || p.type !== 'wordpress' || !p.setup || !p.stage || !transferOk(p.transfer, true))) throw hbad();
   if (p.action === 'bootstrap') {
     if (!NAME_RE.test(p.name || '') || !dom(p.hostname)) throw hbad();
     if (p.monitor !== undefined && (!Array.isArray(p.monitor) || p.monitor.length > 24 || p.monitor.some((x) => typeof x !== 'string' || !MONITOR_ANY.test(x)))) throw hbad();
     // unbekannte Namen (neuere CMX-Version, Plugin noch nicht übernommen) weglassen statt den Auftrag abzulehnen (21.12.2026)
     if (p.monitor !== undefined) p.monitor = p.monitor.filter((x) => MONITOR_LINE.test(x));
   }
-  if (['create', 'deploy', 'promote', 'rollback', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
+  if (['create', 'export', 'deploy', 'promote', 'rollback', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
   if (p.action === 'status' && p.domain !== undefined && !dom(p.domain)) throw hbad('invalid_domain');
   if (p.action === 'dns') {
     if (!dom(p.domain)) throw hbad('invalid_domain');
@@ -662,7 +665,9 @@ export function jobBody(p) {
       ].filter(Boolean).join('\n');
     }
     case 'create':
-      return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}${p.stage ? ' --stage ' + shQuote(p.stage) : ''}${p.setup ? ` --setup ${JOB_DIR}/${jobId(p)}.in` : ''}`;
+      return `${bin} create ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}${p.php ? ' --php ' + p.php : ''}${p.stage ? ' --stage ' + shQuote(p.stage) : ''}${p.setup ? ` --setup ${JOB_DIR}/${jobId(p)}.in` : ''}${p.transfer ? ` --import ${JOB_DIR}/${jobId(p)}.in` : ''}`;
+    case 'export':
+      return `${bin} export wordpress ${shQuote(p.domain)} ${JOB_DIR}/${jobId(p)}.in`;
     case 'promote':
       return `${bin} promote ${p.type} ${shQuote(p.domain)}${p.aliases?.length ? ' --aliases ' + shQuote(p.aliases.join(',')) : ''}`;
     case 'deploy': {
@@ -694,7 +699,17 @@ export function jobBody(p) {
  * eine Datei nur für root: Der Befehl selbst steht in der Prozessliste und im sudo-Protokoll (23.12.2026).
  */
 const envText = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}\n`).join('');
-export const jobStdin = (p) => (p.setup ? envText(p.setup) : undefined);
+export const jobStdin = (p) => (p.setup || p.transfer ? envText({ ...p.setup, ...p.transfer }) : undefined);
+const TRANSFER = {
+  TRANSFER_URL: /^https:\/\/[a-z0-9.-]+(:\d{1,5})?\/api\/v1\/websites\/hooks\/transfer$/,
+  TRANSFER_TOKEN: TOKEN,
+  TRANSFER_SHA256: /^[0-9a-f]{64}$/,
+  TRANSFER_SIZE: /^[1-9]\d{0,14}$/,
+};
+function transferOk(t, incoming) {
+  const keys = Object.keys(TRANSFER).slice(0, incoming ? 4 : 2);
+  return !!t && typeof t === 'object' && Object.keys(t).length === keys.length && keys.every((k) => typeof t[k] === 'string' && TRANSFER[k].test(t[k]));
+}
 /** losgelöster Auftrag als root; mit input kommt <auftrag>.in aus der Standardeingabe und ist nach dem Lauf weg */
 const detached = (id, body, input) => `sudo -n bash -c ${shQuote(detachedInner(id, body, input))}`;
 function detachedInner(id, body, input) {
@@ -712,11 +727,11 @@ function detachedInner(id, body, input) {
 export function jobScript(p) {
   const body = jobBody(p);
   if (!isLong(p)) return `sudo -n bash -c ${shQuote(body)}`;
-  return detached(jobId(p), body, !!p.setup);
+  return detached(jobId(p), body, !!(p.setup || p.transfer));
 }
 export function validatePoll(p) {
   hostingBase(p, ['job', 'offset']);
-  if (!/^(bootstrap|(create|deploy|promote|rollback|backup|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
+  if (!/^(bootstrap|(create|export|deploy|promote|rollback|backup|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
   return p;
 }
 export const pollScript = (p) => `sudo -n bash -c ${shQuote(pollInner(p))}`;
@@ -818,7 +833,8 @@ export function createHosting(ctx, binding, router) {
         const p = validateJob(req.body);
         const out = await exec(asAdmin(await hostOf(p.host_id, config)), jobScript(p), p.fingerprint, isLong(p) ? 60_000 : 300_000, jobStdin(p));
         await ctx.audit.record({ action: 'cmx_hosting_' + p.action, resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ domain: p.domain ?? null, exit_code: out.code }), success: out.code === 0 });
-        const scrub = (t) => (p.token ? String(t).split(p.token).join('***') : String(t));
+        const secret = p.token ?? p.transfer?.TRANSFER_TOKEN;
+        const scrub = (t) => (secret ? String(t).split(secret).join('***') : String(t));
         return { job: isLong(p) ? jobId(p) : null, exit_code: out.code, stdout: scrub(out.stdout).slice(-65536), stderr: scrub(out.stderr).slice(-8192) };
       }),
     ),

@@ -3,8 +3,10 @@
 # Läuft AUF DEM VPS als root (sudo). Jeder Befehl ist idempotent und schreibt am Ende genau eine JSON-Zeile
 # {"ok":true|false,...}; Fortschritt davor als {"step","state","msg"} (wie cmx-host-bootstrap.sh).
 #
-#   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns] [--stage <temp-domain>] [--setup <datei>]
-#                                         (WordPress: <datei> wie „cmx-wp setup“; installiert, bevor die Site online geht)
+#   cmx-instance create astro|wordpress <domain> [--aliases a.ch,b.ch] [--php 8.3] [--skip-dns] [--stage <temp-domain>] [--setup <datei>] [--import <datei>]
+#                                         (WordPress: <datei> wie „cmx-wp setup“; installiert, bevor die Site online geht;
+#                                         --import: Website aus einer Export-Datei von CMX auf Stage einspielen, Regel 134)
+#   cmx-instance export wordpress <domain> <datei>       (Dateien und Datenbank gepackt an CMX übertragen, ändert nichts)
 #   cmx-instance deploy astro <domain> <archiv.tar.zst|.tar.gz>    (mit Stage: geht auf Stage, Live bleibt)
 #   cmx-instance deploy wordpress <domain> <archiv> [--overwrite-pages]  (Theme und Seiten; in WP-Admin geänderte Seiten
 #                                         bleiben, ausser mit --overwrite-pages)
@@ -548,6 +550,114 @@ wp_save() { # domain – Sicherung vor jeder Änderung; Stage neben Live sichert
   emit backup ok "$bk"
 }
 
+# ------------------------------------------------------------------- WordPress exportieren und importieren (Regel 134)
+# CMX übergibt in einer nur für root lesbaren Datei Adresse und Einmal-Schlüssel der Übertragung (TRANSFER_URL,
+# TRANSFER_TOKEN, beim Import TRANSFER_SHA256 und TRANSFER_SIZE). Der Schlüssel steht nie in einer Prozessliste. Paket: html/ (Dateien ohne
+# wp-config.php und Zwischenspeicher), db.sql und meta.json; liegt nur während des Auftrags unter $CMX/.transfer.
+TRANSFER_RE='^[a-z]+://[a-z0-9.-]+(:[0-9]{1,5})?/api/v1/websites/hooks/transfer$'
+transfer_read() { # datei – setzt T_URL, T_TOKEN, T_SHA, T_SIZE
+  local k v
+  T_URL="" T_TOKEN="" T_SHA="" T_SIZE=0
+  [ -f "$1" ] || fail "Angaben zur Übertragung fehlen."
+  while IFS='=' read -r k v; do
+    case "$k" in
+      TRANSFER_URL) [[ "$v" =~ $TRANSFER_RE ]] && [[ "$v" == "${CMX_TRANSFER_PROTO:-https}"://* ]] && T_URL=$v ;;
+      TRANSFER_TOKEN) [[ "$v" =~ ^[A-Za-z0-9]{20,100}$ ]] && T_TOKEN=$v ;;
+      TRANSFER_SHA256) [[ "$v" =~ ^[0-9a-f]{64}$ ]] && T_SHA=$v ;;
+      TRANSFER_SIZE) [[ "$v" =~ ^[1-9][0-9]{0,14}$ ]] && T_SIZE=$v ;;
+    esac
+  done <"$1"
+  [ -n "$T_URL" ] && [ -n "$T_TOKEN" ] || fail "Angaben zur Übertragung sind ungültig."
+}
+transfer_curl() { # curl-argumente …
+  printf 'header = "Authorization: Bearer %s"\n' "$T_TOKEN" \
+    | curl -4 -fsS --proto "=${CMX_TRANSFER_PROTO:-https}" --connect-timeout 30 --speed-limit 1000 --speed-time 120 -K - "$@" 2>/dev/null
+}
+transfer_dir() { # neuer leerer Arbeitsordner in T_DIR, wird beim Beenden gelöscht
+  install -d -m 700 "$CMX/.transfer"
+  find "$CMX/.transfer" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + 2>/dev/null
+  T_DIR=$(mktemp -d "$CMX/.transfer/$1.XXXXXX") || fail "Kein temporärer Speicher."
+  trap 'rm -rf "${T_DIR:?}"' EXIT
+}
+transfer_room() { # benötigte KB – 1 GB bleibt immer frei
+  local free; free=$(df -Pk "$CMX" | awk 'NR==2 {print $4}')
+  [ "${free:-0}" -gt $(($1 + 1048576)) ] || fail "Zu wenig freier Speicher auf dem Server: $((($1 + 1048576) / 1024)) MB nötig, $((${free:-0} / 1024)) MB frei."
+}
+wp_opt() { docker exec -u 33 -w /var/www/html "cmx-wp-$1" wp option get "$2" --skip-plugins --skip-themes 2>/dev/null; } # slug option
+url_host() { sed -nE 's|^https?://([A-Za-z0-9.-]+).*|\1|p' <<<"$1" | tr 'A-Z' 'a-z'; }
+wp_pack() { # packt W_DIR/W_SLUG nach T_DIR/paket.tar.zst
+  local n u p kb
+  kb=$(du -sk "$W_DIR/html" | cut -f1); transfer_room $((kb * 2))
+  emit db running "Datenbank sichern"
+  read -r n u p <<<"$(wp_db "$W_DIR")"
+  install -d -m 700 "$T_DIR/p"
+  (umask 077; MYSQL_PWD="$p" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick --skip-lock-tables -u"$u" "$n" >"$T_DIR/p/db.sql" 2>/dev/null) \
+    && grep -q 'CREATE TABLE `wp_options`' "$T_DIR/p/db.sql" || { emit db fail "Datenbank nicht gesichert"; fail "Datenbank von $W_HOST liess sich nicht sichern."; }
+  emit db ok "Datenbank gesichert"
+  emit pack running "Dateien packen"
+  jq -cn --arg host "$W_HOST" --arg home "$(url_host "$(wp_opt "$W_SLUG" home)")" --arg siteurl "$(url_host "$(wp_opt "$W_SLUG" siteurl)")" \
+    '{format: 1, type: "wordpress", host: $host, home: $home, siteurl: $siteurl}' >"$T_DIR/p/meta.json"
+  # nur Dateien und Ordner (keine Links, Sockets); 1 = Datei änderte sich während des Lesens (Website läuft weiter)
+  (cd "$W_DIR/html" && find . \( -path ./wp-content/cache -o -path ./wp-content/upgrade -o -path ./wp-content/upgrade-temp-backup \) -prune -o \( -type d -o -type f \) ! -path ./wp-config.php ! -name . -print0) >"$T_DIR/liste" || fail "Dateien nicht lesbar."
+  tar --zstd -cf "$T_DIR/paket.tar.zst" --hard-dereference --no-recursion -C "$T_DIR/p" db.sql meta.json \
+    -C "$W_DIR/html" --transform 's|^\./|html/|' --null --verbatim-files-from -T "$T_DIR/liste" 2>/dev/null
+  [ $? -le 1 ] || { emit pack fail "Packen fehlgeschlagen"; fail "Dateien von $W_HOST liessen sich nicht packen."; }
+  rm -rf "$T_DIR/p" "$T_DIR/liste"
+  T_SHA=$(sha256sum "$T_DIR/paket.tar.zst" | cut -d' ' -f1)
+  emit pack ok "$(($(stat -c %s "$T_DIR/paket.tar.zst") / 1048576 + 1)) MB"
+}
+# Website aus dem Paket in eine eigene, noch nicht veröffentlichte Stage einspielen. Alles bisher Vorhandene in diesem
+# Ordner stammt aus wp_setup oder einem abgebrochenen Import (prüft create), darum darf es ersetzt werden.
+wp_unpack() { # ordner slug host
+  local dir=$1 s=$2 host=$3 n u p old hosts h pair
+  for _ in $(seq 1 60); do [ -f "$dir/html/wp-config.php" ] && break; sleep 2; done
+  [ -f "$dir/html/wp-config.php" ] || fail "WordPress-Container hat WordPress nicht angelegt (wp-config.php fehlt)."
+  transfer_dir import
+  emit fetch running "Website von CMX holen"
+  transfer_room $((T_SIZE / 1024 * 3))
+  transfer_curl -o "$T_DIR/paket.tar.zst" "$T_URL" || { emit fetch fail "Übertragung abgebrochen"; fail "Die Website liess sich nicht von CMX holen."; }
+  [ "$(sha256sum "$T_DIR/paket.tar.zst" | cut -d' ' -f1)" = "$T_SHA" ] || { emit fetch fail "Prüfsumme falsch"; fail "Die übertragene Website ist beschädigt."; }
+  emit fetch ok "$((T_SIZE / 1048576 + 1)) MB"
+  emit unpack running "Dateien einspielen"
+  check_archive "$T_DIR/paket.tar.zst"
+  install -d -m 700 "$dir/.neu"; rm -rf "${dir:?}/.neu"; install -d -m 700 "$dir/.neu"
+  tar --zstd -xf "$T_DIR/paket.tar.zst" -C "$dir/.neu" --no-same-owner --no-same-permissions 2>/dev/null \
+    && [ -f "$dir/.neu/db.sql" ] && [ -f "$dir/.neu/html/wp-includes/version.php" ] && jq -e '.format == 1 and .type == "wordpress"' "$dir/.neu/meta.json" >/dev/null 2>&1 \
+    || { rm -rf "$dir/.neu"; emit unpack fail "Paket unvollständig"; fail "Die Website in der Datei ist unvollständig."; }
+  rm -f "$T_DIR/paket.tar.zst" "$dir/.neu/html/wp-config.php"
+  # html selbst bleibt (im Container eingebunden), nur der Inhalt wechselt
+  find "$dir/html" -mindepth 1 -maxdepth 1 ! -name wp-config.php -exec rm -rf {} + \
+    && find "$dir/.neu/html" -mindepth 1 -maxdepth 1 -exec mv -t "$dir/html" {} + || fail "Dateien nicht eingespielt."
+  find "$dir/html" -mindepth 1 ! -name wp-config.php \( -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} + \)
+  chown -R 33:33 "$dir/html"
+  emit unpack ok "Dateien eingespielt"
+  emit db running "Datenbank einspielen"
+  read -r n u p <<<"$(wp_db "$dir")"
+  # leere Datenbank; das Einspielen läuft mit dem Benutzer der Instanz im geschützten Modus (keine Client-Befehle)
+  (
+    . "$CMX/db/.env"
+    MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -uroot -e "DROP DATABASE IF EXISTS \`$n\`; CREATE DATABASE \`$n\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+  ) >/dev/null 2>&1 && { printf '/*M!999999\\- enable the sandbox mode */\n'; sed -E '/^\/\*!50/s/DEFINER=`[^`]*`@`[^`]*`//g' "$dir/.neu/db.sql"; } \
+    | MYSQL_PWD="$p" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -u"$u" "$n" >/dev/null 2>&1 || { emit db fail "Datenbank nicht eingespielt"; fail "Datenbank der Website liess sich nicht einspielen."; }
+  need_installed "$s" "$host"
+  # Adressen nur als Webadresse ersetzen (auch in JSON und in Links): E-Mail-Adressen mit derselben Domain bleiben
+  hosts=$(jq -r '[.host, .home, .siteurl] | map(select(type == "string" and length > 0)) | unique | .[]' "$dir/.neu/meta.json")
+  for old in $hosts; do
+    valid_domain "$old" || fail "Ungültige Adresse in der Datei."
+    [ "$old" = "$host" ] && continue
+    for pair in '//' '\/\/' '%2F%2F'; do
+      docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp search-replace "$pair$old" "$pair$host" --all-tables --skip-columns=guid --skip-plugins --skip-themes --quiet >/dev/null 2>&1 \
+        || { emit db fail "Adressen nicht ersetzt"; fail "Adressen liessen sich nicht auf $host umstellen."; }
+    done
+  done
+  h=$(url_host "$(wp_opt "$s" home)"); [ "$h" = "$host" ] || { emit db fail "Adressen nicht ersetzt"; fail "Adressen liessen sich nicht auf $host umstellen."; }
+  # Mailzugang des alten Servers nie weiterverwenden; cmx-wp setup richtet ihn gleich neu ein
+  docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp option delete cmx_smtp --skip-plugins --skip-themes >/dev/null 2>&1
+  docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp cache flush --skip-plugins --skip-themes >/dev/null 2>&1
+  rm -rf "$dir/.neu"
+  emit db ok "Datenbank eingespielt, Adressen auf $host"
+}
+
 # Domains einer schon live geschalteten Instanz nachführen (z. B. www.<domain> nach dem ersten Livegang ergänzt):
 # CMX gibt bei jedem „promote“ die aktuelle Domainliste mit; weicht sie von .names ab, DNS prüfen und Caddy-Site neu.
 # Die laufende Site bleibt dabei unangetastet: Neue Namen holen ihr Zertifikat (Staging, dann echt) in einer eigenen,
@@ -599,12 +709,13 @@ case "$cmd" in
 # ------------------------------------------------------------------------------------------------------ create
 create)
   type=${1:-}; domain=${2:-}; shift 2 2>/dev/null || true
-  aliases="" php="${PHP_VERSION:-8.3}" skipdns=0 stage="" setup=""
-  while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; --php) php=${2:-}; shift 2 ;; --skip-dns) skipdns=1; shift ;; --stage) stage=${2:-}; shift 2 ;; --setup) setup=${2:-}; shift 2 ;; *) fail "Unbekannte Option $1" ;; esac; done
+  aliases="" php="${PHP_VERSION:-8.3}" skipdns=0 stage="" setup="" import="" imp=""
+  while [ $# -gt 0 ]; do case "$1" in --aliases) aliases=${2:-}; shift 2 ;; --php) php=${2:-}; shift 2 ;; --skip-dns) skipdns=1; shift ;; --stage) stage=${2:-}; shift 2 ;; --setup) setup=${2:-}; shift 2 ;; --import) import=${2:-}; shift 2 ;; *) fail "Unbekannte Option $1" ;; esac; done
   [ -z "$stage" ] || valid_domain "$stage" || fail "Ungültige Temp-Domain."
   [ -z "$stage" ] || [ "$stage" != "$domain" ] || fail 'Temp-Domain muss sich von der Domain unterscheiden.'
   [ "$type" = astro ] || [ "$type" = wordpress ] || fail "Typ astro oder wordpress."
   [ -z "$setup" ] || { [ "$type" = wordpress ] && [ -f "$setup" ]; } || fail "Einstellungen für WordPress fehlen."
+  [ -z "$import" ] || { [ "$type" = wordpress ] && [ -n "$stage" ] && [ -n "$setup" ]; } || fail "Import nur für WordPress mit Temp-Domain."
   valid_domain "$domain" || fail "Ungültige Domain."
   names="$domain"
   for a in ${aliases//,/ }; do valid_domain "$a" || fail "Ungültiger Alias $a."; names+=" $a"; done
@@ -618,6 +729,17 @@ create)
   had=""
   if [ "$type" = astro ] && [ -e "$CMX/astro/$domain/current" ]; then had=1; fi
   if [ "$type" = wordpress ] && [ -s "$CMX/wordpress/$domain/.env" -o -s "$CMX/wordpress/$domain/stage/.env" ]; then had=1; fi
+  # Import (Regel 134): nur in eine neue Instanz oder zum Fortsetzen desselben, abgebrochenen Imports
+  if [ "$type" = wordpress ]; then
+    imp=$(cat "$CMX/wordpress/$domain/.import" 2>/dev/null)
+    if [ -n "$import" ]; then
+      transfer_read "$import"; [ -n "$T_SHA" ] || fail "Prüfsumme der Website fehlt."
+      [ -z "$had" ] || [[ "$imp" == laeuft\ * ]] || [ "$imp" = "fertig $T_SHA" ] || fail "$domain gibt es auf diesem Server schon, nichts importiert."
+      [ "$imp" = "fertig $T_SHA" ] || { had=""; imp="laeuft $T_SHA"; }
+    elif [[ "$imp" == laeuft\ * ]]; then
+      fail "Der Import von $domain ist nicht fertig. Bitte die Instanz vom Server entfernen und den Import neu starten."
+    fi
+  fi
   [ -n "$had" ] && emit takeover ok "Bestehende Instanz übernommen – Inhalte bleiben, wie sie sind"
   # vor der Temp-Domain angelegt (ohne .stage) und unter der Domain erreichbar: gilt als live
   if [ -n "$had" ] && [ ! -e "$CMX/$type/$domain/.stage" ] && [ -f "$CMX/proxy/sites/$domain.caddy" ]; then : >"$CMX/$type/$domain/.live"; fi
@@ -653,7 +775,13 @@ create)
   if [ -n "$stage" ]; then
     # Stage: eigene WordPress-Instanz unter der Temp-Domain (eigener Container, eigene DB)
     printf '%s\n' "$stage" >"$dir/.stage"
+    # Vermerk vor dem ersten Schritt: Ein abgebrochener Import wird nie als fertige Website übernommen
+    [[ "$imp" == laeuft\ * ]] && printf '%s\n' "$imp" >"$dir/.import"
     wp_setup "$dir/stage" "$(slug "$stage")" "$php" ws
+    if [[ "$imp" == laeuft\ * ]]; then
+      wp_unpack "$dir/stage" "$(slug "$stage")" "$stage"
+      printf 'fertig %s\n' "$T_SHA" >"$dir/.import"
+    fi
     wp_install "$domain" stage "$setup"
     emit proxy running "Caddy-Site für die Temp-Domain $stage"
     publish_wp "$stage" "$stage" "$domain/stage" "$(slug "$stage")" "$dir"
@@ -667,6 +795,23 @@ create)
   publish_wp "$domain" "$names" "$domain" "$s"
   [ -n "$stage" ] && : >"$dir/.live"
   ok "\"domain\":\"$domain\"$ex,\"type\":\"wordpress\"${stage:+,\"stage\":\"$stage\"},\"live\":true,\"container\":\"cmx-wp-$s\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ export
+export)
+  type=${1:-}; domain=${2:-}
+  [ "$type" = wordpress ] || fail "Typ wordpress."
+  valid_domain "$domain" || fail "Ungültige Domain."
+  transfer_read "${3:-}"
+  [ -d "$CMX/wordpress/$domain" ] || fail "WordPress-Instanz $domain fehlt (zuerst create)."
+  lock "$domain"
+  # läuft die Website schon live, zählt Live (dort liegen Kommentare, Bestellungen usw.), sonst die Temp-Domain
+  if [ -s "$CMX/wordpress/$domain/.env" ] && { [ -e "$CMX/wordpress/$domain/.live" ] || [ -z "$(stage_of wordpress "$domain")" ]; }; then wp_target "$domain" live; else wp_target "$domain" stage; fi
+  transfer_dir export
+  wp_pack
+  emit send running "An CMX übertragen"
+  transfer_curl -o /dev/null -H "X-CMX-SHA256: $T_SHA" -T "$T_DIR/paket.tar.zst" "$T_URL" || { emit send fail "Übertragung fehlgeschlagen"; fail "Die Website liess sich nicht an CMX übertragen."; }
+  emit send ok "Übertragen"
+  ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"target\":\"$W_TARGET\",\"host\":\"$W_HOST\",\"sha256\":\"$T_SHA\""
   ;;
 # ------------------------------------------------------------------------------------------------------ deploy
 deploy)
@@ -944,5 +1089,5 @@ wp)
   out=$(docker exec -u 33 "cmx-wp-$(slug "$domain")" wp "$@" 2>&1); rc=$?
   [ $rc -eq 0 ] && ok "\"output\":\"$(esc "$out")\"" || fail "$out"
   ;;
-*) fail "Befehl: create|deploy|promote|rollback|status|dns|backup|remove|wp|waf-init" ;;
+*) fail "Befehl: create|export|deploy|promote|rollback|status|dns|backup|remove|wp|waf-init" ;;
 esac

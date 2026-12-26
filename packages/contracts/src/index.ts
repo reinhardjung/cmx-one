@@ -60,6 +60,7 @@ export * from './integrations';
 export * from './mailbox-address';
 export * from './mail-dashboard';
 export * from './hosting';
+export * from './site-transfer';
 export * from './wordpress';
 export * from './site-backups';
 export * from './agreements';

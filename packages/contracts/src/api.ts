@@ -112,6 +112,7 @@ import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostInt
 import type { WpOverview, WpPluginHit, WpSetupChoice, WpSite, WpTemplate, WpUpdateInput } from './wordpress';
 import type { ServerSiteBackups } from './site-backups';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
+import type { SiteExport, SiteImportInput } from './site-transfer';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
@@ -228,6 +229,17 @@ export interface CmxApi {
     dns(instanceId: Id): Promise<InstanceDns>;
     /** Entfernen mit Backup; nur ein Mensch bestätigt (confirm = Domain der Instanz) */
     remove(instanceId: Id, confirm: string): Promise<InstanceHosting>;
+  };
+  /** Website als Datei exportieren und auf einem anderen CMX One importieren (Regel 134), nur Administration */
+  siteTransfer: {
+    startExport(instanceId: Id, password: string): Promise<SiteExport>;
+    getExport(exportId: Id): Promise<SiteExport>;
+    /** Adresse zum Herunterladen einer fertigen Export-Datei */
+    exportUrl(exportId: Id): string;
+    /** Datei hochladen; importiert wird erst mit importSite */
+    upload(file: File, onProgress?: (pct: number) => void): Promise<{ id: Id }>;
+    /** Website anlegen; der Fortschritt läuft über hosting.instance() */
+    importSite(uploadId: Id, input: SiteImportInput): Promise<{ instanceId: Id }>;
   };
   /** Modul „Websites“: Astro-Websites aus Forgejo-Repos, ausgeliefert über den CMX-Zugang */
   websites: {

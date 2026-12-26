@@ -31,7 +31,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { decField, encField, type KeyRing } from '../auth/keys';
-import { withTx, type Db, type Queryable } from '../db/pool';
+import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
 import { instances } from '../entities';
 import type { Actor } from '../engine/types';
 import { requirePerm, getRecord, saveRecordTx } from '../engine/repo';
@@ -241,6 +241,56 @@ export async function ensureWordpressRepo(db: Db, keys: KeyRing, config: ServerC
   return { owner: w.repo_owner, repo: w.repo_name, branch: w.default_branch };
 }
 
+/** Instanz, Website und Haupt-Domain anlegen; das Repo richtet provisionRepo danach ein (Forgejo ausserhalb der Transaktion) */
+export async function createWebsite(tx: Tx, keys: KeyRing, actor: Actor, input: WebsiteCreateInput): Promise<string> {
+  if ((await tx.query('SELECT 1 FROM website_domain WHERE domain = $1', [input.domain])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: 'Diese Domain gehört schon zu einer Website.' }]);
+  const contact = input.contactId ? (await tx.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [input.contactId])).rows[0] : null;
+  if (input.contactId && !contact) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'contactId', message: 'Kontakt nicht gefunden.' }]);
+  // Alle Website-Repos in einer Organisation: nur dort läuft der Runner (Kunden-Repos in Forgejo bekommen keinen)
+  const owner = WEBSITES_ORG;
+  // Repo heisst wie die Domain (Reiny 20.12.2026), unabhängig von Kunde und Name
+  const repo = input.domain;
+  if ((await tx.query('SELECT 1 FROM website WHERE repo_owner = $1 AND repo_name = $2', [owner, repo])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: `Repo ${owner}/${repo} gibt es schon.` }]);
+  const data: InstanceInput = {
+    name: input.name,
+    status: 'unknown',
+    serverId: input.serverId,
+    domain: input.domain,
+    application: WEBSITE_APPLICATION,
+    appVersion: '',
+    contactId: input.contactId,
+    notes: [],
+    responsibleUserId: actor.user.id,
+    installPath: `/srv/cmx/astro/${input.domain}`,
+    url: `https://${input.domain}`,
+    tags: [],
+  };
+  // Nachholen (17.12.2026): bestehende Instanz ohne Website übernehmen, sonst neu anlegen
+  let inst: Instance;
+  if (input.instanceId) {
+    const cur = (await tx.query('SELECT version, application FROM instance WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [input.instanceId])).rows[0];
+    if (!cur) throw new ApiError('not_found', 'Instanz nicht gefunden.');
+    if ((await tx.query('SELECT 1 FROM website WHERE instance_id = $1', [input.instanceId])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'name', message: 'Diese Instanz ist schon eine Website.' }]);
+    const old = (await getRecord(tx, instances, input.instanceId, actor)) as Instance;
+    inst = (await saveRecordTx(
+      tx,
+      instances,
+      { id: input.instanceId, expectedVersion: cur.version, data: { ...data, status: old.status, appVersion: old.appVersion, notes: old.notes, responsibleUserId: old.responsibleUserId, tags: old.tags, installPath: old.installPath || data.installPath } },
+      actor,
+    )) as Instance;
+  } else inst = (await saveRecordTx(tx, instances, { data }, actor)) as Instance;
+  const secret = randomBytes(32).toString('hex');
+  await tx.query('INSERT INTO website (instance_id, repo_owner, repo_name, hook_secret) VALUES ($1, $2, $3, $4)', [
+    inst.id,
+    owner,
+    repo,
+    encField(keys.sharedKey(), 'website', 'hook_secret', inst.id, secret),
+  ]);
+  await tx.query('INSERT INTO website_domain (instance_id, position, domain) VALUES ($1, 0, $2)', [inst.id, input.domain]);
+  await audit(tx, actor, 'instance', inst.id, 'create', `Website angelegt (Repo ${owner}/${repo})`);
+  return inst.id;
+}
+
 export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void {
   r.get('/api/v1/websites', async (req): Promise<Website[]> => {
     requirePerm(actorOf(req), 'instances.read');
@@ -268,54 +318,7 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
     const errs = websiteCreateIssues(input);
     if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
     if (!req.keys.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
-    const id = await withTx(db, async (tx) => {
-      if ((await tx.query('SELECT 1 FROM website_domain WHERE domain = $1', [input.domain])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: 'Diese Domain gehört schon zu einer Website.' }]);
-      const contact = input.contactId ? (await tx.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [input.contactId])).rows[0] : null;
-      if (input.contactId && !contact) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'contactId', message: 'Kontakt nicht gefunden.' }]);
-      // Alle Website-Repos in einer Organisation: nur dort läuft der Runner (Kunden-Repos in Forgejo bekommen keinen)
-      const owner = WEBSITES_ORG;
-      // Repo heisst wie die Domain (Reiny 20.12.2026), unabhängig von Kunde und Name
-      const repo = input.domain;
-      if ((await tx.query('SELECT 1 FROM website WHERE repo_owner = $1 AND repo_name = $2', [owner, repo])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'domain', message: `Repo ${owner}/${repo} gibt es schon.` }]);
-      const data: InstanceInput = {
-        name: input.name,
-        status: 'unknown',
-        serverId: input.serverId,
-        domain: input.domain,
-        application: WEBSITE_APPLICATION,
-        appVersion: '',
-        contactId: input.contactId,
-        notes: [],
-        responsibleUserId: actor.user.id,
-        installPath: `/srv/cmx/astro/${input.domain}`,
-        url: `https://${input.domain}`,
-        tags: [],
-      };
-      // Nachholen (17.12.2026): bestehende Instanz ohne Website übernehmen, sonst neu anlegen
-      let inst: Instance;
-      if (input.instanceId) {
-        const cur = (await tx.query('SELECT version, application FROM instance WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [input.instanceId])).rows[0];
-        if (!cur) throw new ApiError('not_found', 'Instanz nicht gefunden.');
-        if ((await tx.query('SELECT 1 FROM website WHERE instance_id = $1', [input.instanceId])).rows.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'name', message: 'Diese Instanz ist schon eine Website.' }]);
-        const old = (await getRecord(tx, instances, input.instanceId, actor)) as Instance;
-        inst = (await saveRecordTx(
-          tx,
-          instances,
-          { id: input.instanceId, expectedVersion: cur.version, data: { ...data, status: old.status, appVersion: old.appVersion, notes: old.notes, responsibleUserId: old.responsibleUserId, tags: old.tags, installPath: old.installPath || data.installPath } },
-          actor,
-        )) as Instance;
-      } else inst = (await saveRecordTx(tx, instances, { data }, actor)) as Instance;
-      const secret = randomBytes(32).toString('hex');
-      await tx.query('INSERT INTO website (instance_id, repo_owner, repo_name, hook_secret) VALUES ($1, $2, $3, $4)', [
-        inst.id,
-        owner,
-        repo,
-        encField(req.keys.sharedKey(), 'website', 'hook_secret', inst.id, secret),
-      ]);
-      await tx.query('INSERT INTO website_domain (instance_id, position, domain) VALUES ($1, 0, $2)', [inst.id, input.domain]);
-      await audit(tx, actor, 'instance', inst.id, 'create', `Website angelegt (Repo ${owner}/${repo})`);
-      return inst.id;
-    });
+    const id = await withTx(db, (tx) => createWebsite(tx, req.keys, actor, input));
     // Forgejo ausserhalb der Transaktion: ein Fehler lässt die Website bestehen („Repo erneut einrichten“)
     await provisionRepo(db, req.keys, config.forgejo, config.publicOrigin, id);
     return oneWebsite(db, id, config.forgejo);
