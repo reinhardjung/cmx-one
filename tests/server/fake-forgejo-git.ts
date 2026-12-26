@@ -104,7 +104,10 @@ export function fakeForgejoGit(cfg: ForgejoConfig, templates: Record<string, Rec
       const pr = pulls[Number(x[1]) - 1]!;
       const head = repo.branches.get(pr.head)!;
       if (body.Do !== 'fast-forward-only' || body.head_commit_id !== head) return res(409, {});
-      if (repo.commits.get(head)!.parent !== repo.branches.get(pr.base)) return res(405, { message: 'not fast forward' });
+      const base = repo.branches.get(pr.base)!;
+      let c: string | null = head;
+      while (c && c !== base) c = repo.commits.get(c)!.parent;
+      if (!c || head === base) return res(405, { message: 'not fast forward' });
       repo.branches.set(pr.base, head);
       if (body.delete_branch_after_merge) repo.branches.delete(pr.head);
       pr.state = 'merged';

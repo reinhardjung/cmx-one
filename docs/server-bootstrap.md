@@ -128,6 +128,11 @@ sudo cmx-instance backup blog.kunde.ch
 sudo cmx-instance remove blog.kunde.ch --confirm
 ```
 
+`cmx-instance export wordpress <domain> <datei>` und `create wordpress … --import <datei>` ruft nur CMX One auf (Regel 134).
+`<datei>` enthält Adresse und Einmal-Schlüssel der Übertragung (`TRANSFER_URL`, `TRANSFER_TOKEN`, beim Import auch
+`TRANSFER_SHA256` und `TRANSFER_SIZE`). Der Hosting-Server verbindet sich dafür per HTTPS mit CMX One. Ein Import geht nur in
+eine neue Instanz mit Temp-Domain; `.import` im Ordner der Instanz merkt, ob er fertig ist.
+
 ```bash
 sudo cmx-instance wp blog.kunde.ch -- plugin list
 ```
