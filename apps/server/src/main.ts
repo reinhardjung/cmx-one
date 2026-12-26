@@ -21,6 +21,7 @@ import { startSlaWorker } from './sla';
 import { startSiteLogoWorker } from './site-logo';
 import { startEmployeeWorker } from './ai/employee';
 import { startTrashPurgeWorker } from './trash';
+import { startTransferSweep } from './websites/site-transfer';
 import { startMonitoringWorker } from './monitoring/poller';
 import { startDisplayHistory } from './display/history';
 import { startDisplayWatch } from './display/watch';
@@ -123,6 +124,8 @@ async function main(): Promise<void> {
   const stopNotices = config.env === 'test' || process.env.CMX_NOTICE_WORKER === '0' ? () => undefined : startNoticeWorker(db, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren
   const stopTrash = config.env === 'test' ? () => undefined : startTrashPurgeWorker(db, config.storageDir, (m) => console.log(m));
+  // Website-Export und -Import: abgelaufene Dateien löschen (Regel 134), stündlich
+  const stopTransfer = config.env === 'test' ? () => undefined : startTransferSweep(db, config, (m) => console.log(m));
   // Phase 6: Beszel/Uptime Kuma jede Minute abfragen (nur wenn angebunden)
   const stopMonitoring = config.env === 'test' ? () => undefined : startMonitoringWorker(db, config.monitoring, (m) => console.log(m));
   // Bildschirme: offline → Meldung im Dashboard und System-Ticket (jede Minute)
@@ -148,6 +151,7 @@ async function main(): Promise<void> {
     stopReceipts();
     stopNotices();
     stopTrash();
+    stopTransfer();
     stopMonitoring();
     stopHost();
     stopWp();

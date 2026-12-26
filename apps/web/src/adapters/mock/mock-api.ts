@@ -37,6 +37,9 @@ import {
   capabilityOf,
   hostingDomain,
   stageDomainFor,
+  SITE_FILE_EXT,
+  sitePasswordIssue,
+  type SiteExport,
   parsePublicKeys,
   prepareIssues,
   type HostingRun,
@@ -732,6 +735,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       runs: [],
       removals: {},
     });
+  /** Website exportieren und importieren (Regel 134), nur im Speicher */
+  const siteFiles = { exports: new Map<string, { x: SiteExport; text: string }>(), uploads: new Map<string, string>() };
   const hostingRunOut = (r: NonNullable<DbState['hosting']>['runs'][number]): HostingRun => ({ id: r.id, kind: r.kind, target: r.target, state: r.state, steps: r.steps, error: r.error, startedAt: r.startedAt, finishedAt: r.finishedAt });
   /** simulierter Fortschritt: je Abruf ein Schritt (läuft → ok) */
   const advanceRun = <R extends NonNullable<DbState['hosting']>['runs'][number]>(r: R | undefined): R | undefined => {
@@ -5673,6 +5678,63 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         delete h.removals[id];
         db.persist();
         return this.instance(id);
+      },
+    },
+    siteTransfer: {
+      // simuliert (Regel 134): Die „Export-Datei“ ist Text im Speicher, Kennwort und Ablauf wie im Backend
+      async startExport(instanceId, password) {
+        await hsAdmin('instances.write');
+        const issue = sitePasswordIssue(password);
+        if (issue) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'password', message: issue }]);
+        const i = await instances.get(instanceId);
+        const kind = capabilityOf(i.application);
+        if (!['astro', 'wordpress'].includes(kind)) throw new ApiError('validation', 'Exportieren geht für Astro und WordPress.');
+        const text = JSON.stringify({ cmxsite: 1, password, application: i.application, name: i.name, domain: i.domain });
+        const x: SiteExport = { id: uuid(), state: 'running', step: kind === 'astro' ? 'Quellcode wird gelesen' : 'Dateien und Datenbank werden gepackt', error: null, fileName: `${i.domain} ${now().slice(0, 10)}${SITE_FILE_EXT}`, bytes: 0, expiresAt: new Date(Date.now() + 24 * 3600_000).toISOString() };
+        siteFiles.exports.set(x.id, { x, text });
+        return { ...x };
+      },
+      async getExport(id) {
+        await hsAdmin('instances.write');
+        const e = siteFiles.exports.get(id);
+        if (!e) throw new ApiError('not_found', 'Export nicht gefunden.');
+        if (e.x.state === 'running') {
+          Object.assign(e.x, { state: 'ready', step: '', bytes: e.text.length });
+          audit('instance', id, 'access', 'Website exportiert (simuliert)');
+        }
+        return { ...e.x };
+      },
+      exportUrl: (id) => `data:application/octet-stream,${encodeURIComponent(siteFiles.exports.get(id)?.text ?? '')}`,
+      async upload(file, onProgress) {
+        await hsAdmin('instances.write');
+        const text = await file.text();
+        onProgress?.(100);
+        if (!text.startsWith('{"cmxsite":1,')) throw new ApiError('validation', 'Das ist keine Export-Datei einer Website aus CMX One.', [{ field: 'file', message: `Datei mit der Endung ${SITE_FILE_EXT} wählen.` }]);
+        const id = uuid();
+        siteFiles.uploads.set(id, text);
+        return { id };
+      },
+      async importSite(uploadId, input) {
+        await hsAdmin('instances.write');
+        const text = siteFiles.uploads.get(uploadId);
+        if (!text) throw new ApiError('not_found', 'Die hochgeladene Datei gibt es nicht mehr. Bitte erneut hochladen.');
+        const m = JSON.parse(text) as { password: string; application: string; name: string; domain: string };
+        if (m.password !== input.password) throw new ApiError('validation', 'Das Kennwort stimmt nicht oder die Datei ist beschädigt.', [{ field: 'password', message: 'Kennwort prüfen.' }]);
+        const h = hostingState();
+        const kind = capabilityOf(m.application);
+        const srv = db.state.collections.servers.find((x) => x.id === input.serverId);
+        if (!srv || h.servers[srv.id]?.state !== 'ready' || !h.servers[srv.id]!.capabilities.includes(kind)) throw new ApiError('validation', `Der Server ist nicht bereit für ${m.application}.`, [{ field: 'serverId', message: 'Server nicht bereit.' }]);
+        if (db.state.collections.instances.some((x) => x.domain === m.domain && !x.deletedAt)) throw new ApiError('validation', `Eine Website mit der Domain ${m.domain} gibt es in diesem CMX One schon.`, [{ field: 'file', message: 'Domain schon vorhanden.' }]);
+        const inst = await instances.save({ data: { name: m.name, status: 'unknown', serverId: srv.id, domain: m.domain, application: m.application, appVersion: '', contactId: null, notes: [], responsibleUserId: user().id, installPath: `/srv/cmx/${kind}/${m.domain}`, url: `https://${m.domain}`, tags: [] } });
+        if (kind === 'astro') (db.state.websites ??= {})[inst.id] = { repoOwner: 'cmx-websites', repoName: m.domain, domains: [m.domain], version: 1, builds: [], deploys: [] };
+        const stage = stageDomainFor(m.domain, hostingDomain(srv.name) ?? '')!;
+        (h.stages ??= {})[inst.id] = { domain: stage, liveAt: null };
+        const steps = kind === 'astro' ? [{ step: 'proxy', state: 'ok' as const, msg: `HTTPS für ${stage}` }, { step: 'repo', state: 'ok' as const, msg: '24 Dateien übernommen, die Website wird jetzt gebaut' }] : [{ step: 'fetch', state: 'ok' as const, msg: '120 MB' }, { step: 'unpack', state: 'ok' as const, msg: 'Dateien eingespielt' }, { step: 'db', state: 'ok' as const, msg: `Datenbank eingespielt, Adressen auf ${stage}` }, { step: 'proxy', state: 'ok' as const, msg: `HTTPS für ${stage}` }];
+        h.runs.push({ id: uuid(), serverId: srv.id, instanceId: inst.id, kind: 'create', target: m.domain, state: 'running', steps: [], pending: [{ step: 'dns', state: 'ok', msg: `${stage} zeigt auf den Server (zuständige Nameserver)` }, ...steps], error: null, startedAt: now(), finishedAt: null });
+        siteFiles.uploads.delete(uploadId);
+        audit('instance', inst.id, 'create', 'Website aus Export-Datei importiert (simuliert)');
+        db.persist();
+        return { instanceId: inst.id };
       },
     },
     serverAccess: {

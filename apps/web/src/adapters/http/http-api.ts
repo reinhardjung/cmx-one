@@ -556,6 +556,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       dns: (id) => call('GET', `/instances/${encodeURIComponent(id)}/hosting/dns`),
       remove: (id, confirm) => call('POST', `/instances/${encodeURIComponent(id)}/hosting/remove`, { confirm }),
     },
+    siteTransfer: {
+      startExport: (instanceId, password) => call('POST', `/instances/${encodeURIComponent(instanceId)}/site-export`, { password }),
+      getExport: (id) => call('GET', `/site-exports/${encodeURIComponent(id)}`),
+      exportUrl: (id) => `${BASE}/site-exports/${encodeURIComponent(id)}/download`,
+      upload: (file, onProgress) => rawUpload(`${BASE}/site-imports`, file, onProgress),
+      importSite: (id, input) => call('POST', `/site-imports/${encodeURIComponent(id)}`, input),
+    },
     serverAccess: {
       get: (serverId) => call('GET', `/servers/${encodeURIComponent(serverId)}/cmx-access`),
       verify: (serverId, fingerprint) => call('POST', `/servers/${encodeURIComponent(serverId)}/cmx-access/verify`, fingerprint ? { fingerprint } : {}),

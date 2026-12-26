@@ -69,6 +69,12 @@ const STEP_TEXT: Record<string, string> = {
   gen_build: 'Bauen',
   gen_deliver: 'Ausliefern',
   gen_done: 'Fertig',
+  fetch: 'Website holen',
+  pack: 'Packen',
+  send: 'Übertragen',
+  forms: 'Mailversand',
+  repo: 'Repository',
+  finish: 'Abschluss',
   error: 'Fehler',
   done: 'Abschluss',
 };
@@ -317,7 +323,7 @@ export function ServerHostingCard({ serverId, name, hostname, ipAddress, sshPort
   );
 }
 
-const KIND_TEXT: Record<HostingRun['kind'], string> = { bootstrap: 'Vorbereiten', create: 'Anlegen', deploy: 'Ausliefern', promote: 'Auf Live übernehmen', rollback: 'Rollback', backup: 'Backup', agents: 'Überwachung einrichten', remove: 'Entfernen' };
+const KIND_TEXT: Record<HostingRun['kind'], string> = { bootstrap: 'Vorbereiten', create: 'Anlegen', deploy: 'Ausliefern', promote: 'Auf Live übernehmen', rollback: 'Rollback', backup: 'Backup', agents: 'Überwachung einrichten', remove: 'Entfernen', export: 'Exportieren' };
 
 const DNS_LED: Record<DnsStatus, string> = { ok: 'bg-[var(--success)]', teilweise: 'bg-[var(--warning)]', falsch: 'bg-[var(--danger)]', fehlt: 'bg-[var(--danger)]', fehler: 'bg-[var(--danger)]' };
 const DNS_TEXT: Record<DnsStatus, string> = {
