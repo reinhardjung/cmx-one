@@ -24,9 +24,12 @@ services:
     volumes: [patchmon_db:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "patchmon", "-d", "patchmon"]
-      interval: 5s
+      # beim Start alle 5 s prüfen (abhängige Dienste warten darauf), im Betrieb alle 30 s
+      interval: 30s
       timeout: 5s
-      retries: 30
+      retries: 5
+      start_period: 150s
+      start_interval: 5s
     networks: [patchmon]
   patchmon-redis:
     image: redis:7-alpine
@@ -36,9 +39,12 @@ services:
     volumes: [patchmon_redis:/data]
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
-      interval: 5s
+      # beim Start alle 5 s prüfen (abhängige Dienste warten darauf), im Betrieb alle 30 s
+      interval: 30s
       timeout: 5s
-      retries: 30
+      retries: 5
+      start_period: 150s
+      start_interval: 5s
     networks: [patchmon]
   # Hosting-Server melden sich beim Vorbereiten selbst an (Auto-Enrollment, services/patchmon/hosting.sh)
   app:

@@ -527,8 +527,10 @@ Stürzt er ab, kommen Programm und Daten sofort zurück. Läuft er nach 10 Minut
 `cmx-update-watch.timer` (alle 5 Minuten, `deploy/cmx.sh update-watch`) bis 1 Stunde nach dem Update und spielt danach
 automatisch zurück, wenn er nie gesund lief. `restore <dienst>` setzt Programm und Daten auf den Stand vor dem letzten
 Update zurück. Der Stand aller Dienste steht in `deploy/update/services.json` (für CMX One, nur lesend); verfügbare
-Versionen liest CMX One direkt aus der Registry des Abbilds. Datenbanken der Dienste (Postgres, MySQL, Redis) kommen nur
-mit CMX-Releases.
+Versionen liest CMX One direkt aus der Registry des Abbilds. Den Zustand aller Dienste liest der Lauf mit einer einzigen
+Abfrage; nur was darin fehlt, fragt er einzeln nach. Datenbanken der Dienste (Postgres, MySQL, Redis) kommen nur
+mit CMX-Releases. Ihre Gesundheitsprüfung läuft beim Start alle 5 Sekunden (`start_interval`, ab Docker 25), danach alle
+30 Sekunden.
 
 **Neuinstallation** (22.12.2026, Regel 72): Ein neuer Server startet jeden Zusatzdienst in der getesteten Version
 (Spalte „Getestet“). Nur mit `CMX_NEWEST=1` ruft `install.sh` vor dem ersten Start `update-services.py newest` auf. Es

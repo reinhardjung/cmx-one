@@ -28,9 +28,12 @@ services:
     volumes: [fleet_db:/var/lib/mysql]
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
-      interval: 5s
+      # beim Start alle 5 s prüfen (abhängige Dienste warten darauf), im Betrieb alle 30 s
+      interval: 30s
       timeout: 5s
-      retries: 40
+      retries: 6
+      start_period: 200s
+      start_interval: 5s
     networks: [fleet]
   fleet-redis:
     image: redis:7-alpine
