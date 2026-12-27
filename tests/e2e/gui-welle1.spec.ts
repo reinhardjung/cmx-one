@@ -694,6 +694,25 @@ test('Adressart über den Kartentitel wählen (feste Werte, kein Feld „Art“)
   await expect(page.getByTestId('address-card').first().getByTestId('addr-kind')).toContainText('Lieferung');
 });
 
+test('Regel 141: „Kurzinfo“ an jeder Adresse und jedem Ansprechpartner, über die Suche auffindbar', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  const persons = page.getByTestId('person-card');
+  const addresses = page.getByTestId('address-card');
+  await expect(addresses.getByText('Bezeichnung', { exact: true })).toHaveCount(0);
+  await expect(addresses.getByLabel('Kurzinfo')).toHaveCount(await addresses.count());
+  await page.getByLabel('Ansprechpartner hinzufügen').click();
+  await expect(persons.getByLabel('Kurzinfo')).toHaveCount(await persons.count());
+  await persons.first().getByLabel('Kurzinfo').fill('Nur vormittags erreichbar');
+  await addresses.first().getByLabel('Kurzinfo').fill('Rampe Nord');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(persons.first().getByLabel('Kurzinfo')).toHaveValue('Nur vormittags erreichbar');
+  await expect(addresses.first().getByLabel('Kurzinfo')).toHaveValue('Rampe Nord');
+  await page.getByTestId('global-search').fill('vormittags');
+  await expect(page.getByRole('option').filter({ hasText: 'Bergwerk Studio' }).first()).toBeVisible();
+});
+
 test('Regel 141: Die Adressart bestimmt die Rechnungsadresse; „+“ neben einer Adresse fügt direkt darunter ein', async ({ page }) => {
   await boot(page, `contacts/${BERGWERK}?module=start`);
   const cards = page.getByTestId('address-card');
@@ -736,10 +755,26 @@ test('Regel 141: Die Adressart bestimmt die Rechnungsadresse; „+“ neben eine
   await expect(box(2)).not.toBeChecked();
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  const ramp = await cards.nth(0).getByTestId('addr-street').inputValue();
   // zwei Adressen der Art „Rechnung“: Der Beleg nimmt die oberste
   await page.goto('/#/receipts/new?module=business');
   await selectOption(page, 'field-receipt-contact', 'Bergwerk Studio');
-  await expect(page.getByTestId('field-postal')).toHaveValue('Bergwerk Studio AG\nNeugasse\nCH-8005 Zürich');
+  const postal = page.getByTestId('field-postal');
+  await expect(postal).toHaveValue('Bergwerk Studio AG\nNeugasse\nCH-8005 Zürich');
+  // Lieferschein: Lieferadresse, zurück zur Rechnung wieder die Rechnungsadresse
+  const kind = (name: string) => page.getByTestId('receipt-head').getByText(name, { exact: true }).click();
+  await kind('Lieferschein');
+  await expect(postal).toHaveValue(new RegExp(`\n${ramp} `));
+  await expect(page.getByText('Lieferadresse', { exact: true })).toBeVisible();
+  await kind('Rechnung');
+  await expect(postal).toHaveValue('Bergwerk Studio AG\nNeugasse\nCH-8005 Zürich');
+  // von Hand geändert: bleibt beim gleichen Typ stehen, beim Wechsel wird sie mit Hinweis ersetzt
+  await postal.fill('Bergwerk Studio AG\nzuhanden Buchhaltung');
+  await kind('Offerte');
+  await expect(postal).toHaveValue('Bergwerk Studio AG\nzuhanden Buchhaltung');
+  await kind('Lieferschein');
+  await expect(postal).toHaveValue(new RegExp(`\n${ramp} `));
+  await expect(page.getByText('Postanschrift ersetzt')).toBeVisible();
 });
 
 test('Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld; „Neuer Wert“ nicht abgeschnitten', async ({ page }) => {

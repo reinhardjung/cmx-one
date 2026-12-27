@@ -40,6 +40,25 @@ describe('Kontakte wie CMX One', () => {
     const list = await api.contacts.list({ page: 1, pageSize: 10, filters: { status: 'Verbot' } });
     expect(list.items.map((x) => x.id)).toContain(draft.id);
   });
+
+  it('Regel 141: Kurzinfo an Ansprechpartner und Adresse wird gespeichert und von der Suche gefunden', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    const base = (await api.contacts.list({ page: 1, pageSize: 50, filters: { kind: 'person' } })).items[0]!;
+    const { id, version, createdAt: _c, updatedAt: _u, ...rest } = base as unknown as Record<string, unknown> & { id: string; version: number };
+    const persons = base.persons.map((p, i) => (i === 0 ? { ...p, label: 'Zugang Hintereingang' } : p));
+    const addresses = [{ id: crypto.randomUUID(), kind: 'business' as const, isDelivery: false, street: 'Postgasse', houseNumber: '1', addition: '', poBox: '', postalCode: '8001', city: 'Zürich', countryCode: 'CH', region: '', label: 'Rampe Nord', latitude: null, longitude: null }];
+    const saved = await api.contacts.save({ id, expectedVersion: version, data: { ...rest, persons, addresses } as never });
+    const got = await api.contacts.get(id);
+    expect([got.persons[0]!.label, got.addresses[0]!.label]).toEqual(['Zugang Hintereingang', 'Rampe Nord']);
+    for (const search of ['hintereingang', 'rampe nord']) expect((await api.contacts.list({ page: 1, pageSize: 10, search })).items.map((x) => x.id)).toEqual([id]);
+    // ältere Dateien und Schnittstellen kennen das Feld nicht: leer statt Fehler
+    const old = persons.map(({ label: _l, ...p }) => p);
+    await api.contacts.save({ id, expectedVersion: saved.version, data: { ...rest, persons: old, addresses } as never });
+    expect((await api.contacts.get(id)).persons[0]!.label).toBe('');
+  });
 });
 
 describe('Dubletten und Zusammenführen (Altversion)', () => {

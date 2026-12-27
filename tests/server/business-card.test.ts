@@ -21,7 +21,7 @@ const lina = (o: Partial<ContactInput> = {}): ContactInput => ({
   isMe: true,
   persons: [
     {
-      id: crypto.randomUUID(), isDefault: true, salutationId: null, firstName: 'Lina', lastName: 'Muster', jobTitle: 'Beratung', department: '', role: '', greeting: '', birthday: null,
+      id: crypto.randomUUID(), isDefault: true, salutationId: null, firstName: 'Lina', lastName: 'Muster', jobTitle: 'Beratung', department: '', role: '', greeting: '', birthday: null, label: 'nur intern',
       channels: [
         { id: crypto.randomUUID(), type: 'phone', value: '+41 44 555 01 02', isDefault: true, label: 'Geschäftlich' },
         { id: crypto.randomUUID(), type: 'mobile', value: '+41 79 555 77 88', isDefault: true, label: 'Privat' },
@@ -87,6 +87,7 @@ describe('Visitenkarte', () => {
     const { s, api, c, on } = await team();
     await on();
     let all = await everything(s, 'lina-muster');
+    expect(all).not.toContain('nur intern'); // Kurzinfo bleibt im Haus
     expect(all).toContain('+41 44 555 01 02');
     for (const x of ['555 77 88', '795557788']) expect(all, x).not.toContain(x);
 

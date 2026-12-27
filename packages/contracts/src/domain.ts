@@ -142,6 +142,8 @@ export interface ContactPerson {
   /** „Ansprache“, z. B. „Liebe Ada“. */
   greeting: string;
   birthday: IsoDate | null;
+  /** „Kurzinfo“, wie bei der Adresse */
+  label: string;
   channels: CommunicationChannel[];
 }
 
@@ -171,6 +173,7 @@ export interface Address {
   /** ISO-3166-1 alpha-2, z. B. CH, DE, EE (R19). */
   countryCode: string;
   region: string;
+  /** „Kurzinfo“ */
   label: string;
   /** 1.4 Kartenpunkt (WGS84) aus der Adresssuche; wird bei Änderung von Strasse/Nummer/PLZ/Ort/Land verworfen */
   latitude: number | null;

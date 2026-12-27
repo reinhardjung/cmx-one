@@ -328,6 +328,7 @@ async function linkContacts(tx: Tx, c: CustomerRow, actor: Actor): Promise<{ con
       role: '',
       greeting: '',
       birthday: null,
+      label: '',
       channels: [{ id: randomUUID(), type: 'email', value: c.email, isDefault: true }, ...(c.phone ? [{ id: randomUUID(), type: 'phone' as const, value: c.phone, isDefault: true }] : [])],
     },
   ];

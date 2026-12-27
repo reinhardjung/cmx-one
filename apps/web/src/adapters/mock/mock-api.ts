@@ -1226,7 +1226,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     module: 'contacts',
     title: (c) => contactListName(c),
     href: (c) => `#/contacts/${c.id}?module=start`,
-    searchKeys: ['name', 'organization', 'email', 'phone'],
+    searchKeys: ['name', 'organization', 'email', 'phone', 'info'],
     text: (c, key, st) => {
       const p = c.persons.find((x) => x.isDefault) ?? c.persons[0];
       switch (key) {
@@ -1246,6 +1246,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return norm(lookupLabel(st, c.levelId));
         case 'birthday':
           return norm(p?.birthday);
+        case 'info':
+          return norm([...c.persons, ...c.addresses].map((x) => x.label).filter(Boolean).join(' '));
         case 'kind':
           return c.kind === 'person' ? 'person' : 'organisation';
         case 'addressBookId':
@@ -4784,7 +4786,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             photoFileId: null,
             organizationId: null,
             channels: isPerson ? [] : chans(),
-            persons: isPerson ? [{ id: uuid(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: chans() }] : [],
+            persons: isPerson ? [{ id: uuid(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, label: '', channels: chans() }] : [],
             addresses: [],
             relations: [],
             categoryIds: [],

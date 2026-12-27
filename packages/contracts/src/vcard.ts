@@ -126,6 +126,7 @@ export function contactToVCard(c: Contact, o: VCardOptions): string {
   const cats = c.categoryIds.map((id) => o.lookupLabel(id)).filter(Boolean);
   if (cats.length) lines.push(`CATEGORIES:${cats.map(esc).join(',')}`);
   if (!o.sync) {
+    if (p?.label) lines.push(`X-CMX-INFO:${esc(p.label)}`);
     if (c.customerNumber) lines.push(`X-CMX-CUSTOMER-NUMBER:${esc(c.customerNumber)}`);
     if (c.vatNumber) lines.push(`X-CMX-VAT-NUMBER:${esc(c.vatNumber)}`);
     if (o.photo) lines.push(`PHOTO:data:${o.photo.mime};base64,${o.photo.base64}`);
@@ -232,6 +233,8 @@ export interface ImportedVCardContact {
   department: string;
   role: string;
   birthday: string | null;
+  /** „Kurzinfo“ des Ansprechpartners, nur aus Dateien von CMX One */
+  info: string;
   channels: Array<Pick<CommunicationChannel, 'type' | 'value' | 'label'>>;
   addresses: Array<Pick<Address, 'kind' | 'street' | 'houseNumber' | 'addition' | 'poBox' | 'postalCode' | 'city' | 'region' | 'countryCode'>>;
   categories: string[];
@@ -309,6 +312,7 @@ export function vcardToContact(props: VCardProperty[]): ImportedVCardContact {
     department: isOrg ? org[1] ?? '' : org[1] ?? '',
     role: unescapeVCard(get('ROLE')?.value ?? ''),
     birthday: b ? `${b[1]}-${b[2]}-${b[3]}` : null,
+    info: unescapeVCard(get('X-CMX-INFO')?.value ?? ''),
     channels: channels.filter((c) => c.value.trim()),
     addresses,
     categories: get('CATEGORIES') ? get('CATEGORIES')!.value.split(/(?<!\\),/).map(unescapeVCard).map((x) => x.trim()).filter(Boolean) : [],

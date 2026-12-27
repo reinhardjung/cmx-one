@@ -4,7 +4,7 @@
  */
 import { regionSeparators, regionTimeZone } from './region';
 import type { FieldError } from './common';
-import type { Address, AddressKind, Contact, LetterProfile, PaymentStatus, PaymentTransaction, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
+import type { Address, AddressKind, Contact, LetterProfile, PaymentStatus, PaymentTransaction, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptArea, ReceiptType } from './domain';
 
 export const POSITION_KIND_LABEL: Record<PositionKind, string> = {
   section: 'Abschnitt',
@@ -72,6 +72,15 @@ export function normalizeDeliveryFlag(addresses: Address[]): Address[] {
 /** R07: Rechnungsadresse (Regel 141): Art „Rechnung“, sonst die Hauptadresse. */
 export function pickBillingAddress(addresses: Address[]): Address | null {
   return addresses.find((a) => a.kind === 'billing') ?? pickMainAddress(addresses);
+}
+
+/** Lieferscheine an Kunden gehen an die Lieferadresse; Lieferscheine von Lieferanten zeigen deren gewohnte Adresse. */
+export const usesDeliveryAddress = (r: { area: ReceiptArea; type: ReceiptType }): boolean => r.type === 'delivery_note' && r.area !== 'purchase';
+
+/** Adresse im Beleg (Regel 141): beim Lieferschein Art „Lieferung“, sonst „Auch Lieferadresse“; sonst die Rechnungsadresse. */
+export function pickReceiptAddress(r: { area: ReceiptArea; type: ReceiptType }, addresses: Address[]): Address | null {
+  const delivery = usesDeliveryAddress(r) ? addresses.find((a) => a.kind === 'delivery') ?? addresses.find((a) => a.isDelivery) : undefined;
+  return delivery ?? pickBillingAddress(addresses);
 }
 
 /**

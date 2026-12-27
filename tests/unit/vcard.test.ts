@@ -1,6 +1,7 @@
 import { contactToVCard, foldLine, parseVCards, vcardToContact, type Contact } from '@cmx/contracts';
 import * as fx from '@cmx/fixtures';
 import { describe, expect, it } from 'vitest';
+import { autoMap, csvRowToDraft } from '../../apps/web/src/modules/contacts/contactImport';
 
 const lookupLabel = (id: string | null | undefined) => fx.lookups.find((l) => l.id === id)?.label ?? '';
 
@@ -34,7 +35,7 @@ describe('vCard (Altversion: Kontakt als vCard exportieren / importieren)', () =
   });
 
   it('Rundreise: Export → Import ergibt dieselben Kerndaten', () => {
-    const v = contactToVCard(withExtras, { lookupLabel, photo: { mime: 'image/jpeg', base64: 'QUJD' } });
+    const v = contactToVCard({ ...withExtras, persons: [{ ...withExtras.persons[0]!, label: 'Nur vormittags, Tel. zuerst' }] }, { lookupLabel, photo: { mime: 'image/jpeg', base64: 'QUJD' } });
     const [card] = parseVCards(v);
     const c = vcardToContact(card!);
     expect(c.kind).toBe('person');
@@ -46,6 +47,7 @@ describe('vCard (Altversion: Kontakt als vCard exportieren / importieren)', () =
     expect(c.channels.some((ch) => ch.type === 'email')).toBe(true);
     expect(c.photo).toEqual({ mime: 'image/jpeg', base64: 'QUJD' });
     expect(c.uid).toBe(withExtras.id);
+    expect(c.info).toBe('Nur vormittags, Tel. zuerst');
   });
 
   it('Import vCard 3.0 (Apple/Google): gefaltete Zeilen, Maskierung, ORG ohne Name = Organisation', () => {
@@ -67,5 +69,11 @@ describe('vCard (Altversion: Kontakt als vCard exportieren / importieren)', () =
     const folded = foldLine(long);
     expect(folded.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75)).toBe(true);
     expect(folded.replace(/\r\n /g, '')).toBe(long);
+  });
+
+  it('CSV: Spalte „Kurzinfo“ kommt an den Ansprechpartner', () => {
+    const map = autoMap(['Vorname', 'Nachname', 'Kurzinfo']);
+    expect(map).toEqual(['firstName', 'lastName', 'info']);
+    expect(csvRowToDraft(['Lena', 'Importa', 'Nur vormittags'], map, { userId: 'u', lookups: [], defaultCountry: 'CH' })!.input.persons[0]).toMatchObject({ firstName: 'Lena', label: 'Nur vormittags' });
   });
 });

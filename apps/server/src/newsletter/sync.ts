@@ -75,7 +75,7 @@ export async function runNewsletterSync(db: Db, lm: ListmonkClient, log: (m: str
         data.firstName = firstName;
         data.lastName = lastName;
         // Kontaktdaten einer Person gehören zum Ansprechpartner, nicht zu den allgemeinen Kontaktdaten (sonst „Bitte Eingaben prüfen“)
-        data.persons = [{ id: randomUUID(), isDefault: true, salutationId: null, firstName, lastName, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [{ id: randomUUID(), type: 'email', value: email, isDefault: true }] }];
+        data.persons = [{ id: randomUUID(), isDefault: true, salutationId: null, firstName, lastName, jobTitle: '', department: '', role: '', greeting: '', birthday: null, label: '', channels: [{ id: randomUUID(), type: 'email', value: email, isDefault: true }] }];
         const now = new Date();
         data.notes = [{ id: randomUUID(), subjectId: null, date: now.toISOString().slice(0, 10), time: now.toISOString().slice(11, 16), text: `Über den Newsletter angemeldet (${s.lists.filter((l) => l.status !== 'unsubscribed').map((l) => l.name).join(', ')}).` }];
         const saved = await withTx(db, (tx) => saveRecordTx(tx, contacts, { data, pendingLookups: [] }, actor));

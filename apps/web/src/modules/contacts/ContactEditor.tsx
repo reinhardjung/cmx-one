@@ -105,6 +105,7 @@ const newPerson = (isDefault: boolean): ContactPerson => ({
   role: '',
   greeting: '',
   birthday: null,
+  label: '',
   channels: [],
 });
 const newAddress = (countryCode = 'CH'): Address => ({
@@ -546,6 +547,7 @@ export function ContactEditor({ id }: { id: string }) {
                     <TextField label="Ansprache" value={p.greeting} onChange={(v) => up({ greeting: v })} disabled={ro} />
                     <DateField label="Geburtsdatum" value={p.birthday ?? ''} onChange={(v) => up({ birthday: v || null })} disabled={ro} />
                   </FormGrid>
+                  <TextField label="Kurzinfo" className="mt-3" value={p.label} onChange={(v) => up({ label: v })} disabled={ro} data-testid="person-info" />
                   <div className="mt-3">{channelEditor(p.channels, (channels) => up({ channels }), (j) => err(`persons.${i}.channels.${j}`))}</div>
                 </SubCard>
               );
@@ -604,7 +606,7 @@ export function ContactEditor({ id }: { id: string }) {
                     )}
                   </div>
                   {/* Adressart wird über den Kartentitel gewählt (feste Werte, keine Nachschlagetabelle) */}
-                  <TextField label="Bezeichnung" className="mt-3" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />
+                  <TextField label="Kurzinfo" className="mt-3" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} data-testid="addr-info" />
                   <AddressMap address={a} label={a.label || `Adresse ${i + 1}`} info={geo} />
                   {/* Regel 141: nur wählbar, solange es keine andere Lieferadresse gibt */}
                   {a.kind !== 'delivery' ? (
