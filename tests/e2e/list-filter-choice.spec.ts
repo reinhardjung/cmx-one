@@ -59,3 +59,17 @@ test('Andere Listen: feste Werte sind ebenfalls auswählbar', async ({ page }) =
   await expect(page.getByTestId('row').first()).toBeVisible();
   await expect(page.getByTestId('row').filter({ hasText: 'Produkt' })).toHaveCount(0);
 });
+
+test('Angeschnittenes Filterfeld: Hineinspringen rollt es ins Bild und die Liste bleibt offen', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await boot(page, 'receipts?module=business');
+  await waitList(page);
+  const field = page.getByTestId('filter-paymentStatus');
+  const before = (await field.boundingBox())!.x;
+  await field.focus();
+  await expect.poll(async () => (await field.boundingBox())!.x).toBeLessThan(before);
+  await page.waitForTimeout(300);
+  const list = page.getByTestId('filter-paymentStatus-options');
+  await expect(list.getByRole('option')).toHaveText(['Nicht erfasst', 'Offen', 'Teilweise bezahlt', 'Bezahlt', 'Überfällig']);
+  expect(Math.abs((await list.boundingBox())!.x - (await field.boundingBox())!.x)).toBeLessThan(2);
+});

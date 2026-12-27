@@ -875,11 +875,13 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
   const firstHit = (v: string) => (norm(v) && options.some((o) => hit(o, norm(v))) ? 1 : 0);
   useEffect(() => {
     if (!open) return;
-    const openedAt = performance.now();
     const close = (e: Event) => {
       if (listRef.current && e.target instanceof Node && listRef.current.contains(e.target)) return;
-      // Klick in ein halb verdecktes Filterfeld: Der Browser rollt es selbst ins Bild – Liste mitnehmen statt schliessen
-      if (e.type === 'scroll' && performance.now() - openedAt < 200) return setRect(ref.current?.getBoundingClientRect() ?? null);
+      // Beim Hineinspringen rollt der Browser ein angeschnittenes Feld selbst ins Bild: Die Liste folgt dem Feld
+      // und schliesst erst, wenn es aus dem sichtbaren Bereich gerollt ist (27.12.2026)
+      const field = ref.current?.getBoundingClientRect();
+      const area = e.type === 'scroll' && e.target instanceof Element && e.target.contains(ref.current) ? e.target.getBoundingClientRect() : new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+      if (e.type === 'scroll' && field && field.right > area.left && field.left < area.right && field.bottom > area.top && field.top < area.bottom) return setRect(field);
       setOpen(false);
     };
     window.addEventListener('scroll', close, true);
