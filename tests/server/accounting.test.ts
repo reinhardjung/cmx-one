@@ -19,7 +19,7 @@ async function open(): Promise<{ s: TestServer; c: Client; api: CmxApi }> {
 async function receipt(api: CmxApi, o: Record<string, unknown>): Promise<Receipt> {
   const base = await api.receipts.get('00000000-0005-4000-8000-000000000002');
   const { id: _i, version: _v, ...rest } = base;
-  const position = { ...base.positions[0]!, id: crypto.randomUUID(), kind: 'article', articleId: null, quantity: 1, unitPrice: 1000, discountPercent: 0, discountAmount: null, vatPercent: 8.1, timeEntryId: null, taskId: null };
+  const position = { ...base.positions.find((p) => p.articleId)!, id: crypto.randomUUID(), quantity: 1, unitPrice: 1000, discountPercent: 0, discountAmount: null, vatPercent: 8.1, timeEntryId: null, taskId: null };
   return api.receipts.save({ data: { ...rest, area: 'sales', type: 'invoice', origin: 'created', status: 'sent', number: '', subject: 'Wartung <März>', billingAddressId: null, projectId: null, currency: 'CHF', vatIncluded: false, manualAmount: null, partialPayments: [], fileIds: [], notes: [], receiptDate: '2026-03-10', dueDate: '2026-04-09', servicePeriod: '2026-03', serviceFrom: null, serviceTo: null, filingYear: null, positions: [position], ...o } as never });
 }
 const purchase = { area: 'purchase', origin: 'received', status: 'accepted', subject: 'Hosting' };

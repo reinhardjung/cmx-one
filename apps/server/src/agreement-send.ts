@@ -16,6 +16,7 @@ import {
   type BankAccount,
   type Contact,
   type Receipt,
+  MAILBOX_PLACE,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -68,9 +69,13 @@ export async function serverReceiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: A
   const banks = r.bankAccountId ? await loadRecords<BankAccount>(tx, bankAccounts as never, [r.bankAccountId], actor) : [];
   const artIds = [...new Set(r.positions.map((p) => p.articleId).filter((x): x is string => !!x))];
   const arts = artIds.length ? await loadRecords<Article>(tx, articles as never, artIds, actor) : [];
+  // Server und Instanzen in Positionen: Name und Adresse fürs PDF
+  const posIds = (f: 'serverId' | 'instanceId') => [...new Set(r.positions.map((p) => p[f]).filter((x): x is string => !!x))];
+  const servers = (await tx.query('SELECT id::text, name, hostname FROM server WHERE id = ANY($1::uuid[])', [posIds('serverId')])).rows as { id: string; name: string; hostname: string }[];
+  const instances = (await tx.query('SELECT id::text, name, domain FROM instance WHERE id = ANY($1::uuid[])', [posIds('instanceId')])).rows as { id: string; name: string; domain: string }[];
   const labels = new Map((await tx.query('SELECT id::text, label FROM lookup_value')).rows.map((x) => [x.id as string, x.label as string]));
   const pay = opts.config && opts.keys ? await payrexxLinkFor(tx, opts.config, opts.keys, r.id) : null;
-  const out = buildReceiptPdf(r, { contacts: all, banks, servers: [], articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
+  const out = buildReceiptPdf(r, { contacts: all, banks, servers, instances, articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
   if (out.missingIssuer) return { error: 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert' };
   const bytes = renderReceiptPdf(out.data);
   try {
@@ -84,15 +89,18 @@ export interface SendTarget {
   to: string;
   settingsVersion: number;
   fromAddress: string;
+  /** Absender-Konto (Online-Shop); fehlt = persönliches Postfach der zuständigen Person */
+  senderAccountId?: string;
 }
 
 /** Vorprüfung vor dem Anlegen: E-Mail des Kunden und Versandeinstellungen der zuständigen Person. Text = Grund für Entwurf. */
-export async function agreementSendTarget(tx: Tx, contactId: string, actor: Actor): Promise<SendTarget | string> {
+export async function agreementSendTarget(tx: Tx, contactId: string, actor: Actor, account: { id: string; version: number; address: string } | null = null): Promise<SendTarget | string> {
   const [contact] = await loadRecords<Contact>(tx, contacts as never, [contactId], actor);
   const to = contact ? (contactChannels(contact).find((c) => c.type === 'email' && c.value.trim())?.value.trim() ?? '') : '';
   if (!to) return 'Beim Kunden ist keine E-Mail-Adresse erfasst';
+  if (account) return { to, settingsVersion: account.version, fromAddress: account.address, senderAccountId: account.id };
   const s = (await tx.query("SELECT version, from_address FROM mail_settings WHERE user_id = $1 AND smtp_host <> '' AND from_address <> ''", [actor.user.id])).rows[0];
-  if (!s) return `${actor.user.displayName} hat den E-Mail-Versand noch nicht eingerichtet (Einstellungen → Belege)`;
+  if (!s) return `${actor.user.displayName} hat noch kein Postfach eingetragen (${MAILBOX_PLACE})`;
   return { to, settingsVersion: Number(s.version), fromAddress: String(s.from_address) };
 }
 
@@ -110,9 +118,9 @@ export async function queueAgreementInvoice(tx: Tx, r: Receipt, actor: Actor, op
   const subject = `${r.number} ${r.subject}`.trim();
   const fingerprint = sha(JSON.stringify([r.id, r.version, target.to, subject, MAIL_BODY, null, null, sha(pdf.bytes), pdf.fileName, []]));
   await tx.query(
-    `INSERT INTO receipt_delivery (id, user_id, receipt_id, receipt_version, request_id, fingerprint, settings_version, recipient, subject, body, pdf_name, pdf_bytes, pdf_sha256, message_id, scheduled_at, available_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULL, now())`,
-    [randomUUID(), actor.user.id, r.id, r.version, requestId, fingerprint, target.settingsVersion, target.to, subject, MAIL_BODY, pdf.fileName, Buffer.from(pdf.bytes), sha(pdf.bytes), `<${randomUUID()}@${target.fromAddress.split('@')[1]}>`],
+    `INSERT INTO receipt_delivery (id, user_id, receipt_id, receipt_version, request_id, fingerprint, settings_version, recipient, subject, body, pdf_name, pdf_bytes, pdf_sha256, message_id, scheduled_at, available_at, sender_account_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULL, now(), $15)`,
+    [randomUUID(), actor.user.id, r.id, r.version, requestId, fingerprint, target.settingsVersion, target.to, subject, MAIL_BODY, pdf.fileName, Buffer.from(pdf.bytes), sha(pdf.bytes), `<${randomUUID()}@${target.fromAddress.split('@')[1]}>`, target.senderAccountId ?? null],
   );
   await audit(tx, actor, 'receipt', r.id, 'export', `Versand beauftragt an ${target.to}: ${subject} (${origin})`);
   return null;

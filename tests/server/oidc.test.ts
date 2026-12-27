@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FakeIdp } from './fake-idp';
 import { Client, ORIGIN } from './helpers';
-import { oidcLogin, setupOidc } from './oidc-helpers';
+import { loginAs, oidcLogin, setupOidc } from './oidc-helpers';
 
 /** Phase 5: Anmeldung, Abmeldung, Widerruf, Rechte und Negativfälle – isoliert gegen einen Test-Identitätsanbieter. */
 const setup = setupOidc;
@@ -176,6 +176,18 @@ describe('Negativfälle der Anmeldung', () => {
     const authorize = start.headers.get('location')!;
     const r = await c.fetch(`${srv.url}/auth/callback?code=${idp.issueCode(authorize)}&state=${new URL(authorize).searchParams.get('state')}`, { redirect: 'manual' });
     expect(r.headers.get('location')).toBe('/');
+  });
+
+  it('Aufkleber-Adresse (Regel 148) führt nach der Anmeldung direkt zum Artikel', async () => {
+    const { srv, idp } = await setup();
+    const id = (await srv.db.query("SELECT article_id FROM article_variant WHERE number = 'A-100'")).rows[0].article_id;
+    await (await loginAs(srv, idp, 'chefin', 'cmx_admin')).api.articlePages.codes([id]); // Aufkleber gedruckt
+    for (const [path, target] of [['/artikel/A-100', `/#/articles/${id}?module=business`], ['/artikel/gibt-es-nicht', '/'], ['/artikel/A-100/../../api', '/'], ['//artikel/A-100', '/']] as const) {
+      const c = new Client(srv.url);
+      const authorize = (await c.fetch(`${srv.url}/auth/login?returnTo=${encodeURIComponent(path)}`, { redirect: 'manual' })).headers.get('location')!;
+      const r = await c.fetch(`${srv.url}/auth/callback?code=${idp.issueCode(authorize)}&state=${new URL(authorize).searchParams.get('state')}`, { redirect: 'manual' });
+      expect(r.headers.get('location'), path).toBe(target);
+    }
   });
 });
 

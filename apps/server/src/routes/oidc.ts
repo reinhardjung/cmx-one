@@ -11,6 +11,7 @@ import { clearCookies, createSession, permissionsFor, revokeSession, sessionCook
 import { withTx } from '../db/pool';
 import { contactNameSql } from '../entities';
 import { readBody, RawResponse, type Router } from '../http/http';
+import { afterLogin } from './article-pages';
 import { safeReturnTo } from './auth';
 
 const STATE_COOKIE = 'cmx_oidc';
@@ -124,7 +125,7 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
         .then(() => ensureDoctorSnippet(db))
         .then((made) => made && log('[install] Snippet „CMX One Doctor“ am eigenen Server angelegt'), (e) => log(`[install] Zuordnung fehlgeschlagen: ${(e as Error).message}`));
     if (role === 'admin') void importInstallNotes(db, config, result.userId).then((n) => n && log(`[install] ${n} Zugänge in den Tresor übernommen`), (e) => log(`[install] Tresor-Import fehlgeschlagen: ${(e as Error).message}`));
-    return new RawResponse(302, { Location: st.return_to, 'Set-Cookie': [...sessionCookies(config, result), clearState] }, null);
+    return new RawResponse(302, { Location: await afterLogin(db, st.return_to), 'Set-Cookie': [...sessionCookies(config, result), clearState] }, null);
   }, { public: true });
 
   r.post('/auth/backchannel-logout', async (req) => {

@@ -4,7 +4,7 @@ import { boot, mockOnly } from './helpers';
 test('Budgetposten erfassen und im Business-Dashboard mit Plan, Ist und Forecast sehen', async ({ page }) => {
   await boot(page, 'budget/new?module=business');
   await page.getByTestId('budget-title').fill('Löhne Test');
-  await page.getByTestId('budget-category').fill('Personal');
+  await page.getByTestId('budget-category').getByRole('combobox').fill('Personal');
   await page.getByTestId('budget-amount').fill('12500');
   await page.getByRole('button', { name: 'Speichern' }).first().click();
   // Quelle „bestimmte Kontakte“ braucht einen Kontakt

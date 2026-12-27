@@ -157,6 +157,8 @@ export function ConfirmDialog({
 export interface MenuAction {
   key: string;
   label: string;
+  /** zweite Zeile, z. B. warum der Eintrag gesperrt ist */
+  hint?: string;
   icon?: LucideIcon;
   danger?: boolean;
   isDisabled?: boolean;
@@ -181,7 +183,14 @@ export function ActionMenu({ actions, label = 'Aktionen', trigger, testId, trigg
             <Dropdown.Item key={a.key} id={a.key} textValue={a.label} variant={a.danger ? 'danger' : undefined}>
               <span className={cx('flex items-center gap-2', a.danger && 'text-[var(--danger)]')}>
                 {a.icon ? <a.icon size={16} aria-hidden /> : null}
-                {a.label}
+                {a.hint ? (
+                  <span>
+                    {a.label}
+                    <span className="block text-xs text-[var(--muted)]">{a.hint}</span>
+                  </span>
+                ) : (
+                  a.label
+                )}
               </span>
             </Dropdown.Item>
           ))}
@@ -395,11 +404,12 @@ export const toneClass: Record<Tone, string> = {
   danger: 'bg-[var(--danger-soft)] text-[var(--danger-soft-foreground)]',
 };
 
-export function StatusChip({ tone = 'neutral', children, dot }: { tone?: Tone; children: ReactNode; dot?: boolean }) {
+/** `truncate`: kürzt langen Text im Feld einer Auswahl (Regel 142), sonst bleibt die Marke immer ganz lesbar */
+export function StatusChip({ tone = 'neutral', children, dot, truncate }: { tone?: Tone; children: ReactNode; dot?: boolean; truncate?: boolean }) {
   return (
-    <span className={cx('inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap', toneClass[tone])}>
-      {dot ? <span className="size-1.5 rounded-full bg-current" aria-hidden /> : null}
-      {children}
+    <span className={cx('inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap', truncate && 'min-w-0 max-w-full', toneClass[tone])}>
+      {dot ? <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden /> : null}
+      {truncate ? <span className="truncate" title={typeof children === 'string' ? children : undefined}>{children}</span> : children}
     </span>
   );
 }
@@ -452,7 +462,9 @@ export function SimulatedBadge({ children = 'Simulierte Schnittstelle' }: { chil
 
 export const notify = {
   success: (msg: ReactNode, description?: ReactNode) => heroToast.success(msg, { description }),
-  error: (msg: ReactNode, description?: ReactNode) => heroToast.danger(msg, { description, timeout: 7000 }),
+  /** `timeout: 0` = bleibt stehen, bis man sie schliesst (z. B. mit Link in der Meldung) */
+  error: (msg: ReactNode, description?: ReactNode, { timeout = 7000 }: { timeout?: number } = {}) => heroToast.danger(msg, { description, timeout }),
+  close: (id: string) => heroToast.close(id),
   info: (msg: ReactNode, description?: ReactNode) => heroToast.info(msg, { description }),
   warning: (msg: ReactNode, description?: ReactNode) => heroToast.warning(msg, { description }),
 };

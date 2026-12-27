@@ -40,9 +40,10 @@ exec)
     db=$(sed -n 's/.* \\(w[ps]_[a-z0-9_]*\\).*/\\1/p' <<<"$*"); if [ -e "$S/installed-cmx-wp-\${db#w?_}" ]; then echo 1; else echo 0; fi; exit 0 ;;
   cmx-mariadb:mariadb\\ -uroot*) cat >/dev/null; exit 0 ;;
   cmx-mariadb:*) for a; do db=$a; done; grep -q TABELLEN && : >"$S/installed-cmx-wp-\${db#w?_}"; exit 0 ;;
-  cmx-wp-*:wp\\ core\\ is-installed*) [ -e "$S/installed-$ct" ]; exit ;;
+  cmx-wp-*:wp\\ core\\ is-installed*) [ -e "$S/blip" ] && { rm "$S/blip"; exit 1; }; [ -e "$S/installed-$ct" ]; exit ;;
   cmx-wp-*:wp\\ core\\ install*)
     read -r pw || true
+    [ -e "$S/installed-$ct" ] && { echo "WordPress is already installed."; exit 0; }
     [ -e "$S/failinstall" ] && { echo "Error: kaputt $pw"; exit 1; }
     u=$(sed -n 's/.*--admin_user=\\([^ ]*\\).*/\\1/p' <<<"$*")
     printf '%s\\n%s\\n' "$u" "$pw" >"$S/installed-$ct"; echo "install $ct" >>"$S/events"; exit 0 ;;
@@ -134,6 +135,8 @@ describe('cmx-instance create wordpress – installieren, bevor die Website onli
     expect(s.flagOf(`installed-${STAGE_CT}`)).toBe(`cmx-1a2b3c4d\n${PW}\n`);
     expect(r.out).toContain('"step":"admin","state":"ok"');
     expect(r.out + s.argv()).not.toContain(PW);
+    // Beispielbeitrag und -seite von WordPress sind weg (Regel 143)
+    expect(s.argv()).toContain('wp post delete 1 2 --force');
   });
   it('Installation scheitert: keine Site, klarer Fehler ohne Kennwort; Wiederholen klappt', () => {
     const s = server();
@@ -161,8 +164,21 @@ describe('cmx-instance create wordpress – installieren, bevor die Website onli
     expect(r.result).toMatchObject({ ok: true, existing: true });
     expect(s.flagOf(`installed-${STAGE_CT}`)).toBe('chefin\nanderes-kennwort\n');
     expect(s.events().filter((x) => x.startsWith('install'))).toHaveLength(1);
+    expect(s.argv().match(/wp post delete/g)).toHaveLength(1); // nie an einer bestehenden Website
     expect(r.out).toContain('"step":"admin","state":"warn"');
     expect(r.out + s.argv()).not.toContain(PW);
+  });
+  it('Datenbank bei der Prüfung kurz weg: an der bestehenden Website wird nichts gelöscht', () => {
+    const s = server();
+    create(s, '--setup', s.setup());
+    s.flag('blip');
+    const r = create(s, '--setup', s.setup());
+    expect(r.result.ok).toBe(true);
+    expect(s.flagOf('blip')).toBe('');
+    expect(s.events().filter((x) => x.startsWith('install'))).toHaveLength(1);
+    expect(s.argv().match(/wp core install/g)).toHaveLength(2);
+    expect(s.argv().match(/wp post delete/g)).toHaveLength(1);
+    expect(r.out).toContain('"step":"admin","state":"warn"');
   });
   it('schon live, Temp-Domain kommt neu dazu: auch sie geht erst installiert online', () => {
     const s = server();

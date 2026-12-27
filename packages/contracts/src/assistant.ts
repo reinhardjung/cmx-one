@@ -1,4 +1,5 @@
 import type { Id, IsoDateTime } from './common';
+import { cleanLight, lightEmpty, lightToPlain } from './light-text';
 
 /**
  * KI-Assistent (Qwen als Hauptclient, 14.12.2026): Gespräche mit der lokalen KI der Installation. Die KI nutzt dieselben
@@ -40,7 +41,14 @@ export interface AssistantChat extends AssistantChatSummary {
   messages: AssistantMessage[];
 }
 
-export const ASSISTANT_LIMITS = { textMax: 4000, steps: 6, keepChats: 50 } as const;
+export const ASSISTANT_LIMITS = { textMax: 4000, htmlMax: 20_000, steps: 6, keepChats: 50 } as const;
+
+/** Nachricht aus dem einfachen Editor (Regel 102), bereinigt; null = leer oder zu lang (gezählt wird der lesbare Text). */
+export function assistantText(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > ASSISTANT_LIMITS.htmlMax) return null;
+  const t = cleanLight(v.trim());
+  return lightEmpty(t) || lightToPlain(t).length > ASSISTANT_LIMITS.textMax ? null : t;
+}
 
 export const ASSISTANT_STATE_TEXT: Record<AssistantChatState, string> = { idle: 'Bereit', running: 'Denkt nach …', waiting: 'Wartet auf Freigabe', failed: 'Fehler' };
 export const ASSISTANT_ACTION_TEXT: Record<AssistantActionState, string> = { pending: 'Wartet auf Freigabe', approved: 'Freigegeben und ausgeführt', rejected: 'Abgelehnt', failed: 'Fehlgeschlagen' };

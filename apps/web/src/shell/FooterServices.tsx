@@ -2,6 +2,7 @@ import { SYSTEM_HEALTH_TEXT, type ExternalServiceStatus, type HealthState, type 
 import { Activity, Button, Cctv, Dialog, Download, Gauge, IconButton, Laptop, Mail, MonitorPlay, Newspaper, RefreshCw, Server, Shield, SimulatedBadge, StatusChip, Terminal, Video, useFormat, type LucideIcon } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
+import { serviceInstalled } from '../app/nav';
 
 const ICONS: Record<string, LucideIcon> = {
   uptime: Activity,
@@ -66,7 +67,7 @@ export function tipOf(s: ExternalServiceStatus): string {
  * der Punkt zeigt die Erreichbarkeit. Ohne Adresse (Vorschau ohne Server) zeigt ein Dialog die simulierte Schnittstelle.
  */
 export function FooterServices() {
-  const { api } = useApp();
+  const { api, settings } = useApp();
   const can = useCan();
   const [items, setItems] = useState<ExternalServiceStatus[]>([]);
   const [sel, setSel] = useState<ExternalServiceStatus | null>(null);
@@ -82,7 +83,7 @@ export function FooterServices() {
   // Stalwart und Bulwark zusammen – die schlechtere Farbe gilt (läuft einer nicht, ist es rot).
   const web = items.find((s) => s.key === 'webmail');
   const shown = items
-    .filter((s) => s.key !== 'webmail')
+    .filter((s) => s.key !== 'webmail' && serviceInstalled(s.key, settings.packages))
     .map((s) => {
       const parts = s.key === 'mail' && web && web.state !== 'not_installed' ? [s, web] : [s];
       const level = parts.map(levelOf).reduce((a, b) => (LEVEL_RANK[b] > LEVEL_RANK[a] ? b : a));

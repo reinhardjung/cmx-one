@@ -43,7 +43,8 @@ export type CsvTarget =
   | 'categories'
   | 'customerNumber'
   | 'vatNumber'
-  | 'birthday';
+  | 'birthday'
+  | 'info';
 
 export const CSV_TARGETS: { value: CsvTarget; label: string; aliases: string[] }[] = [
   { value: 'skip', label: 'Nicht importieren', aliases: [] },
@@ -70,6 +71,7 @@ export const CSV_TARGETS: { value: CsvTarget; label: string; aliases: string[] }
   { value: 'customerNumber', label: 'KundenNr.', aliases: ['kundennr', 'kundennr.', 'kundennummer', 'customer number'] },
   { value: 'vatNumber', label: 'MWST-Nr.', aliases: ['mwst-nr', 'mwst-nr.', 'uid', 'vat', 'vat number', 'ust-id'] },
   { value: 'birthday', label: 'Geburtsdatum', aliases: ['geburtsdatum', 'geburtstag', 'birthday', 'birth date'] },
+  { value: 'info', label: 'Kurzinfo', aliases: ['kurzinfo'] },
 ];
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -143,14 +145,14 @@ const person = (patch: Partial<ContactPerson>): ContactPerson => ({
   role: '',
   greeting: '',
   birthday: null,
+  label: '',
   channels: [],
   ...patch,
 });
 const address = (patch: Partial<Address>, country: string): Address => ({
   id: newId(),
   kind: 'business',
-  isDefault: true,
-  isBilling: false,
+  isDelivery: false,
   street: '',
   houseNumber: '',
   addition: '',
@@ -196,7 +198,7 @@ export function csvRowToDraft(row: string[], map: CsvTarget[], ctx: { userId: st
   const salutationId = v.salutation ? resolve('contact.salutation', v.salutation) : null;
   // G11: bei Organisationen sind E-Mail/Telefon/Website allgemeine Kontaktdaten der Organisation
   if (isOrg) input.channels = channels;
-  if ((!isOrg && channels.length) || first || last || v.jobTitle || v.department || salutationId || v.birthday) {
+  if ((!isOrg && channels.length) || first || last || v.jobTitle || v.department || salutationId || v.birthday || v.info) {
     input.persons = [
       person({
         firstName: first,
@@ -205,6 +207,7 @@ export function csvRowToDraft(row: string[], map: CsvTarget[], ctx: { userId: st
         jobTitle: v.jobTitle ?? '',
         department: v.department ?? '',
         birthday: v.birthday ? parseDate(v.birthday) : null,
+        label: v.info ?? '',
         channels: isOrg ? [] : channels,
       }),
     ];
@@ -245,7 +248,7 @@ function importedToDraft(c: ImportedVCardContact, ctx: { userId: string; lookups
   });
   const isOrg = c.kind === 'organization';
   if (isOrg) input.channels = channels; // G11
-  const personData = !!(c.firstName || c.lastName || c.salutation || c.jobTitle || c.department || c.role || c.birthday);
+  const personData = !!(c.firstName || c.lastName || c.salutation || c.jobTitle || c.department || c.role || c.birthday || c.info);
   input.persons =
     !isOrg || personData
       ? [
@@ -257,11 +260,12 @@ function importedToDraft(c: ImportedVCardContact, ctx: { userId: string; lookups
             department: c.department,
             role: c.role,
             birthday: c.birthday,
+            label: c.info,
             channels: isOrg ? [] : channels,
           }),
         ]
       : [];
-  input.addresses = c.addresses.map((a, i) => address({ ...a, isDefault: i === 0, countryCode: a.countryCode || ctx.defaultCountry }, ctx.defaultCountry));
+  input.addresses = c.addresses.map((a) => address({ ...a, countryCode: a.countryCode || ctx.defaultCountry }, ctx.defaultCountry));
   input.categoryIds = c.categories.map((x) => resolve('contact.category', x)).filter((x): x is string => !!x);
   return { input, pending, photo: c.photo, name: c.displayName, email: c.channels.find((x) => x.type === 'email')?.value ?? '' };
 }

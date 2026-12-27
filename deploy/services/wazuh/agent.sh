@@ -42,7 +42,7 @@ if [[ -n "$iv" && ( "$iv" != "$V" || ! -x /var/ossec/bin/wazuh-control ) ]]; the
     rm -f /var/lib/dpkg/info/wazuh-agent.{prerm,postrm}
     dpkg --purge --force-all wazuh-agent >/dev/null 2>&1
   fi
-  dpkg -s wazuh-agent >/dev/null 2>&1 && { echo "✗ Wazuh: altes Agent-Paket lässt sich nicht entfernen"; exit 0; }
+  dpkg -s wazuh-agent >/dev/null 2>&1 && { echo "✗ Wazuh: altes Agent-Paket lässt sich nicht entfernen"; exit 1; }
   rm -rf /var/ossec; iv=""
 fi
 # Manager nimmt Agenten an (Port 1517); Wazuh braucht beim ersten Start länger (CMX_WAIT_TIMEOUT_WAZUH)
@@ -52,17 +52,17 @@ if [[ -z "$iv" ]]; then
   # in einen eigenen Schlüsselbund importieren); Einträge für 4.x werden ersetzt
   rm -f /usr/share/keyrings/wazuh.gpg
   curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --batch --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import >/dev/null 2>&1 \
-    || { echo "✗ Wazuh: Signaturschlüssel nicht ladbar"; exit 0; }
+    || { echo "✗ Wazuh: Signaturschlüssel nicht ladbar"; exit 1; }
   chmod 644 /usr/share/keyrings/wazuh.gpg
   grep -rls packages.wazuh.com /etc/apt/sources.list.d/ 2>/dev/null | xargs -r rm -f
   echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/production/5.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list
-  apt-get update -qq >/dev/null 2>&1 || { echo "✗ Wazuh: Paketquelle nicht lesbar (apt-get update)"; exit 0; }
+  apt-get update -qq >/dev/null 2>&1 || { echo "✗ Wazuh: Paketquelle nicht lesbar (apt-get update)"; exit 1; }
   # Einmal-Token für genau diesen Agenten (15 Minuten, eine Anmeldung); die Adresse 127.0.0.1 steht im Zertifikat
   TOKEN="$(docker exec "$M" /var/wazuh-manager/bin/wazuh-manager-authd --create-enrollment-token --address 127.0.0.1 \
     --ttl 15m --max-uses 1 --description "CMX eigener Server" 2>/dev/null | tail -1)"
-  [[ "$TOKEN" =~ ^[A-Za-z0-9._-]{40,}$ ]] || { echo "✗ Wazuh: Anmeldetoken nicht erzeugt"; exit 0; }
+  [[ "$TOKEN" =~ ^[A-Za-z0-9._-]{40,}$ ]] || { echo "✗ Wazuh: Anmeldetoken nicht erzeugt"; exit 1; }
   WAZUH_ENROLLMENT_TOKEN="$TOKEN" WAZUH_AGENT_NAME="$NAME" \
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "wazuh-agent=$V" >/dev/null || { echo "✗ Wazuh: Agent-Paket nicht installiert"; exit 0; }
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "wazuh-agent=$V" >/dev/null || { echo "✗ Wazuh: Agent-Paket nicht installiert"; exit 1; }
   apt-mark hold wazuh-agent >/dev/null
 fi
 systemctl daemon-reload; systemctl enable --now wazuh-agent >/dev/null 2>&1

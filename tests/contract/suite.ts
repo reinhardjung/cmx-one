@@ -2,7 +2,7 @@
  * Vertragstests (Phase 4): identische Fälle gegen Mock-Adapter und HTTP-Adapter + Backend + PostgreSQL.
  * Grundlage sind die synthetischen Daten aus @cmx/fixtures.
  */
-import { type Note, type RecordMeta, type ResourceService, allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
+import { newArticleVariant, partInUse, type Article, type ArticlePart, type ArticleVariant, type Receipt, type ReceiptPart, type ReceiptPosition, type Note, type RecordMeta, type ResourceService, allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
 import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -54,6 +54,20 @@ export function contractSuite(make: () => Promise<Harness>) {
       const { id, version, ...rest } = c;
       const r = await code(api.contacts.save({ id, expectedVersion: version, data: { ...rest, firstName: '', lastName: '', displayName: '', categoryIds: ['tmp:z'] } as never, pendingLookups: [{ tempId: 'tmp:z', type: 'contact.category', label: 'Nie' }] }));
       expect(r).toBe('validation');
+      expect((await api.lookups.all()).length).toBe(before);
+    });
+    it('deaktivierter Wert wird wieder aktiviert statt doppelt angelegt (sofort und vorgemerkt)', async () => {
+      const v = await api.lookups.create('article.color', 'Türkis');
+      await api.lookups.update(v.id, { active: false });
+      const before = (await api.lookups.all()).length;
+      expect(await api.lookups.create('article.color', '  türkis ')).toMatchObject({ id: v.id, label: 'Türkis', active: true });
+      expect(await code(api.lookups.create('article.color', 'TÜRKIS'))).toBe('duplicate');
+      const cat = (await api.lookups.list('contact.category'))[0]!;
+      await api.lookups.update(cat.id, { active: false });
+      const { id, version, ...rest } = await api.contacts.get(sid(3, 1));
+      const saved = await api.contacts.save({ id, expectedVersion: version, data: { ...rest, categoryIds: ['tmp:r'] } as never, pendingLookups: [{ tempId: 'tmp:r', type: 'contact.category', label: cat.label.toUpperCase() }] });
+      expect(saved.categoryIds).toEqual([cat.id]);
+      expect((await api.lookups.list('contact.category')).some((l) => l.id === cat.id)).toBe(true);
       expect((await api.lookups.all()).length).toBe(before);
     });
     it('nicht verwendete Vormerkungen werden nicht angelegt', async () => {
@@ -158,6 +172,30 @@ export function contractSuite(make: () => Promise<Harness>) {
       const cur = await api.settings.update({ moduleCurrencies: { articles: 'EUR', receipts: 'CHF' } });
       expect(cur.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'CHF' });
       await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'CHF' } });
+    });
+    it('Land der Installation (Regel 140): Währung, Zeitzone und erste Stelle folgen, bestehende Belege bleiben', async () => {
+      const s0 = await api.settings.get();
+      expect([s0.defaultCountry, s0.timeZone, s0.defaultCurrency]).toEqual(['CH', 'Europe/Zurich', 'CHF']);
+      expect(await code(api.settings.update({ defaultCountry: 'XX' }))).toBe('validation');
+      const before = await api.receipts.get(sid(5, 2));
+      try {
+        const s1 = await api.settings.update({ defaultCountry: 'EE' });
+        expect([s1.defaultCountry, s1.timeZone, s1.defaultCurrency]).toEqual(['EE', 'Europe/Tallinn', 'EUR']);
+        expect(s1.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'EUR' });
+        expect(Object.values(s1.moduleCountries).map((x) => x[0])).toEqual(['EE', 'EE', 'EE']);
+        expect([...s1.moduleCountries.receipts].sort()).toEqual([...s0.moduleCountries.receipts].sort());
+        expect((await api.settings.get()).defaultCountry).toBe('EE');
+        expect(await api.receipts.get(sid(5, 2))).toEqual(before);
+        // Listen mit „heute“ in der neuen Zeitzone laufen weiter
+        await api.agreements.list({ page: 1, pageSize: 10, sort: { field: 'state', direction: 'asc' } });
+        // eigene Vorgabe je Bereich bleibt möglich und übersteht erneutes Speichern desselben Landes
+        await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'EUR' } });
+        expect((await api.settings.update({ defaultCountry: 'EE' })).moduleCurrencies.articles).toBe('CHF');
+      } finally {
+        await api.settings.update({ defaultCountry: 'CH' });
+      }
+      const s2 = await api.settings.get();
+      expect([s2.defaultCountry, s2.timeZone, s2.moduleCurrencies.receipts]).toEqual(['CH', 'Europe/Zurich', 'CHF']);
     });
     it('G40 Druckvorlage: Standardtexte des Originals, Briefprofil/Fusstext je Belegart speicherbar, ungültige Werte abgewiesen', async () => {
       const s0 = await api.settings.get();
@@ -325,6 +363,37 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(await code(api.lookups.update(rack.id, { parentId: rack.id }))).toBe('validation');
       expect(await code(api.lookups.update(server.id, { parentId: notebook.id }))).toBe('validation');
       expect(all.filter((l) => l.type === 'inventory.tag').map((l) => l.label)).toEqual(expect.arrayContaining(['Produktion', 'Test', 'Kritisch']));
+    });
+  });
+
+  describe('Spaltenfilter mit fester Auswahl (27.12.2026)', () => {
+    it('Zahlungsstatus wie angezeigt: „Bezahlt“ ohne „Teilweise bezahlt“, überfällig nach Fälligkeit; Bearbeitungsstatus als Text', async () => {
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = await api.receipts.get(sid(5, 2));
+      const make = async (subject: string, x: object) => (await api.receipts.save({ data: { ...data, number: '', subject, type: 'invoice', dueDate: null, partialPayments: [], ...x } as never })).id;
+      const paid = await make('F bezahlt', { paymentStatus: 'paid', paidOn: '2026-11-20' });
+      const partial = await make('F teilweise', { paymentStatus: 'partial' });
+      const open = await make('F offen', { paymentStatus: 'open', dueDate: '2099-01-01' });
+      const late = await make('F spät', { paymentStatus: 'open', dueDate: '2020-01-01' });
+      const by = async (filters: Record<string, string>) => {
+        const ids = (await api.receipts.list({ page: 1, pageSize: 200, filters })).items.map((x) => x.id);
+        return [paid, partial, open, late].filter((x) => ids.includes(x));
+      };
+      expect(await by({ paymentStatus: 'Bezahlt paid' })).toEqual([paid]);
+      expect(await by({ paymentStatus: 'bezahlt' })).toEqual([paid, partial]);
+      expect(await by({ paymentStatus: 'Offen open' })).toEqual([open]);
+      expect(await by({ paymentStatus: 'Überfällig overdue' })).toEqual([late]);
+      expect(await by({ type: 'Rechnung invoice', currency: data.currency })).toEqual([paid, partial, open, late]);
+      const all = (await api.receipts.list({ page: 1, pageSize: 200 })).items;
+      const drafts = (await api.receipts.list({ page: 1, pageSize: 200, filters: { status: 'Entwurf draft' } })).items;
+      expect(drafts.length).toBe(all.filter((x) => x.status === 'draft').length);
+    });
+
+    it('Verrechnung der Zeiterfassung: genau der angezeigte Zustand', async () => {
+      const all = (await api.timeEntries.list({ page: 1, pageSize: 500 })).items;
+      const state = (x: (typeof all)[number]) => (x.runningSince ? 'läuft' : x.receiptId ? 'verrechnet' : x.covered ? 'festpreis' : x.billable ? 'verrechenbar' : 'intern');
+      expect(all.length).toBeGreaterThan(0);
+      for (const s of ['läuft', 'verrechnet', 'festpreis', 'verrechenbar', 'intern'])
+        expect((await api.timeEntries.list({ page: 1, pageSize: 500, filters: { billable: `=${s}` } })).items.map((x) => x.id).sort()).toEqual(all.filter((x) => state(x) === s).map((x) => x.id).sort());
     });
   });
 
@@ -893,6 +962,17 @@ export function contractSuite(make: () => Promise<Harness>) {
       const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = t;
       return data;
     };
+    it('Kopie: Betreff aus der Nummer des Originals wird zur neuen Nummer, ein eigener Betreff bleibt', async () => {
+      const src = await api.receipts.get(sid(5, 2));
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = src;
+      const auto = await api.receipts.save({ data: { ...data, number: '', subject: '', fileIds: [], notes: [] } });
+      expect(auto.subject).toBe(auto.number);
+      const copy = await api.receipts.duplicate(auto.id);
+      expect(copy.number).not.toBe(auto.number);
+      expect(copy.subject).toBe(copy.number);
+      expect((await api.receipts.duplicate(src.id)).subject).toBe(src.subject);
+      expect((await api.receipts.get(auto.id)).subject).toBe(auto.number);
+    });
     it('verteilt eine Zahlung auf zwei Belege; Rest bleibt offen, Belegstatus folgt (auch Papierkorb)', async () => {
       const a = await api.receipts.get(sid(5, 2));
       const b = await api.receipts.duplicate(a.id);
@@ -997,6 +1077,33 @@ export function contractSuite(make: () => Promise<Harness>) {
     it('ohne Importrecht kein Import', async () => {
       await h().setRole('readonly');
       expect(await code(api.transactions.importCamt(file(camt053(IBAN, []))))).toBe('forbidden');
+    });
+  });
+
+  describe('Regel 146: E-Mail-Absender', () => {
+    const acc = { label: '', fromAddress: 'post@example.ch', fromName: 'Muster', smtpHost: 'smtp.example.ch', smtpPort: 587, smtpTls: 'starttls' as const, smtpUser: 'post', password: 'geheim' as string | undefined, expectedVersion: 0 };
+    it('erstes Konto = Standard, Pflichtfelder, Passwort bei neuem Server, Newsletter nur über Amazon SES, gewähltes Konto bleibt', async () => {
+      expect(await code(api.senders.save(null, { ...acc, fromAddress: 'post' }))).toBe('validation');
+      expect(await code(api.senders.save(null, { ...acc, password: undefined }))).toBe('validation');
+      const a = await api.senders.save(null, acc);
+      expect(a).toMatchObject({ label: 'post@example.ch', passwordConfigured: true, version: 1 });
+      expect(await code(api.senders.save(null, acc))).toBe('conflict');
+      expect(await code(api.senders.save(a.id, { ...acc, smtpHost: 'smtp.example.com', password: undefined, expectedVersion: 1 }))).toBe('validation');
+      const o = await api.senders.overview();
+      expect(JSON.stringify(o)).not.toContain('geheim');
+      expect(o).toMatchObject({ choice: { standard: a.id }, from: { reports: 'post@example.ch', alarms: 'post@example.ch' } });
+      expect(await code(api.senders.choose({ ...o.choice, newsletter: a.id, expectedVersion: o.version }))).toBe('validation');
+      expect(await code(api.senders.remove(a.id))).toBe('conflict');
+      const b = await api.senders.choose({ ...o.choice, standard: null, expectedVersion: o.version });
+      expect(b.from.reports).toBeNull();
+      expect(await code(api.senders.choose({ ...o.choice, expectedVersion: o.version }))).toBe('conflict');
+      await api.senders.remove(a.id);
+      expect((await api.senders.overview()).accounts).toEqual([]);
+    });
+    it('nur für die Administration', async () => {
+      await h().setRole('member');
+      expect(await code(api.senders.overview())).toBe('forbidden');
+      expect(await code(api.senders.save(null, acc))).toBe('forbidden');
     });
   });
 
@@ -1110,6 +1217,30 @@ export function contractSuite(make: () => Promise<Harness>) {
         const seen = JSON.stringify([await api.transactions.get(t.id), await api.audit('transaction', t.id).catch(() => null)]);
         expect(seen, role).not.toMatch(/budget|Miete Büro/i);
       }
+    });
+  });
+
+  describe('Regel 137: Belegpositionen', () => {
+    const blank = { title: '', articleId: null, variantId: null, serverId: null, instanceId: null, quantity: 1, unitPrice: 10, discountPercent: null, vatPercent: 8.1, note: '' };
+    it('Instanz speichern und kopieren; Artikel, Server und Instanz nur ausgewählt', async () => {
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      const instanceId = (await api.instances.list({ page: 1, pageSize: 5 })).items[0]!.id;
+      const add = (p: Record<string, unknown>) => ({ ...data, positions: [...data.positions, { ...blank, id: sid(99, 7), ...p }] }) as never;
+      for (const kind of ['article', 'server', 'instance']) expect(await code(api.receipts.save({ id, expectedVersion: version, data: add({ kind, title: 'Susi' }) })), kind).toBe('validation');
+      const saved = await api.receipts.save({ id, expectedVersion: version, data: add({ kind: 'instance', instanceId }) });
+      expect(saved.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId, title: '', vatPercent: 8.1 });
+      const copy = await api.receipts.duplicate(id);
+      expect(copy.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId });
+    });
+    it('Texte und Abschnitte sind Nachschlagewerte mit Notiz; der Beleg behält seine Kopie', async () => {
+      const v = await api.lookups.create('receipt.text', 'Zahlbar innert 10 Tagen');
+      expect(await api.lookups.update(v.id, { description: 'Ohne Abzug' })).toMatchObject({ description: 'Ohne Abzug' });
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      await api.receipts.save({ id, expectedVersion: version, data: { ...data, positions: [{ ...blank, id: sid(99, 8), kind: 'text', title: v.label, note: 'Ohne Abzug', quantity: null, unitPrice: null, vatPercent: null }] } as never });
+      await api.lookups.update(v.id, { label: 'Zahlbar innert 30 Tagen', description: 'Neu' });
+      expect((await api.receipts.get(id)).positions[0]).toMatchObject({ title: 'Zahlbar innert 10 Tagen', note: 'Ohne Abzug' });
+      await api.lookups.create('receipt.section', 'Einmalige Kosten');
+      await api.lookups.remove(v.id);
     });
   });
 
@@ -1333,6 +1464,214 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(byProject.items.map((x) => x.title)).toEqual(expect.arrayContaining(['Abnahme', 'Kick-off Kundenportal']));
     });
   });
+  describe('Regel 147: Artikel mit Varianten und Stücklisten', () => {
+    const uid = () => crypto.randomUUID();
+    const variant = (over: Partial<ArticleVariant> = {}): ArticleVariant => newArticleVariant(uid(), over);
+    const newArticle = async (title: string, variants: ArticleVariant[], over: Partial<Article> = {}) => {
+      const { id: _i, version: _v, ...base } = await api.articles.get(sid(4, 2));
+      return api.articles.save({ data: { ...base, title, number: '', kind: 'product', billing: 'once', billingUnit: null, structure: 'variants', variants, ...over } });
+    };
+    const part = (a: Article, quantity: number, k = 0): ArticlePart => ({ id: uid(), articleId: a.id, variantId: a.variants[k]!.id, quantity });
+    const setup = async () => {
+      const notebook = await newArticle('Notebook', [variant({ purchasePrice: 980, salesPrice: 1190 })]);
+      const work = await newArticle('Arbeitszeit', [variant({ effort: 65, salesPrice: 140 })], { kind: 'service', billing: 'effort' });
+      const set = await newArticle('Arbeitsplatz', [variant({ salesPrice: 1, parts: [part(notebook, 1), part(work, 2)] })], { structure: 'parts' });
+      return { notebook, work, set };
+    };
+    const change = async (id: string, patch: (a: Article) => object) => {
+      const { id: aid, version, ...data } = await api.articles.get(id);
+      return api.articles.save({ id: aid, expectedVersion: version, data: { ...data, ...patch({ id: aid, version, ...data } as Article) } as never });
+    };
+    const setV = (over: Partial<ArticleVariant>, k = 0) => (a: Article) => ({ variants: a.variants.map((v, i) => (i === k ? { ...v, ...over } : v)) });
+    const price = async (a: Article, k = 0) => (await api.articles.get(a.id)).variants[k]!.salesPrice;
+    const numbers = (a: Article) => [a.number, ...a.variants.map((v) => v.number)];
+    const position = (a: Article, over: Partial<ReceiptPosition> = {}, k = 0): ReceiptPosition => ({ id: uid(), kind: 'article', title: a.title, articleId: a.id, variantId: a.variants[k]!.id, serverId: null, instanceId: null, quantity: 1, unitPrice: a.variants[k]!.salesPrice, discountPercent: null, vatPercent: 8.1, note: '', ...over });
+    const newReceipt = async (positions: ReceiptPosition[], over: Partial<Receipt> = {}) => {
+      const { id: _i, version: _v, ...base } = await api.receipts.get(sid(5, 1));
+      return api.receipts.save({ data: { ...base, number: '', type: 'quote', status: 'draft', partialPayments: [], positions, ...over } as never });
+    };
+    const failure = (p: Promise<unknown>) => p.then(() => null, (e: unknown) => e as ApiError);
+
+    it('einfacher Artikel ohne Varianten und Nummer: eine Standardvariante mit derselben fortlaufenden Nummer', async () => {
+      const { id: _i, version: _v, variants: _vs, structure: _s, ...base } = await api.articles.get(sid(4, 2));
+      const a = await api.articles.save({ data: { ...base, title: 'Netzwerkkabel', number: '' } as never });
+      expect(a).toMatchObject({ number: '10001', structure: 'variants', numberLocked: false, variants: [{ number: '10001', isDefault: true, status: 'available', parts: [], partsPrice: 'calculated' }] });
+      expect(numbers(await newArticle('Patchkabel', [variant()]))).toEqual(['10002', '10002']);
+    });
+
+    it('drei Varianten -01 bis -03; nach dem Löschen geht es mit -04 weiter, auch nach dem Löschen des Artikels', async () => {
+      const a = await newArticle('T-Shirt', ['S', 'M', 'L'].map((name, i) => variant({ name, isDefault: !i })));
+      expect(numbers(a)).toEqual(['10001', '10001-01', '10001-02', '10001-03']);
+      await change(a.id, (x) => ({ variants: x.variants.slice(0, 2) }));
+      const b = await change(a.id, (x) => ({ variants: [...x.variants, variant({ name: 'XL', isDefault: false })] }));
+      expect(numbers(b)).toEqual(['10001', '10001-01', '10001-02', '10001-04']);
+      expect(b.numberLocked).toBe(false);
+      // eine frühere Nummer geht an niemand anderen
+      expect((await failure(newArticle('Pulli', [variant({ number: '10001-03' })], { number: '10001-03' })))?.fieldErrors[0]?.message).toContain('gehört bereits zum Artikel «T-Shirt»');
+      await api.articles.remove(a.id);
+      expect(numbers(await newArticle('Pulli', [variant()]))[0]).toBe('10002');
+      // zurück auf eine Variante: ihre Nummer bleibt
+      await api.articles.restore(a.id);
+      expect(numbers(await change(a.id, (x) => ({ variants: [x.variants[1]!] })))).toEqual(['10001', '10001-02']);
+    });
+
+    it('Nummern sind eindeutig ohne Gross- und Kleinschreibung; Bezeichnung ist ab zwei Varianten Pflicht', async () => {
+      const a = await newArticle('Router', [variant({ number: 'RT-1' })], { number: 'RT-1' });
+      const refused = await failure(newArticle('Switch', [variant({ number: 'rt-1' })], { number: 'rt-1' }));
+      expect(refused).toMatchObject({ code: 'validation', fieldErrors: [{ field: 'variants.0.number' }] });
+      expect(refused!.fieldErrors[0]!.message).toContain('«Router»');
+      const two = await failure(change(a.id, (x) => ({ variants: [...x.variants, variant({ isDefault: false })] })));
+      expect(two?.fieldErrors.map((f) => f.field)).toEqual(['variants.0.name', 'variants.1.name']);
+      expect(await code(change(a.id, () => ({ variants: [] })))).toBe('validation');
+      const copy = await api.articles.duplicate(a.id);
+      expect(numbers(copy)).toEqual(['10001', '10001']);
+    });
+
+    it('zweite Variante nachträglich: der alte Beleg zeigt weiter die damalige Nummer, danach ist die Nummer gesperrt', async () => {
+      const a = await newArticle('Kabel', [variant({ salesPrice: 9 })]);
+      const r = await newReceipt([position(a)]);
+      expect(r.positions[0]!.articleNumber).toBe('10001');
+      expect((await api.articles.get(a.id)).numberLocked).toBe(true);
+      const locked = await failure(change(a.id, (x) => ({ number: 'NEU', variants: [{ ...x.variants[0]!, number: 'NEU' }] })));
+      expect(locked?.fieldErrors[0]?.message).toContain('Gesperrt');
+      const b = await change(a.id, (x) => ({ variants: [{ ...x.variants[0]!, name: '1 m' }, variant({ name: '2 m', isDefault: false, salesPrice: 12 })] }));
+      expect(numbers(b)).toEqual(['10001', '10001-01', '10001-02']);
+      const again = await api.receipts.get(r.id);
+      expect(again.positions[0]!.articleNumber).toBe('10001');
+      const saved = await api.receipts.save({ id: r.id, expectedVersion: again.version, data: { ...again, subject: 'neu' } as never });
+      expect(saved.positions[0]!.articleNumber).toBe('10001');
+      expect((await newReceipt([position(b, {}, 1)])).positions[0]!.articleNumber).toBe('10001-02');
+      // die Schnittstelle nennt nur die andere Variante: Nummer kommt mit
+      const other = await api.receipts.save({ id: r.id, expectedVersion: saved.version, data: { ...saved, positions: [{ ...saved.positions[0]!, variantId: b.variants[1]!.id }] } as never });
+      expect(other.positions[0]!.articleNumber).toBe('10001-02');
+    });
+
+    it('Preise folgen den Komponenten über alle Stufen; ein fester Preis dazwischen bleibt', async () => {
+      const { notebook, work, set } = await setup();
+      expect(set).toMatchObject({ structure: 'parts', variants: [{ purchasePrice: 980, effort: 130, costPrice: 1110, salesPrice: 1470, partsPrice: 'calculated', parts: [{ articleId: notebook.id, quantity: 1 }, { quantity: 2 }] }] });
+      const pack = await newArticle('Willkommenspaket', [variant({ name: 'Klein', parts: [part(set, 1), part(notebook, 1)] }), variant({ name: 'Gross', isDefault: false, parts: [part(set, 3)] })]);
+      expect(pack.variants.map((v) => v.salesPrice)).toEqual([1470 + 1190, 3 * 1470]);
+      await change(notebook.id, setV({ purchasePrice: 1000, salesPrice: 1200 }));
+      expect([await price(set), await price(pack), await price(pack, 1)]).toEqual([1480, 2680, 4440]);
+      await change(set.id, setV({ partsPrice: 'fixed', salesPrice: 1450 }));
+      expect([await price(pack), await price(pack, 1)]).toEqual([2650, 4350]);
+      await change(notebook.id, setV({ purchasePrice: 900, salesPrice: 1100 }));
+      expect([await price(set), await price(pack), await price(pack, 1)]).toEqual([1450, 2550, 4350]);
+      expect((await api.articles.get(pack.id)).variants[1]).toMatchObject({ purchasePrice: 3 * 900, effort: 3 * 130 });
+      // fehlt die Stückliste in der Eingabe, bleibt sie; Artikel «Mit Stückliste» brauchen eine
+      expect((await change(set.id, setV({ parts: undefined, partsPrice: undefined }))).variants[0]!.parts).toHaveLength(2);
+      expect((await failure(change(set.id, setV({ parts: [] }))))?.fieldErrors[0]).toMatchObject({ field: 'variants.0.parts' });
+      expect((await change(pack.id, setV({ parts: [] }))).variants.map((v) => v.parts!.length)).toEqual([0, 1]);
+      expect(await code(change(work.id, setV({ parts: [{ ...part(notebook, 1), variantId: uid() }] })))).toBe('validation');
+    });
+
+    it('Kreise werden über alle Stufen abgelehnt; eine verwendete Komponente lässt sich nicht löschen', async () => {
+      const { notebook, set } = await setup();
+      const top = await newArticle('Paket', [variant({ parts: [part(set, 1)] })]);
+      expect(await code(change(notebook.id, setV({ parts: [part(notebook, 1)] })))).toBe('validation');
+      expect(await code(change(notebook.id, setV({ parts: [part(set, 1)] })))).toBe('validation');
+      expect((await failure(change(notebook.id, setV({ parts: [part(top, 1)] }))))?.fieldErrors[0]?.message).toContain('(über «Arbeitsplatz»)');
+      expect(await code(change(set.id, setV({ parts: [part(notebook, 0)] })))).toBe('validation');
+      expect(await code(change(set.id, setV({ parts: [{ ...part(notebook, 1), articleId: null }] })))).toBe('validation');
+      // die Ablehnung nennt Teil und Fundstelle, damit die Oberfläche dorthin führen kann
+      const refused = await failure(api.articles.remove(notebook.id));
+      expect(refused?.code).toBe('conflict');
+      expect(partInUse(refused)).toEqual({ part: { id: notebook.id, title: notebook.title }, owners: [{ id: set.id, title: set.title }] });
+      expect((await api.articles.get(notebook.id)).deletedAt).toBeNull();
+      await api.articles.remove(top.id);
+      await api.articles.remove(set.id);
+      await api.articles.remove(notebook.id);
+      expect(await code(api.articles.restore(set.id))).toBe('conflict');
+      await api.articles.restore(notebook.id);
+      expect((await api.articles.restore(set.id)).id).toBe(set.id);
+    });
+
+    it('eine verwendete Variante lässt sich nicht löschen; die Meldung nennt die Fundstelle', async () => {
+      const shirt = await newArticle('T-Shirt', ['S', 'M', 'L'].map((name, i) => variant({ name, isDefault: !i, salesPrice: 20 })));
+      const pack = await newArticle('Paket', [variant({ parts: [part(shirt, 1, 1)] })]);
+      const r = await newReceipt([position(shirt, {}, 2)]);
+      const without = (k: number) => failure(change(shirt.id, (a) => ({ variants: a.variants.filter((_, i) => i !== k) })));
+      const inPart = await without(1);
+      expect(partInUse(inPart)).toEqual({ part: { id: shirt.variants[1]!.id, title: 'T-Shirt · M' }, owners: [{ id: pack.id, title: 'Paket' }] });
+      expect(inPart!.message).toContain('Ausgelaufen');
+      const onReceipt = await without(2);
+      expect(onReceipt).toMatchObject({ code: 'conflict', fieldErrors: [{ field: `variant.${shirt.variants[2]!.id}` }] });
+      expect(onReceipt!.message).toContain(`Beleg ${r.number}`);
+      expect((await change(shirt.id, (a) => ({ variants: a.variants.slice(1).map((v, i) => ({ ...v, isDefault: !i })) }))).variants).toHaveLength(2);
+    });
+
+    it('Umwandeln in beide Richtungen: IDs, Nummer, Preis, Komponenten und Belege bleiben', async () => {
+      const { set, notebook } = await setup();
+      const r = await newReceipt([position(set)]);
+      const plain = ({ structure: _s, version: _v, updatedAt: _u, numberLocked: _n, ...a }: Article) => a;
+      const as = await change(set.id, () => ({ structure: 'variants' }));
+      expect(as.structure).toBe('variants');
+      const back = await change(set.id, () => ({ structure: 'parts' }));
+      expect(back.structure).toBe('parts');
+      expect(plain(as)).toEqual(plain(set));
+      expect(plain(back)).toEqual(plain(set));
+      expect((await api.receipts.get(r.id)).positions).toEqual(r.positions);
+      expect(await code(change(notebook.id, () => ({ structure: 'parts' })))).toBe('validation');
+      expect(await code(change(set.id, (a) => ({ variants: [...a.variants, variant({ isDefault: false, name: 'B' })] })))).toBe('validation');
+    });
+
+    it('ältere Schnittstellen: Stückliste am Artikel gehört zur Variante, bei mehreren zu jeder', async () => {
+      const { notebook } = await setup();
+      const old = { parts: [{ id: uid(), articleId: notebook.id, variantId: null, quantity: 2 }], partsPrice: 'calculated', structure: undefined };
+      const bare = (over: Partial<ArticleVariant>) => ({ ...variant(over), parts: undefined, partsPrice: undefined });
+      const one = await newArticle('Alt', [bare({}) as never], old as never);
+      expect(one).toMatchObject({ structure: 'parts', variants: [{ salesPrice: 2380, parts: [{ variantId: notebook.variants[0]!.id, quantity: 2 }] }] });
+      const two = await newArticle('Alt 2', [bare({ name: 'A' }), bare({ name: 'B', isDefault: false })] as never, old as never);
+      expect(two).toMatchObject({ structure: 'variants', variants: [{ salesPrice: 2380, parts: [{ quantity: 2 }] }, { salesPrice: 2380, parts: [{ quantity: 2 }] }] });
+      // Duplizieren: eigene Stückliste
+      const copy = await api.articles.duplicate(one.id);
+      expect(copy.variants[0]!.parts![0]!.id).not.toBe(one.variants[0]!.parts![0]!.id);
+      await change(copy.id, (a) => ({ variants: [{ ...a.variants[0]!, parts: [{ ...a.variants[0]!.parts![0]!, quantity: 9 }] }] }));
+      expect((await api.articles.get(one.id)).variants[0]!.parts![0]!.quantity).toBe(2);
+    });
+
+    it('Liste: Spalte «Aufbau» und Nummern aller Varianten sind filterbar', async () => {
+      const { set } = await setup();
+      const shirt = await newArticle('T-Shirt', [variant({ name: 'S' }), variant({ name: 'M', isDefault: false })]);
+      const ids = async (filters: Record<string, string>) => (await api.articles.list({ page: 1, pageSize: 100, filters })).items.map((a) => a.id);
+      expect(await ids({ structure: 'parts' })).toEqual([set.id]);
+      expect(await ids({ structure: 'variants' })).toContain(shirt.id);
+      expect(await ids({ structure: 'single' })).not.toContain(shirt.id);
+      expect(await ids({ number: shirt.variants[1]!.number })).toEqual([shirt.id]);
+    });
+
+    it('Beleg erhält eine Kopie samt Unterteilen; spätere Änderungen am Artikel wirken nicht, Duplikate nehmen sie mit', async () => {
+      const { notebook, work, set } = await setup();
+      const pack = await newArticle('Paket', [variant({ parts: [part(set, 2), part(work, 1)] })]);
+      const r = await newReceipt([position(pack, { quantity: 3 })]);
+      const parts = r.positions[0]!.parts!;
+      expect(r.positions[0]).toMatchObject({ showParts: false, partsCalculated: true, unitPrice: 2 * 1470 + 140 });
+      expect(parts).toMatchObject([
+        { articleId: set.id, title: 'Arbeitsplatz', parentId: null, quantity: 2, cost: 1110, salesPrice: 1470 },
+        { articleId: notebook.id, title: 'Notebook', parentId: parts[0]!.id, quantity: 1, baseQuantity: 1, group: 'material', cost: 980, salesPrice: 1190 },
+        { articleId: work.id, parentId: parts[0]!.id, quantity: 2, group: 'work' },
+        { articleId: work.id, parentId: null, quantity: 1, cost: 65, salesPrice: 140 },
+      ]);
+      const edited = parts.map((p, i) => (i === 3 ? { ...p, quantity: 1.5 } : p));
+      const saved = await api.receipts.save({ id: r.id, expectedVersion: r.version, data: { ...r, positions: [{ ...r.positions[0]!, showParts: true, unitPrice: 3150, parts: edited }] } as never });
+      await change(notebook.id, (a) => ({ title: 'Notebook neu', ...setV({ purchasePrice: 1, salesPrice: 2 })(a) }));
+      await change(set.id, setV({ parts: [part(work, 9)] }));
+      const again = await api.receipts.get(r.id);
+      expect(again.positions).toEqual(saved.positions);
+      expect(again.positions[0]!.parts).toMatchObject([{}, { title: 'Notebook', salesPrice: 1190 }, {}, { quantity: 1.5, baseQuantity: 1 }]);
+      const copy = (await api.receipts.duplicate(r.id)).positions[0]!;
+      expect(copy).toMatchObject({ showParts: true, unitPrice: 3150, articleNumber: pack.number, parts: [{ title: 'Arbeitsplatz' }, { title: 'Notebook' }, {}, { quantity: 1.5 }] });
+      expect(copy.parts![0]!.id).not.toBe(parts[0]!.id);
+      expect(copy.parts!.map((p) => p.parentId)).toEqual([null, copy.parts![0]!.id, copy.parts![0]!.id, null]);
+      const wrong = (p: ReceiptPart[]) => code(api.receipts.save({ id: r.id, expectedVersion: again.version, data: { ...again, positions: [{ ...again.positions[0]!, parts: p }] } as never }));
+      expect(await wrong([{ ...parts[0]!, quantity: -1 }])).toBe('validation');
+      expect(await wrong([{ ...parts[0]!, parentId: uid() }])).toBe('validation');
+      // Einkauf und bewusst leere Listen bleiben ohne Teile
+      expect((await newReceipt([position(set)], { area: 'purchase' })).positions[0]!.parts).toEqual([]);
+      expect((await newReceipt([position(set, { parts: [] })])).positions[0]!.parts).toEqual([]);
+    });
+  });
+
   describe('Welle 5: Papierkorb (G33) und Ticketverlauf (G28)', () => {
     it('Papierkorb nennt die 90-Tage-Frist; „leeren“ nur für Admins', async () => {
       await api.contacts.remove(sid(3, 2));

@@ -77,6 +77,13 @@ export_all() {
     args=(); for r in $CMX_RECOVERY_RECIPIENTS; do args+=(-r "$r"); done
     tar -C . -czf - secrets .env | age "${args[@]}" > "$TMP/secrets.tgz.age"
   fi
+  # Ausgeschaltete Pakete (Regel 136): Ihr letzter Stand bleibt in jeder Sicherung, bis sie wieder eingeschaltet sind
+  if [[ -n "${CMX_PACKAGES:-}" ]]; then
+    for f in patchmon.dump fleet.sql.gz stalwart.tgz stalwart-etc.tgz bulwark.tgz uptime-kuma.tgz forgejo.tgz beszel.tgz frigate-config.tgz \
+      wazuh5-etc.tgz wazuh5-api.tgz wazuh5-queue.tgz termix.tgz; do
+      if [[ ! -e "$TMP/$f" && -f "$OUT/$f" ]]; then cp -a "$OUT/$f" "$TMP/$f"; fi
+    done
+  fi
   ( cd "$TMP" && sha256sum * > SHA256SUMS )
   date -u +%Y-%m-%dT%H:%M:%SZ > "$TMP/EXPORTED_AT"
   rm -rf "$OUT.alt"; [[ -d "$OUT" ]] && mv "$OUT" "$OUT.alt"; mv "$TMP" "$OUT"; rm -rf "$OUT.alt"

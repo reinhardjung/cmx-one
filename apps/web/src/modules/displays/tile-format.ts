@@ -1,12 +1,12 @@
-import { type TileData, type TileUnit } from '@cmx/contracts';
+import { regionCurrency, regionNumber, type TileData, type TileUnit } from '@cmx/contracts';
 
 /** Zahl und Einheit getrennt: auf der Kachel steht die Einheit klein neben der grossen Zahl */
 export function tileNumber(v: number | null, unit: TileUnit, currency = ''): { text: string; unit: string } {
   if (v == null) return { text: '–', unit: '' };
-  const n = (x: number, digits: number) => new Intl.NumberFormat('de-CH', { minimumFractionDigits: 0, maximumFractionDigits: digits }).format(x);
+  const n = (x: number, digits: number) => regionNumber(x, { minimumFractionDigits: 0, maximumFractionDigits: digits });
   switch (unit) {
     case 'money':
-      return { text: n(v, Math.abs(v) < 100 ? 2 : 0), unit: currency || 'CHF' };
+      return { text: n(v, Math.abs(v) < 100 ? 2 : 0), unit: currency || regionCurrency() };
     case 'percent':
       return { text: n(v, Math.abs(v) >= 99 && v < 100 ? 2 : 0), unit: '%' };
     case 'hours':
@@ -36,8 +36,7 @@ export const tileText = (v: number | null, d: Pick<TileData, 'unit' | 'currency'
 export function tileColumn(values: number[], d: Pick<TileData, 'unit' | 'currency'>): string[] {
   if (d.unit !== 'money') return values.map((v) => tileText(v, d));
   const digits = values.some((v) => Math.abs(v) >= 100) ? 0 : 2;
-  const f = new Intl.NumberFormat('de-CH', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  return values.map((v) => `${f.format(v)}\u00a0${d.currency || 'CHF'}`);
+  return values.map((v) => `${regionNumber(v, { minimumFractionDigits: digits, maximumFractionDigits: digits })}\u00a0${d.currency || regionCurrency()}`);
 }
 /** Spalte einer Tabellenkachel mit Beträgen, z. B. „CHF 1’200.00“ */
 export const isAmountColumn = (cells: string[]) => cells.some((c) => c && c !== '–') && cells.every((c) => !c || c === '–' || /^[A-Z]{3} [-−]?\d/.test(c));
@@ -46,7 +45,7 @@ export function tileShort(v: number | null, d: Pick<TileData, 'unit' | 'currency
   if (v == null) return '';
   const a = Math.abs(v);
   if (d.unit === 'bytes') return tileText(v, d);
-  const s = (x: number, suffix: string) => `${new Intl.NumberFormat('de-CH', { maximumFractionDigits: Math.abs(x) < 10 ? 1 : 0 }).format(x)}${suffix}`;
+  const s = (x: number, suffix: string) => `${regionNumber(x, { maximumFractionDigits: Math.abs(x) < 10 ? 1 : 0 })}${suffix}`;
   return a >= 1e6 ? s(v / 1e6, 'M') : a >= 10_000 || (a >= 1000 && d.unit === 'money') ? s(v / 1000, 'k') : s(v, '');
 }
 /** „4 weniger als letzte Woche“ samt Richtung und Bewertung */

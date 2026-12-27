@@ -1,5 +1,5 @@
-import { CONTACT_STATUS, contactChannels, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
-import { ActionMenu, Plug, Ban, CircleOff, Download, IconButton, notify, Pause, Play, Square, StatusChip, useFormat, type ColumnDef, type LucideIcon, Building2, User, Video } from '@cmx/core';
+import { CONTACT_STATUS, contactChannels, contactListName, pickMainAddress, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
+import { ActionMenu, Plug, Ban, CircleOff, Download, IconButton, notify, Pause, Play, Square, StatusChip, useFormat, type ColumnDef, type LucideIcon, Building2, User, Video, labelOptions } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
@@ -79,6 +79,7 @@ export function ContactsList() {
   const cat = route.params.get('cat')?.trim() || '';
   const fmt = useFormat();
   const lookupLabel = useLookupLabel();
+  const levelOptions = labelOptions(useLookups('contact.level').map((l) => l.label));
   const categoryOptions = useLookups('contact.category').map((l) => ({ value: l.id, label: l.label }));
   const can = useCan();
   const [reloadTick, setReloadTick] = useState(0);
@@ -195,9 +196,9 @@ export function ContactsList() {
     { key: 'photo', label: 'Kontaktbild', width: 90, filter: 'none', sortable: false, render: (c) => (c.photoFileId ? <ContactAvatar fileId={c.photoFileId} kind={c.kind} size={32} /> : null) },
     { key: 'role', label: 'Funktion', width: 160, defaultVisible: false, filter: 'none', sortable: false, render: (c) => person(c)?.jobTitle ?? '' },
     { key: 'phone', label: 'Telefon', width: 170, render: (c) => <ChannelCell c={c} types={['phone', 'mobile']} kind="phone" /> },
-    { key: 'city', label: 'Ort', width: 150, defaultVisible: false, filter: 'none', sortable: false, render: (c) => c.addresses[0]?.city ?? '' },
+    { key: 'city', label: 'Ort', width: 150, defaultVisible: false, filter: 'none', sortable: false, render: (c) => pickMainAddress(c.addresses)?.city ?? '' },
     { key: 'updatedAt', label: 'Letzte Änderung', width: 185, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.updatedAt) },
-    { key: 'level', label: 'Stufe', width: 130, defaultVisible: false, render: (c) => (c.levelId ? <StatusChip tone="neutral">{lookupLabel(c.levelId)}</StatusChip> : '') },
+    { key: 'level', label: 'Stufe', width: 130, defaultVisible: false, filter: 'suggest', filterOptions: levelOptions, render: (c) => (c.levelId ? <StatusChip tone="neutral">{lookupLabel(c.levelId)}</StatusChip> : '') },
     { key: 'birthday', label: 'Geburtstag', width: 190, defaultVisible: false, filter: 'text', render: (c) => fmt.date(c.persons[0]?.birthday) },
     { key: 'createdAt', label: 'Erstellt', width: 190, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.createdAt) },
     // Export-Symbol als Überschrift; Klick lädt diesen einen Kontakt als vCard herunter (14.12.2026)
@@ -222,7 +223,7 @@ export function ContactsList() {
       ),
     },
   ];
-  // Standardansicht (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien – übrige Spalten danach
+  // Standardansicht (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien – übrige Spalten danach; „Bestand“ nur über die Spaltenauswahl (27.12.2026)
   const FIRST = ['photo', 'meeting', 'name', 'organization', 'phone', 'email', 'categories'];
   const rank = (k: string) => (FIRST.includes(k) ? FIRST.indexOf(k) : FIRST.length);
   columns.sort((a, b) => rank(a.key) - rank(b.key));
@@ -239,6 +240,7 @@ export function ContactsList() {
       perm="contacts"
       entity="contact"
       backup="contacts"
+      stockColumnHidden
       importResource="contacts"
       importPanel={(ctx) => <ContactImportPanel {...ctx} />}
       service={api.contacts}

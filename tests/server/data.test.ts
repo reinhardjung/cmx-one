@@ -6,7 +6,7 @@ import { Client, startServer } from './helpers';
 /** UI-Kompatibilität (gleiche Form wie Fixtures), Export/Datenbezüge, Upload, Einstellungen. */
 describe('UI-Kompatibilität: Server liefert dieselbe Datenform wie die Frontend Edition', () => {
   const pick = <T extends Record<string, unknown>>(o: T) => {
-    const { version: _v, createdAt: _c, updatedAt: _u, myAccess: _m, closedAt: _a, intake: _i, filedIn: _f, sentFileIds: _s, ...rest } = o; // myAccess: je Benutzer berechnet; closedAt: aus dem Statusverlauf; intake, filedIn, sentFileIds: Herkunft und Ablage des Belegs (Regel 133)
+    const { version: _v, createdAt: _c, updatedAt: _u, myAccess: _m, closedAt: _a, intake: _i, filedIn: _f, sentFileIds: _s, pageKey: _p, numberLocked: _n, ...rest } = o; // myAccess: je Benutzer berechnet; numberLocked: steht auf einem Beleg (Regel 147); closedAt: aus dem Statusverlauf; intake, filedIn, sentFileIds: Herkunft und Ablage des Belegs (Regel 133); pageKey: zufällig je Gerät (Regel 148)
     return rest;
   };
   it.each([
@@ -151,7 +151,7 @@ describe('Einstellungen und Präferenzen (R15)', () => {
     expect((await api.settings.update({ dateFormat: 'yyyy-MM-dd' })).dateFormat).toBe('yyyy-MM-dd');
     await expect(api.settings.update({ dateFormat: 'MM/dd/yyyy' as never })).rejects.toMatchObject({ code: 'validation' });
     const p = await api.preferences.update({ theme: 'dark', hiddenTiles: ['servers'], listColumns: { contacts: [{ key: 'name', visible: true, width: 300 }, { key: 'email', visible: false, width: 5 }] }, listView: { contacts: 'grid' } });
-    expect(p).toEqual({ theme: 'dark', hiddenModules: [], hiddenTiles: ['servers'], listColumns: { contacts: [{ key: 'name', visible: true, width: 300 }, { key: 'email', visible: false, width: 60 }] }, listView: { contacts: 'grid' }, tileSizes: {}, dashboardTiles: {}, favoriteLinks: [], notify: {}, vipMails: [] });
+    expect(p).toEqual({ theme: 'dark', hiddenModules: [], hiddenTiles: ['servers'], listColumns: { contacts: [{ key: 'name', visible: true, width: 300 }, { key: 'email', visible: false, width: 30 }] }, listView: { contacts: 'grid' }, tileSizes: {}, dashboardTiles: {}, favoriteLinks: [], notify: {}, vipMails: [] });
     // Designentscheid 30.11.2026: Kanban und Zeitleiste als gespeicherte Ansicht (Migration 0009)
     expect((await api.preferences.update({ listView: { tasks: 'kanban', projects: 'timeline' } })).listView).toEqual({ tasks: 'kanban', projects: 'timeline' });
     await expect(api.preferences.update({ listView: { tasks: 'chart' as never } })).rejects.toMatchObject({ code: 'validation' });

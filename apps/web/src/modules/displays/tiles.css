@@ -93,6 +93,8 @@
 .cmx-tile td .tile-mark { display: inline-block; width: 0.95em; height: 0.95em; margin-right: 0.45em; vertical-align: -0.12em; }
 .cmx-tile .tile-message { margin: auto; max-width: 95%; text-align: center; color: var(--t-sec); }
 .cmx-tile .tile-words { margin: auto 0; font-weight: 700; letter-spacing: -0.02em; line-height: 1.12; white-space: pre-line; overflow-wrap: anywhere; overflow: hidden; }
+.cmx-tile .tile-words.has-bold { font-weight: 500; }
+.cmx-tile .tile-words.has-bold strong { font-weight: 800; }
 .cmx-tile .tile-sky { width: 1.05em; height: 1.05em; align-self: center; margin-right: 0.12em; color: var(--c); }
 
 /* Kamera: Bild füllt die Kachel */

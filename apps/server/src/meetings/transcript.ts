@@ -6,7 +6,7 @@
  * mit lokaler KI (Ollama) oben eine kurze Zusammenfassung (Beschlüsse, Aufgaben). Danach werden die Tonspuren gelöscht.
  * Aufnahmen ohne passendes Meeting (Raum nicht aus CMX) werden ohne Abschrift gelöscht.
  */
-import { clipLight, lightFromPlain, MEETING_NOTE_MAX } from '@cmx/contracts';
+import { regionTimeZone, clipLight, lightFromPlain, MEETING_NOTE_MAX } from '@cmx/contracts';
 import { lstat, readdir, readFile, rm } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -20,7 +20,7 @@ import { chunkWav, levels, openWav, pack, regions, toRecording, type ChunkSegmen
 
 const FOLDER_RE = /^ServerRec_[A-Za-z0-9_.-]{1,200}$/;
 const FILE_RE = /^[A-Za-z0-9_.-]{1,120}\.(ogg|mp3|m4a|wav)$/;
-const TZ = process.env.CMX_TIMEZONE || 'Europe/Zurich';
+
 const MAX_ATTEMPTS = 3;
 /** Whisper auf CPU: eine Stunde Ton kann lange dauern */
 const WHISPER_TIMEOUT_MS = 6 * 3600_000;
@@ -212,7 +212,7 @@ export function mergeTranscript(tracks: { name: string; segments: Segment[] }[])
   return lines.join('\n');
 }
 
-const fmtDate = (d: Date) => new Intl.DateTimeFormat('de-CH', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
+const fmtDate = (d: Date) => new Intl.DateTimeFormat('de-CH', { timeZone: regionTimeZone(), day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(d);
 
 /** Nächste wartende Aufnahme abschreiben; true = etwas getan */
 export async function transcriptTick(db: Db, cfg: Cfg, log: (m: string) => void = () => undefined): Promise<boolean> {

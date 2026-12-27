@@ -1,10 +1,11 @@
 import { ApiError, decryptE2EText, encryptE2EText, type RecordMeta, type VaultNote } from '@cmx/contracts';
-import { Checkbox, EditorHeader, ErrorState, ForbiddenState, KeyRound, LoadingState, notify, SectionCard, ShieldCheck, StickyNote, TextArea, TextField } from '@cmx/core';
+import { Checkbox, EditorHeader, ErrorState, ForbiddenState, KeyRound, LoadingState, notify, SectionCard, ShieldCheck, StickyNote, TextField } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
+import { LightTextField } from '../shared/RichTextField';
 import { useEditor } from '../shared/useEditor';
 import { useE2EKey, VaultE2EPanel } from './vaultE2E';
 
@@ -122,7 +123,7 @@ export function VaultNoteEditor({ id }: { id: string }) {
         <SectionCard title="Notiz" icon={StickyNote}>
           <div className="space-y-3">
             <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="vault-note-title" />
-            <TextArea label="Inhalt" rows={14} value={d.text} onChange={(v) => set({ text: v })} error={ed.fieldErrors.text} disabled={ro} data-testid="vault-note-text" />
+            <LightTextField label="Inhalt" rows={14} value={d.text} onChange={(v) => set({ text: v })} error={ed.fieldErrors.text} disabled={ro} data-testid="vault-note-text" />
           </div>
         </SectionCard>
         <EditorAside>

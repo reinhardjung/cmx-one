@@ -1,3 +1,5 @@
+import type { AiSize, PackageKey } from './packages';
+import type { PortableLookup } from './portability/lookups';
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
@@ -13,6 +15,7 @@ import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarg
 import type { OpenServices, OpenServicesQuery, ServicePick, WorkItem, WorkItemInput } from './services';
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
 import type { BusinessCard, BusinessCardInput } from './business-card';
+import type { ArticlePageCode } from './article-page';
 import type { BudgetItem, BudgetItemInput } from './budget';
 import type { BudgetBankTransaction, BudgetBooking, BudgetBookingInput } from './budget-bank';
 import type { KnowledgeEntry, KnowledgeEntryInput } from './knowledge';
@@ -35,6 +38,7 @@ import type { MailHistory, MailOverview, TicketSignal } from './mail-dashboard';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
 import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSettings, MapSource } from './geo';
 import type { ReceiptInbox, ReceiptInboxInput } from './receipt-intake';
+import type { SenderAccount, SenderAccountInput, SenderChoiceInput, SenderOverview } from './senders';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
 import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
 import type { AuditEntry, ExportScope, Id, IsoDateTime, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
@@ -666,6 +670,16 @@ export interface CmxApi {
     settings(): Promise<MailSettings>;
     saveSettings(input: MailSettingsInput): Promise<MailSettings>;
   };
+  /** Konten, von denen CMX One Berichte, Alarme, Shop-Mails und Newsletter verschickt (nur Administration) */
+  senders: {
+    overview(): Promise<SenderOverview>;
+    save(id: Id | null, input: SenderAccountInput): Promise<SenderAccount>;
+    /** nur, solange es für nichts gewählt ist */
+    remove(id: Id): Promise<void>;
+    /** Testmail mit den eingegebenen Werten an die angemeldete Person (leeres Passwort = gespeichertes) */
+    test(id: Id | null, input: SenderAccountInput): Promise<{ sentTo: string }>;
+    choose(input: SenderChoiceInput): Promise<SenderOverview>;
+  };
   /** Bestätigte Versandaufträge (eingefrorenes PDF) und Versandplan je Beleg; sichtbar nur für den Auftraggeber. */
   deliveries: {
     list(receiptId: Id): Promise<ReceiptDelivery[]>;
@@ -769,8 +783,11 @@ export interface CmxApi {
     importCsv(resource: string, content: string): Promise<{ created: number; skipped: number; errors: string[] }>;
     /** G37: welche der IDs existieren bereits (auch im Papierkorb) – für die Rückfrage vor dem Import */
     existing(resource: string, ids: Id[]): Promise<{ id: Id; title: string; deleted: boolean }[]>;
-    /** G37: Datensätze mit ihren IDs anlegen; vorhandene überschreiben (aus dem Papierkorb geholt) oder überspringen */
-    importRecords(resource: string, records: unknown[], mode: 'overwrite' | 'skip'): Promise<{ created: number; updated: number; skipped: number; errors: string[] }>;
+    /**
+     * G37: Datensätze mit ihren IDs anlegen; vorhandene überschreiben (aus dem Papierkorb geholt) oder überspringen.
+     * `lookups`: Auswahlwerte der Herkunft – was es hier unter anderer ID gibt, wird über den Namen zugeordnet, Fehlendes angelegt.
+     */
+    importRecords(resource: string, records: unknown[], mode: 'overwrite' | 'skip', lookups?: PortableLookup[]): Promise<{ created: number; updated: number; skipped: number; errors: string[] }>;
   };
   /** System → Daten (nur Administration): alle Arbeitsdaten als ZIP sichern, löschen, wieder einspielen */
   systemData: {
@@ -789,6 +806,12 @@ export interface CmxApi {
      * restore=true Programm und Daten zurück auf den Stand vor dem letzten Update
      */
     startService(key: string, version: string | null, restore?: boolean): Promise<SystemUpdateOverview>;
+  };
+  /** System → Pakete (Regel 136, nur Administration): Pakete ein- und ausschalten, Grösse der lokalen KI */
+  systemPackages: {
+    overview(): Promise<SystemPackagesOverview>;
+    /** Auftrag an den Server: sichern, Dienste einrichten bzw. anhalten (Daten bleiben), Menüs anpassen */
+    change(packages: PackageKey[], ai: AiSize): Promise<SystemPackagesOverview>;
   };
   integrations: { status(): Promise<ExternalServiceStatus[]> };
   /** 8.3 Wetter neben der Uhr: Daten über den CMX-Server (Open-Meteo), Ort durch die Administration */
@@ -893,10 +916,14 @@ export interface CmxApi {
     /** abmelden: das Gerät zeigt danach wieder einen Code */
     remove(id: Id): Promise<void>;
   };
+  /** Adressen der Kundenseite für QR-Aufkleber (Regel 148); vergibt fehlende Codes, sie bleiben für immer beim Artikel */
+  articlePages: { codes(ids: Id[]): Promise<ArticlePageCode[]> };
   /** Visitenkarte am eigenen Kontakt (Regel 116); null, wenn der Kontakt keinem Benutzer gehört oder einem anderen (ausser Administration) */
   businessCard: {
     get(contactId: Id): Promise<BusinessCard | null>;
     save(contactId: Id, input: BusinessCardInput, version: number): Promise<BusinessCard>;
+    /** Link und Kontaktdatei an eine Adresse, über das eigene Postfach der angemeldeten Person; nur eingeschaltete Karten */
+    send(contactId: Id, to: string): Promise<void>;
   };
   /** Eigene Kacheln der Displays (Regel 113) – nur Administration */
   displayTiles: {
@@ -991,6 +1018,17 @@ export interface SystemUpdateOverview {
   run: SystemUpdateRun | null;
   /** Zusatzdienste dieser Installation (Stand vom Update-Dienst des Servers, alle 5 Minuten) */
   services: SystemServiceUpdate[];
+}
+export interface SystemPackagesOverview {
+  packages: PackageKey[];
+  /** null = eigene KI ausserhalb dieses Servers oder keine: nicht umschaltbar */
+  ai: AiSize | null;
+  available: boolean;
+  unavailableReason: string | null;
+  /** dieser Server; freier Platz unbekannt = null */
+  server: { memMb: number; cpus: number; diskFreeGb: number | null };
+  /** laufender Auftrag des Update-Dienstes oder letzte Umstellung der Pakete */
+  run: SystemUpdateRun | null;
 }
 export interface SystemServiceVersion {
   /** Tag (1.2.3) oder bei Abbildern ohne Versions-Tags der Digest „@sha256:…“ */

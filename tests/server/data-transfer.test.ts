@@ -40,7 +40,7 @@ const person = (firstName: string, lastName: string): ContactInput => ({
   ...emptyContactInput(null, 'person', DEFAULT_BOOK),
   firstName,
   lastName,
-  persons: [{ id: crypto.randomUUID(), isDefault: true, salutationId: null, firstName, lastName, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [] }],
+  persons: [{ id: crypto.randomUUID(), isDefault: true, salutationId: null, firstName, lastName, jobTitle: '', department: '', role: '', greeting: '', birthday: null, label: '', channels: [] }],
 });
 const ticket = (subject: string) => ({ subject, description: '', status: 'open', statusId: null, priority: 'normal', contactId: null, projectId: null, fileIds: [], responsibleUserId: null, timeSpentMinutes: 0 }) as never;
 
@@ -122,6 +122,8 @@ describe('System → Daten: Export und Import', () => {
         .filter((e) => !['data/sla_calendar.json', 'data/shop_settings.json', 'data/ticket_sla_time.json', 'data/payrexx_gateway.json'].includes(e.name))
         .map((e) => {
           if (e.name === 'manifest.json') return { ...e, data: enc.encode(JSON.stringify({ ...JSON.parse(dec.decode(e.data)), migration: '0114_website_static_only.sql' })) };
+          // Kurzinfo je Ansprechpartner (Migration 0166) fehlt in älteren Exporten
+          if (e.name === 'data/contact_person.json') return { ...e, data: enc.encode(JSON.stringify((JSON.parse(dec.decode(e.data)) as Record<string, unknown>[]).map(({ label: _l, ...x }) => x))) };
           if (e.name === 'data/lookup_value.json') return { ...e, data: enc.encode(JSON.stringify((JSON.parse(dec.decode(e.data)) as { type: string }[]).filter((x) => !x.type.startsWith('sla.')))) };
           return e;
         }),
@@ -129,6 +131,43 @@ describe('System → Daten: Export und Import', () => {
     const before = await snapshot(s.db);
     await api.systemData.importZip(old, 'replace');
     expect(await snapshot(s.db)).toEqual(before);
+  });
+
+  it('Export vor Migration 0168: Stückliste am Artikel und Artikel ohne Variante lassen sich einspielen (Regel 147)', async () => {
+    const { api } = await boot();
+    const [part, owner, bare] = (await api.articles.list({ page: 1, pageSize: 3 })).items;
+    const { id, version, ...data } = owner!;
+    await api.articles.save({ id, expectedVersion: version, data: { ...data, structure: 'parts', variants: [{ ...owner!.variants[0]!, partsPrice: 'calculated', parts: [{ id: crypto.randomUUID(), articleId: part!.id, variantId: part!.variants[0]!.id, quantity: 3 }] }] } });
+    const saved = await api.articles.get(owner!.id);
+    const zip = await api.systemData.exportZip();
+    type Row = Record<string, unknown>;
+    const old = await edit(zip.blob, (es) => {
+      const rows = (t: string) => JSON.parse(dec.decode(es.find((e) => e.name === `data/${t}.json`)!.data)) as Row[];
+      const variants = rows('article_variant');
+      const next: Record<string, Row[]> = {
+        article: rows('article').map(({ structure: _s, ...a }) => ({ ...a, parts_price: 'calculated' })),
+        article_variant: variants.filter((v) => v.article_id !== bare!.id).map(({ parts_price: _p, ...v }) => v),
+        article_part: rows('article_part').map(({ variant_id, ...x }) => ({ ...x, article_id: variants.find((v) => v.id === variant_id)!.article_id, part_variant_id: null })),
+        receipt_position: rows('receipt_position').map(({ article_number: _n, ...x }) => (x.variant_id && variants.find((v) => v.id === x.variant_id)?.article_id === bare!.id ? { ...x, variant_id: null } : x)),
+        receipt_position_part: rows('receipt_position_part').map(({ parent_id: _p, ...x }) => x),
+      };
+      return es
+        .filter((e) => e.name !== 'data/article_number.json')
+        .map((e) => {
+          if (e.name === 'manifest.json') return { ...e, data: enc.encode(JSON.stringify({ ...JSON.parse(dec.decode(e.data)), migration: '0167_article_page.sql' })) };
+          const t = /^data\/(.+)\.json$/.exec(e.name)?.[1];
+          return t && next[t] ? { ...e, data: enc.encode(JSON.stringify(next[t])) } : e;
+        });
+    });
+    await api.systemData.importZip(old, 'replace');
+    const back = await api.articles.get(owner!.id);
+    expect(back.structure).toBe('parts');
+    expect(back.number).toBe(saved.number);
+    expect(back.variants[0]!.salesPrice).toBe(saved.variants[0]!.salesPrice);
+    expect(back.variants[0]!.parts).toMatchObject([{ articleId: part!.id, variantId: part!.variants[0]!.id, quantity: 3 }]);
+    const filled = await api.articles.get(bare!.id);
+    expect(filled.variants).toHaveLength(1);
+    expect(filled.variants[0]).toMatchObject({ isDefault: true, number: bare!.number });
   });
 
   it('Export einer neueren Version wird abgelehnt, statt unbekannte Felder still zu verlieren', async () => {
@@ -201,5 +240,53 @@ describe('System → Daten: Export und Import', () => {
     const twin = { ...tickets[0]!, id: crypto.randomUUID() };
     await api.portability.importRecords('tickets', [twin] as never, 'skip');
     expect((await s.db.query('SELECT count(*)::int AS n, count(DISTINCT number)::int AS d FROM ticket')).rows[0]).toEqual({ n: tickets.length + 1, d: tickets.length + 1 });
+  });
+
+  it('Datensicherung je Liste von einer anderen Installation: Auswahlwerte über den Namen zugeordnet, fehlende angelegt, keine Dubletten', async () => {
+    const { api } = await boot();
+    const all = { page: 1, pageSize: 1000, includeArchived: true };
+    const articles = JSON.parse(JSON.stringify((await api.articles.list(all)).items)) as Record<string, unknown>[];
+    const own = await api.lookups.all();
+    const id = (type: string, label: string) => own.find((l) => l.type === type && l.label === label)!.id;
+    const [f, fUnit, fNew, fSla, fBad] = Array.from({ length: 5 }, () => crypto.randomUUID());
+    const base = { category: null, description: '', parentId: null, slaTimes: null };
+    const times = [['low', 900, 9000], ['normal', 400, 4000], ['high', 200, 2000], ['urgent', 30, 300]].map(([priority, responseMinutes, resolveMinutes]) => ({ priority, responseMinutes, resolveMinutes }));
+    const lookups = [
+      { ...base, id: f, type: 'article.category', label: ' support ', category: 'service' },
+      { ...base, id: fUnit, type: 'article.unit', label: 'Monat' },
+      { ...base, id: fNew, type: 'article.category', label: 'Nur drüben', category: 'service' },
+      { ...base, id: fSla, type: 'ticket.slaLevel', label: 'Anwesen', slaTimes: times },
+      { ...base, id: fBad, type: 'article.category', label: 'Bleibt weg' },
+    ] as never[];
+    const make = (title: string, categoryIds: unknown[], more = {}) => {
+      const a = structuredClone(articles[0]!);
+      const v = { ...(a.variants as Record<string, unknown>[])[0]!, id: crypto.randomUUID(), unitId: fUnit, number: '' };
+      return { ...a, id: crypto.randomUUID(), title, number: '', kind: 'service', categoryIds, slaLevelId: fSla, variants: [v], suppliers: [], fileIds: [], notes: [], ...more };
+    };
+    const recs = [make('Fremd 1', [f, fNew]), make('Fremd 2', [fNew])];
+
+    // ohne lookups.csv (ältere Datei): wie bisher abgelehnt
+    const old = await api.portability.importRecords('articles', recs, 'skip');
+    expect(old).toMatchObject({ created: 0 });
+    expect(old.errors[0]).toContain('Ungültiger Auswahlwert');
+    // scheiternder Datensatz hinterlässt keinen neuen Auswahlwert
+    expect((await api.portability.importRecords('articles', [make('', [fBad])], 'skip', lookups)).errors).toHaveLength(1);
+    expect((await api.lookups.all()).some((l) => l.label === 'Bleibt weg')).toBe(false);
+
+    expect(await api.portability.importRecords('articles', recs, 'skip', lookups)).toMatchObject({ created: 2, errors: [] });
+    const now = await api.lookups.all();
+    expect(now.length).toBe(own.length + 2);
+    const added = now.find((l) => l.label === 'Nur drüben')!;
+    const sla = now.find((l) => l.type === 'ticket.slaLevel' && l.label === 'Anwesen')!;
+    expect(added.category).toBe('service');
+    const a = await api.articles.get(recs[0]!.id as string);
+    expect([...a.categoryIds].sort()).toEqual([id('article.category', 'Support'), added.id].sort());
+    expect(a).toMatchObject({ slaLevelId: sla.id });
+    expect(a.variants[0]!.unitId).toBe(id('article.unit', 'Monat'));
+    expect((await api.slaTimes.list()).find((x) => x.levelId === sla.id)!.times).toEqual(expect.arrayContaining(times));
+
+    // zweiter Lauf, auch überschreibend: nichts verdoppelt
+    expect(await api.portability.importRecords('articles', recs, 'overwrite', lookups)).toMatchObject({ created: 0, updated: 2, errors: [] });
+    expect((await api.lookups.all()).length).toBe(now.length);
   });
 });

@@ -8,6 +8,7 @@ import { HOST_ALARM_KEYS, hostIssues, type HostSecurity } from '@cmx/contracts';
 import { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import type { Db } from '../db/pool';
+import { alreadyReported } from '../platform/auto-entry';
 import { alarmIntake } from '../routes/alarms';
 import { ownServerId } from './actions';
 import { enqueueServerJob } from './jobs';
@@ -109,8 +110,8 @@ export async function evaluateHostAlarms(db: Db, config: ServerConfig, serverId:
   for (const i of now) {
     const key = `hostsec:${serverId}:${i.key}`;
     const inc = firing.get(key);
-    // läuft bereits ein Vorfall mit offenem Ticket: nichts Neues melden
-    if (inc?.state === 'firing' && inc.t_status && inc.t_status !== 'closed' && !inc.t_deleted) continue;
+    // läuft bereits ein gemeldeter Vorfall (Ticket offen oder gelöscht): nichts Neues melden
+    if (alreadyReported(inc)) continue;
     // andere Server: nur neu Auftretendes (erste Prüfung zählt nicht)
     if (!own && (!prev || before.has(i.key))) continue;
     const rule = HOST_ALARM_KEYS[i.key]!;

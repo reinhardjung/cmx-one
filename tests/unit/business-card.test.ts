@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { businessCardIssues, cardData, cardMessengerUrl, cardPageHtml, CARD_SLUG_RE, cardUrl, cardVCard, cardView, inkOn, newBusinessCard, qrMatrix, randomCardSlug, telNumber, type BusinessCardInput, type CardSource } from '../../packages/contracts/src';
+import { type Address, businessCardIssues, cardData, cardMail, cardMailIssues, cardMessengerUrl, cardNameBase, CARD_NAME_RE, cardNameSlug, cardPageHtml, CARD_SLUG_RE, cardUrl, cardVCard, cardView, inkOn, newBusinessCard, qrMatrix, randomCardSlug, telNumber, type BusinessCardInput, type CardSource } from '../../packages/contracts/src';
 
 /** Digitale Visitenkarte (Regel 116) */
-const adr = (kind: string, street: string, o = {}) => ({ kind, label: '', isDefault: false, street, houseNumber: '7', poBox: '', postalCode: '8001', city: 'Zürich', countryCode: 'CH', ...o });
+const adr = (kind: Address['kind'], street: string, o = {}) => ({ kind, label: '', street, houseNumber: '7', poBox: '', postalCode: '8001', city: 'Zürich', countryCode: 'CH', ...o });
 const blank: CardSource = { displayName: '', firstName: '', lastName: '', companyName: '', website: '', persons: [], addresses: [] };
 const self: CardSource = {
   ...blank,
   displayName: 'Muster, Lina',
   firstName: 'Lina',
   lastName: 'Muster',
-  addresses: [adr('private', 'Privatweg', { isDefault: true })],
+  addresses: [adr('private', 'Privatweg')],
   persons: [
     {
       isDefault: true, firstName: 'Lina', lastName: 'Muster', jobTitle: 'Beratung', role: '',
@@ -125,5 +125,25 @@ describe('QR-Code', () => {
     const url = 'https://karte.example.ch/k7mq2xw9rtbn';
     expect(qrMatrix(url, 'H').length).toBeGreaterThan(qrMatrix(url).length);
     expect(qrMatrix(url)).toEqual(qrMatrix(url, 'M'));
+  });
+});
+
+describe('Adresse mit Anzeigename und E-Mail (27.12.2026)', () => {
+  it('schreibt Umlaute aus, trennt mit Bindestrich und ist immer gültig', () => {
+    const cases = { Reiny: 'reiny', 'Jürg Müller': 'juerg-mueller', 'Ju\u0308rg': 'juerg', 'Muster, Lina': 'muster-lina', "Jean-Luc D'Été": 'jean-luc-dete', 'Łukasz Straße': 'lukasz-strasse', '  Dr. A. & B.  ': 'dr-a-b', Al: 'al', '../admin?x': 'admin-x' };
+    for (const [name, want] of Object.entries(cases)) expect(cardNameSlug(name), name).toBe(want);
+    for (const n of ['x'.repeat(200), `${'ab '.repeat(40)}`]) expect(cardNameSlug(n)).toMatch(CARD_NAME_RE);
+    expect(cardNameBase({ displayName: '🙂', firstName: 'Lina', lastName: 'Muster' })).toBe('lina-muster');
+    expect(cardNameBase({ displayName: '李', firstName: '', lastName: '' })).toBe('karte');
+  });
+  it('E-Mail: genau eine Adresse, Angaben maskiert, nur Sichtbares', () => {
+    expect(cardMailIssues('gast@example.ch')).toEqual([]);
+    for (const bad of ['', 'x', 'a@b.ch,c@d.ch', 'a@b.ch\nBcc:c@d.ch', '<a@b.ch>']) expect(cardMailIssues(bad), bad).toHaveLength(1);
+    const v = { ...cardView(data, card()), company: '<b>Böse</b> & Co' };
+    const m = cardMail(v, { url: 'https://one.example.ch/user/lina-muster', own: true, sender: 'Lina <x>' });
+    expect(m.html).toContain('&lt;b&gt;Böse&lt;/b&gt; &amp; Co');
+    expect(m.html).not.toContain('Lina <x>');
+    expect(m.text + m.html).not.toContain('79 555 01 99</td>');
+    expect(m.text).toContain('https://one.example.ch/user/lina-muster');
   });
 });

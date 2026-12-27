@@ -2,16 +2,28 @@
  * Newsletter (Listmonk, 16.12.2026, Regel 60): Seite in Business (Kennzahlen, Listen, letzte Kampagnen; kein Knopf „Listmonk öffnen“, 21.12.2026)
  * und Karte „Newsletter“ am Kontakt (Listen zuordnen). Einwilligung, Abmeldung und Versand bleiben in Listmonk.
  */
-import { NEWSLETTER_SUBSCRIPTION_TEXT, type NewsletterContact, type NewsletterSubscriptionStatus } from '@cmx/contracts';
+import { listmonkLink, NEWSLETTER_SUBSCRIPTION_TEXT, type NewsletterContact, type NewsletterSubscriptionStatus } from '@cmx/contracts';
 import { Checkbox, ErrorState, ForbiddenState, List, LoadingState, TileCard, Newspaper, PageHeader, SectionCard, SimulatedBadge, StatusChip, notify, useFormat } from '@cmx/core';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { OverviewLockButton } from '../../app/dashboard-config';
+import { SendersLink } from '../shared/Mailbox';
 import { KpiTiles } from '../shared/ModuleOverview';
 
 const TONE: Record<NewsletterSubscriptionStatus, 'success' | 'warning' | 'neutral'> = { confirmed: 'success', unconfirmed: 'warning', unsubscribed: 'neutral' };
 const CAMPAIGN_TEXT: Record<string, string> = { draft: 'Entwurf', scheduled: 'Geplant', running: 'Läuft', paused: 'Pausiert', cancelled: 'Abgebrochen', finished: 'Versendet' };
+
+/** Zeile einer Karte: öffnet ihre Seite in Listmonk im neuen Tab; ohne Adresse nur Text */
+function Row({ url, className = '', children }: { url: string; className?: string; children: ReactNode }) {
+  return url ? (
+    <a href={url} target="_blank" rel="noopener noreferrer" className={`${className} py-2 hover:bg-[var(--default)]`}>
+      {children}
+    </a>
+  ) : (
+    <div className={`${className} py-2`}>{children}</div>
+  );
+}
 
 export function NewsletterPage() {
   const { api } = useApp();
@@ -19,6 +31,10 @@ export function NewsletterPage() {
   const fmt = useFormat();
   const { value: o, status, error, reload } = useLoad(() => api.newsletter.overview(), [api]);
   if (!can('settings.manage')) return <ForbiddenState what="den Newsletter (nur Administration)" />;
+  // Kacheln und Zeilen öffnen genau ihre Seite in Listmonk (Regeln 60 und 132), im neuen Tab wie das Symbol der Fusszeile
+  const link = (path: string) => listmonkLink(o?.url ?? '', path);
+  const open = (path: string) => (o?.url ? () => void window.open(link(path), '_blank', 'noopener,noreferrer') : undefined);
+  const last = o?.campaigns.find((c) => c.status === 'finished');
   return (
     <div data-testid="page-newsletter">
       <PageHeader
@@ -34,6 +50,11 @@ export function NewsletterPage() {
           Listmonk ist nicht angebunden. Die Installation richtet es mit dem Dienst „newsletter“ ein (services/setup.sh).
         </p>
       ) : null}
+      {o?.sending === false ? (
+        <p role="status" className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm" data-testid="newsletter-off">
+          Der Versand ist ausgeschaltet: Der Newsletter braucht ein eigenes Konto bei Amazon SES, über deinen Mailserver geht er nie. <SendersLink>Wähle es in den Einstellungen unter „E-Mail-Absender“.</SendersLink>
+        </p>
+      ) : null}
       {o && (o.configured || o.simulated) ? (
         <>
           <KpiTiles
@@ -41,21 +62,24 @@ export function NewsletterPage() {
             label="Newsletter"
             testId="newsletter-kpis"
             items={[
-              { key: 'subscribers', label: 'Abonnenten', value: o.subscribers, hint: 'in Listmonk' },
-              { key: 'lists', label: 'Listen', value: o.lists.length, hint: o.lists.map((l) => l.name).slice(0, 3).join(', ') || '—' },
-              { key: 'last', label: 'Letzte Kampagne', value: o.campaigns.find((c) => c.status === 'finished')?.name ?? 'keine', hint: (() => { const c = o.campaigns.find((x) => x.status === 'finished'); return c ? `${c.sent} versendet · ${c.views} geöffnet · ${c.clicks} Klicks` : '—'; })() },
-              { key: 'unsub', label: 'Abgemeldet', value: o.unsubscribed, hint: o.blocklisted ? `${o.blocklisted} gesperrt` : 'Abmeldungen aus Listen' },
+              { key: 'subscribers', label: 'Abonnenten', value: o.subscribers, hint: 'in Listmonk', onPress: open('subscribers') },
+              { key: 'lists', label: 'Listen', value: o.lists.length, hint: o.lists.map((l) => l.name).slice(0, 3).join(', ') || '—', onPress: open('lists') },
+              { key: 'last', label: 'Letzte Kampagne', value: last?.name ?? 'keine', hint: last ? `${last.sent} versendet · ${last.views} geöffnet · ${last.clicks} Klicks` : '—', onPress: open(last ? `campaigns/${last.id}` : 'campaigns') },
+              // Listmonk 6.2 filtert nach Abmeldung nur innerhalb einer Liste, darum alle Abonnenten
+              { key: 'unsub', label: 'Abgemeldet', value: o.unsubscribed, hint: o.blocklisted ? `${o.blocklisted} gesperrt` : 'Abmeldungen aus Listen', onPress: open('subscribers') },
             ]}
           />
           <div className="grid gap-4 lg:grid-cols-2">
-            <TileCard title="Listen" icon={List} testId="newsletter-lists">
+            <TileCard title="Listen" icon={List} testId="newsletter-lists" onOpen={open('lists')}>
               {o.lists.length ? (
                 <ul className="divide-y divide-[var(--separator)] text-sm">
                   {o.lists.map((l) => (
-                    <li key={l.id} className="flex items-center gap-2 py-2">
-                      <span className="font-medium">{l.name}</span>
-                      <span className="text-xs text-[var(--muted)]">{l.optin === 'double' ? 'Double-Opt-in' : 'Single-Opt-in'} · {l.type === 'public' ? 'öffentlich' : 'privat'}</span>
-                      <span className="ml-auto tabular-nums">{l.subscriberCount}</span>
+                    <li key={l.id}>
+                      <Row url={link(`subscribers/lists/${l.id}`)} className="flex items-center gap-2">
+                        <span className="font-medium">{l.name}</span>
+                        <span className="text-xs text-[var(--muted)]">{l.optin === 'double' ? 'Double-Opt-in' : 'Single-Opt-in'} · {l.type === 'public' ? 'öffentlich' : 'privat'}</span>
+                        <span className="ml-auto tabular-nums">{l.subscriberCount}</span>
+                      </Row>
                     </li>
                   ))}
                 </ul>
@@ -63,19 +87,21 @@ export function NewsletterPage() {
                 <p className="text-sm text-[var(--muted)]">Noch keine Listen. Listen legst Du in Listmonk an.</p>
               )}
             </TileCard>
-            <TileCard title="Letzte Kampagnen" testId="newsletter-campaigns">
+            <TileCard title="Letzte Kampagnen" testId="newsletter-campaigns" onOpen={open('campaigns')}>
               {o.campaigns.length ? (
                 <ul className="divide-y divide-[var(--separator)] text-sm">
                   {o.campaigns.map((c) => (
-                    <li key={c.id} className="py-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium truncate">{c.name}</span>
-                        <StatusChip tone={c.status === 'finished' ? 'success' : c.status === 'running' ? 'accent' : 'neutral'}>{CAMPAIGN_TEXT[c.status] ?? c.status}</StatusChip>
-                      </div>
-                      <div className="text-xs text-[var(--muted)]">
-                        {c.at ? `${fmt.dateTime(c.at)} · ` : ''}
-                        {c.sent} versendet · {c.views} geöffnet · {c.clicks} Klicks
-                      </div>
+                    <li key={c.id}>
+                      <Row url={link(`campaigns/${c.id}`)} className="block">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium truncate">{c.name}</span>
+                          <StatusChip tone={c.status === 'finished' ? 'success' : c.status === 'running' ? 'accent' : 'neutral'}>{CAMPAIGN_TEXT[c.status] ?? c.status}</StatusChip>
+                        </div>
+                        <div className="text-xs text-[var(--muted)]">
+                          {c.at ? `${fmt.dateTime(c.at)} · ` : ''}
+                          {c.sent} versendet · {c.views} geöffnet · {c.clicks} Klicks
+                        </div>
+                      </Row>
                     </li>
                   ))}
                 </ul>

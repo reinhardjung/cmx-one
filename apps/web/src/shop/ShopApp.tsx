@@ -4,6 +4,9 @@
  * Firmenkunden: Preise ohne MWST, die MWST zeigt die Kasse. Warenkorb im Browser (localStorage).
  */
 import {
+  regionInfo,
+  setRegion,
+  regionNumber,
   shopRegisterIssues,
   SHOP_MAX_QTY,
   type ShopArticle,
@@ -15,8 +18,11 @@ import {
   type ShopPayment,
   type ShopQuote,
   type ShopRegisterInput,
+  variantLabel as labelOf,
 } from '@cmx/contracts';
+import { namePaste } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { LightTextField } from '../modules/shared/RichTextField';
 import './shop.css';
 
 const API = '/api/v1/shop';
@@ -128,8 +134,7 @@ const I = {
 
 function useMoney(currency: string) {
   return useMemo(() => {
-    const f = new Intl.NumberFormat('de-CH', { style: 'currency', currency: currency || 'CHF', minimumFractionDigits: 2 });
-    return (n: number) => f.format(n);
+    return (n: number) => regionNumber(n, { style: 'currency', currency: currency || 'CHF', minimumFractionDigits: 2 });
   }, [currency]);
 }
 
@@ -143,7 +148,7 @@ function Media({ a, className = 'media' }: { a: Pick<ShopArticle, 'id' | 'title'
 }
 
 const fromPrice = (a: ShopArticle) => Math.min(...a.variants.map((v) => v.price));
-const variantLabel = (v: ShopArticle['variants'][number]) => v.name || [v.size, v.color].filter(Boolean).join(' · ') || v.number || 'Standard';
+const variantLabel = (v: ShopArticle['variants'][number]) => labelOf(v) || 'Standard';
 
 /* ------------------------------------------------------------------------------- Seiten */
 function Catalog({ info, articles, cart, money, toast }: { info: ShopInfo; articles: ShopArticle[] | null; cart: Cart; money: (n: number) => string; toast: (t: string) => void }) {
@@ -294,7 +299,7 @@ function Detail({ a, cart, money, toast }: { a: ShopArticle; cart: Cart; money: 
               </div>
             )}
             <div>
-              <Icon d={I.receipt} /> Rechnung sofort per E-Mail, MWST {a.vatPercent.toLocaleString('de-CH')} % wird ausgewiesen
+              <Icon d={I.receipt} /> Rechnung sofort per E-Mail, MWST {regionNumber(a.vatPercent)} % wird ausgewiesen
             </div>
             {v.number ? (
               <div>
@@ -436,14 +441,14 @@ const EMPTY_REG: ShopRegisterInput = { email: '', company: '', firstName: '', la
 function Account({ initial = 'login' }: { initial?: 'login' | 'register' }) {
   const [tab, setTab] = useState<'login' | 'register'>(initial);
   const [email, setEmail] = useState('');
-  const [reg, setReg] = useState<ShopRegisterInput>(EMPTY_REG);
+  const [reg, setReg] = useState<ShopRegisterInput>(() => ({ ...EMPTY_REG, country: regionInfo().country }));
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const field = (k: keyof ShopRegisterInput, label: string, opts: { type?: string; full?: boolean; auto?: string } = {}) => (
+  const field = (k: keyof ShopRegisterInput, label: string, opts: { type?: string; full?: boolean; auto?: string; paste?: ReturnType<typeof namePaste> } = {}) => (
     <label className={`f${errs[k] ? ' err' : ''}${opts.full ? ' full' : ''}`}>
       {label}
-      <input type={opts.type ?? 'text'} autoComplete={opts.auto} value={reg[k]} onChange={(e) => setReg({ ...reg, [k]: e.target.value })} />
+      <input type={opts.type ?? 'text'} autoComplete={opts.auto} value={reg[k]} onChange={(e) => setReg({ ...reg, [k]: e.target.value })} {...opts.paste} />
       {errs[k] ? <em>{errs[k]}</em> : null}
     </label>
   );
@@ -496,8 +501,8 @@ function Account({ initial = 'login' }: { initial?: 'login' | 'register' }) {
         ) : (
           <div className="fgrid">
             {field('company', 'Firma', { full: true, auto: 'organization' })}
-            {field('firstName', 'Vorname', { auto: 'given-name' })}
-            {field('lastName', 'Nachname', { auto: 'family-name' })}
+            {field('firstName', 'Vorname', { auto: 'given-name', paste: namePaste('first') })}
+            {field('lastName', 'Nachname', { auto: 'family-name', paste: namePaste('last') })}
             {field('email', 'E-Mail', { type: 'email', auto: 'email' })}
             {field('phone', 'Telefon (optional)', { type: 'tel', auto: 'tel' })}
             {field('street', 'Strasse und Nr.', { full: true, auto: 'street-address' })}
@@ -595,10 +600,7 @@ function Checkout({ info, articles, cart, money, onOrdered }: { info: ShopInfo; 
               </div>
               <div className="panel">
                 <h2>Bemerkung</h2>
-                <label className="f">
-                  Optional, z. B. Lieferhinweis oder Bestellnummer
-                  <textarea value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
-                </label>
+                <LightTextField className="note-field" label="Optional, z. B. Lieferhinweis oder Bestellnummer" rows={4} value={note} onChange={setNote} data-testid="shop-note" />
               </div>
             </>
           ) : (
@@ -742,7 +744,7 @@ export function ShopApp() {
   const cart = useCart();
   const money = useMoney(info?.currency ?? 'CHF');
 
-  const loadInfo = useCallback(() => call<ShopInfo>('GET', '/info').then(setInfo).catch((e: Error) => setError(e.message)), []);
+  const loadInfo = useCallback(() => call<ShopInfo>('GET', '/info').then((i) => (setRegion(i.region.country, i.region.timeZone), setInfo(i))).catch((e: Error) => setError(e.message)), []);
   useEffect(() => {
     void loadInfo();
   }, [loadInfo]);

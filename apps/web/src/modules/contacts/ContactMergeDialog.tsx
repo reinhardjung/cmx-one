@@ -77,7 +77,7 @@ export function ContactMergeDialog({ open, onClose, aId, bId, onMerged }: { open
   const listSummary = (c: Contact, k: ListKey): string => {
     switch (k) {
       case 'persons':
-        return c.persons.map((p) => [p.firstName, p.lastName].filter(Boolean).join(' ') || p.channels.map((ch) => ch.value).filter(Boolean).slice(0, 2).join(', ')).filter(Boolean).join(' · ');
+        return c.persons.map((p) => [p.firstName, p.lastName].filter(Boolean).join(' ') || p.channels.map((ch) => ch.value).filter(Boolean).slice(0, 2).join(', ') || p.label).filter(Boolean).join(' · ');
       case 'addresses':
         return c.addresses.map((x) => [x.street, x.houseNumber, x.postalCode, x.city].filter(Boolean).join(' ')).join(' · ');
       case 'relations':
@@ -117,13 +117,9 @@ export function ContactMergeDialog({ open, onClose, aId, bId, onMerged }: { open
         } else out[r.key] = [...av, ...bv];
       }
     }
-    // Nur je ein Standard (Ansprechpartner, Adresse, Rechnungsadresse)
+    // Nur ein Standard-Ansprechpartner
     const persons = out.persons as Contact['persons'];
     out.persons = persons.map((p, i) => ({ ...p, isDefault: i === Math.max(0, persons.findIndex((x) => x.isDefault)) }));
-    const addrs = out.addresses as Contact['addresses'];
-    const defIdx = Math.max(0, addrs.findIndex((x) => x.isDefault));
-    const billIdx = addrs.findIndex((x) => x.isBilling);
-    out.addresses = addrs.map((x, i) => ({ ...x, isDefault: i === defIdx, isBilling: i === billIdx }));
     out.relations = (out.relations as Contact['relations']).filter((x) => x.relatedContactId !== a.id && x.relatedContactId !== b.id);
     if (out.organizationId === a.id || out.organizationId === b.id) out.organizationId = null;
     return out as unknown as ContactInput;

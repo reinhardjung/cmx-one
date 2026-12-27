@@ -1,5 +1,5 @@
-import type { FileArea, FileRecord } from '@cmx/contracts';
-import { FileDrop, FileText, formatBytes, IconButton, SectionCard, X, type UploadItem } from '@cmx/core';
+import { articleLinkIssues, articleLinkTitle, articleLinkUrl, type ArticleLink, type FileArea, type FileRecord } from '@cmx/contracts';
+import { Button, Checkbox, ExternalLink, FileDrop, FileText, formatBytes, IconButton, newId, SectionCard, TextField, X, type UploadItem } from '@cmx/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -36,7 +36,21 @@ export function useUploads(onUploaded: (f: FileRecord) => void, meta: { area?: F
   return { uploads, start, cancel };
 }
 
-export function RecordFiles({ fileIds, onChange, link, disabled, title = 'Dateien' }: { fileIds: string[]; onChange: (ids: string[]) => void; link?: string; disabled?: boolean; title?: string }) {
+export interface RecordFilesProps {
+  fileIds: string[];
+  onChange: (ids: string[]) => void;
+  link?: string;
+  disabled?: boolean;
+  title?: string;
+  /** Artikel (Regel 148): Häkchen je Datei und Link = für Kunden sichtbar */
+  publicIds?: string[];
+  onPublicChange?: (ids: string[]) => void;
+  links?: ArticleLink[];
+  onLinksChange?: (links: ArticleLink[]) => void;
+  error?: string;
+}
+
+export function RecordFiles({ fileIds, onChange, link, disabled, title = 'Dateien', publicIds, onPublicChange, links, onLinksChange, error }: RecordFilesProps) {
   const { api } = useApp();
   const can = useCan();
   const [files, setFiles] = useState<FileRecord[]>([]);
@@ -53,10 +67,12 @@ export function RecordFiles({ fileIds, onChange, link, disabled, title = 'Dateie
   const [linking, setLinking] = useState(false);
   return (
     <SectionCard title={title} icon={FileText}>
-      {files.length ? (
+      {publicIds && (files.length || links?.length) ? <div className="text-xs text-[var(--muted)] mb-1">Häkchen = für Kunden sichtbar</div> : null}
+      {files.length || links?.length ? (
         <ul className="mb-3 space-y-1" data-testid="record-files">
           {files.map((f) => (
             <li key={f.id} className="flex items-center gap-2 text-sm">
+              {publicIds ? <Checkbox label={`${f.name} für Kunden sichtbar`} hideLabel checked={publicIds.includes(f.id)} onChange={(v) => onPublicChange?.(v ? [...publicIds, f.id] : publicIds.filter((x) => x !== f.id))} isDisabled={disabled} data-testid="file-public" /> : null}
               <FileText size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
               {/* R08: Dateiname und Grösse auf einer Zeile, ohne Trennlinien */}
               <span className="truncate flex-1">{f.name}</span>
@@ -64,12 +80,64 @@ export function RecordFiles({ fileIds, onChange, link, disabled, title = 'Dateie
               {!disabled ? <IconButton icon={X} label={`${f.name} entfernen`} size="sm" onPress={() => onChange(fileIds.filter((x) => x !== f.id))} tooltip={false} /> : null}
             </li>
           ))}
+          {links?.map((l) => (
+            <li key={l.id} className="flex items-center gap-2 text-sm" data-testid="record-link">
+              <Checkbox label={`${articleLinkTitle(l)} für Kunden sichtbar`} hideLabel checked={l.public} onChange={(v) => onLinksChange?.(links.map((x) => (x.id === l.id ? { ...x, public: v } : x)))} isDisabled={disabled} data-testid="link-public" />
+              <ExternalLink size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
+              <a className="truncate flex-1 hover:text-[var(--accent)] hover:underline" href={/^https?:/i.test(l.url) ? l.url : undefined} title={l.url} target="_blank" rel="noopener noreferrer">
+                {articleLinkTitle(l)}
+              </a>
+              <span className="text-xs text-[var(--muted)] whitespace-nowrap">Link</span>
+              {!disabled ? <IconButton icon={X} label={`${articleLinkTitle(l)} entfernen`} size="sm" onPress={() => onLinksChange?.(links.filter((x) => x.id !== l.id))} tooltip={false} /> : null}
+            </li>
+          ))}
         </ul>
       ) : null}
       {/* „Datei auswählen“ fragt: neue hochladen oder vorhandene verknüpfen (15.12.2026) – kein eigener Link mehr */}
       <FileDrop onFiles={start} uploads={uploads} onCancel={cancel} isDisabled={!canUpload} compact hint="PDF, PNG, JPG, CSV oder XML hier ablegen" onLinkExisting={canLink ? () => setLinking(true) : undefined} />
       {canLink && linking ? <LinkExistingFile exclude={fileIds} onPick={(id) => onChange([...fileIds, id])} onClose={() => setLinking(false)} /> : null}
+      {links && !disabled ? <AddLink onAdd={(l) => onLinksChange?.([...links, l])} /> : null}
+      {error ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p> : null}
     </SectionCard>
+  );
+}
+
+/** „Link hinzufügen“ öffnet zwei Felder; neue Links sind für Kunden zuerst nicht sichtbar. */
+function AddLink({ onAdd }: { onAdd: (l: ArticleLink) => void }) {
+  const [draft, setDraft] = useState<{ title: string; url: string } | null>(null);
+  const [error, setError] = useState('');
+  if (!draft)
+    return (
+      <div className="mt-2">
+        <Button size="sm" icon={ExternalLink} onPress={() => setDraft({ title: '', url: '' })} data-testid="link-add">
+          Link hinzufügen
+        </Button>
+      </div>
+    );
+  const close = () => (setDraft(null), setError(''));
+  const add = () => {
+    const l: ArticleLink = { id: newId(), title: draft.title.trim(), url: articleLinkUrl(draft.url), public: false };
+    const issue = articleLinkIssues([l])[0];
+    if (issue) return setError(issue.message);
+    onAdd(l);
+    close();
+  };
+  return (
+    <div
+      className="mt-3 space-y-3"
+      data-no-enter-save
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.preventDefault(), e.stopPropagation(), add());
+        if (e.key === 'Escape') (e.stopPropagation(), close());
+      }}
+    >
+      <TextField label="Adresse" required autoFocus value={draft.url} onChange={(url) => setDraft({ ...draft, url })} placeholder="https://…" error={error} data-testid="link-url" />
+      <TextField label="Bezeichnung" value={draft.title} onChange={(t) => setDraft({ ...draft, title: t })} data-testid="link-title" />
+      <div className="flex gap-2">
+        <Button size="sm" onPress={close}>Abbrechen</Button>
+        <Button size="sm" variant="primary" onPress={add} data-testid="link-save">Übernehmen</Button>
+      </div>
+    </div>
   );
 }
 

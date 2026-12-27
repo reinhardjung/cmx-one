@@ -370,7 +370,12 @@ describe('Website mit Claude generieren (Astro)', () => {
     await t.claude();
     await t.brief(w.id);
     const head = w.repo.branches.get('main');
-    const hang = (_p: unknown, signal: AbortSignal) => new Promise<never>((_r, no) => signal.addEventListener('abort', () => no(new Anthropic.APIUserAbortError())));
+    // wie das echte SDK: Ist schon abgebrochen, endet die Anfrage sofort (auf langsamen CI-Rechnern kommt der Abbruch früher)
+    const hang = (_p: unknown, signal: AbortSignal) => new Promise<never>((_r, no) => {
+      const stop = () => no(new Anthropic.APIUserAbortError());
+      if (signal.aborted) stop();
+      else signal.addEventListener('abort', stop);
+    });
     fakeClaude([hang]);
     await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     await new Promise((r) => setTimeout(r, 80));

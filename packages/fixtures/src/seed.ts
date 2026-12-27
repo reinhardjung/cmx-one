@@ -128,8 +128,7 @@ for (const [sub, cat] of [['Arbeitsplatz', 'Notebook'], ['Mobil', 'Notebook'], [
 const addr = (n: number, p: Partial<Address>): Address => ({
   id: sid(31, n),
   kind: 'business',
-  isDefault: true,
-  isBilling: false,
+  isDelivery: false,
   street: '',
   houseNumber: '',
   addition: '',
@@ -155,6 +154,7 @@ const person = (n: number, p: Partial<ContactPerson>): ContactPerson => ({
   role: '',
   greeting: '',
   birthday: null,
+  label: '',
   channels: [],
   ...p,
 });
@@ -271,9 +271,9 @@ export const contacts: Contact[] = [
             ]
           : [],
       addresses: [
-        addr(i * 2 + 1, { street, houseNumber: no, postalCode: plz, city, isDefault: true, label: 'Hauptsitz' }),
+        addr(i * 2 + 1, { street, houseNumber: no, postalCode: plz, city, label: 'Hauptsitz' }),
         ...(id === ORG.bergwerk
-          ? [addr(i * 2 + 2, { kind: 'billing', street: 'Postgasse', houseNumber: '7', postalCode: '8049', city: 'Zürich', isDefault: false, isBilling: true, label: 'Buchhaltung' })]
+          ? [addr(i * 2 + 2, { kind: 'billing', street: 'Postgasse', houseNumber: '7', postalCode: '8049', city: 'Zürich', label: 'Buchhaltung' })]
           : []),
       ],
     };
@@ -298,6 +298,8 @@ const variant = (n: number, number: string, vk: number, unit: string): Article['
   status: 'available',
   receiptDescription: '',
   onlineShop: n !== 2,
+  parts: [],
+  partsPrice: 'calculated',
 });
 
 const article = (n: number, title: string, number: string, cat: string, desc: string, vk: number, unit: string, kind: Article['kind']): Article => ({
@@ -319,9 +321,13 @@ const article = (n: number, title: string, number: string, cat: string, desc: st
   shippingMethodId: null,
   shippingCost: null,
   slaLevelId: null,
+  structure: 'variants',
   variants: [variant(n, number, vk, unit)],
   suppliers: [],
   fileIds: [],
+  pageEnabled: false,
+  publicFileIds: [],
+  links: [],
   notes: [],
   customFields: [],
   responsibleUserId: USER_ADMIN,
@@ -387,9 +393,9 @@ const receipt = (n: number, subject: string, number: string, contactId: string, 
   billingAddressId: POSTAL[n]![0],
   postalAddress: POSTAL[n]![1],
   positions: [
-    { id: sid(51, n * 10 + 1), kind: 'section', title: 'Leistungen', articleId: null, variantId: null, serverId: null, quantity: null, unitPrice: null, discountPercent: null, discountAmount: null, unitId: null, timeEntryId: null, workItemId: null, fixedProjectId: null, vatPercent: null, note: '' },
-    { id: sid(51, n * 10 + 2), kind: 'article', title: 'Managed Hosting', articleId: sid(4, 1), variantId: sid(41, 1), serverId: null, quantity: 12, unitPrice: 49, discountPercent: null, discountAmount: null, unitId: null, timeEntryId: null, workItemId: null, fixedProjectId: null, vatPercent: 8.1, note: '' },
-    { id: sid(51, n * 10 + 3), kind: 'server', title: '', articleId: null, variantId: null, serverId: sid(7, 2), quantity: 1, unitPrice: 120, discountPercent: null, discountAmount: null, unitId: null, timeEntryId: null, workItemId: null, fixedProjectId: null, vatPercent: 8.1, note: '' },
+    { id: sid(51, n * 10 + 1), kind: 'section', title: 'Leistungen', articleId: null, variantId: null, articleNumber: '', serverId: null, instanceId: null, quantity: null, unitPrice: null, discountPercent: null, discountAmount: null, unitId: null, timeEntryId: null, workItemId: null, fixedProjectId: null, vatPercent: null, note: '', parts: [], showParts: false, partsCalculated: false },
+    { id: sid(51, n * 10 + 2), kind: 'article', title: 'Managed Hosting', articleId: sid(4, 1), variantId: sid(41, 1), articleNumber: 'A-110', serverId: null, instanceId: null, quantity: 12, unitPrice: 49, discountPercent: null, discountAmount: null, unitId: null, timeEntryId: null, workItemId: null, fixedProjectId: null, vatPercent: 8.1, note: '', parts: [], showParts: false, partsCalculated: false },
+    { id: sid(51, n * 10 + 3), kind: 'server', title: '', articleId: null, variantId: null, articleNumber: '', serverId: sid(7, 2), instanceId: null, quantity: 1, unitPrice: 120, discountPercent: null, discountAmount: null, unitId: null, timeEntryId: null, workItemId: null, fixedProjectId: null, vatPercent: 8.1, note: '', parts: [], showParts: false, partsCalculated: false },
   ],
   receiptDate: '2026-11-02',
   dueDate: '2026-12-02',
@@ -693,6 +699,7 @@ const inv = (n: number, name: string, cat: string, manu: string, model: string, 
   supplierContactId: null,
   warrantyUntil: null,
   fileIds: [],
+  articleId: null,
   contactId: null,
   locationId: lk$('inventory.location', 'Büro Zürich'),
   assignedToUserId: null,

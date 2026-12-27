@@ -39,15 +39,17 @@ curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
 | Architektur | amd64 (x86_64) |
 | Zugang | Anmeldung als root mit Passwort (wie vom Anbieter geliefert) |
 
-CMX One läuft mit allen Zusatzdiensten auf einem Server (Wazuh, FleetDM, PatchMon, Stalwart, Forgejo usw.). Danach richtet sich die Grösse:
+Die Grösse richtet sich nach den gewählten Paketen. Das Skript zeigt bei der Auswahl sofort, ob der Server reicht:
 
 | Ausbau | CPU | Arbeitsspeicher | Speicher (NVMe/SSD) |
 |---|---|---|---|
-| Minimum | 6 vCPU | 16 GB | 150 GB |
-| **Empfohlen** | **8 vCPU** | **32 GB** | **250 GB** |
+| Business, Shop oder Web | 4 vCPU | 12 GB (kleine KI 8 GB) | 60 GB frei |
+| Mail, Team oder Display | 4 vCPU | 16 GB (kleine KI 12 GB) | 100 GB frei |
+| Guard oder Alles | 6 vCPU | 24 GB (kleine KI 16 GB) | 200 GB frei |
+| **Empfohlen für Alles** | **8 vCPU** | **32 GB** | **250 GB** |
 | Mit KI-Modellen (Ollama) oder Kameras (Frigate) | 12 vCPU | 48–64 GB | 400 GB und mehr |
 
-Das Skript prüft die Werte zu Beginn: Unter 8 GB Arbeitsspeicher oder 60 GB freiem Speicher bricht es ab, unter dem Minimum warnt es.
+Das Skript prüft die Werte zu Beginn: Unter 8 GB Arbeitsspeicher oder 60 GB freiem Speicher bricht es ab. Ist der Server für die Auswahl zu klein, warnt es, installiert auf Wunsch aber trotzdem.
 
 > [!TIP] Speicherbedarf von KI und Kameras
 > Die Installation lädt das KI-Modell `qwen2.5:7b` (rund 5 GB Download). Es braucht im Betrieb rund 6–8 GB Arbeitsspeicher; unter 16 GB nimmt das Skript das kleinere `qwen2.5:1.5b`. Videoaufnahmen brauchen je Kamera bei Daueraufnahme etwa 20–50 GB pro Woche.
@@ -130,54 +132,66 @@ ssh root@<IP-des-Servers>
 curl -fsSL https://gitlab.com/cmx-one/base/-/raw/main/install.sh | sudo bash
 ```
 
-Das Skript zeigt oben eine Leiste mit 11 Schritten und führt durch alle Fragen.
+Das Skript zeigt oben eine Leiste mit 11 Schritten. **Zuerst stellt es alle Fragen, danach läuft die Installation ohne weitere Eingabe bis zum Ende durch.** Ungültige Antworten fragt es sofort nochmals. Enter übernimmt immer die Vorgabe in Klammern.
 
 ### Fragen des Skripts
 
 | Frage | Was eingeben |
 |---|---|
+| Pakete | Alles ist vorgewählt. Buchstabe oder Leertaste schaltet ein Paket an oder aus, `K` wechselt zwischen grosser und kleiner KI, Enter weiter, `Q` beendet. Später änderbar unter **System → Pakete** |
+| Womit verschickst du deine Rechnungen? | nur bei Business ohne Mail: bestehendes Postfach oder eigener Mailserver |
 | Hostname | am besten gleich die Hauptdomain, z. B. `beispiel.ch` |
+| Zeitzone | `y` für Zürich |
+| Benutzername auf dem Server | Enter für `cloudmeister` oder ein eigener Name |
 | Öffentlicher SSH-Schlüssel | den Inhalt der Datei `~/.ssh/cmx-one.pub` (eine Zeile, beginnt mit `ssh-ed25519`) |
-| Name des privaten Schlüssels | Dateiname ohne `.pub`, z. B. `cmx-one` (nachsehen mit `ls ~/.ssh`) |
+| Name des privaten Schlüssels | leer lassen, dann sucht der Anmeldebefehl die Datei selbst |
 | Hauptdomain | wird aus dem Hostnamen vorgeschlagen, mit Enter übernehmen |
-| Betreiber-E-Mail | Adresse für die Übersicht nach der Installation (ohne Passwörter), leer lassen möglich |
+| Vorname, Nachname, E-Mail, Benutzername | dein Administratorkonto; an die E-Mail (bei einem anderen Anbieter) geht nach der Installation auch die Übersicht, ohne Passwörter |
+| Adressschema | nur mit Mail: wie die Postfächer der Benutzer heissen: `1` vorname@, `2` vorname.nachname@, `3` nachname@ |
 | Betreiber-Schlüssel (age1…) | in der Regel leer lassen, dann wird der Instanzschlüssel am Schluss angezeigt |
+| Notzugang (IPv4) | feste IP-Adressen, die ohne VPN auf Verwaltung und SSH dürfen; `-` für keine |
 
-### Zugang absichern
+Nach der Hauptdomain prüft das Skript sofort **alle** Adressen und nennt genau, welche noch nicht auf den Server zeigen. Ohne App und Anmeldung geht es nicht weiter; fehlen nur Zusatzdienste, lassen sie sich mit `w` auf später verschieben.
 
-Das Skript legt einen eigenen Benutzer mit dem SSH-Schlüssel an. **Root und Passwort-Anmeldung werden erst gesperrt, wenn die Anmeldung mit dem Schlüssel nachweislich klappt.**
+### SSH-Anmeldung bestätigen
 
-1. Das Skript zeigt einen Block zum Kopieren. Diesen **komplett** auf dem eigenen Rechner in ein **zweites Terminal** einfügen. Er trägt den Server in `~/.ssh/config` ein.
-2. Im zweiten Terminal anmelden: `ssh <hostname>` (z. B. `ssh beispiel`).
-3. Das Skript erkennt die Anmeldung und läuft im ersten Terminal von selbst weiter.
+Das Skript legt einen eigenen Benutzer mit dem SSH-Schlüssel an und lässt die Anmeldung einmal testen. Das ist der letzte Handgriff vor der Installation und geht nur jetzt: Gleich zu Beginn der Installation werden root und die Passwort-Anmeldung gesperrt.
+
+1. Auf dem eigenen Rechner ein **zweites Terminal** öffnen und den angezeigten Anmeldebefehl **komplett** einfügen.
+2. Das Skript erkennt die Anmeldung und läuft im ersten Terminal von selbst weiter.
+3. Der zweite angezeigte Block ist freiwillig: Er trägt den Server in `~/.ssh/config` ein, danach reicht `ssh <hostname>` (z. B. `ssh beispiel`).
 
 > [!WARNING] Erstes Terminal offen lassen
-> Das erste Terminal erst schliessen, wenn die Anmeldung im zweiten Terminal geklappt hat. Klappt sie nicht, wird nichts gesperrt: mit `n` einen anderen Schlüssel eingeben, mit `q` abbrechen.
+> Klappt die Anmeldung nicht, wird nichts gesperrt: mit `n` einen anderen Schlüssel eingeben, mit `q` abbrechen.
 
-### Ersten Administrator anlegen
+### Zusammenfassung und Installation
 
-Das Skript fordert dazu auf:
+Das Skript zeigt alle Angaben auf einen Blick. Mit den Pfeiltasten und Enter wählen: **Jetzt installieren**, **Angaben ändern** oder **Abbrechen**.
 
-1. Im Browser `https://login.beispiel.ch/setup` öffnen.
-2. Den ersten Administrator mit einem **Passkey** anlegen.
-3. Zurück ins Terminal und Enter drücken.
+Danach richtet es ohne weitere Fragen ein:
 
-### Zusatzdienste und Abschluss
-
-Danach richtet das Skript ohne weitere Fragen ein:
-
+- Firewall, automatische Sicherheitsupdates, Docker, CMX One und das Administratorkonto (noch bevor die Anmeldung aus dem Internet erreichbar ist)
 - Überwachung und Sicherheit: Uptime Kuma, Beszel, PatchMon, Wazuh, FleetDM
 - Terminal (Termix) mit Anmeldung über Pocket ID, Fernwartung (RustDesk)
 - Videokonferenz (MiroTalk), Videoüberwachung (Frigate), Digital Signage (ScreenTinker)
 - Mail und Kalender (Stalwart), Git für Websites (Forgejo), lokale KI (Ollama)
 - tägliche Sicherung um 02:15 Uhr
 
-Zum Schluss zeigt das Skript den **Instanzschlüssel**.
+Bricht etwas ab, das Skript einfach nochmals starten (`sudo cmx-install`). Die Angaben bleiben erhalten, es fragt nicht nochmals.
+
+### Abschluss
+
+Am Ende läuft automatisch die Prüfung `doctor` (siehe nächstes Kapitel). Danach zeigt das Skript gesammelt, was nur du erledigen kannst:
+
+1. **Instanzschlüssel** in den Passwort-Manager kopieren.
+2. Den **einmaligen Anmeldelink** im Browser öffnen, auf **Anmelden** und dann auf **Passkey hinzufügen** klicken. Er gilt eine Stunde. Ist er abgelaufen, zeigt `n` einen neuen.
 
 > [!WARNING] Instanzschlüssel sichern
-> Ohne diesen Schlüssel sind Tresor und gespeicherte Zugangsdaten nicht mehr lesbar, auch nicht aus einer Sicherung. Den Schlüssel sofort in den Passwort-Manager kopieren und nicht auf dem Server aufbewahren. Das Skript fragt nach, ob er gesichert ist.
+> Ohne diesen Schlüssel sind Tresor und gespeicherte Zugangsdaten nicht mehr lesbar, auch nicht aus einer Sicherung. Den Schlüssel nicht auf dem Server aufbewahren.
 
-Am Ende läuft automatisch die Prüfung `doctor` (siehe nächstes Kapitel) und zeigt, ob alles in Ordnung ist.
+> [!NOTE] Passkey verloren?
+> Auf dem Server gibt dieser Befehl einen neuen einmaligen Anmeldelink aus:<br>
+> `sudo docker exec cmx-one-pocket-id-1 /app/pocket-id one-time-access-token <benutzername>`
 
 ## Nach der Installation
 

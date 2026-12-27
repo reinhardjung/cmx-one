@@ -1,5 +1,5 @@
 import { contactListName, favoriteLinkIssue, receiptTotals, SECURITY_NOTICE_KIND_TEXT, type Contact, type FavoriteLink, type Receipt, type SecurityNotices, type Task, type TileSize, type UnreadMailbox } from '@cmx/contracts';
-import { TileCard, Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, ShieldAlert, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
+import { TileCard, Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, SelectField, ShieldAlert, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -200,13 +200,7 @@ function Card({ tileKey, title, icon, hint, onOpen, size, onSize, onRemove, chil
         onOpen={onOpen}
         onRemove={onRemove}
         extra={
-          <select className="text-xs bg-transparent text-[var(--muted)] rounded-md border border-[var(--border)] px-1.5 py-0.5" aria-label={`Kachelgrösse ${title}`} value={size} onChange={(e) => onSize(e.target.value as TileSize)} data-testid="tile-size">
-            {(Object.keys(SIZE_LABEL) as TileSize[]).map((s) => (
-              <option key={s} value={s}>
-                {SIZE_LABEL[s]}
-              </option>
-            ))}
-          </select>
+          <SelectField compact className="w-28" required aria-label={`Kachelgrösse ${title}`} value={size} onChange={(v) => v && onSize(v)} options={(Object.keys(SIZE_LABEL) as TileSize[]).map((value) => ({ value, label: SIZE_LABEL[value] }))} data-testid="tile-size" />
         }
       >
         {children}

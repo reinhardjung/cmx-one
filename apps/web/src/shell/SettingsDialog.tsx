@@ -1,4 +1,4 @@
-import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings, payrexxInstance, PAYREXX_INSTANCE_ERROR } from '@cmx/contracts';
+import { countryDetails, countryName, REGION_COUNTRIES, COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings, payrexxInstance, PAYREXX_INSTANCE_ERROR } from '@cmx/contracts';
 import { SpamSettingsPanel } from '../modules/mail/SpamSettingsPanel';
 import { EmployeeSettingsPanel } from '../modules/employee/EmployeeSettingsPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
@@ -10,6 +10,7 @@ import { SmsSettingsPanel } from '../modules/contacts/Sms';
 import { AlarmSettingsPanel } from '../modules/contacts/Alarms';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
 import { AccountingSettingsPanel } from '../modules/payments/AccountingSettings';
+import { SendersPanel } from '../modules/senders/SendersPanel';
 import { ReceiptInboxesPanel } from '../modules/receipts/ReceiptInboxesPanel';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
 import { SlaCalendarPanel } from '../modules/projects/SlaCalendar';
@@ -25,7 +26,7 @@ import { WpTemplatePanel } from '../modules/server/WpTemplate';
 import { Button, Dialog, IconButton, notify, SelectField, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
-import { MODULES, moduleOfRoute } from '../app/nav';
+import { MODULES, moduleOfRoute, settingsInstalled } from '../app/nav';
 import { useRoute } from '../app/router';
 import { errorMessage } from '../app/hooks';
 import { LightTextField } from '../modules/shared/RichTextField';
@@ -36,7 +37,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'accounting' | 'tickets' | 'shop' | 'sms' | 'mailbox' | 'spam' | 'signals' | 'ai' | 'employee' | 'wordpress' | 'backup';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'accounting' | 'tickets' | 'shop' | 'senders' | 'sms' | 'mailbox' | 'spam' | 'signals' | 'ai' | 'employee' | 'wordpress' | 'backup';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -49,6 +50,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   accounting: 'Buchhaltung',
   tickets: 'Tickets',
   shop: 'Online-Shop',
+  senders: 'E-Mail-Absender',
   sms: 'SMS und Alarmierung',
   mailbox: 'Postfach',
   spam: 'MailScan',
@@ -62,14 +64,14 @@ const ALL_TABS = Object.keys(TAB_LABEL) as SettingsTab[];
 /** Original CMX One: „Einstellungen · Modul“ – je Modul die passenden Bereiche; Start (gemeinsamer Einstieg) enthält alle. */
 const MODULE_TABS: Record<string, SettingsTab[]> = {
   start: ALL_TABS,
-  business: ['addressBooks', 'contacts', 'articles', 'banks', 'receipts', 'accounting', 'sms'],
+  business: ['addressBooks', 'contacts', 'articles', 'banks', 'receipts', 'accounting', 'senders', 'sms'],
   projects: ['calendar'],
   meeting: ['calendar', 'mailbox', 'spam', 'signals'],
   tickets: ['tickets', 'signals'],
-  server: ['sms', 'ai', 'wordpress'],
+  server: ['senders', 'sms', 'ai', 'wordpress'],
   assistant: ['employee'],
   system: ['backup'],
-  shop: ['articles', 'shop'],
+  shop: ['articles', 'shop', 'senders'],
 };
 /** Beschreibung je Modul (Original: AreaPanels) */
 const MODULE_TEXT: Record<string, string> = {
@@ -84,33 +86,44 @@ const MODULE_TEXT: Record<string, string> = {
   shop: 'Dein Shop mit den zugehörigen Websites.',
 };
 
+const HOME_COUNTRIES = REGION_COUNTRIES.map((c) => ({ value: c, label: `${c} – ${countryName(c)}` }));
+
 export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; onClose: () => void; initialTab?: SettingsTab }) {
   const route = useRoute();
   const mod = moduleOfRoute(route.segments.join('/'), route.params.get('module'));
   const [showAll, setShowAll] = useState(false);
   const own = MODULE_TABS[mod.key] ?? [];
-  const visibleTabs = showAll ? ALL_TABS : ALL_TABS.filter((t) => own.includes(t) || t === initialTab);
   const { settings, updateSettings, session } = useApp();
+  const visibleTabs = ALL_TABS.filter((t) => settingsInstalled(t, settings.packages) && (showAll || own.includes(t) || t === initialTab));
   const can = useCan();
   const fmt = useFormat();
   const { mode, setMode } = useTheme();
   const [tab, setTab] = useState<SettingsTab>('general');
   const [dateFormat, setDateFormat] = useState<DateFormat>(settings.dateFormat);
-  const [currency, setCurrency] = useState(settings.defaultCurrency);
+  const [country, setCountry] = useState(settings.defaultCountry);
   const [saving, setSaving] = useState(false);
   const manage = can('settings.manage');
   useEffect(() => {
     if (!open) return;
     setShowAll(false);
-    const first = initialTab ?? ALL_TABS.find((t) => (MODULE_TABS[mod.key] ?? []).includes(t));
+    const first = initialTab ?? ALL_TABS.find((t) => settingsInstalled(t, settings.packages) && (MODULE_TABS[mod.key] ?? []).includes(t));
     if (first) setTab(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialTab]);
+  // Link in einem Bereich der offenen Einstellungen (z. B. zum Postfach): dorthin wechseln, auch beim zweiten Mal
+  useEffect(() => {
+    const go = (e: Event) => {
+      const t = (e as CustomEvent<SettingsTab | undefined>).detail;
+      if (t) setTab(t);
+    };
+    window.addEventListener('cmx:open-settings', go);
+    return () => window.removeEventListener('cmx:open-settings', go);
+  }, []);
   const active = visibleTabs.includes(tab) ? tab : visibleTabs[0];
   useEffect(() => {
     if (open) {
       setDateFormat(settings.dateFormat);
-      setCurrency(settings.defaultCurrency);
+      setCountry(settings.defaultCountry);
     }
   }, [open, settings]);
 
@@ -133,7 +146,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
               onPress={async () => {
                 setSaving(true);
                 try {
-                  await updateSettings({ dateFormat, defaultCurrency: currency.toUpperCase() });
+                  await updateSettings({ dateFormat, defaultCountry: country });
                   notify.success('Einstellungen gespeichert');
                   onClose();
                 } catch (e) {
@@ -170,7 +183,12 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         {active === 'general' ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <SelectField label="Datumsformat (systemweit)" value={dateFormat} onChange={(v) => v && setDateFormat(v)} options={DATE_FORMATS} required isDisabled={!manage} data-testid="date-format" />
-            <TextField label="Standardwährung (ISO)" value={currency} onChange={setCurrency} maxLength={3} disabled={!manage} />
+            <div>
+              <SelectField label="Land" value={country} onChange={(v) => v && setCountry(v)} options={HOME_COUNTRIES} required isDisabled={!manage} data-testid="home-country" />
+              <p className="mt-1 text-xs text-[var(--muted)]" data-testid="home-country-details">
+                {countryDetails(country)}
+              </p>
+            </div>
             <SelectField
               label="Darstellung (persönlich)"
               value={mode}
@@ -225,6 +243,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           </div>
         ) : active === 'accounting' ? (
           session.user.role === 'admin' ? <AccountingSettingsPanel /> : <ForbiddenState what="die Einstellungen der Buchhaltung" />
+        ) : active === 'senders' ? (
+          manage ? <SendersPanel onLeave={onClose} /> : <ForbiddenState what="die E-Mail-Absender" />
         ) : active === 'sms' ? (
           manage ? (
             <div className="space-y-6">

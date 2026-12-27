@@ -154,7 +154,7 @@ test('Anzeige-Seite: eigene Vorlagen im Wechsel, Hochformat dreht das Raster', a
   await page.route('**/api/v1/display/view', (r) =>
     r.fulfill({
       json: {
-        state: 'ready', name: 'Empfang', screen: 'vorlagen', design: 'light', options: { ticketGroups: [], greeting: '', line: '', wifiSsid: '', wifiPassword: '', wifiShowPassword: false }, company: 'Muster AG', feeds: [], weather: null, reloadToken: 'a', serverTime: '2026-12-22T10:00:00Z',
+        state: 'ready', region: { country: 'CH', timeZone: 'Europe/Zurich' }, name: 'Empfang', screen: 'vorlagen', design: 'light', options: { ticketGroups: [], greeting: '', line: '', wifiSsid: '', wifiPassword: '', wifiShowPassword: false }, company: 'Muster AG', feeds: [], weather: null, reloadToken: 'a', serverTime: '2026-12-22T10:00:00Z',
         templates: [
           { format: 'landscape', seconds: 5, tiles: [tile('Erste Vorlage', 'landscape')] },
           { format: 'portrait', seconds: 5, tiles: [tile('Zweite Vorlage', 'portrait')] },

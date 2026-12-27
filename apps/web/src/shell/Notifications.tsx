@@ -4,6 +4,7 @@ import { Popover } from '@heroui/react';
 import { useEffect, useState } from 'react';
 import { useApp } from '../app/context';
 import { navigate } from '../app/router';
+import { hasMailboxPlace, MailboxText } from '../modules/shared/Mailbox';
 
 export function Notifications() {
   const { api } = useApp();
@@ -53,10 +54,16 @@ export function Notifications() {
                   <span className={`mt-1.5 size-2 rounded-full shrink-0 ${n.read ? 'bg-transparent' : 'bg-[var(--accent)]'}`} aria-label={n.read ? undefined : 'ungelesen'} />
                   <span className="min-w-0">
                     <span className="block text-sm font-medium">{n.title}</span>
-                    <span className="block text-xs text-[var(--muted)]">{n.body}</span>
+                    {hasMailboxPlace(n.body) ? null : <span className="block text-xs text-[var(--muted)]">{n.body}</span>}
                     <span className="block text-[11px] text-[var(--muted)] mt-1">{fmt.dateTime(n.at)}</span>
                   </span>
                 </button>
+                {/* Fehlt das Postfach, steht der Link dorthin im Text – darum ausserhalb des Knopfs */}
+                {hasMailboxPlace(n.body) ? (
+                  <p className="pl-9 pr-4 pb-3 text-xs text-[var(--muted)]" onClick={(e) => (e.target as HTMLElement).closest('button') && setOpen(false)}>
+                    <MailboxText>{n.body}</MailboxText>
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>

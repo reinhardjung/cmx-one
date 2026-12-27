@@ -1,4 +1,4 @@
-import { mainDomain, type ModuleKey } from '@cmx/contracts';
+import { inPackages, mainDomain, TICKET_PACKAGES, type ModuleKey, type PackageKey } from '@cmx/contracts';
 import {
   Activity,
   Cctv,
@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Siren,
   Archive,
+  Blocks,
   Boxes,
   Briefcase,
   Calendar,
@@ -144,6 +145,8 @@ export const MODULES: ModuleDef[] = [
       calendar,
       { key: 'time', label: 'Zeiterfassung', icon: Timer, path: 'time', perm: 'tasks' },
       contacts,
+      // Dateien zuletzt, auch in Tickets (Reiny 27.12.2026, Regel 101), dieselbe Seite wie in Business
+      files,
     ],
   },
   // Bereich „Inventar“ (17.12.2026, vorher Reiter unter Business): Geräte, Sets, wer hat was, Übergaben, Scanner
@@ -181,9 +184,10 @@ export const MODULES: ModuleDef[] = [
       // Server und Instanzen direkt unter Alarme (Reiny 25.12.2026, Regel 101), dieselben Seiten wie im Bereich Server
       servers,
       instances,
+      files,
     ],
   },
-  // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien stehen in Business und Office, Tresor, Zugangsdaten und Newsletter in Office (22.12.2026)
+  // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien stehen in Business, Projekte, Tickets und Office, Tresor, Zugangsdaten und Newsletter in Office (22.12.2026)
   // „Office“ (15.12.2026): Mail, Meetings und die Kommunikation; Schlüssel bleibt „meeting“ (Lesezeichen, Dashboard-Einstellungen)
   {
     key: 'meeting',
@@ -250,8 +254,51 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration; Updates seit 17.12.2026
-  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files', group: 2 }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'servers', group: 2 }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan', group: 2 }] },
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'system-packages', label: 'Pakete', icon: Blocks, path: 'system-packages' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files', group: 2 }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'servers', group: 2 }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan', group: 2 }] },
 ];
+
+/**
+ * Pakete (Regel 136): Welche Bereiche und Seiten nur mit einem der genannten Pakete erscheinen – im Menü, in den
+ * Dashboards und in der Fusszeile. Was hier fehlt, gehört zum Kern und ist immer da.
+ */
+const MODULE_NEED: Record<string, PackageKey[]> = { projects: ['team'], inventory: ['business', 'team', 'guard'], tickets: TICKET_PACKAGES, server: ['web', 'guard'], display: ['display'], shop: ['shop'], monitoring: ['guard'] };
+const PAGE_NEED: Record<string, PackageKey[]> = {
+  articles: ['business'], receipts: ['business'], agreements: ['business'], payments: ['business'], budget: ['business'],
+  projects: ['team'], tasks: ['team'], time: ['team'], meetings: ['team'], 'remote-support': ['team'],
+  tickets: TICKET_PACKAGES, support: TICKET_PACKAGES, knowledge: TICKET_PACKAGES,
+  servers: ['web', 'guard'], instances: ['web', 'guard'], keys: ['web', 'guard'], snippets: ['web', 'guard'],
+  mail: ['mail'], newsletter: ['web'], video: ['display'], netscan: ['guard'], webscan: ['guard'], mailscan: ['guard'],
+  monitoring: ['guard'], 'monitoring/mail': ['mail'], 'monitoring/meet': ['team'], 'monitoring/frigate': ['display'],
+};
+/** Kacheln, deren Kennung nicht wie ihre Seite heisst */
+const TILE_NEED: Record<string, PackageKey[]> = {
+  'panel-status': PAGE_NEED.servers!, 'panel-attention': PAGE_NEED.servers!, 'panel-projects': PAGE_NEED.projects!, 'panel-ongoing-projects': PAGE_NEED.projects!, 'panel-stock': PAGE_NEED.articles!,
+  todayTasks: PAGE_NEED.tasks!, openTickets: PAGE_NEED.tickets!, unreadMail: PAGE_NEED.mail!, recentReceipts: PAGE_NEED.receipts!, unpaidInvoices: PAGE_NEED.receipts!,
+  meetingToday: PAGE_NEED.meetings!, meetingNext: PAGE_NEED.meetings!, recentCalls: PAGE_NEED.meetings!,
+};
+export type Packages = PackageKey[] | null | undefined;
+/** Seite gehört zu einem gewählten Paket oder zum Kern */
+export const pageInstalled = (path: string, packages: Packages) => inPackages(PAGE_NEED[path] ?? PAGE_NEED[path.split('/')[0] ?? path], packages);
+/** Bereiche dieser Installation, je nur mit ihren Seiten */
+export function installedModules(packages: Packages): ModuleDef[] {
+  return packages ? MODULES.filter((m) => inPackages(MODULE_NEED[m.key], packages)).map((m) => installedModule(m, packages)) : MODULES;
+}
+export const installedModule = (m: ModuleDef, packages: Packages): ModuleDef => (packages ? { ...m, items: m.items.filter((i) => pageInstalled(i.path, packages)) } : m);
+/** Dashboard, Bereich oder Kachel („start:general:metric-servers“) gehört zu dieser Installation */
+export function tileInstalled(id: string, packages: Packages): boolean {
+  if (!packages) return true;
+  const [root, ...rest] = id.split(':') as [string, ...string[]];
+  return inPackages(MODULE_NEED[root], packages) && rest.every((x) => inPackages(TILE_NEED[x] ?? PAGE_NEED[x.replace(/^metric-/, '')], packages));
+}
+/** Symbole der Fusszeile (INTEGRATION_SERVICES) */
+const SERVICE_NEED: Record<string, PackageKey[]> = {
+  uptime: ['guard'], servers: ['guard'], patch: ['guard'], security: ['guard'], devices: ['guard'], terminal: ['web', 'guard'],
+  meet: ['team'], video: ['display'], display: ['display'], mail: ['mail'], webmail: ['mail'], newsletter: ['web'],
+};
+/** Bereiche der Einstellungen; alle anderen gehören zum Kern (E-Mail-Absender: Alarme und Berichte; „Belege“ enthält das eigene Postfach) */
+const SETTINGS_NEED: Record<string, PackageKey[]> = { articles: PAGE_NEED.articles!, banks: PAGE_NEED.payments!, accounting: PAGE_NEED.payments!, tickets: PAGE_NEED.tickets!, shop: ['shop'], wordpress: PAGE_NEED.instances! };
+export const settingsInstalled = (tab: string, packages: Packages) => inPackages(SETTINGS_NEED[tab], packages);
+export const serviceInstalled = (key: string, packages: Packages) => inPackages(SERVICE_NEED[key], packages);
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
 const MODULE_ALIASES: Record<string, string> = { ki: 'assistant', support: 'tickets', files: 'business', backup: 'system', video: 'system' };
@@ -273,6 +320,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   contacts: { title: 'Kontakte', subtitle: 'Menschen und Organisationen an einem Ort.' },
   'address-books': { title: 'Adressbücher', subtitle: 'Wer einen Kontakt sieht, und der Abgleich mit Stalwart.' },
   'ticket-inboxes': { title: 'E-Mail-Eingänge', subtitle: 'Support-Postfächer, aus denen Tickets entstehen.' },
+  senders: { title: 'E-Mail-Absender', subtitle: 'Konten, von denen CMX One Berichte, Alarme, Shop-Mails und den Newsletter verschickt.' },
   'receipt-inboxes': { title: 'Belegeingang', subtitle: 'Postfächer, aus denen Lieferantenbelege übernommen werden.' },
   articles: { title: 'Artikel', subtitle: 'Dein Artikelstamm, übersichtlich und schnell zur Hand.' },
   receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },

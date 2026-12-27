@@ -18,9 +18,10 @@ describe('Menü-Reihenfolge', () => {
     expect(moduleOfRoute('assistant', 'assistant').key).toBe('assistant');
   });
 
-  it('Kontakte stehen zuletzt, ausser in Start und Business (in Tickets danach Alarme, Server, Instanzen)', () => {
+  it('Kontakte stehen zuletzt, ausser in Start und Business (danach in Tickets Alarme, Server, Instanzen und in Tickets und Projekten Dateien)', () => {
     for (const m of MODULES) {
-      const items = m.key === 'tickets' ? m.items.filter((i) => !['mon-alarms', 'servers', 'instances'].includes(i.key)) : m.items;
+      const after = m.key === 'tickets' ? ['mon-alarms', 'servers', 'instances', 'files'] : m.key === 'projects' ? ['files'] : [];
+      const items = m.items.filter((i) => !after.includes(i.key));
       const at = items.findIndex((i) => i.key === 'contacts');
       if (at < 0) continue;
       expect(at, m.label).toBe(m.key === 'start' || m.key === 'business' ? 1 : items.length - 1);
@@ -28,7 +29,7 @@ describe('Menü-Reihenfolge', () => {
   });
 
   it('Alarme stehen nur im Bereich Tickets, nur für die Administration; alte Links führen dorthin', () => {
-    expect(labels('tickets')).toEqual(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme', 'Server', 'Instanzen']);
+    expect(labels('tickets')).toEqual(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme', 'Server', 'Instanzen', 'Dateien']);
     const found = MODULES.flatMap((m) => m.items.filter((i) => i.path === 'monitoring/alarms'));
     expect(found).toHaveLength(1);
     expect(found[0]!.adminOnly).toBe(true);
@@ -40,6 +41,13 @@ describe('Menü-Reihenfolge', () => {
     for (const p of ['servers', 'instances', 'servers/123', 'instances/123']) {
       expect(moduleOfRoute(p, 'tickets').key, p).toBe('tickets');
       expect(moduleOfRoute(p, 'server').key, p).toBe('server');
+    }
+  });
+
+  it('Dateien stehen in Projekte und Tickets zuletzt; der Bereich bleibt beim Öffnen erhalten (Reiny 27.12.2026)', () => {
+    for (const key of ['projects', 'tickets']) {
+      expect(labels(key).at(-1), key).toBe('Dateien');
+      for (const p of ['files', 'files/123']) expect(moduleOfRoute(p, key).key, p).toBe(key);
     }
   });
 
@@ -70,8 +78,8 @@ describe('Menü-Reihenfolge', () => {
   it('Hauptobjekt folgt direkt auf das Dashboard', () => {
     expect(labels('server')).toEqual(['Dashboard', 'Server', 'Instanzen', 'Zugangsdaten', 'SSH-Keys', 'Snippets', 'Kontakte']);
     // NetScan direkt über WebScan (Reiny 24.12.2026, Regeln 123 und 124)
-    expect(labels('system')).toEqual(['Daten', 'Backup', 'Video', 'Updates', 'NetScan', 'WebScan', 'MailScan']);
-    expect(labels('projects')).toEqual(['Dashboard', 'Projekte', 'Aufgaben', 'Kalender', 'Zeiterfassung', 'Kontakte']);
+    expect(labels('system')).toEqual(['Daten', 'Backup', 'Video', 'Updates', 'Pakete', 'NetScan', 'WebScan', 'MailScan']);
+    expect(labels('projects')).toEqual(['Dashboard', 'Projekte', 'Aufgaben', 'Kalender', 'Zeiterfassung', 'Kontakte', 'Dateien']);
     expect(labels('meeting')).toEqual(['Dashboard', 'Mail', 'Meetings', 'Kalender', 'Projekte', 'Dateien', 'Tresor', 'Zugangsdaten', 'Newsletter', 'Kontakte']);
     expect(labels('shop')).toEqual(['Dashboard', 'Artikel', 'Server', 'Instanzen', 'Meetings', 'Kontakte']);
   });

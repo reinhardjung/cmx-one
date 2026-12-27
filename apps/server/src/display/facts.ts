@@ -3,6 +3,7 @@
  * Bildschirm erhält, bestimmt erst `tileView`. Private Adressbücher zählen nirgends mit.
  */
 import {
+  regionTimeZone,
   agreementPeriodAmount,
   periodMonths,
   simulatedCameras,
@@ -271,7 +272,7 @@ const LOAD: Record<string, (db: Db, cfg: FactsConfig, o: FactsOptions) => Promis
       rows(
         db,
         `SELECT a.title, a.location, a.start_date, a.start_time, a.end_date, a.all_day, coalesce((SELECT array_agg(u.user_id::text) FROM appointment_user u WHERE u.appointment_id = a.id), '{}') AS users
-           FROM appointment a WHERE a.deleted_at IS NULL AND a.end_date >= (now() AT TIME ZONE 'Europe/Zurich')::date ORDER BY a.start_date, a.start_time LIMIT 500`,
+           FROM appointment a WHERE a.deleted_at IS NULL AND a.end_date >= (now() AT TIME ZONE '${regionTimeZone()}')::date ORDER BY a.start_date, a.start_time LIMIT 500`,
       ),
     ]);
     return {

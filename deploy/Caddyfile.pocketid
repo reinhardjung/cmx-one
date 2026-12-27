@@ -13,7 +13,34 @@
 			header_down Cache-Control "public, max-age=300, must-revalidate"
 		}
 	}
+
+	# Logo über der Anmeldung führt auf die Hauptdomain (27.12.2026, Regel 120). Pocket ID hat dafür keine Einstellung und
+	# erlaubt nur Skripte vom eigenen Host (CSP bleibt unverändert): das Skript kommt als Datei von hier. Es legt nur
+	# einen Link über das Logo. Die Adresse liefert CMX One, solange dort eine Website antwortet; das Skript nimmt sie nur
+	# an, wenn login.<Domain> darunter liegt. Ohne Skript, Logo oder Antwort bleibt die Anmeldung, wie sie ist.
+	handle /cmx-website {
+		rewrite * /api/v1/site-logo/website
+		reverse_proxy app:8080
+	}
+	handle /cmx-logo.js {
+		header Content-Type "text/javascript; charset=utf-8"
+		header Cache-Control "public, max-age=300"
+		respond `(function(){fetch("/cmx-website",{credentials:"omit"}).then(function(r){return r.status===200?r.text():""}).then(function(t){if(!t)return;var u=new URL(t);if(u.protocol!=="https:"||!location.hostname.endsWith("."+u.hostname))return;var add=function(){if(/^\/settings(\/|$)/.test(location.pathname))return;document.querySelectorAll("main img[src*='/api/application-'][src*='/logo']").forEach(function(i){var b=i.parentElement;if(i.closest("a,button")||b.querySelector("a.cmx-website"))return;var a=document.createElement("a"),h=i.closest("[aria-hidden=true]");a.className="cmx-website";a.href=u.origin+"/";a.setAttribute("aria-label",u.hostname);a.style.cssText="position:absolute;inset:0;z-index:1;border-radius:inherit";if(getComputedStyle(b).position==="static")b.style.position="relative";if(h)h.removeAttribute("aria-hidden");b.appendChild(a)})};new MutationObserver(add).observe(document.documentElement,{childList:true,subtree:true});add()}).catch(function(){})})()`
+	}
 	handle {
-		reverse_proxy pocket-id:1411
+		route {
+			@page {
+				method GET
+				not path /api/* /_app/* /.well-known/* *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2
+			}
+			replace @page {
+				"</head>" `<script src="/cmx-logo.js" defer></script></head>`
+			}
+			reverse_proxy @page pocket-id:1411 {
+				# unkomprimiert, damit replace den Text findet (komprimiert wird danach von encode)
+				header_up Accept-Encoding identity
+			}
+			reverse_proxy pocket-id:1411
+		}
 	}
 }

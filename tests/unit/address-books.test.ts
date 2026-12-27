@@ -3,6 +3,7 @@ import {
   applyRemoteCard,
   cardUid,
   davUrlIssues,
+  DEFAULT_ADDRESS_BOOK_ID,
   emptyContactInput,
   mergeForeignProperties,
   parseSingleCard,
@@ -76,6 +77,14 @@ describe('Adressbücher: Abgleich', () => {
     expect(mergeForeignProperties(own, null)).toBe(own);
   });
 
+  it('Regel 141: Die Reihenfolge der Adressen bleibt wie in CMX, neue kommen dahinter', () => {
+    const adr = (id: string, street: string) => ({ id, kind: 'billing' as const, isDelivery: false, street, houseNumber: '', addition: '', poBox: '', postalCode: '8001', city: 'Zürich', countryCode: 'CH', region: '', label: '', latitude: null, longitude: null });
+    const existing: ContactInput = { ...emptyContactInput('u1', 'organization', DEFAULT_ADDRESS_BOOK_ID), companyName: 'X', addresses: [adr('a1', 'Oben'), adr('a2', 'Unten')] };
+    const imp = parseSingleCard(card('UID:x', 'KIND:org', 'FN:X', 'ORG:X', 'ADR:;;Neu;Zürich;;8001;CH', 'ADR:;;Unten;Zürich;;8001;CH', 'ADR:;;Oben;Zürich;;8001;CH'))!;
+    const { data } = applyRemoteCard(existing, imp, { lookups: [], defaultCountry: 'CH', newId: () => 'neu' });
+    expect(data.addresses.map((a) => a.id)).toEqual(['a1', 'a2', 'neu']);
+  });
+
   it('Übernahme behält IDs, Kartenpunkt und CMX-eigene Felder; Neues wird vorgemerkt', () => {
     let n = 0;
     const newId = () => `id-${++n}`;
@@ -96,6 +105,7 @@ describe('Adressbücher: Abgleich', () => {
           role: '',
           greeting: 'Liebe Anna',
           birthday: null,
+          label: 'Entscheiderin',
           channels: [
             { id: 'c-mail', type: 'email', value: 'anna@example.invalid', isDefault: true, label: 'Geschäftlich' },
             { id: 'c-other', type: 'other', value: 'intern', isDefault: true, label: '' },
@@ -104,7 +114,7 @@ describe('Adressbücher: Abgleich', () => {
         },
       ],
       addresses: [
-        { id: 'a1', kind: 'business', isDefault: true, isBilling: true, street: 'Bahnhofstrasse', houseNumber: '1', addition: '', poBox: '', postalCode: '8001', city: 'Zürich', countryCode: 'CH', region: '', label: 'Büro', latitude: 47.37, longitude: 8.54 },
+        { id: 'a1', kind: 'billing', isDelivery: true, street: 'Bahnhofstrasse', houseNumber: '1', addition: '', poBox: '', postalCode: '8001', city: 'Zürich', countryCode: 'CH', region: '', label: 'Büro', latitude: 47.37, longitude: 8.54 },
       ],
     };
     const imp = parseSingleCard(
@@ -117,8 +127,8 @@ describe('Adressbücher: Abgleich', () => {
     expect(ch.find((c) => c.type === 'other')!.id).toBe('c-other'); // CMX-eigen
     expect(ch.find((c) => c.type === 'mobile')!.value).toBe('+41 79 111 11 11');
     expect(data.addresses).toHaveLength(1);
-    expect(data.addresses[0]).toMatchObject({ id: 'a1', isBilling: true, label: 'Büro', latitude: 47.37, region: 'ZH' });
-    expect(data.persons[0]!.greeting).toBe('Liebe Anna');
+    expect(data.addresses[0]).toMatchObject({ id: 'a1', kind: 'billing', isDelivery: true, label: 'Büro', latitude: 47.37, region: 'ZH' });
+    expect(data.persons[0]).toMatchObject({ greeting: 'Liebe Anna', label: 'Entscheiderin' });
     expect(data.customerNumber).toBe('K-1');
     expect(data.categoryIds[0]).toBe('cat-kunde');
     expect(pending.map((p) => [p.type, p.label])).toEqual([

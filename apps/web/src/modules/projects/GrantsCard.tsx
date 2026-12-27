@@ -3,6 +3,7 @@ import { Button, IconButton, notify, SectionCard, SelectField, Shield, Trash2 } 
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { useAddLookupInTab } from '../shared/fields';
 
 const MODULE: Record<GrantEntity, 'projects' | 'tasks' | 'tickets'> = { project: 'projects', task: 'tasks', ticket: 'tickets' };
 
@@ -30,6 +31,7 @@ export function GrantsCard({ entity, id, myAccess, inherited }: { entity: GrantE
     };
   }, [api, entity, id]);
 
+  const addGroup = useAddLookupInTab('project.group', 'Gruppe');
   const groups = lookups.filter((l) => l.type === 'project.group').sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'));
   const key = (g: Pick<RecordGrant, 'subjectType' | 'subjectId'>) => `${g.subjectType}:${g.subjectId}`;
   const name = (g: RecordGrant) => (g.subjectType === 'group' ? `Gruppe ${groups.find((x) => x.id === g.subjectId)?.label ?? '–'}` : users.find((u) => u.id === g.subjectId)?.displayName ?? '–');
@@ -90,6 +92,7 @@ export function GrantsCard({ entity, id, myAccess, inherited }: { entity: GrantE
                 setList([...list, { subjectType: t, subjectId: sid, level: 'read' }]);
               }}
               options={free}
+              action={addGroup}
               data-testid="grant-add"
             />
             {dirty ? (

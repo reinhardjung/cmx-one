@@ -256,6 +256,38 @@ describe('Hosting-Server vorbereiten', () => {
     expect(await until(() => api.instances.get(inst.id), (x) => x.status === 'active')).toMatchObject({ status: 'active', url: 'https://kunde.example.ch', installPath: '/srv/cmx/astro/kunde.example.ch' });
     // Entfernen: Domain zur Bestätigung
     await expect(api.hosting.remove(inst.id, 'falsch.example.ch')).rejects.toMatchObject({ code: 'validation' });
+
+    // Regel 149: betriebene Website bleibt an ihrem Server, übrige Felder bleiben änderbar
+    const { name: _n, ...rest } = server;
+    const other = await api.servers.save({ data: { ...rest, name: 'zwei.example.ch · Hosting', ipAddress: '203.0.113.11' } });
+    const save = async (serverId: string | null, name = 'Kunde') => {
+      const i = await api.instances.get(inst.id);
+      return api.instances.save({ id: i.id, expectedVersion: i.version, data: { ...i, name, serverId } });
+    };
+    expect((await api.instances.get(inst.id)).hosted).toBe(true);
+    for (const to of [other.id, null]) await expect(save(to)).rejects.toMatchObject({ code: 'validation', fieldErrors: [{ field: 'serverId' }] });
+    expect(await save(server.id, 'Kunde neu')).toMatchObject({ name: 'Kunde neu', serverId: server.id });
+    // Kopie: läuft nirgends, also frei
+    expect((await api.instances.duplicate(inst.id)).hosted).toBeUndefined();
+    // Entfernen fehlgeschlagen: weiterhin fest; danach entfernt: frei
+    vps(f, { jobOutput: [JSON.stringify({ ok: false, error: 'Backup fehlgeschlagen' })], jobCode: 1 });
+    await api.hosting.remove(inst.id, 'kunde.example.ch');
+    await until(() => api.hosting.instance(inst.id), (x) => x.run?.kind === 'remove' && x.run.state !== 'running');
+    await expect(save(other.id)).rejects.toMatchObject({ code: 'validation' });
+    vps(f, { jobOutput: [JSON.stringify({ ok: true, domain: 'kunde.example.ch', removed: true, backup: 'x' })] });
+    await api.hosting.remove(inst.id, 'kunde.example.ch');
+    await until(() => api.instances.get(inst.id), (x) => x.status === 'unknown' && !x.hosted);
+    expect(await save(other.id)).toMatchObject({ serverId: other.id });
+  });
+
+  it('Regel 149: liegt der Server im Papierkorb, lässt sich die Website neu zuordnen', async () => {
+    const { s, api, server } = await setup();
+    const inst = await api.instances.save({ data: { name: 'Kunde', status: 'unknown', serverId: server.id, domain: 'kunde.example.ch', application: 'Astro', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
+    // auch fehlgeschlagenes Anlegen kann Teile auf dem Server hinterlassen
+    await s.db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state) VALUES (gen_random_uuid(), $1, $2, 'create', 'kunde.example.ch', 'fail')", [server.id, inst.id]);
+    await expect(api.instances.save({ id: inst.id, expectedVersion: inst.version, data: { ...inst, serverId: null } })).rejects.toMatchObject({ code: 'validation' });
+    await s.db.query('UPDATE server SET deleted_at = now() WHERE id = $1', [server.id]);
+    expect(await api.instances.save({ id: inst.id, expectedVersion: inst.version, data: { ...inst, serverId: null } })).toMatchObject({ serverId: null });
   });
 });
 

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { Client, startServer } from './helpers';
 import { loginAs, setupOidc } from './oidc-helpers';
 
 /** 17.12.2026: Einträge der Installation (created_by leer) bekommen beim Login des Administrators ihn als Zuständigen. */
@@ -12,6 +13,21 @@ const until = async <T>(fn: () => Promise<T>, ok: (v: T) => boolean): Promise<T>
   }
   return fn();
 };
+
+describe('Eigener Server', () => {
+  it('ist in der Serverliste gekennzeichnet, von Hand angelegte und gleich benannte Server nicht', async () => {
+    const srv = await startServer();
+    const c = new Client(srv.url);
+    await c.login();
+    const own = randomUUID();
+    await srv.db.query(`INSERT INTO server (id, name, status, hostname, notes) VALUES ($1, 'example · ONE', 'active', 'one.example.invalid', 'CMX-One-Server dieser Installation')`, [own]);
+    const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, own: isOwn, ...data } = await c.api().servers.get(own);
+    expect(isOwn).toBe(true);
+    const copy = await c.api().servers.save({ data: { ...data, hostname: 'kunde.example.invalid' } });
+    expect((await c.api().servers.list({ page: 1, pageSize: 500 })).items.filter((s) => s.own).map((s) => s.id)).toEqual([own]);
+    expect(copy.own).toBeUndefined();
+  });
+});
 
 describe('Zuständig für Einträge der Installation', () => {
   it('Administrator wird Zuständiger des eigenen Servers und Eigentümer des SSH-Schlüssels; Mitarbeitende nicht; gesetzte bleiben', async () => {

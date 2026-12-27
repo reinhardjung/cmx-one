@@ -1,11 +1,11 @@
 import { LeaveConfirmHost } from './LeaveConfirmHost';
-import { isoWeek, type LookupType } from '@cmx/contracts';
+import { isoWeek, LOOKUP_TYPES, type LookupType } from '@cmx/contracts';
 import { Popover } from '@heroui/react';
 import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, notify, Settings, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp, useCan } from '../app/context';
-import { MODULES, moduleOfRoute, PAGE_TEXT, WEBMAIL_TAB, type ModuleDef } from '../app/nav';
+import { installedModule, installedModules, moduleOfRoute, PAGE_TEXT, WEBMAIL_TAB, type ModuleDef } from '../app/nav';
 import { href, leaveGuard, navigate, useRoute } from '../app/router';
 import { DashboardConfigDialog } from '../app/dashboard-config';
 import { FooterServices } from './FooterServices';
@@ -231,8 +231,8 @@ function ClockBlock() {
 
 /** onSelect (Mobile-Schublade, Regel 121): Tippen auf einen Bereich zeigt nur dessen Module, ohne die Seite zu wechseln */
 function Rail({ current, onPick, onSelect }: { current: ModuleDef; onPick?: () => void; onSelect?: (m: ModuleDef) => void }) {
-  const { prefs, session } = useApp();
-  const visible = MODULES.filter((m) => !prefs.hiddenModules.includes(m.key) && (!m.adminOnly || session.user.role === 'admin'));
+  const { prefs, session, settings } = useApp();
+  const visible = installedModules(settings.packages).filter((m) => !prefs.hiddenModules.includes(m.key) && (!m.adminOnly || session.user.role === 'admin'));
   return (
     <nav aria-label="Module" className="flex flex-col items-stretch gap-1 py-3 px-2 overflow-y-auto cmx-scrollbar-thin h-full">
       {[1, 2, 3].map((g) => {
@@ -284,7 +284,7 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
     onPick();
     navigate(id ? href(`contacts/${id}`, 'start') : href('contacts/new', 'start', { me: '1' }));
   };
-  const items = mod.items.filter((i) => !prefs.hiddenModules.includes(`nav:${i.key}`) && (!i.adminOnly || session.user.role === 'admin'));
+  const items = installedModule(mod, settings.packages).items.filter((i) => !prefs.hiddenModules.includes(`nav:${i.key}`) && (!i.adminOnly || session.user.role === 'admin'));
   // Unterseite mit eigenem Navigationspunkt (z. B. monitoring/beszel) markiert genau diesen, sonst zählt die erste Pfadebene
   const current = items.some((i) => i.path === activePath) ? activePath : activePath.split('/')[0];
   return (
@@ -551,6 +551,17 @@ export function Shell({ children }: { children: ReactNode }) {
     window.addEventListener('cmx:open-lookups', open);
     return () => window.removeEventListener('cmx:open-lookups', open);
   }, []);
+  // „Text hinzufügen“ / „Abschnitt hinzufügen“ aus dem Beleg: neuer Tab mit offener Tabelle und eingetipptem Namen
+  const [lookupName, setLookupName] = useState('');
+  const lookupParam = route.params.get('lookup');
+  useEffect(() => {
+    if (!lookupParam || !(lookupParam in LOOKUP_TYPES)) return;
+    setLookupType(lookupParam as LookupType);
+    setLookupName(route.params.get('name') ?? '');
+    setDialog('lookups');
+    navigate(href(fullPath, mod.key), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookupParam]);
   const pageTitle = (fullPath !== page ? mod.items.find((i) => i.path === fullPath)?.label : undefined) ?? PAGE_TEXT[page]?.title ?? mod.items.find((i) => i.path === page)?.label ?? page;
   const closeDrawer = () => setDrawer(false);
 
@@ -665,7 +676,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       <SettingsDialog open={dialog === 'settings'} onClose={() => setDialog(null)} initialTab={settingsTab} />
-      <LookupTablesDialog open={dialog === 'lookups'} onClose={() => setDialog(null)} initialType={lookupType} />
+      <LookupTablesDialog open={dialog === 'lookups'} onClose={() => (setDialog(null), setLookupName(''))} initialType={lookupType} initialValue={lookupName} />
       <DashboardConfigDialog open={dialog === 'dashboard'} onClose={() => setDialog(null)} central testId="dashboard-config" />
       {ADAPTER_KIND === 'mock' ? <MockControlsDialog open={dialog === 'mock'} onClose={() => setDialog(null)} /> : null}
     </div>

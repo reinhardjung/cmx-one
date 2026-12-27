@@ -3,6 +3,9 @@
  */
 import { loadModuleCountries } from './engine/countries';
 import {
+  regionTimeZone,
+  articleLinkIssues,
+  partOrderOk,
   cleanLight,
   addressPointIssues,
   allowedOrUnchanged,
@@ -11,6 +14,7 @@ import {
   currenciesFor,
   ApiError,
   contactListName,
+  normalizeDeliveryFlag,
   HEALTH_TEXT,
   HANDOVER_KIND_TEXT,
   INVENTORY_PART_STATUSES,
@@ -31,6 +35,7 @@ import {
   TICKET_STATUS_TEXT,
   type Article,
   type ArticleInput,
+  type ArticleVariant,
   type BankAccount,
   type Credential,
   type CredentialInput,
@@ -40,6 +45,7 @@ import {
   type FieldError,
   type FileInput,
   type FileRecord,
+  INSTANCE_HOSTED_TEXT,
   type Instance,
   type InstanceInput,
   type InventoryDevice,
@@ -65,7 +71,7 @@ import {
   type Ticket,
   type TicketInput,
   qrStandardOptions,
-  isValidBic,
+  isValidBic, positionIssues,
   allocationIssues,
   derivedPaymentStatus,
   sanitizeRichText,
@@ -90,11 +96,13 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+import { articleInputIssues, checkPartsOnTouch, completeArticleInput, completeReceiptPositions, decorateNumberLock, refreshPartOwners, registerNumbers } from './article-parts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
+import { ownServerId } from './platform/install-owner';
 import { assignTicketSla, decorateTicketSla } from './sla';
 import { decField, encField } from './auth/keys';
 import { lightTextSql, loadRecords } from './engine/repo';
@@ -237,7 +245,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       table: 'contact_person',
       fk: 'contact_id',
       position: 'position',
-      cols: [ID, bool('isDefault', 'is_default'), ref('salutationId', 'salutation_id', { lookup: 'contact.salutation' }), text('firstName', 'first_name'), text('lastName', 'last_name'), text('jobTitle', 'job_title'), text('department', 'department'), text('role', 'role'), text('greeting', 'greeting'), date('birthday', 'birthday')],
+      cols: [ID, bool('isDefault', 'is_default'), ref('salutationId', 'salutation_id', { lookup: 'contact.salutation' }), text('firstName', 'first_name'), text('lastName', 'last_name'), text('jobTitle', 'job_title'), text('department', 'department'), text('role', 'role'), text('greeting', 'greeting'), date('birthday', 'birthday'), text('label', 'label')],
       children: [{ f: 'channels', table: 'communication_channel', fk: 'contact_person_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label')] }],
     },
     {
@@ -245,7 +253,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       table: 'address',
       fk: 'contact_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['business', 'billing', 'delivery', 'private', 'other']), bool('isDefault', 'is_default'), bool('isBilling', 'is_billing'), text('street', 'street'), text('houseNumber', 'house_number'), text('addition', 'addition'), text('poBox', 'po_box'), text('postalCode', 'postal_code'), text('city', 'city'), text('countryCode', 'country_code'), text('region', 'region'), text('label', 'label'), { f: 'latitude', c: 'latitude', t: 'num', nullable: true }, { f: 'longitude', c: 'longitude', t: 'num', nullable: true }],
+      cols: [ID, oneOf('kind', 'kind', ['business', 'billing', 'delivery', 'private', 'other']), bool('isDelivery', 'is_delivery'), text('street', 'street'), text('houseNumber', 'house_number'), text('addition', 'addition'), text('poBox', 'po_box'), text('postalCode', 'postal_code'), text('city', 'city'), text('countryCode', 'country_code'), text('region', 'region'), text('label', 'label'), { f: 'latitude', c: 'latitude', t: 'num', nullable: true }, { f: 'longitude', c: 'longitude', t: 'num', nullable: true }],
     },
     { f: 'relations', table: 'contact_relation', fk: 'contact_id', position: 'position', cols: [ID, { f: 'relatedContactId', c: 'related_contact_id', t: 'uuid' }, ref('relationTypeId', 'relation_type_id', { lookup: 'contact.relationType' }), text('note', 'note')] },
     {
@@ -272,11 +280,13 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     phone: `COALESCE((SELECT value FROM contact_channel WHERE contact_id = t.id AND type IN ('phone','mobile') AND btrim(value) <> '' ORDER BY is_default DESC, position LIMIT 1), (SELECT ch.value FROM (SELECT id FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1) p JOIN communication_channel ch ON ch.contact_person_id = p.id WHERE ch.type IN ('phone','mobile') ORDER BY ch.position LIMIT 1))`,
     categories: lookupSetLabels('contact_category', 'contact_id'),
     birthday: `(SELECT birthday::text FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1)`,
+    // Kurzinfo aller Ansprechpartner und Adressen, nur für die Suche
+    info: `(SELECT string_agg(x.label, ' ') FROM (SELECT label FROM contact_person WHERE contact_id = t.id UNION ALL SELECT label FROM address WHERE contact_id = t.id) x WHERE x.label <> '')`,
     kind: `(CASE WHEN t.kind = 'person' THEN 'person' ELSE 'organisation' END)`,
     status: labelExpr('t.status', Object.fromEntries(Object.entries(CONTACT_STATUS).map(([k, v]) => [k, v.label]))),
     level: lookupLabelOf('t.level_id'),
   },
-  searchKeys: ['name', 'organization', 'email', 'phone'],
+  searchKeys: ['name', 'organization', 'email', 'phone', 'info'],
   titleExpr: contactNameSql('t'),
   title: (c) => contactListName(c),
   href: (id) => `#/contacts/${id}?module=start`,
@@ -284,6 +294,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   rowAccess: (actor) => `book_visible(t.address_book_id, $UID, ${actor.user.role === 'admin'})`,
   normalize: (c) => {
     if (!c.addressBookId) c.addressBookId = DEFAULT_ADDRESS_BOOK_ID;
+    if (Array.isArray(c.addresses)) c.addresses = normalizeDeliveryFlag(c.addresses);
   },
   async decorate(recs, { tx, actor }) {
     const r = await tx.query('SELECT contact_id FROM user_self_contact WHERE user_id = $1', [actor.user.id]);
@@ -329,7 +340,6 @@ export const contacts: EntityDef<Contact, ContactInput> = {
         errs.push({ field: `addresses.${i}.countryCode`, message: `${countryName(a.countryCode)} ist nicht in der Länderauswahl der Kontakte.` });
       errs.push(...addressPointIssues(a, `addresses.${i}.`));
     });
-    if ((c.addresses ?? []).filter((a) => a.isBilling).length > 1) errs.push({ field: 'addresses', message: 'Nur eine Adresse darf als Rechnungsadresse markiert sein.' });
     (c.relations ?? []).forEach((r, i) => {
       if (existing && r.relatedContactId === existing.id) errs.push({ field: `relations.${i}.relatedContactId`, message: 'Ein Kontakt kann nicht mit sich selbst verknüpft werden.' });
     });
@@ -365,31 +375,35 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), bool('pageEnabled', 'page_enabled'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), oneOf('structure', 'structure', ['variants', 'parts']), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
       table: 'article_variant',
       fk: 'article_id',
       position: 'position',
-      cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop')],
+      cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop'), oneOf('partsPrice', 'parts_price', ['calculated', 'fixed'])],
+      children: [{ f: 'parts', table: 'article_part', fk: 'variant_id', position: 'position', cols: [ID, ref('articleId', 'part_article_id'), ref('variantId', 'part_variant_id'), num('quantity', 'quantity')] }],
     },
     { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), light('note', 'note')] },
+    { f: 'links', table: 'article_link', fk: 'article_id', position: 'position', keepIfMissing: true, cols: [ID, text('title', 'title'), text('url', 'url'), bool('public', 'public')] },
     noteChild('article'),
   ],
   sets: [
     { f: 'categoryIds', table: 'article_category', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.category' },
     { f: 'typeIds', table: 'article_type', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.type' },
     { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'article' }, position: 'position' },
+    { f: 'publicFileIds', table: 'article_public_file', fk: 'article_id', vc: 'file_id', t: 'uuid' },
   ],
   customFieldsModule: 'articles',
   listExpr: {
     category: lookupSetLabels('article_category', 'article_id'),
-    // Varianten-SKU: Artikelnummer und die Nummern aller Varianten (Filter trifft jede Variante)
+    // Hauptnummer und die Nummern aller Varianten (Filter trifft jede Variante)
     number: `concat_ws(', ', nullif(t.number, ''), (SELECT string_agg(nullif(v.number, ''), ', ' ORDER BY v.position) FROM article_variant v WHERE v.article_id = t.id))`,
     notes: `regexp_replace(t.description, '<[^>]*>', ' ', 'g')`,
     description: `regexp_replace(t.description, '<[^>]*>', ' ', 'g')`,
     price: `(SELECT v.sales_price::text FROM article_variant v WHERE v.article_id = t.id ORDER BY v.is_default DESC, v.position LIMIT 1)`,
+    structure: `(CASE WHEN t.structure = 'parts' THEN 'parts' WHEN (SELECT count(*) FROM article_variant v WHERE v.article_id = t.id) > 1 THEN 'variants' ELSE 'single' END)`,
     kind: `(CASE t.kind WHEN 'product' THEN 'Produkt product' ELSE 'Dienstleistung service' END)`,
     brand: `(SELECT l.label FROM lookup_value l WHERE l.id = t.brand_id)`,
     supplier: `(SELECT string_agg(${contactNameSql('c2')}, ', ' ORDER BY s.position) FROM article_supplier s JOIN contact c2 ON c2.id = s.supplier_contact_id WHERE s.article_id = t.id)`,
@@ -399,15 +413,21 @@ export const articles: EntityDef<Article, ArticleInput> = {
   titleExpr: 't.title',
   title: (a) => a.title,
   href: (id) => `#/articles/${id}?module=business`,
-  validate: async (a, existing, { tx }) => {
+  // Nummern, Kreise und Preise hängen von anderen Artikeln ab
+  serialize: 'article',
+  decorate: (recs, { tx }) => decorateNumberLock(tx, recs),
+  complete: (a, existing, ctx) => completeArticleInput(articles as never, a, existing, ctx),
+  validate: async (a, existing, ctx) => {
+    const { tx } = ctx;
     const e = required(!!a.title.trim(), 'title', 'Titel ist erforderlich.');
+    e.push(...(await articleInputIssues(a, existing, ctx)));
     if (!/^[A-Z]{3}$/.test(a.currency)) e.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
     else if (!allowedOrUnchanged(a.currency, currenciesFor((await loadModuleCountries(tx)).articles), existing ? [existing.currency] : []))
       e.push({ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` });
-    if (a.variants.filter((v) => v.isDefault).length > 1) e.push({ field: 'variants', message: 'Nur eine Variante darf Standard sein.' });
     if (a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100)) e.push({ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' });
     if (a.description.length > RICH_TEXT_MAX) e.push({ field: 'description', message: 'Beschreibung ist zu lang.' });
     if (a.shippingCost != null && !(a.shippingCost >= 0 && a.shippingCost <= 1_000_000)) e.push({ field: 'shippingCost', message: 'Versandkosten müssen 0 oder mehr sein.' });
+    e.push(...articleLinkIssues(a.links));
     return e;
   },
   // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text
@@ -420,8 +440,21 @@ export const articles: EntityDef<Article, ArticleInput> = {
     // SLAs (20.12.2026): Service-Level nur bei Abo-Artikeln
     if (a.billing !== 'subscription') a.slaLevelId = null;
     if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);
+    if (a.pageEnabled == null) a.pageEnabled = false;
+    // Kundenseite (Regel 148): sichtbar kann nur sein, was am Artikel hängt
+    if (Array.isArray(a.publicFileIds) && Array.isArray(a.fileIds)) a.publicFileIds = a.publicFileIds.filter((f) => a.fileIds.includes(f));
   },
-  prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
+  // ein Duplikat zeigt Kunden erst etwas, wenn man es einschaltet
+  duplicate: (d) => {
+    d.pageEnabled = false;
+    d.number = ''; // Nummern sind eindeutig: das Duplikat erhält eigene
+    for (const v of d.variants as ArticleVariant[]) v.number = '';
+  },
+  after: async (rec, _input, _existing, { tx, actor }) => {
+    await registerNumbers(tx, rec);
+    await refreshPartOwners(tx, articles as never, rec.id, actor);
+  },
+  afterTouch: (rec, action, { tx, actor }) => checkPartsOnTouch(tx, articles as never, rec, action, actor),
 };
 
 /* ================================================================== Freigaben je Eintrag (Altversion) */
@@ -496,7 +529,17 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id')],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'instance', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), { f: 'articleNumber', c: 'article_number', t: 'textnull' }, ref('serverId', 'server_id'), ref('instanceId', 'instance_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id'), bool('showParts', 'show_parts'), bool('partsCalculated', 'parts_calculated')],
+      children: [
+        {
+          f: 'parts',
+          table: 'receipt_position_part',
+          fk: 'receipt_position_id',
+          position: 'position',
+          self: { f: 'parentId', c: 'parent_id' },
+          cols: [ID, ref('parentId', 'parent_id'), ref('articleId', 'article_id'), ref('variantId', 'variant_id'), text('title', 'title'), text('number', 'number'), num('quantity', 'quantity', false), num('baseQuantity', 'base_quantity'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), oneOf('group', 'part_group', ['material', 'work', 'service']), num('cost', 'cost'), num('salesPrice', 'sales_price')],
+        },
+      ],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
     noteChild('receipt'),
@@ -526,7 +569,11 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     status: labelExpr('t.status', RECEIPT_STATUS_TEXT),
     // G16: Typ und Zahlungsstatus als Text (Filter, Sortierung)
     type: labelExpr('t.type', RECEIPT_TYPE_TEXT),
-    paymentStatus: labelExpr('t.payment_status', PAYMENT_STATUS_TEXT),
+    // wie in der Liste angezeigt: eine unbezahlte Rechnung nach ihrer Fälligkeit ist überfällig (isReceiptOverdue)
+    // erst beim Abfragen: „heute“ richtet sich nach der Zeitzone des Landes
+    get paymentStatus() {
+      return `(CASE WHEN t.type = 'invoice' AND t.status <> 'cancelled' AND t.payment_status <> 'paid' AND t.due_date < (now() AT TIME ZONE '${regionTimeZone()}')::date THEN ${sqlLit(`${PAYMENT_STATUS_TEXT.overdue} overdue`)} ELSE ${labelExpr('t.payment_status', PAYMENT_STATUS_TEXT)} END)`;
+    },
     origin: labelExpr('t.origin', RECEIPT_ORIGIN_TEXT),
     receiptDate: 't.receipt_date::text',
     dueDate: 't.due_date::text',
@@ -536,6 +583,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   searchKeys: ['subject', 'number', 'customer'],
   // Originalbeleg gehört nur zum Ursprungsbeleg
   duplicate: (d) => {
+    if (repeatsReceiptNumber(d as unknown as Receipt)) d.subject = ''; // Betreff = alte Nummer: prepare setzt die neue
     d.originalFileId = null;
     d.filingYear = null;
     // versendete PDFs ebenso
@@ -545,9 +593,10 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
   href: (id) => `#/receipts/${id}?module=business`,
-  async validate(r, existing, { tx }) {
+  complete: (r, existing, { tx, actor, takeover }) => completeReceiptPositions(tx, articles as never, r, existing, actor, takeover),
+  async validate(r, existing, { tx, manual }) {
     // Betreff leer → Belegnummer (prepare, Entscheid 14.12.2026)
-    const errs: FieldError[] = [];
+    const errs: FieldError[] = manual ? positionIssues(r.positions, existing?.positions) : [];
     // Altversion: Originalbeleg nur beim Fremdbeleg, genau eine PDF/PNG/JPEG-Datei
     if (r.originalFileId) {
       if (r.origin !== 'received') errs.push({ field: 'originalFileId', message: 'Ein Originalbeleg kann nur bei einem Fremdbeleg hinzugefügt werden.' });
@@ -561,7 +610,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     }
     if (r.billingAddressId) {
       const a = await tx.query('SELECT 1 FROM address WHERE id = $1 AND contact_id = $2', [r.billingAddressId, r.contactId]);
-      if (!a.rowCount) errs.push({ field: 'billingAddressId', message: 'Die Rechnungsadresse gehört nicht zum gewählten Kontakt.' });
+      if (!a.rowCount) errs.push({ field: 'billingAddressId', message: 'Die Adresse gehört nicht zum gewählten Kontakt.' });
     }
     if (!/^[A-Z]{3}$/.test(r.currency)) errs.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
     else if (!allowedOrUnchanged(r.currency, currenciesFor((await loadModuleCountries(tx)).receipts), existing ? [existing.currency] : []))
@@ -582,16 +631,22 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
       if (p.discountPercent != null && (p.discountPercent < 0 || p.discountPercent > 100)) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt muss zwischen 0 und 100 % liegen.' });
       if (p.discountAmount != null && p.discountAmount < 0) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt darf nicht negativ sein.' });
+      p.parts?.forEach((x, k) => x.quantity! < 0 && errs.push({ field: `positions.${i}.parts.${k}.quantity`, message: 'Menge darf nicht negativ sein.' }));
+      if (p.parts && !partOrderOk(p.parts)) errs.push({ field: `positions.${i}.parts`, message: 'Ein Unterteil gehört zu keiner Komponente dieser Position.' });
       if (p.discountAmount != null && p.discountPercent != null) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt entweder als Betrag oder in %, nicht beides.' });
     });
     return errs;
   },
-  /** R06: Serverposition hat kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
+  /** R06: Server- und Instanzposition haben kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
   normalize(r) {
     if (!r.qrStandard) r.qrStandard = 'auto'; // ältere Clients/Sicherungen ohne Feld
     for (const p of Array.isArray(r.positions) ? r.positions : []) {
-      if (p && typeof p === 'object' && p.kind === 'server') p.title = '';
+      if (p && typeof p === 'object' && (p.kind === 'server' || p.kind === 'instance')) p.title = '';
       if (p && typeof p === 'object' && (p.kind === 'section' || p.kind === 'text')) p.vatPercent = null;
+      if (!p || typeof p !== 'object') continue;
+      p.showParts ??= false;
+      p.partsCalculated ??= false;
+      for (const x of Array.isArray(p.parts) ? p.parts : []) if (x && typeof x === 'object') Object.assign(x, { quantity: x.quantity ?? 0, group: x.group || 'material' });
     }
   },
   /**
@@ -755,6 +810,8 @@ export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
     ref('osId', 'os_id', { lookup: 'inventory.os' }),
     { f: 'ipAddress', c: 'ip_address', t: 'inet' },
     { f: 'deviceId', c: 'device_id', t: 'uuid', nullable: true, readOnly: true },
+    ref('articleId', 'article_id'),
+    { f: 'pageKey', c: 'page_key', t: 'text', readOnly: true },
   ],
   children: [noteChild('inventory')],
   sets: [
@@ -1293,7 +1350,8 @@ export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
     contact: `(SELECT ${contactNameSql('c2')} FROM contact c2 WHERE c2.id = ${TE_CONTACT})`,
     user: userNameOf('t.user_id'),
     minutes: "lpad(t.minutes::text, 5, '0')",
-    billable: "(CASE WHEN t.billable THEN 'ja verrechenbar true' ELSE 'nein nicht verrechenbar false' END)",
+    // „=<Zustand>“ wie das Schild in der Liste (Filter „Verrechnung“)
+    billable: `((CASE WHEN t.billable THEN 'ja verrechenbar true' ELSE 'nein nicht verrechenbar false' END) || (CASE WHEN t.running_since IS NOT NULL THEN ' =läuft' WHEN t.receipt_id IS NOT NULL THEN ' =verrechnet' WHEN ${SERVICE_COVERED} THEN ' =festpreis' WHEN t.billable THEN ' =verrechenbar' ELSE ' =intern' END))`,
     billed: `(CASE WHEN t.receipt_id IS NOT NULL THEN 'verrechnet' WHEN ${SERVICE_COVERED} THEN 'festpreis' ELSE 'offen' END)`,
     receipt: '(SELECT r.number FROM receipt r WHERE r.id = t.receipt_id)',
     running: "(CASE WHEN t.running_since IS NULL THEN '' ELSE 'läuft' END)",
@@ -1391,8 +1449,8 @@ export const workItems: EntityDef<WorkItem, WorkItemInput> = {
 
 /* ================================================================== Verträge und Abos (20.12.2026) */
 
-const zurichToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
-const AG_STATE = `(CASE WHEN t.end_date IS NOT NULL AND t.end_date < (now() AT TIME ZONE 'Europe/Zurich')::date THEN 'ended' WHEN t.end_date IS NOT NULL OR t.cancelled_on IS NOT NULL THEN 'cancelled' ELSE 'active' END)`;
+const zurichToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone() }).format(new Date());
+const agState = () => `(CASE WHEN t.end_date IS NOT NULL AND t.end_date < (now() AT TIME ZONE '${regionTimeZone()}')::date THEN 'ended' WHEN t.end_date IS NOT NULL OR t.cancelled_on IS NOT NULL THEN 'cancelled' ELSE 'active' END)`;
 
 export const agreements: EntityDef<Agreement, AgreementInput> = {
   resource: 'agreements',
@@ -1431,7 +1489,10 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
     contact: contactNameOf('t.contact_id'),
     article: `(SELECT string_agg(concat_ws(' ', nullif(p.title, ''), a.title), ', ' ORDER BY p.position) FROM agreement_position p LEFT JOIN article a ON a.id = p.article_id WHERE p.agreement_id = t.id)`,
     responsible: userNameOf('t.responsible_user_id'),
-    state: `(CASE ${AG_STATE} ${Object.entries(AGREEMENT_STATE_TEXT).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`,
+    // erst beim Abfragen: „heute“ richtet sich nach der Zeitzone des Landes
+    get state() {
+      return `(CASE ${agState()} ${Object.entries(AGREEMENT_STATE_TEXT).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`;
+    },
     interval: labelExpr('t.interval', AGREEMENT_INTERVAL_TEXT),
     periodAmount: `lpad((SELECT coalesce(sum(round(p.quantity * p.monthly_price * (CASE WHEN t.interval = 'year' THEN 12 - t.free_months ELSE 1 END) * (1 - (CASE WHEN t.interval = 'year' THEN t.discount_percent ELSE 0 END) / 100), 2)), 0) FROM agreement_position p WHERE p.agreement_id = t.id)::text, 14, '0')`,
   },
@@ -1528,6 +1589,10 @@ export const servers: EntityDef<Server, ServerInput> = {
     // externe Server überwacht CMX nicht: kein Zustand, also auch keine Warnung (Regel 123)
     if (x.external) Object.assign(x, { status: 'unknown', ramUsagePercent: null, diskUsagePercent: null });
   },
+  decorate: async (recs, { tx }) => {
+    const own = await ownServerId(tx);
+    for (const s of recs) if (s.id === own) s.own = true;
+  },
   listExpr: { external: "CASE WHEN t.external THEN 'Extern' ELSE 'Verwaltet' END", tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM server_tag x WHERE x.server_id = t.id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
   searchKeys: ['name', 'hostname', 'ipAddress'],
   titleExpr: 't.name',
@@ -1544,6 +1609,19 @@ export const servers: EntityDef<Server, ServerInput> = {
   },
 };
 
+/** Instanzen, die CMX auf ihrem Server angelegt und dort nicht wieder entfernt hat (Regel 149); auch fehlgeschlagenes Anlegen kann dort Teile hinterlassen */
+async function hostedInstances(q: { query: Tx['query'] }, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const r = await q.query(
+    `SELECT i.id::text AS id FROM instance i JOIN server s ON s.id = i.server_id AND s.deleted_at IS NULL
+      WHERE i.id = ANY($1::uuid[]) AND EXISTS (
+        SELECT 1 FROM hosting_run c WHERE c.instance_id = i.id AND c.server_id = i.server_id AND c.kind = 'create'
+           AND NOT EXISTS (SELECT 1 FROM hosting_run r WHERE r.instance_id = i.id AND r.server_id = i.server_id AND r.kind = 'remove' AND r.state = 'ok' AND r.started_at > c.started_at))`,
+    [ids],
+  );
+  return new Set(r.rows.map((x) => x.id as string));
+}
+
 export const instances: EntityDef<Instance, InstanceInput> = {
   resource: 'instances',
   entity: 'instance',
@@ -1553,13 +1631,18 @@ export const instances: EntityDef<Instance, InstanceInput> = {
   children: [noteChild('instance')],
   sets: [{ f: 'tags', table: 'instance_tag', fk: 'instance_id', vc: 'tag', t: 'text', position: 'position' }],
   normalize: (x) => normalizeTags(x as unknown as Record<string, unknown>),
+  decorate: async (recs, { tx }) => {
+    const hosted = await hostedInstances(tx, recs.map((i) => i.id));
+    for (const i of recs) if (hosted.has(i.id)) i.hosted = true;
+  },
   listExpr: { tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM instance_tag x WHERE x.instance_id = t.id)`, server: `(SELECT s.name FROM server s WHERE s.id = t.server_id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT) },
   searchKeys: ['name', 'domain'],
   titleExpr: 't.name',
   title: (s) => s.name,
   href: (id) => `#/instances/${id}?module=server`,
-  validate: (s) => {
+  validate: (s, existing) => {
     const e = required(!!s.name.trim(), 'name', 'Name ist erforderlich.');
+    if (existing?.hosted && s.serverId?.toLowerCase() !== existing.serverId) e.push({ field: 'serverId', message: INSTANCE_HOSTED_TEXT });
     if (s.url && (s.url.length > 2048 || !URL_RE.test(s.url))) e.push({ field: 'url', message: 'Adresse mit http:// oder https://.' });
     if (s.installPath && (!s.installPath.startsWith('/') || s.installPath.length > 2048 || /[\u0000-\u001f\u007f]|(^|\/)\.\.(\/|$)/.test(s.installPath))) e.push({ field: 'installPath', message: 'Absoluter Pfad, z. B. /srv/www/kunde.' });
     return e;

@@ -3,7 +3,7 @@
  * Eingang `POST /api/v1/monitoring/:source` mit eigenem Alarm-Schlüssel je Quelle (keine Browseranmeldung),
  * ein Support-Ticket „[System] …“ je aktivem Vorfall, Entstörung als interner Kommentar, erneuter Ausfall nach
  * Entstörung bzw. nach abgeschlossenem/gelöschtem Ticket erhält ein neues Ticket. Veraltete Ereignisse ändern nichts.
- * Alarmempfänger per E-Mail (SMTP-Konto der Administration) und SMS (SMSly); je Vorfallzustand höchstens einmal.
+ * Alarmempfänger per E-Mail (E-Mail-Absender, Regel 146) und SMS (SMSly); je Vorfallzustand höchstens einmal.
  */
 import {
   lightFromPlain,
@@ -18,11 +18,12 @@ import {
   type AlarmKey,
   type AlarmSettings,
   type AlarmSource,
+  NO_SYSTEM_MAILBOX,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
-import { decField, type KeyRing } from '../auth/keys';
+import type { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
 import { statusColumns } from '../entities';
@@ -30,6 +31,7 @@ import { requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, type Router } from '../http/http';
 import { notifyAdmins } from '../mail/ticket-inbound';
+import { alarmSenderName, systemMailbox } from '../mail/senders';
 import { sendMail, type MailMessage, type SmtpConfig } from '../mail/smtp';
 import { sendSms, smsConfigured } from './sms';
 import { holdAlarm } from '../hostsec/reboot';
@@ -52,31 +54,18 @@ export const resetAlarmFailures = () => failures.clear();
 
 /* ------------------------------------------------------------------ Einstellungen */
 async function settingsRow(q: Queryable) {
-  return (await q.query(`SELECT s.*, u.display_name AS sender_name FROM alarm_settings s LEFT JOIN app_user u ON u.id = s.sender_user_id WHERE s.id = 1`)).rows[0] as {
+  return (await q.query(`SELECT email, phone, version FROM alarm_settings WHERE id = 1`)).rows[0] as {
     email: string;
     phone: string;
-    sender_user_id: string | null;
-    sender_name: string | null;
     version: number;
   };
 }
-const settingsDto = (r: Awaited<ReturnType<typeof settingsRow>>): AlarmSettings => ({ email: r.email, phone: r.phone, mailSenderName: r.sender_name ?? null, version: r.version });
+const settingsDto = async (q: Queryable): Promise<AlarmSettings> => {
+  const r = await settingsRow(q);
+  return { email: r.email, phone: r.phone, mailSenderName: await alarmSenderName(q), version: r.version };
+};
 
 /* ------------------------------------------------------------------ Versand */
-export async function smtpOf(db: Db, keys: KeyRing, userId: string | null): Promise<{ cfg: SmtpConfig; from: { address: string; name: string } } | null> {
-  if (!userId) return null;
-  const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [userId])).rows[0];
-  if (!s || !s.smtp_host || !s.from_address || !keys.available) return null;
-  const password = s.smtp_password ? decField(await keys.userKey(db, userId), 'mail_settings', 'smtp_password', userId, s.smtp_password) : '';
-  return { cfg: { host: s.smtp_host, port: s.smtp_port, tls: s.smtp_tls, user: s.smtp_user, password }, from: { address: s.from_address, name: s.from_name || 'CMX One' } };
-}
-
-/** SMTP-Konto der Systemnachrichten (wie Alarme: persönlicher Versand des gewählten Absenders); null = nicht eingerichtet */
-export async function systemSmtp(db: Db, keys: KeyRing): Promise<{ cfg: SmtpConfig; from: { address: string; name: string } } | null> {
-  const s = (await db.query('SELECT sender_user_id FROM alarm_settings WHERE id = 1')).rows[0];
-  return smtpOf(db, keys, (s?.sender_user_id as string | null) ?? null);
-}
-
 /** An alle eingerichteten Alarmempfänger senden; je (Vorfall, Art, Zyklus, Kanal) höchstens einmal */
 async function deliver(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'smslyUrl'>, incidentId: string | null, kind: 'firing' | 'resolved' | 'test', cycle: number, subject: string, text: string, only?: 'email' | 'sms', allowed?: readonly ('email' | 'sms')[]) {
   const s = await settingsRow(db);
@@ -102,10 +91,10 @@ async function deliver(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'smslyU
     let state: AlarmDeliveryState = 'failed';
     let error: string | null = null;
     if (channel === 'email') {
-      const smtp = await smtpOf(db, keys, s.sender_user_id).catch(() => null);
+      const smtp = await systemMailbox(db, keys, 'alarms').catch(() => null);
       if (!smtp) {
         state = 'not_configured';
-        error = 'Kein SMTP-Konto für Alarme (persönlicher E-Mail-Versand der Administration, Einstellungen → Belege).';
+        error = NO_SYSTEM_MAILBOX;
       } else {
         try {
           await (alarmHooks.transport ?? sendMail)(smtp.cfg, { from: smtp.from, to: recipient, subject, text, attachments: [] });
@@ -270,7 +259,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
   /* ------------------------------------------------------------------ Verwaltung (nur Administration) */
   r.get('/api/v1/alarms/settings', async (req) => {
     requirePerm(actorOf(req), 'settings.manage');
-    return settingsDto(await settingsRow(db));
+    return settingsDto(db);
   });
   r.put('/api/v1/alarms/settings', async (req) => {
     const actor = actorOf(req);
@@ -286,11 +275,11 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
     await withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT version FROM alarm_settings WHERE id = 1 FOR UPDATE')).rows[0];
       if (cur.version !== b.expectedVersion) throw new ApiError('conflict', 'Die Alarm-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
-      // E-Mail-Alarme laufen über das persönliche SMTP-Konto der speichernden Administration
+      // Ohne eigenes Absender-Konto gehen E-Mails vom persönlichen Postfach der speichernden Administration aus
       await tx.query('UPDATE alarm_settings SET email = $1, phone = $2, sender_user_id = $3, version = version + 1, updated_at = now() WHERE id = 1', [email, phone, actor.user.id]);
       await audit(tx, actor, 'settings', '00000000-0000-0000-0000-000000000002', 'update', 'Alarmempfänger gespeichert');
     });
-    return settingsDto(await settingsRow(db));
+    return settingsDto(db);
   });
   r.post('/api/v1/alarms/test', async (req) => {
     const actor = actorOf(req);

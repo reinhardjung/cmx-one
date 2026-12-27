@@ -88,7 +88,7 @@ export function AddressBookCard({ value, onChange, disabled, sync, error }: { va
   if (value && !options.some((o) => o.value === value)) options.push({ value, label: 'Adressbuch' });
   return (
     <SectionCard title="Adressbuch" icon={BookUser}>
-      <SelectField label={undefined} aria-label="Adressbuch" required value={value} onChange={(v) => v && onChange(v)} options={options} isDisabled={disabled} error={error} data-testid="field-address-book" />
+      <SelectField searchable label={undefined} aria-label="Adressbuch" required value={value} onChange={(v) => v && onChange(v)} options={options} isDisabled={disabled} error={error} data-testid="field-address-book" />
       {current ? <p className="mt-2 text-xs text-[var(--muted)]">{ADDRESS_BOOK_KIND_HINT[current.kind]}</p> : null}
       {sync ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="contact-sync-state">
@@ -185,6 +185,7 @@ export function AddressBookFilter({ value, onChange }: { value: string; onChange
   if (!books || books.length < 1) return null;
   return (
     <SelectField
+      searchable
       label="Adressbuch"
       value={value || 'all'}
       onChange={(v) => onChange(!v || v === 'all' ? '' : v)}

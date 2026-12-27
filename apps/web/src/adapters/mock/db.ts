@@ -5,7 +5,7 @@
  * Simuliert serverseitiges Verhalten: Transaktionen mit Rollback, optimistische Sperre, Rechteprüfung,
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
-import { DEFAULT_RECEIPT_PRINT, DEFAULT_MODULE_COUNTRIES } from '@cmx/contracts';
+import { DEFAULT_RECEIPT_PRINT, DEFAULT_MODULE_COUNTRIES, completeArticle } from '@cmx/contracts';
 import type {
   DisplayDevice, AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, VaultFolder, RecordComment, TicketStatusChange, Folder } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
@@ -76,6 +76,8 @@ export interface DbState {
   deliveries?: (import('@cmx/contracts').ReceiptDelivery & { userId: string; requestId: string; fingerprint: string })[];
   /** Bankbuchungen im Budget (Regel 115), je Zahlung */
   budgetBookings?: Record<string, import('@cmx/contracts').BudgetBooking>;
+  /** Verzeichnis aller je vergebenen Artikelnummern (wie article_number im Backend) */
+  articleNumbers?: import('@cmx/contracts').ArticleNumberRow[];
   deliveryRules?: (import('@cmx/contracts').DeliveryRule & { userId: string })[];
   /** E-Mail-Eingänge (Mock): ohne Passwort; Abruf und Versand simuliert */
   ticketMail?: {
@@ -85,6 +87,7 @@ export interface DbState {
     messages: (import('@cmx/contracts').TicketMailMessage & { ticketId: string })[];
   };
   /** Belegeingang (Mock): ohne Passwort; Abruf simuliert */
+  senders?: { accounts: import('@cmx/contracts').SenderAccount[]; choice: import('@cmx/contracts').SenderChoice; version: number };
   receiptInboxes?: import('@cmx/contracts').ReceiptInbox[];
   /** 8.3 Wetter (Mock): Ort und Anzeige; Vorhersage wird simuliert */
   weather?: import('@cmx/contracts').WeatherSettings;
@@ -264,6 +267,8 @@ export function initialState(): DbState {
     settings: {
       dateFormat: 'dd.MM.yyyy',
       receiptPrint: structuredClone(DEFAULT_RECEIPT_PRINT),
+      defaultCountry: 'CH',
+      timeZone: 'Europe/Zurich',
       defaultCurrency: 'CHF',
       defaultCountries: [
         { code: 'CH', name: 'Schweiz', currency: 'CHF' },
@@ -328,6 +333,7 @@ export class MockDb {
     }
     // Ältere gespeicherte Zustände (vor G40) ergänzen
     if (st?.settings && !st.settings.receiptPrint) st.settings.receiptPrint = structuredClone(DEFAULT_RECEIPT_PRINT);
+    if (st?.settings && !st.settings.defaultCountry) Object.assign(st.settings, { defaultCountry: 'CH', timeZone: 'Europe/Zurich' });
     if (st?.settings?.receiptPrint) st.settings.receiptPrint = { ...DEFAULT_RECEIPT_PRINT, ...st.settings.receiptPrint };
     for (const f of st?.collections?.files ?? []) Object.assign(f, { revision: f.revision ?? 1, documentTypeId: f.documentTypeId ?? null, correspondent: f.correspondent ?? '', documentDate: f.documentDate ?? null, description: f.description ?? '' });
     // 7.1 SSH-Zugang und Installationspfad (ältere Zustände)
@@ -339,6 +345,12 @@ export class MockDb {
       st.collections.budgetItems ??= structuredClone(seed.budgetItems);
       st.collections.timeEntries ??= structuredClone(seed.timeEntries);
       st.collections.workItems ??= [];
+      // Stückliste an der Variante (Regel 147)
+      const arts = st.collections.articles ?? [];
+      for (const a of arts.filter((x) => x.structure === undefined)) {
+        completeArticle(a, null, (id) => arts.find((x) => x.id === id), () => crypto.randomUUID());
+        delete (a as { parts?: unknown }).parts;
+      }
       for (const t of st.collections.tasks ?? []) delete (t as { timeEntries?: unknown }).timeEntries;
     }
     this.state = st ?? initialState();

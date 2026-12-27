@@ -4,11 +4,12 @@
  * PHP-Fehler, Bildvergleich, Sicherungen, Monatsbericht). Aktionen in der Aktionsleiste des Editors:
  * Im WordPress anmelden, Sichere Updates …, Bericht als PDF.
  */
-import { WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, wpScanFindings, wpUpdateCount, type WpRun, type WpSeverity, type WpSite, type WpUpdateInput } from '@cmx/contracts';
+import { regionTimeZone, WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, wpScanFindings, wpUpdateCount, type WpRun, type WpSeverity, type WpSite, type WpUpdateInput } from '@cmx/contracts';
 import { AlertTriangle, Button, Checkbox, Dialog, FormGrid, Globe, IconButton, notify, RefreshCw, RotateCcw, Search, SectionCard, StatusChip, TextField, useFormat, type Tone } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
+import { MailboxText } from '../shared/Mailbox';
 import { saveBlob } from '../files/FileContent';
 
 const RUN_TONE: Record<WpRun['state'], Tone> = { running: 'accent', ok: 'success', fail: 'danger', rolled_back: 'warning' };
@@ -41,7 +42,7 @@ export async function openWordPressLogin(api: ReturnType<typeof useApp>['api'], 
 export async function downloadWordPressReport(api: ReturnType<typeof useApp>['api'], instanceId: string, domain: string) {
   try {
     const { fileId } = await api.wordpress.report(instanceId);
-    const month = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' }).slice(0, 7);
+    const month = new Date().toLocaleDateString('sv-SE', { timeZone: regionTimeZone() }).slice(0, 7);
     saveBlob(await api.files.content(fileId), `Website-Bericht ${domain} ${month}.pdf`);
     notify.success('Bericht erstellt', 'Er liegt auch in Dateien → Website-Berichte.');
   } catch (e) {
@@ -337,7 +338,7 @@ function WordPressChecksCard({ site: s, reload, onSite }: { site: WpSite; reload
               {s.reports.slice(0, 6).map((r) => (
                 <li key={r.month} className="flex items-center gap-2 py-1.5">
                   <span className="flex-1 font-medium">{fmt.date(r.month).slice(3)}</span>
-                  <span className="text-[var(--muted)]">{r.sentAt ? `gesendet an ${r.sentTo}` : r.error ? `nicht gesendet: ${r.error}` : 'nur in Dateien'}</span>
+                  <span className="text-[var(--muted)]">{r.sentAt ? `gesendet an ${r.sentTo}` : r.error ? <>nicht gesendet: <MailboxText>{r.error}</MailboxText></> : 'nur in Dateien'}</span>
                 </li>
               ))}
             </ul>

@@ -37,7 +37,7 @@ test('Spaltenkonfiguration: ausblenden, verschieben, speichern', async ({ page }
   await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('8 von 17 Spalten sichtbar');
+  await expect(dlg).toContainText('7 von 17 Spalten sichtbar');
   await dlg.getByTestId('colcfg-email').getByText('E-Mail').click();
   await dlg.getByTestId('colcfg-birthday').getByText('Geburtstag').click();
   await dlg.getByRole('button', { name: 'Geburtstag nach oben' }).click();
@@ -100,7 +100,6 @@ test('Zustand: Speichern schlägt fehl, Eingaben bleiben erhalten', async ({ pag
 test('Zustand: Speichern mit Eingabefehler nennt das Feld, zeigt den Grund und springt hin (Issue 11)', async ({ page }) => {
   mockOnly();
   await boot(page, 'articles/new?module=business');
-  await page.getByLabel('Variante hinzufügen').click();
   await page.getByTestId('variant-description').first().fill('Bleibt erhalten');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Bitte prüfen: Titel.').first()).toBeVisible();
@@ -288,7 +287,7 @@ test('Label „Verantwortlich“ öffnet den Kontakt bzw. die Kontaktliste in ne
   await expect(link).toHaveAttribute('tabindex', '-1');
 });
 
-test('Auswahlfeld mit Nachschlagetabelle: „„X“ neu anlegen“ legt den Wert an und wählt ihn; Tippen allein speichert nichts', async ({ page }) => {
+test('Auswahlfeld mit Nachschlagetabelle: „„X“ hinzufügen“ legt den Wert an und wählt ihn; Tippen allein speichert nichts', async ({ page }) => {
   await boot(page, 'servers/new?module=server');
   const field = page.getByTestId('field-provider');
   const input = field.getByRole('combobox');
@@ -297,13 +296,13 @@ test('Auswahlfeld mit Nachschlagetabelle: „„X“ neu anlegen“ legt den Wer
   await page.getByTestId('field-name').click();
   await expect(field.getByTestId('creatable-value')).toHaveCount(0);
   await input.fill('CONTABO');
-  await page.getByRole('option', { name: '„CONTABO“ neu anlegen' }).click();
+  await page.getByRole('option', { name: '„CONTABO“ hinzufügen' }).click();
   await expect(field.getByTestId('creatable-value')).toHaveText('CONTABO');
   // Wert steht jetzt in der Nachschlagetabelle: erneute Suche findet ihn
   await input.fill('conta');
   await expect(page.getByRole('option', { name: 'CONTABO', exact: true })).toBeVisible();
   await input.fill('contabo');
-  await expect(page.getByRole('option', { name: /neu anlegen/ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /hinzufügen/ })).toHaveCount(0);
 });
 
 test('Datumsfeld: Klick auf das Label trägt das heutige Datum ein; Status und Priorität stehen rechts (17.12.2026)', async ({ page }) => {
@@ -325,6 +324,8 @@ test('Datumsfeld: Klick auf das Label trägt das heutige Datum ein; Status und P
 
 test('Kontakte: „CardDAV-Zugang“ wie „WebDAV-Zugang“ bei den Dateien (17.12.2026)', async ({ page }) => {
   await boot(page, 'contacts?module=start');
+  // Die Kacheln schieben die Liste beim Laden nach unten: erst klicken, wenn der Knopf stillsteht
+  await expect(page.getByTestId('dash-receipts')).toContainText('zugeordnet');
   await page.getByTestId('tb-carddav').click();
   const dlg = page.getByTestId('carddav-dialog');
   await expect(dlg).toBeVisible();

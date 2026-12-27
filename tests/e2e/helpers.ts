@@ -21,6 +21,15 @@ async function resetBackendDb() {
   await c.end();
 }
 
+/** Altbestand in der Arbeitsdatenbank herstellen, den die Oberfläche selbst nicht mehr erzeugt */
+export async function backendSql(sql: string, values: unknown[] = []) {
+  const base = (process.env.CMX_TEST_PG_URL ?? 'postgres://cmx@127.0.0.1:55432').replace(/\/$/, '');
+  const c = new pg.Client({ connectionString: `${base}/cmx_e2e` });
+  await c.connect();
+  await c.query(sql, values);
+  await c.end();
+}
+
 /** Startet mit frischen Daten (Mock: sessionStorage; Backend: neue DB + Anmeldung), fester Uhrzeit und optionaler Mock-Steuerung. */
 export async function boot(page: Page, hash: string, controls: Record<string, unknown> = {}) {
   await page.clock.setFixedTime(FIXED_NOW);
@@ -48,15 +57,14 @@ export async function openSelect(el: import('@playwright/test').Locator) {
   else await el.getByRole('button').first().click();
 }
 
-export async function selectOption(page: Page, testId: string, label: string) {
-  // durchsuchbare Auswahl (Eingabefeld) oder klassische Auswahlliste (Knopf)
-  const el = page.getByTestId(testId);
+/** Wert in einem bestimmten Auswahlfeld wählen (durchsuchbare Auswahl oder feste Werte) */
+export async function chooseIn(page: Page, el: import('@playwright/test').Locator, label: string) {
   await el.first().waitFor(); // mit Backend lädt der Editor langsamer; sonst wird zu früh nach dem Eingabefeld gefragt
-  const input = el.getByRole('combobox');
-  if (await input.count()) await input.first().click();
-  else await el.getByRole('button').first().click();
+  await openSelect(el);
   await page.getByRole('option', { name: label, exact: true }).click();
 }
+
+export const selectOption = (page: Page, testId: string, label: string) => chooseIn(page, page.getByTestId(testId), label);
 
 export async function waitList(page: Page) {
   await expect(page.getByTestId('state-loading')).toHaveCount(0);

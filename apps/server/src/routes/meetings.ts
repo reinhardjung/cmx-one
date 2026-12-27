@@ -5,6 +5,7 @@
  * „Videokonferenz“ (nicht verrechenbar) mit Dauer und Notiz.
  */
 import {
+  regionTimeZone,
   cleanLight,
   clipLight,
   joinLight,
@@ -20,6 +21,7 @@ import {
   type MeetingInput,
   type MeetingInviteInput,
   type Note,
+  NO_MAILBOX,
 } from '@cmx/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
@@ -68,7 +70,7 @@ const CONFLICT = 'Das Meeting wurde inzwischen geändert. Bitte neu laden.';
 
 /** R16: nicht verrechenbare Tätigkeit „Videokonferenz“ beim Kontakt (Datum/Uhrzeit in Europe/Zurich). */
 export async function addVideoActivity(tx: Tx, actor: Actor, contactId: string, started: Date, minutes: number, info = 'Meeting'): Promise<void> {
-  const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(started);
+  const local = new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(started);
   const [d, t] = local.split(' ');
   await tx.query('UPDATE activity SET position = position + 1 WHERE contact_id = $1', [contactId]);
   await tx.query(
@@ -313,12 +315,12 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     const m = await own(db, actor, id);
     if (m.state === 'ended') throw new ApiError('validation', 'Das Meeting ist bereits beendet.');
     const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [actor.user.id])).rows[0];
-    if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', 'Zuerst den persönlichen E-Mail-Versand einrichten (Einstellungen → Belege).');
+    if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', NO_MAILBOX);
     if (!actor.keys?.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
     const password = s.smtp_password ? decField(await actor.keys.userKey(db, actor.user.id), 'mail_settings', 'smtp_password', actor.user.id, s.smtp_password) : '';
     const cfg: SmtpConfig = { host: s.smtp_host, port: s.smtp_port, tls: s.smtp_tls, user: s.smtp_user, password };
     const when = m.planned_at
-      ? new Intl.DateTimeFormat('de-CH', { timeZone: s.timezone || 'Europe/Zurich', weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(m.planned_at)) + ' Uhr'
+      ? new Intl.DateTimeFormat('de-CH', { timeZone: s.timezone || regionTimeZone(), weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(m.planned_at)) + ' Uhr'
       : '';
     const sender = s.from_name || actor.user.displayName;
     const send = meetingHooks.transport ?? sendMail;

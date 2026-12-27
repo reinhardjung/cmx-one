@@ -1,9 +1,11 @@
 /**
  * Newsletter (16.12.2026, Regel 60): Anbindung an Listmonk (v6, API-Benutzer, „Authorization: token user:token“).
  * Lesend: Listen, Kampagnen, Abonnenten. Schreibend ausschliesslich Abonnent anlegen und Listen eines Abonnenten
- * hinzufügen/entfernen – nie „bestätigt“ setzen, nie eine Abmeldung oder Sperre aufheben.
+ * hinzufügen/entfernen – nie „bestätigt“ setzen, nie eine Abmeldung oder Sperre aufheben. Gelöscht werden nur die
+ * unveränderten Beispieldaten von Listmonk (samples.ts, Regel 143).
  * Jede Abfrage mit Zeitgrenze, ohne Weiterleitungen, mit begrenzter Antwortgrösse.
  */
+import { isSesHost, type NewsletterSending } from '@cmx/contracts';
 import type { NewsletterCampaign, NewsletterHistoryItem, NewsletterList, NewsletterSubscriberStatus, NewsletterSubscriptionStatus } from '@cmx/contracts';
 import type { ListmonkConfig } from '../config';
 
@@ -39,16 +41,35 @@ export interface ListmonkSubscriber {
   contactId: string | null;
   attribs: Record<string, unknown>;
   status: NewsletterSubscriberStatus;
-  lists: { id: number; name: string; status: NewsletterSubscriptionStatus }[];
+  /** `at` = letzte An- oder Bestätigung dieses Abonnements */
+  lists: { id: number; name: string; status: NewsletterSubscriptionStatus; at?: string }[];
 }
 
 /** E-Mail für einen SQL-Ausdruck der Listmonk-Suche (nur geprüfte Adressen; Hochkomma verdoppelt) */
 export const sqlEmail = (email: string) => `subscribers.email = '${email.toLowerCase().replace(/'/g, "''")}'`;
 
+/**
+ * Name des Versandwegs, den CMX in Listmonk setzt (Listmonk stellt „email-“ voran). Daran erkennt ihn auch
+ * deploy/services/newsletter/listmonk.py und lässt ihn stehen.
+ */
+const CMX_SMTP = 'cmx-absender';
+const isCmxSmtp = (s: Row) => str(s.name).replace(/^email-/, '') === CMX_SMTP;
+/** Listmonk liefert Passwörter als „••••“ und speichert genau das, wenn man es zurückschickt; leer = unverändert */
+function unmask(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(unmask);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unmask(x)]));
+  return typeof v === 'string' && /^•+$/.test(v) ? '' : v;
+}
+const smtpBlocks = (s: Row) => (Array.isArray(s.smtp) ? (s.smtp as Row[]) : []);
+function sendingOf(s: Row): NewsletterSending {
+  const on = smtpBlocks(s).find((b) => b.enabled === true && isSesHost(str(b.host, 253)));
+  return { state: on ? 'on' : 'off', from: str(s['app.from_email'], 500), existing: smtpBlocks(s).some((b) => !isCmxSmtp(b) && isSesHost(str(b.host, 253))) };
+}
+
 export class ListmonkClient {
   constructor(private readonly c: ListmonkConfig) {}
 
-  private async request(method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown): Promise<unknown> {
+  private async request(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
     let res: Response;
     try {
       res = await (listmonkHooks.fetch ?? fetch)(`${this.c.url}/api${path}`, {
@@ -102,12 +123,15 @@ export class ListmonkClient {
     }));
   }
 
-  /** Anzahl Abonnenten (gesamt, gesperrt) und abgemeldete Abonnements */
+  /**
+   * Anzahl Abonnenten: gesamt, gesperrt und abgemeldet (von mindestens einer Liste, jede Person einmal). Listmonk 6.2
+   * beachtet `subscription_status` nur zusammen mit `list_id`, darum die Abmeldungen als Suchausdruck.
+   */
   async counts(): Promise<{ subscribers: number; blocklisted: number; unsubscribed: number }> {
     const [all, blocked, unsub] = await Promise.all([
       this.results('/subscribers?per_page=1'),
       this.results(`/subscribers?per_page=1&query=${encodeURIComponent("subscribers.status = 'blocklisted'")}`),
-      this.results('/subscribers?per_page=1&subscription_status=unsubscribed'),
+      this.results(`/subscribers?per_page=1&query=${encodeURIComponent("subscribers.id IN (SELECT subscriber_id FROM subscriber_lists WHERE status = 'unsubscribed')")}`),
     ]);
     return { subscribers: all.total, blocklisted: blocked.total, unsubscribed: unsub.total };
   }
@@ -134,6 +158,61 @@ export class ListmonkClient {
       if (!results.length || out.length >= total) break;
     }
     return out.slice(0, max);
+  }
+
+  /* ---- Versand (Regel 146) */
+  private async settings(): Promise<Row> {
+    const d = await this.request('GET', '/settings');
+    if (!d || typeof d !== 'object' || !Array.isArray((d as Row).smtp)) throw new ListmonkFailure('invalid_response');
+    return unmask(d) as Row;
+  }
+  async sending(): Promise<NewsletterSending> {
+    return sendingOf(await this.settings());
+  }
+  async campaignRunning(): Promise<boolean> {
+    return (await this.results('/campaigns?per_page=1&status=running&no_body=true')).total > 0;
+  }
+  /**
+   * Konto von CMX als einzigen Versandweg setzen; die bisherigen bleiben ausgeschaltet stehen. Ohne Konto gilt wieder
+   * Amazon SES aus der Einrichtung auf dem Server, sonst wird nichts versendet. Listmonk verlangt einen eingeschalteten
+   * Weg, darum zeigt er dann auf eine nie auflösbare Adresse (wie in listmonk.py). `fromBefore` = früherer Absender.
+   */
+  async setSender(box: { cfg: { host: string; port: number; tls: 'starttls' | 'smtps'; user: string; password: string }; from: { address: string; name: string } } | null, fromBefore: string): Promise<NewsletterSending> {
+    const s = await this.settings();
+    const rest = smtpBlocks(s).filter((b) => !isCmxSmtp(b)).map((b): Row => ({ ...b, enabled: false }));
+    const base = { hello_hostname: str(smtpBlocks(s)[0]?.hello_hostname, 253), max_conns: 5, max_msg_retries: 2, msg_retry_delay: '5s', idle_timeout: '15s', wait_timeout: '5s', email_headers: [], tls_skip_verify: false, enabled: true };
+    if (box) {
+      s.smtp = [{ ...base, name: CMX_SMTP, host: box.cfg.host, port: box.cfg.port, auth_protocol: 'login', username: box.cfg.user, password: box.cfg.password, tls_type: box.cfg.tls === 'smtps' ? 'TLS' : 'STARTTLS' }, ...rest];
+      s['app.from_email'] = `${box.from.name.replace(/[<>"]/g, '').trim() || 'Newsletter'} <${box.from.address}>`;
+    } else {
+      const own = rest.find((b) => isSesHost(str(b.host, 253))) ?? rest.find((b) => str(b.host, 253).endsWith('.invalid'));
+      if (own) own.enabled = true;
+      else rest.unshift({ ...base, name: 'Kein Versand (Amazon SES fehlt)', host: 'ses-nicht-eingerichtet.invalid', port: 25, auth_protocol: 'none', username: '', password: '', tls_type: 'none' });
+      s.smtp = rest;
+      if (fromBefore) s['app.from_email'] = fromBefore;
+    }
+    await this.request('PUT', '/settings', s);
+    return sendingOf(s);
+  }
+
+  /* ---- Rohdaten und Löschen, nur für die Beispieldaten (samples.ts) */
+  async rawCampaigns(): Promise<Row[]> {
+    return (await this.results('/campaigns?per_page=all&no_body=true')).results;
+  }
+  async rawLists(): Promise<Row[]> {
+    return (await this.results('/lists?per_page=all')).results;
+  }
+  async rawTemplates(): Promise<Row[]> {
+    const d = await this.request('GET', '/templates?no_body=true');
+    if (!Array.isArray(d)) throw new ListmonkFailure('invalid_response');
+    return d as Row[];
+  }
+  /** Abonnenten einer Liste (jeder Status), gezählt statt aus dem Zwischenspeicher von Listmonk */
+  async listSize(listId: number): Promise<number> {
+    return (await this.results(`/subscribers?per_page=1&query=${encodeURIComponent(`subscribers.id IN (SELECT subscriber_id FROM subscriber_lists WHERE list_id = ${Math.trunc(listId)})`)}`)).total;
+  }
+  async remove(what: 'subscribers' | 'lists' | 'campaigns' | 'templates', id: number): Promise<void> {
+    await this.request('DELETE', `/${what}/${Math.trunc(id)}`);
   }
 
   /** Name, E-Mail und Zusatzangaben ändern (Listen bleiben unverändert) */
@@ -176,6 +255,7 @@ function toSubscriber(s: Row): ListmonkSubscriber {
       id: num(l.id),
       name: str(l.name),
       status: SUB_STATUS.includes(l.subscription_status as NewsletterSubscriptionStatus) ? (l.subscription_status as NewsletterSubscriptionStatus) : 'unconfirmed',
+      at: [str(l.subscription_created_at, 40), str(l.subscription_updated_at, 40)].filter((d) => Date.parse(d)).sort((a, b) => Date.parse(b) - Date.parse(a))[0],
     })),
   };
 }

@@ -35,6 +35,9 @@ services:
       CMX_UPDATE_DIR: /data/update
       # Reparaturen auf dem eigenen Server (Server → Sicherheit): Zustand nur lesbar, Auftrag nur in inbox
       CMX_HOSTSEC_DIR: /data/hostsec
+      # Gewählte Pakete und Grösse der KI (Menüs, System → Pakete); leer = alles
+      CMX_PACKAGES: ${CMX_PACKAGES:-}
+      CMX_KI: ${CMX_KI:-}
     secrets: [database_url, oidc_client_secret, instance_key]
     volumes:
       - storage:/data/storage

@@ -1,4 +1,4 @@
-import { ApiError, contactListName, createSelfSignedCertificate, PdfSignError, signPdf, toPem, type Contact, type SignCrypto, type SigningStatus } from '@cmx/contracts';
+import { ApiError, contactListName, createSelfSignedCertificate, pickMainAddress, PdfSignError, signPdf, toPem, type Contact, type SignCrypto, type SigningStatus } from '@cmx/contracts';
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, sign as nodeSign, X509Certificate } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -55,12 +55,12 @@ export async function signIfEnabled(q: Queryable, ring: NonNullable<Actor['keys'
   }
 }
 
-/** Inhaber: eigene Firma (Belegaussteller) mit Land der Standardadresse, sonst „CMX One“. */
+/** Inhaber: eigene Firma (Belegaussteller) mit Land der Hauptadresse, sonst „CMX One“. */
 async function owner(q: Queryable, actor: Actor) {
   const id = (await q.query('SELECT id FROM contact WHERE is_own_company AND deleted_at IS NULL LIMIT 1')).rows[0]?.id as string | undefined;
   const c = id ? (await loadRecords<Contact>(q, contacts as never, [id], actor))[0] : undefined;
   const nameOf = c ? contactListName(c) : '';
-  const country = c?.addresses.find((a) => a.isDefault)?.countryCode ?? c?.addresses[0]?.countryCode;
+  const country = pickMainAddress(c?.addresses ?? [])?.countryCode;
   return { commonName: nameOf || 'CMX One', organization: nameOf || undefined, country };
 }
 

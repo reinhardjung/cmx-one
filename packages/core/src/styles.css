@@ -298,6 +298,10 @@
   .cmx-rich pre { background: var(--surface-secondary); border-radius: 0.5rem; padding: 0.5em 0.75em; white-space: pre-wrap; }
   .cmx-rich code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
   .cmx-rich a { color: var(--accent); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+  /* Text auf Akzentfarbe (eigene Nachricht im KI-Gespräch) */
+  .cmx-on-accent :is(a, blockquote) { color: inherit; }
+  .cmx-on-accent pre { background: rgb(0 0 0 / 0.18); }
+  .cmx-on-accent blockquote { border-color: currentColor; }
   .cmx-field.cmx-rich { padding: 0.625rem 0.75rem; min-height: 8rem; height: auto; cursor: text; }
   .cmx-rich[contenteditable='true'][data-empty]::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
   /* Einfacher Editor (Regel 102): Zeilen ohne Abstand wie im früheren Textfeld, Leerraum bleibt erhalten */
@@ -368,6 +372,76 @@
   .cmx-table td.cmx-amount {
     white-space: nowrap;
   }
+  /* Reine Symbolspalten: nur so breit wie die Klickfläche, Kopf und Zeile gleich ausgerichtet */
+  .cmx-table .cmx-icon-col {
+    padding-inline: 0.25rem;
+    text-align: center;
+  }
+  /* Selbst verstellte Breiten (Regel 49): Spalten genau so breit wie gezogen, freier Platz bleibt vor der Aktionsspalte */
+  .cmx-table .cmx-col-fill {
+    padding: 0;
+  }
+  .cmx-table thead .cmx-col-fill {
+    border-bottom: 1px solid var(--border);
+  }
+  .cmx-table.table-fixed .cmx-sticky-actions {
+    width: 3.5rem;
+  }
+  .cmx-table .cmx-col-clip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cmx-table .cmx-col-clip .cmx-col-label,
+  .cmx-table .cmx-col-clip .cmx-col-label > button {
+    max-width: 100%;
+    vertical-align: top;
+  }
+  .cmx-table .cmx-col-clip .cmx-col-label,
+  .cmx-table .cmx-col-clip .cmx-col-label > button > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cmx-table .cmx-col-slim {
+    padding-inline: 0.25rem;
+  }
+  .cmx-table .cmx-col-slim .cmx-col-label,
+  .cmx-table .cmx-col-slim .cmx-col-label > button > span {
+    text-overflow: clip;
+  }
+  .cmx-table th.cmx-col-slim .cmx-field {
+    padding-inline: 0.25rem !important; /* auch gegen den Platz für das Symbol im Feld (pr-…) */
+    background-image: none;
+  }
+  /* Symbole im Filterfeld (Kalender, Leeren) haben hier keinen Platz; Tippen und Escape gehen weiter */
+  .cmx-table th.cmx-col-slim .cmx-field ~ :not([role='listbox'], .cmx-col-resize) {
+    display: none;
+  }
+  .cmx-table th.cmx-col-slim .cmx-field::placeholder {
+    color: transparent;
+  }
+  /* Anfasser am rechten Rand des Spaltenkopfs, nur bei offenem Schloss */
+  .cmx-col-resize {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 0.625rem;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  .cmx-col-resize::after {
+    content: '';
+    position: absolute;
+    inset: 0.5rem 0 0.5rem auto;
+    width: 1px;
+    background: var(--border);
+  }
+  .cmx-col-resize:hover::after,
+  .cmx-col-resize[data-active]::after {
+    width: 3px;
+    inset-block: 0;
+    background: var(--accent);
+  }
   .cmx-table td.cmx-primary-cell {
     color: var(--foreground);
     font-weight: 600;
@@ -411,6 +485,11 @@
   .cmx-table-scroll::-webkit-scrollbar-thumb:hover {
     background: color-mix(in oklab, var(--muted) 70%, transparent);
   }
+  @media not print {
+    .cmx-print-pages {
+      display: none;
+    }
+  }
   @media print {
     .cmx-no-print {
       display: none !important;
@@ -427,6 +506,19 @@
       position: fixed;
       inset: 0;
       border: 0 !important;
+    }
+    /* Aufkleber (Regel 148): mehrere Seiten, darum im Fluss direkt unter body statt fest positioniert */
+    html:has(.cmx-print-pages),
+    body:has(> .cmx-print-pages) {
+      height: auto !important;
+      min-height: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      overflow: visible !important;
+      background: #fff !important;
+    }
+    body:has(> .cmx-print-pages) > *:not(.cmx-print-pages) {
+      display: none !important;
     }
   }
 }

@@ -39,6 +39,32 @@ wait_report() {
   echo "    Prüfen: ./cmx.sh logs $1"
 }
 
+# wait_running <compose-dienst> – wartet, bis der Container läuft: Kurz nach dem Start sind Dienste, die auf ihre Datenbank
+# oder die Anmeldung warten, oft noch im Neustart. Fehlt der Container oder steht er, sofort Schluss.
+wait_running() {
+  local end=$((SECONDS + ${CMX_START_GRACE:-60}))
+  while :; do
+    case "$(container_state "$1")" in running*) return 0 ;; fehlt|created*|exited*|dead*) return 1 ;; esac
+    ((SECONDS < end)) || return 1
+    sleep 3
+  done
+}
+
+# wait_https <sekunden> <host …> – wartet, bis Caddy für jede Adresse ein gültiges Zertifikat hat (auf diesem Server, am DNS
+# vorbei). Bei einer Neuinstallation holt Caddy es erst nach dem Start; wer vorher über https:// zugreift, scheitert.
+wait_https() {
+  local end=$((SECONDS + $1)) h left; shift
+  left="$*"
+  while :; do
+    local still=""
+    for h in $left; do curl -s -o /dev/null --noproxy '*' --connect-timeout 5 --max-time 10 --resolve "$h:443:127.0.0.1" "https://$h/" || still+=" $h"; done
+    left="${still# }"
+    [[ -n "$left" ]] || return 0
+    ((SECONDS < end)) || { echo "✗ HTTPS: noch kein gültiges Zertifikat für $left (DNS-Eintrag und Port 80/443 prüfen)"; return 1; }
+    sleep 5
+  done
+}
+
 # wait_for <compose-dienst> <sekunden> <befehl …>
 # Prüft zuerst, ob der Container existiert und läuft, und wiederholt den Befehl bis zum Erfolg oder Zeitlimit.
 wait_for() {

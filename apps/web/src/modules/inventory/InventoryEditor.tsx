@@ -29,32 +29,36 @@ import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
+import { pageInstalled } from '../../app/nav';
 import { listAll } from '../projects/boards';
-import { ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
+import { ArticleField, ContactField, LookupField, LookupTagsField, useContactOptions, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
-import { LabelSheet, QrSvg, labelUrl } from './InventoryLabels';
+import { LabelSheet, QrSvg, itemUrl } from './InventoryLabels';
 import { PART_STATUS, KIND_TONE, itemLabel, warrantyState, handoverHref } from './inventoryCommon';
 import { NotesCard } from '../shared/NotesCard';
 import { LightTextField } from '../shared/RichTextField';
 
 /** Rechte Spalte im Geräte-Editor: QR-Etikett mit Druck */
-function ItemLabelCard({ item }: { item: InventoryItem }) {
+function ItemLabelCard({ item, articleId, onArticle, error, disabled }: { item: InventoryItem; articleId: string | null; onArticle: (id: string | null) => void; error?: string; disabled: boolean }) {
   const label = useLookupLabel();
+  const { packages } = useApp().settings;
   const [open, setOpen] = useState(false);
   return (
     <SectionCard title="QR-Etikett" icon={QrCode} actions={<Button size="sm" icon={Printer} onPress={() => setOpen(true)} data-testid="inv-label-print">Drucken</Button>}>
       <div className="flex items-center gap-3">
         <div className="rounded-md border border-[var(--border)] p-1 bg-white shrink-0">
-          <QrSvg text={labelUrl(item.inventoryNumber)} size={88} />
+          <QrSvg text={itemUrl(item)} size={88} />
         </div>
         <div className="min-w-0 text-sm">
           <div className="font-semibold tracking-wide">{item.inventoryNumber}</div>
           <div className="text-[var(--muted)] text-xs mt-1">Mit der Handykamera scannen öffnet dieses Gerät; im Scanner landet es im Korb.</div>
         </div>
       </div>
+      {/* Regel 148: Wer nicht angemeldet ist, sieht beim Scannen die Kundenseite dieses Artikels */}
+      {pageInstalled('articles', packages) ? <ArticleField label="Kundenseite von Artikel" className="mt-3" value={articleId} onChange={onArticle} disabled={disabled} error={error} testId="inv-article" /> : null}
       <LabelSheet open={open} labels={[itemLabel(item, label)]} onClose={() => setOpen(false)} />
     </SectionCard>
   );
@@ -106,7 +110,6 @@ export function InventoryEditor({ id }: { id: string }) {
     ipAddress: '',
     deviceId: null,
   }));
-  const [tagInput, setTagInput] = useState('');
   const [labelOpen, setLabelOpen] = useState(false);
   const lookupLabel = useLookupLabel();
   const ro = !can('inventory.write');
@@ -196,7 +199,7 @@ export function InventoryEditor({ id }: { id: string }) {
             />
             <LookupField label="Unterkategorie" type="inventory.subcategory" parentId={d.categoryId} value={d.subcategoryId} onChange={(v) => set({ subcategoryId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="inv-subcategoryId" />
             {lf('Hersteller', 'inventory.manufacturer', 'manufacturerId')}
-            <SelectField label="Status" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, label: s.label }))} isDisabled={ro} data-testid="inv-status" />
+            <SelectField label="Status" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, ...s }))} isDisabled={ro} data-testid="inv-status" />
             {lf('Zustand', 'inventory.condition', 'conditionId')}
             <TextField label="Inventarnummer" value={ed.record?.inventoryNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" data-testid="inv-number" />
           </FormGrid>
@@ -204,36 +207,7 @@ export function InventoryEditor({ id }: { id: string }) {
           <SectionCard title="Beschreibung" icon={FileText}>
             <LightTextField label="Beschreibung" rows={3} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
             <div className="mt-3">
-              <TextField
-                label="Tags"
-                value={tagInput}
-                onChange={setTagInput}
-                disabled={ro}
-                placeholder="Tag eingeben und Enter drücken"
-                list="dl-inventory-tags"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && tagInput.trim()) {
-                    e.preventDefault();
-                    if (!d.tags.includes(tagInput.trim())) set({ tags: [...d.tags, tagInput.trim()] });
-                    setTagInput('');
-                  }
-                }}
-              />
-              <datalist id="dl-inventory-tags">
-                {lookups
-                  .filter((l) => l.type === 'inventory.tag' && l.active && !d.tags.includes(l.label))
-                  .sort((a, b) => a.sortOrder - b.sortOrder)
-                  .map((l) => (
-                    <option key={l.id} value={l.label} />
-                  ))}
-              </datalist>
-              <div className="mt-2 flex flex-wrap gap-1">
-                {d.tags.map((t) => (
-                  <button key={t} type="button" disabled={ro} onClick={() => set({ tags: d.tags.filter((x) => x !== t) })} className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-xs" aria-label={`Tag ${t} entfernen`}>
-                    {t} ×
-                  </button>
-                ))}
-              </div>
+              <LookupTagsField type="inventory.tag" value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="inv-tags" />
             </div>
           </SectionCard>
           <SectionCard title="Technische Daten" icon={Cpu}>
@@ -275,7 +249,7 @@ export function InventoryEditor({ id }: { id: string }) {
             </SectionCard>
           </AsideCard>
           {/* G21: Kaufbeleg, Fotos, Handbücher */}
-          {ed.record ? <ItemLabelCard item={ed.record} /> : null}
+          {ed.record ? <ItemLabelCard item={ed.record} articleId={d.articleId ?? null} onArticle={(articleId) => set({ articleId })} error={ed.fieldErrors.articleId} disabled={ro} /> : null}
           <RecordFiles fileIds={d.fileIds ?? []} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `inventory:${ed.record.id}` : undefined} disabled={ro} />
       </EditorAside>
       </div>

@@ -108,6 +108,7 @@ export const TOOLS: Tool[] = [
         lists: (def.children ?? []).map(describeChild),
         sets: (def.sets ?? []).map((s) => ({ field: s.f, type: s.t === 'uuid' ? 'id[]' : 'text[]', ...(s.lookup ? { lookup: s.lookup } : {}) })),
         ...(r === 'receipts' ? { hint: 'Über MCP nur status „draft“ oder „review“. Nummer, QR-Teil und Versand erledigt CMX bzw. der Mensch in der Oberfläche.' } : {}),
+        ...(r === 'articles' ? { hint: 'Jeder Artikel hat mindestens eine Variante; Nummer, Einheit, Preise, Status und Stückliste (parts: articleId, variantId, quantity) gehören zur Variante. structure „parts“ = Artikel mit Stückliste, genau eine Variante. Leere Nummern vergibt CMX.' } : {}),
       };
     },
   },
@@ -169,7 +170,7 @@ export const TOOLS: Tool[] = [
     name: 'create_record',
     title: 'Datensatz anlegen',
     description:
-      'Legt einen Datensatz an (Felder siehe describe_resource). Rechnung: resource „receipts“, type „invoice“, area „sales“, contactId, positions; status „draft“. Nummer, Bankverbindung-Standard und QR-Rechnung ergänzt CMX.',
+      'Legt einen Datensatz an (Felder siehe describe_resource). Rechnung: resource „receipts“, type „invoice“, area „sales“, contactId, positions (Artikel, Server und Instanzen nur mit ihrer ID, kein freier Text); status „draft“. Nummer, Bankverbindung-Standard und QR-Rechnung ergänzt CMX.',
     scope: 'write',
     inputSchema: { type: 'object', properties: { resource: RESOURCE_PROP(MCP_WRITE), data: { type: 'object' } }, required: ['resource', 'data'], additionalProperties: false },
     run: async (a, { call }) => {

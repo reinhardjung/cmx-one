@@ -1,4 +1,4 @@
-import { LIGHT_HTML_SQL, ApiError, can, customValueIssue, mergeSecretValues, SECRET_FIELD_PERMISSION, type CustomFieldType, type CustomFieldValue, type FieldError, type ListQuery, type ListResult, type LookupType, type RecordMeta, type SaveCommand } from '@cmx/contracts';
+import { regionTimeZone, LIGHT_HTML_SQL, ApiError, can, customValueIssue, mergeSecretValues, SECRET_FIELD_PERMISSION, type CustomFieldType, type CustomFieldValue, type FieldError, type ListQuery, type ListResult, type LookupType, type RecordMeta, type SaveCommand } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
 import { open, seal } from '../auth/seal';
@@ -303,7 +303,9 @@ async function writeChildren(tx: Tx, plan: ChildPlan, parentId: string, actor: A
   const foreign = plan.rows.filter((r) => !existing.has(r.id)).map((r) => r.id);
   if (foreign.length) {
     const taken = new Set((await tx.query(`SELECT id FROM ${q(cd.table)} WHERE id = ANY($1::uuid[])`, [foreign])).rows.map((r) => r.id as string));
-    for (const r of plan.rows) if (taken.has(r.id)) r.id = randomUUID();
+    const moved = new Map<string, string>();
+    for (const r of plan.rows) if (taken.has(r.id)) moved.set(r.id, (r.id = randomUUID()));
+    if (cd.self && moved.size) for (const r of plan.rows) r.values[cd.self.c] = moved.get(r.values[cd.self.c] as string) ?? r.values[cd.self.c];
   }
   const rows = plan.rows.map((r, i) => ({ ...r, values: cd.position ? { ...r.values, [cd.position]: i } : r.values }));
   const updates = rows.filter((r) => existing.has(r.id)).sort((a, b) => flagWeight(a.values) - flagWeight(b.values));
@@ -409,6 +411,11 @@ export function requirePerm(actor: Actor, perm: string): void {
   if (!can(actor.user, perm as never)) throw new ApiError('forbidden', 'Für diese Aktion fehlt die Berechtigung.');
 }
 
+/** Vor der Zeilensperre: umgekehrt könnten sich zwei Vorgänge gegenseitig blockieren */
+const serialize = async (tx: Tx, def: EntityDef<never, never>) => {
+  if (def.serialize) await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`cmx.${def.serialize}`]);
+};
+
 async function lockRow(tx: Tx, def: EntityDef<never, never>, id: string, actor: Actor): Promise<{ version: number; deleted: boolean }> {
   if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
   const r = await tx.query(`SELECT version, deleted_at FROM ${q(def.table)} WHERE id = $1 FOR UPDATE`, [id]);
@@ -432,6 +439,8 @@ export interface SaveOpts {
   createValues?: Record<string, unknown>;
   /** Duplikat/Import: siehe HookCtx.takeover (mit createId immer) */
   takeover?: boolean;
+  /** siehe HookCtx.manual */
+  manual?: boolean;
 }
 
 export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityDef<T, I>, cmd: SaveCommand<I>, actor: Actor, opts: SaveOpts = {}): Promise<T> {
@@ -439,6 +448,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   if (!isRecord(cmd.data)) throw new ApiError('validation', 'Datensatz fehlt.');
   const anyDef = def as unknown as EntityDef<never, never>;
   let existing: T | null = null;
+  await serialize(tx, anyDef);
   if (cmd.id) {
     const lock = await lockRow(tx, anyDef, cmd.id, actor);
     if (lock.deleted) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
@@ -450,6 +460,9 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   }
   const data = (await resolvePendingLookups(tx, actor, cmd.data, cmd.pendingLookups)) as unknown as Record<string, unknown>;
   const kept = new Set((def.children ?? []).filter((cd) => cd.keepIfMissing && (data[cd.f] === undefined || data[cd.f] === null)).map((cd) => cd.f));
+  const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
+  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId), manual: !!opts.manual };
+  await def.complete?.(data as Partial<I>, existing, ctx);
   fillDefaults(def.cols, def.children, def.sets, data);
   def.normalize?.(data as I);
 
@@ -460,8 +473,6 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   const setValues = (def.sets ?? []).map((sd) => [sd, convertSet(sd, data[sd.f], sd.f, errs, refs)] as const);
   if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true, actor);
   errs.push(...(await checkLookupTypes(tx, refs)));
-  const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
-  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId) };
   if (!errs.length && def.validate) errs.push(...(await def.validate(data as I, existing, ctx)));
   if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
 
@@ -517,7 +528,7 @@ export async function addSystemNote(qx: Queryable, ownerType: string, ownerId: s
     `INSERT INTO note (id, owner_type, owner_id, subject_id, noted_on, noted_at, text, position)
      VALUES ($1, $2, $3, NULL, (now() AT TIME ZONE $5)::date, date_trunc('minute', (now() AT TIME ZONE $5)::time), $4,
              (SELECT coalesce(min(position), 0) - 1 FROM note WHERE owner_type = $2 AND owner_id = $3))`,
-    [randomUUID(), ownerType, ownerId, text, process.env.CMX_TIMEZONE || 'Europe/Zurich'],
+    [randomUUID(), ownerType, ownerId, text, regionTimeZone()],
   );
 }
 
@@ -557,6 +568,7 @@ export async function saveRecord<T extends RecordMeta, I>(db: Db, def: EntityDef
 async function touch(db: Db, def: EntityDef<never, never>, id: string, actor: Actor, perm: string, set: string, expectedVersion: number | undefined, action: 'delete' | 'restore' | 'archive', summary: (title: string) => string, mustBeDeleted?: boolean): Promise<RecordMeta> {
   requirePerm(actor, perm);
   return withTx(db, async (tx) => {
+    await serialize(tx, def);
     const lock = await lockRow(tx, def, id, actor);
     if (expectedVersion !== undefined && lock.version !== expectedVersion) throw new ApiError('conflict', CONFLICT_MSG);
     if (mustBeDeleted === true && !lock.deleted) throw new ApiError('validation', 'Datensatz liegt nicht im Papierkorb.');
@@ -582,10 +594,12 @@ function regenerateChildIds(defs: ChildDef[] | undefined, obj: Row): void {
   for (const cd of defs ?? []) {
     const arr = obj[cd.f];
     if (!Array.isArray(arr)) continue;
+    const moved = new Map<unknown, string>();
     for (const it of arr as Row[]) {
-      it.id = randomUUID();
+      moved.set(it.id, (it.id = randomUUID()));
       regenerateChildIds(cd.children, it);
     }
+    if (cd.self) for (const it of arr as Row[]) it[cd.self.f] = moved.get(it[cd.self.f]) ?? null;
   }
 }
 

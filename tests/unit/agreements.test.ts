@@ -33,12 +33,12 @@ describe('Verträge: Datum und Perioden', () => {
     expect(agreementPeriodAmount({ interval: 'year', freeMonths: 0, discountPercent: 0, positions: [pos({ quantity: 1, monthlyPrice: 99 })] })).toBe(1188);
     // alle anderen Dienste: 10 % bei jährlicher Zahlung
     expect(agreementPeriodAmount({ interval: 'year', freeMonths: 0, discountPercent: 10, positions: [pos({ quantity: 1, monthlyPrice: 100 })] })).toBe(1080);
-    expect(agreementPositionText({ title: 'Backup', interval: 'year', freeMonths: 0, discountPercent: 10 }, { from: '2027-01-01', to: '2027-12-31' })).toBe('Backup · Jahresabo 1.1.2027–31.12.2027 (12 Monate, 10 % Rabatt)');
+    expect(agreementPositionText({ title: 'Backup', interval: 'year', freeMonths: 0, discountPercent: 10 }, { from: '2027-01-01', to: '2027-12-31' })).toBe('Backup · Jahresabo Januar bis Dezember 2027 (12 Monate, 10 % Rabatt)');
   });
 
   it('Positionstext nennt Zeitraum und geschenkte Monate', () => {
-    expect(agreementPositionText({ title: 'Attika', interval: 'year', freeMonths: 1 }, { from: '2027-01-01', to: '2027-12-31' })).toBe('Attika · Jahresabo 1.1.2027–31.12.2027 (12 Monate, 1 Monat geschenkt)');
-    expect(agreementPositionText({ title: 'Concierge', interval: 'month', freeMonths: 1 }, { from: '2027-03-01', to: '2027-03-31' })).toBe('Concierge · 1.3.2027–31.3.2027');
+    expect(agreementPositionText({ title: 'Attika', interval: 'year', freeMonths: 1 }, { from: '2027-01-01', to: '2027-12-31' })).toBe('Attika · Jahresabo Januar bis Dezember 2027 (12 Monate, 1 Monat geschenkt)');
+    expect(agreementPositionText({ title: 'Concierge', interval: 'month', freeMonths: 1 }, { from: '2027-03-01', to: '2027-03-31' })).toBe('Concierge · März 2027');
   });
 });
 
@@ -122,9 +122,9 @@ describe('Verträge: mehrere Artikel', () => {
   it('Betrag je Periode = Netto der Rechnung (Rundung je Position), MWST je Position mit verschiedenen Sätzen', () => {
     const rows = agreementReceiptPositions({ ...year, positions }, period, (id) => (id === 'a2' ? 3.8 : null));
     expect(rows.map((r) => [r.title, r.quantity, r.unitPrice, r.discountPercent, r.vatPercent])).toEqual([
-      ['Hauswartung · Jahresabo 1.1.2027–31.12.2027 (12 Monate, 10 % Rabatt)', 2, 400.2, 10, 8.1],
-      ['Hosting · Jahresabo 1.1.2027–31.12.2027 (12 Monate, 10 % Rabatt)', 1.5, 239.4, 10, 3.8],
-      ['Fachliteratur · Jahresabo 1.1.2027–31.12.2027 (12 Monate, 10 % Rabatt)', 1, 148.2, 10, 2.6],
+      ['Hauswartung · Jahresabo Januar bis Dezember 2027 (12 Monate, 10 % Rabatt)', 2, 400.2, 10, 8.1],
+      ['Hosting · Jahresabo Januar bis Dezember 2027 (12 Monate, 10 % Rabatt)', 1.5, 239.4, 10, 3.8],
+      ['Fachliteratur · Jahresabo Januar bis Dezember 2027 (12 Monate, 10 % Rabatt)', 1, 148.2, 10, 2.6],
     ]);
     const t = receiptTotals({ positions: rows, partialPayments: [], currency: 'CHF' });
     // 720.36 + 323.19 + 133.38
@@ -134,7 +134,7 @@ describe('Verträge: mehrere Artikel', () => {
   });
 
   it('Position ohne eigenen Text trägt die Bezeichnung des Vertrags', () => {
-    expect(agreementReceiptPositions({ ...year, interval: 'month', positions: [pos({ title: '' })] }, { from: '2027-01-01', to: '2027-01-31' }, () => null)[0]!.title).toBe('IT-Betreuung · 1.1.2027–31.1.2027');
+    expect(agreementReceiptPositions({ ...year, interval: 'month', positions: [pos({ title: '' })] }, { from: '2027-01-01', to: '2027-01-31' }, () => null)[0]!.title).toBe('IT-Betreuung · Januar 2027');
   });
 
   it('Prüfung: mindestens ein Artikel, Menge und Preis je Position', () => {

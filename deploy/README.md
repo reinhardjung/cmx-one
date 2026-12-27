@@ -13,28 +13,63 @@ Server legen: App (z. B. `one.beispiel.ch`) und Anmeldung (z. B. `login.beispiel
 curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo bash
 ```
 
-**Zugang zuerst, in einem Durchlauf:** Auf einem frischen Server (Anmeldung wie geliefert, root oder ubuntu mit
-Passwort) fragt `install.sh` Hostname, Zeitzone (`y` = Zürich), Benutzername (Vorgabe `cloudmeister`) und den
-öffentlichen SSH-Schlüssel und legt den Benutzer mit sudo an. Dann zeigt es den Anmeldebefehl: in einem **zweiten**
-Terminal per Schlüssel anmelden. Das Skript erkennt die Anmeldung im SSH-Protokoll (Fingerabdruck des eingegebenen
-Schlüssels) und sperrt erst dann root-, Passwort- und alle anderen SSH-Anmeldungen
-(`/etc/ssh/sshd_config.d/00-cmx-bootstrap.conf`, `AllowUsers`) sowie die Passwörter von root und ubuntu; danach läuft
-die Installation im ersten Fenster weiter. Klappt die Anmeldung nicht, wird nichts gesperrt (`n` = anderen Schlüssel
-eingeben, `q` = abbrechen, nach 15 Minuten Abbruch); erneut starten mit `sudo cmx-install` oder dem Skript.
-Den Namen der Schlüsseldatei muss niemand kennen: Bleibt die Frage leer (oder steht dort die Bezeichnung aus dem Schlüssel,
-z. B. «CMX One»), sucht der angezeigte Anmeldebefehl die passende Datei in `~/.ssh` selbst.
-Überspringen für automatisierte Bereitstellung: `CMX_YES=1` oder `CMX_SKIP_BOOTSTRAP=1`.
+**Zuerst alle Fragen, danach ohne Eingabe bis zum Ende:** `install.sh` prüft System und Ports und fragt dann alles ab:
+Pakete und Grösse der lokalen KI (siehe [Pakete](#pakete)), Hostname, Zeitzone (`y` = Zürich), Benutzername (Vorgabe `cloudmeister`), öffentlicher SSH-Schlüssel, Hauptdomain (mit
+sofortiger DNS-Prüfung aller Adressen), Administratorkonto, Adressschema, Betreiber-Schlüssel und Notzugang. Ungültige
+Antworten fragt es gleich nochmals. Letzter Handgriff ist die Probe-Anmeldung: in einem **zweiten** Terminal per Schlüssel
+anmelden. Das Skript erkennt sie im SSH-Protokoll (Fingerabdruck des eingegebenen Schlüssels). Das geht nicht später, weil
+die Installation als Erstes root-, Passwort- und alle anderen SSH-Anmeldungen sperrt
+(`/etc/ssh/sshd_config.d/00-cmx-bootstrap.conf`, `AllowUsers`) sowie die Passwörter von root und ubuntu. Klappt die
+Anmeldung nicht, wird nichts gesperrt (`n` = anderen Schlüssel eingeben, `q` = abbrechen, nach 15 Minuten Abbruch). Den
+Namen der Schlüsseldatei muss niemand kennen: Bleibt die Frage leer, sucht der angezeigte Anmeldebefehl die passende Datei
+in `~/.ssh` selbst. Nach der Zusammenfassung («Jetzt installieren», «Angaben ändern», «Abbrechen») kommt keine Frage mehr.
+Die Angaben liegen bis zum Schluss in `/root/.cmx-install-angaben`; bricht etwas ab, macht `sudo cmx-install` damit weiter.
+Zugang überspringen: `CMX_SKIP_BOOTSTRAP=1`.
 
-`install.sh` prüft System, Ports und DNS, härtet den Server (automatische Sicherheitsupdates, Firewall mit SSH/80/443,
-SSH nur mit Schlüssel falls einer hinterlegt ist, Swap bei wenig RAM), installiert Docker aus der offiziellen Quelle,
-holt `deploy/` der neuesten Version nach `/opt/cmx-one` und startet CMX One im Release-Betrieb mit Pocket ID und
-TLS durch Caddy. Danach führt es durch die Anlage des ersten Administrators (Passkey unter `https://login…/setup`),
-richtet die tägliche Sicherung ein (`/etc/cron.d/cmx-one`) und zeigt den Instanzschlüssel zum Sichern an.
-Erneut ausführbar; vorhandene `.env` und Secrets bleiben. Brach die Einrichtung vor den Secrets ab, kommen die Fragen nochmals
-(alte Datei: `.env.unvollstaendig`). Ohne Rückfragen:
-`CMX_BASE_DOMAIN=beispiel.ch CMX_YES=1 bash install.sh` (optional `CMX_VERSION`, `CMX_DIR`). Die Adressen sind fest:
-`one.<Hauptdomain>` (App), `login.<Hauptdomain>` (Anmeldung), `<dienst>.<Hauptdomain>` (Zusatzdienste); DNS am einfachsten
-`*.<Hauptdomain>` auf den Server.
+Danach härtet es den Server (automatische Sicherheitsupdates, Firewall mit SSH/80/443, SSH nur mit Schlüssel, Swap bei wenig
+RAM), installiert Docker aus der offiziellen Quelle, holt `deploy/` der neuesten Version nach `/opt/cmx-one` und startet CMX
+One im Release-Betrieb mit Pocket ID und TLS durch Caddy. Das Konto des ersten Administrators legt es an, bevor die Anmeldung
+aus dem Internet erreichbar ist (sonst könnte jeder, der die Einrichtungsseite findet, Administrator werden). Es folgen die
+Zusatzdienste, die tägliche Sicherung (`/etc/cron.d/cmx-one`) und die Schlussprüfung (`cmx.sh doctor`). Scheitert ein
+einzelner Teil, läuft der Rest weiter; was offen ist, steht am Schluss. Dort stehen auch der Instanzschlüssel zum Sichern und
+ein einmaliger Anmeldelink für den Passkey (eine Stunde gültig, `n` = neuer Link).
+
+Unter 8 GB RAM oder 60 GB freiem Speicher bricht das Skript ab (`RAM_MIN`, `DISK_MIN` oben in `install.sh`). Geprüft werden
+nur die Adressen der gewählten Pakete (`pakete_setzen`).
+
+### Pakete
+
+Der Kern ist immer dabei (Anmeldung, Sicherung, Updates, Kontakte, Dateien, Tresor, VPN, lokale KI), alles andere ist wählbar:
+
+| Paket | Inhalt | Dienste | RAM grosse / kleine KI | Kerne | frei |
+|---|---|---|---|---|---|
+| Business | Artikel, Belege, Verträge, Zahlungen | – | 12 / 8 GB | 4 | 60 GB |
+| Mail | Eigener Mailserver mit Webmail | Stalwart, Bulwark | 16 / 12 GB | 4 | 100 GB |
+| Shop | Online-Shop (nimmt Business mit) | Shop | 12 / 8 GB | 4 | 60 GB |
+| Web | Websites, Formulare, Newsletter, Server | Forgejo, Runner, Formulare, Listmonk, Termix | 12 / 8 GB | 4 | 60 GB |
+| Team | Projekte, Zeiterfassung, Meetings, Fernwartung, Tickets | MiroTalk, RustDesk, Hilfeseite | 16 / 12 GB | 4 | 100 GB |
+| Display | Bildschirme, Kameras | Bildschirme, Frigate | 16 / 12 GB | 4 | 100 GB |
+| Guard | Überwachung, Alarme, Scans, Server, Tickets | Wazuh, PatchMon, FleetDM, Beszel, Uptime Kuma, Termix, Hilfeseite | 24 / 16 GB | 6 | 200 GB |
+
+Es gilt der höchste Wert der gewählten Pakete (Schätzung, nicht gemessen). Ist der Server zu klein, sagt es das Skript und
+lässt mit «Trotzdem weiter» installieren. Vorgewählt ist Alles mit der grossen KI.
+
+`.env`: `CMX_PACKAGES="kern business shop"` (leer = alles, so auch bei jeder älteren Installation) und `CMX_KI=gross|klein`
+(leer = nach Arbeitsspeicher). Umschalten später in CMX One unter **System → Pakete** oder mit
+`sudo deploy/cmx.sh pakete business,shop gross`: Der Server prüft zuerst die Adressen neuer Dienste, sichert mit den
+bisherigen Paketen, hält abgewählte Dienste an (Container weg, Volumes und Secrets bleiben) und richtet neue ein. Die Sicherung
+enthält von ausgeschalteten Diensten den letzten Stand. Updates tragen abgewählte Dienste nicht wieder ein. Die Agenten von
+Guard auf anderen Servern entfernt das Ausschalten nicht. Die Liste steht dreimal (`install.sh`, `services/pakete.sh`,
+`packages/contracts/src/packages.ts`); `tests/unit/pakete.test.ts` vergleicht sie.
+
+Ohne Rückfragen: `CMX_BASE_DOMAIN=beispiel.ch CMX_YES=1 bash install.sh` (optional `CMX_PACKAGES`, `CMX_KI`, `CMX_VERSION`, `CMX_DIR`,
+`CMX_OPERATOR_EMAIL`, `CMX_MAIL_ADDRESS_SCHEME`, `CMX_RECOVERY_RECIPIENTS`, `CMX_NOTZUGANG_IPS`). Dann das Konto sofort unter
+`https://login…/signup/setup` anlegen und `deploy/cmx.sh pocket-setup` ausführen. Passkey verloren: auf dem Server
+`sudo docker exec cmx-one-pocket-id-1 /app/pocket-id one-time-access-token <benutzername>` gibt einen neuen Link aus.
+Nach einer neuen Pocket-ID-Version prüft `node scripts/check-pocketid-setup.mjs` (Docker, auch in der CI) den Ablauf am echten
+Abbild. Erneut ausführbar; vorhandene `.env` und Secrets bleiben. Die Adressen sind fest: `one.<Hauptdomain>` (App),
+`login.<Hauptdomain>` (Anmeldung), `<dienst>.<Hauptdomain>` (Zusatzdienste); DNS am einfachsten `*.<Hauptdomain>` auf den
+Server.
 
 ## Zusatzdienste (deploy/services, Kundenstandard)
 
@@ -60,6 +95,8 @@ Ablauf und Robustheit von `services/setup.sh`:
 - **Zusammenfassung** am Ende: OK, übersprungen, Fehler oder abgewählt je Dienst. Exit 1, wenn etwas fehlt.
 - **Optionale Dienste abwählen:** `CMX_SERVICES_OFF="video fleet display meet"` in `deploy/.env`. Das wirkt nur bei
   Diensten, die noch keinen Container haben; bestehende Installationen verlieren also keinen Dienst.
+- **Ersteinrichtung nur von CMX:** Die Wege, über die sich der erste Administrator anlegen lässt, sind bei PatchMon, FleetDM
+  und NetBird von aussen gesperrt (404 in `site.caddy`); die Einrichtung ruft sie im internen Netz auf.
 - `./cmx.sh doctor` zeigt je Dienst „nicht eingerichtet“, „Abbild fehlt“, „gestoppt“, „ungesund“ oder ✓, jeweils mit
   dem passenden Befehl.
 
@@ -79,7 +116,7 @@ Ablauf und Robustheit von `services/setup.sh`:
 | Forgejo-Runner (`gitrunner`) | – | Standard, wo Forgejo läuft (Neuinstallation und Update richten ihn ein, `services/gitrunner/setup.sh`; abschalten mit `CMX_NO_RUNNER=1`); nur für die Organisation `cmx-websites` registriert | Docker in Docker, Builds nie mit Host-Socket; Kunden-Repos bekommen keine Builds |
 | Online-Shop (`shop`) | `shop.` | Standard (Neuinstallation und Update richten ihn ein; abschalten mit `CMX_NO_SHOP=1`); Shop-Kunden mit eigener Registrierung (E-Mail-Bestätigung); kein eigener Container, das Schaufenster kommt aus dem CMX-Frontend, nur `/api/v1/shop/*` geht an die App | – (Freischaltung in CMX unter Einstellungen → Online-Shop; Payrexx-Webhook dort angezeigt) |
 | Hilfeseite (`help`) | `help.` | Standard (Neuinstallation und Update richten sie ein; abschalten mit `CMX_NO_HELP=1`); öffentlich, ohne Anmeldung; zeigt mit dem Logo der Hauptdomain (Regel 120) die Anleitungen aus CMX (Tickets → Wissen, „Für Kunden sichtbar“); kein eigener Container, nur lesende `/api/v1/help/*` gehen an die App | – |
-| Visitenkarten (`karte`) | `karte.` | Standard (Neuinstallation und Update richten sie ein; abschalten mit `CMX_NO_KARTE=1`); öffentlich, ohne Anmeldung, auch bei aktiver NetBird-Sperre; zeigt nur eingeschaltete Karten der Benutzer (Kachel „Visitenkarte“ am eigenen Kontakt, Regel 116); kein eigener Container, nur vier lesende Wege unter `/api/v1/card/*` gehen an die App | – |
+| Visitenkarten (`karte`) | `karte.` | Standard (Neuinstallation und Update richten sie ein; abschalten mit `CMX_NO_KARTE=1`); öffentlich, ohne Anmeldung, auch bei aktiver NetBird-Sperre; zeigt nur eingeschaltete Karten der Benutzer (Kachel „Visitenkarte“ am eigenen Kontakt, Regel 116); Hauptadresse ist seit 27.12.2026 `/user/<Anzeigename>` auf der CMX-Adresse selbst (`deploy/Caddyfile`), `karte.` gilt weiter; kein eigener Container, nur vier lesende Wege unter `/api/v1/card/*` gehen an die App | – |
 
 Alarmregeln: CMX fragt Wazuh 5 jede Minute ab (`cmx-wazuh-alarms.timer`, Wazuh 5 hat keine Integrationen), PatchMon stündlich
 (`cmx-patchmon-alarms.timer`); Tickets, E-Mail und SMS nach `docs/ALARMREGELN.md`, PDF im Modul Dateien.
@@ -140,7 +177,7 @@ Ohne vorhandenen Identitätsanbieter: `CMX_POCKETID=1`, `CMX_LOGIN_HOST=login.<d
 deploy/cmx.sh init           # zusätzlich secrets/pocketid_encryption_key
 deploy/cmx.sh pocket-setup   # Gruppen cmx_admin/cmx_member/cmx_readonly + Client, Secret nach secrets/
 deploy/cmx.sh up
-# https://login.<domain>/setup → ersten Administrator mit Passkey anlegen, dann:
+# https://login.<domain>/signup/setup → ersten Administrator mit Passkey anlegen, dann:
 deploy/cmx.sh pocket-setup   # trägt die Pocket-ID-Administratoren in die leere Gruppe cmx_admin ein
 ```
 
@@ -303,7 +340,8 @@ zeigt `CMX_AI_URL`, `CMX_AI_MODEL` und `CMX_AI_MODEL_DIGEST` an. Erst mit diesen
 weiteren `deploy/cmx.sh up` ist die KI freigegeben. Ollama hat keinen Hostport. Ändert sich das Modell
 (gleicher Name, anderer Digest), wertet CMX nicht mehr aus, bis der neue Digest eingetragen ist. Ein separater
 KI-Server ist über `CMX_AI_URL=https://…` (optional `CMX_AI_TOKEN`) möglich; `http` nur für interne Adressen.
-Neue Installationen erhalten automatisch `qwen2.5:7b` (unter 16 GB RAM `qwen2.5:1.5b`).
+Neue Installationen erhalten die im Installer gewählte Grösse (`CMX_KI`): gross `qwen2.5:7b`, klein `qwen2.5:1.5b`; ohne Wahl
+`qwen2.5:7b` (unter 16 GB RAM `qwen2.5:1.5b`).
 Ohne Einrichtung zeigt die Karte „KI-Auswertung“ (Kontakt, Ticket, Server) einen Hinweis.
 
 ## Dateien: Texterkennung (OCR) und WebDAV

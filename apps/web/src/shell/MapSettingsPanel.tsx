@@ -1,4 +1,5 @@
 import {
+  regionNumber,
   ADDRESS_DIRECTORY_TEXT,
   countryName,
   normalizeLookupLabel,
@@ -15,7 +16,7 @@ import { useApp } from '../app/context';
 import { errorMessage } from '../app/hooks';
 
 const TONE = { empty: 'neutral', importing: 'warning', ready: 'success', failed: 'danger' } as const;
-const num = (n: number) => n.toLocaleString('de-CH');
+const num = (n: number) => regionNumber(n);
 
 /** Stand eines Verzeichnisses in einer Zeile */
 function directoryText(d: AddressDirectory, fmt: ReturnType<typeof useFormat>) {

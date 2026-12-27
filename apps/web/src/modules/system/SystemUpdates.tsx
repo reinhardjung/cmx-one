@@ -148,7 +148,7 @@ export function SystemUpdatesPage({ id }: { id?: string }) {
           ) : null}
           {!id ? <Overview v={v} free={free} onAsk={setAsk} /> : id === 'cmx' ? <CmxTiles v={v} free={free} onAsk={setAsk} /> : svc ? <ServiceTiles s={svc} free={free} onAsk={setAsk} /> : null}
           {!id ? <ServiceList v={v} /> : null}
-          {v.run && (!id || v.run.target === id) ? <RunCard run={v.run} v={v} offline={offline} running={running} /> : null}
+          {v.run && (!id || v.run.target === id) ? <RunCard run={v.run} installed={v.installed} offline={offline} running={running} /> : null}
           {!id ? null : id === 'cmx' ? (
             <CmxVersions v={v} free={free} onAsk={setAsk} />
           ) : svc ? (
@@ -197,7 +197,7 @@ function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; 
           value: v.run ? RUN_TEXT[v.run.state] : 'keines',
           hint: v.run ? `${v.run.targetLabel}${v.run.version ? ` ${show(v.run.version)}` : ''}${v.run.finishedAt ? ` · ${fmt.dateTime(v.run.finishedAt)}` : ''}` : 'über CMX One',
           tone: v.run ? RUN_TONE[v.run.state] : 'neutral',
-          onPress: v.run ? () => navigate(href(`system-updates/${v.run!.target}`, 'system')) : undefined,
+          onPress: v.run ? () => navigate(href(v.run!.target === 'pakete' ? 'system-packages' : `system-updates/${v.run!.target}`, 'system')) : undefined,
         },
       ]}
     />
@@ -420,7 +420,7 @@ function ServiceVersions({ s, free, onAsk }: { s: SystemServiceUpdate; free: boo
   );
 }
 
-function RunCard({ run, v, offline, running }: { run: SystemUpdateRun; v: SystemUpdateOverview; offline: boolean; running: boolean }) {
+export function RunCard({ run, installed, offline, running }: { run: SystemUpdateRun; installed: string; offline: boolean; running: boolean }) {
   const fmt = useFormat();
   const loaded = LOADED;
   const logRef = useRef<HTMLPreElement>(null);
@@ -440,9 +440,9 @@ function RunCard({ run, v, offline, running }: { run: SystemUpdateRun; v: System
           {run.finishedAt ? ` · beendet ${fmt.dateTime(run.finishedAt)}` : ''}
         </span>
         {offline && running ? <span className="text-[var(--muted)]">CMX One startet neu …</span> : null}
-        {run.target === 'cmx' && v.installed !== loaded && !running ? (
+        {run.target === 'cmx' && installed !== loaded && !running ? (
           <Button size="sm" icon={RefreshCw} onPress={() => window.location.reload()} data-testid="updates-reload">
-            Seite neu laden ({v.installed})
+            Seite neu laden ({installed})
           </Button>
         ) : null}
       </div>

@@ -3,7 +3,7 @@
  * Backend: apps/server (Phase 4). Anmeldung über Pocket ID/OIDC folgt in Phase 5.
  * Sicherheit: Cookies (HttpOnly, SameSite=Strict) für die Sitzung, CSRF-Token im Header, If-Match für Versionen.
  */
-import { ApiError, type AiAnalysis, type ApiErrorCode, type BusinessCard, type CmxApi, type DeliveryRule, type FileRecord, type ListQuery, type ResourceService, type TicketPrep, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
+import { ApiError, type AiAnalysis, type ArticlePageCode, type ApiErrorCode, type BusinessCard, type CmxApi, type DeliveryRule, type FileRecord, type ListQuery, type ResourceService, type TicketPrep, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
 
 export interface HttpApiOptions {
   /** Basis-URL ohne /api/v1 (Browser: gleiche Herkunft → ''). */
@@ -444,6 +444,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       settings: () => call('GET', '/mail/settings'),
       saveSettings: (input) => call('PUT', '/mail/settings', input),
     },
+    senders: {
+      overview: () => call('GET', '/senders'),
+      save: (id, input) => (id ? call('PUT', `/senders/${encodeURIComponent(id)}`, input) : call('POST', '/senders', input)),
+      remove: async (id) => void (await call('DELETE', `/senders/${encodeURIComponent(id)}`)),
+      test: (id, input) => call('POST', id ? `/senders/${encodeURIComponent(id)}/test` : '/senders/test', input),
+      choose: (input) => call('PUT', '/senders/choice', input),
+    },
     deliveries: {
       list: (receiptId) => call('GET', `/receipts/${encodeURIComponent(receiptId)}/deliveries`),
       send: (cmd) => call('POST', `/receipts/${encodeURIComponent(cmd.receiptId)}/deliveries`, cmd),
@@ -509,7 +516,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     portability: {
       exportCsv: (r, scope) => call("POST", `/export/${SERVER_RESOURCE[r] ?? r}.csv`, scope ?? {}),
       existing: (r, ids) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/existing`, { ids }),
-      importRecords: (r, records, mode) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/import`, { records, mode }), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
+      importRecords: (r, records, mode, lookups) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/import`, { records, mode, lookups }), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
     systemData: {
       summary: () => call('GET', '/system/data/summary'),
       exportZip: () => zipDownload('/system/data/export', 'cmx-daten.zip'),
@@ -520,6 +527,10 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       overview: () => call('GET', '/system/updates'),
       start: (version) => call('POST', '/system/updates', { version }),
       startService: (key, version, restore) => call('POST', `/system/updates/services/${encodeURIComponent(key)}`, restore ? { restore: true } : { version }),
+    },
+    systemPackages: {
+      overview: () => call('GET', '/system/packages'),
+      change: (packages, ai) => call('POST', '/system/packages', { packages, ai }),
     },
     integrations: { status: () => call('GET', '/integrations/status') },
     securityNotices: { list: () => call('GET', '/security-notices') },
@@ -683,9 +694,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       reload: (id) => call('POST', `/display-devices/${encodeURIComponent(id)}/reload`),
       remove: async (id) => void (await call('DELETE', `/display-devices/${encodeURIComponent(id)}`)),
     },
+    articlePages: { codes: async (ids) => (await call<{ items: ArticlePageCode[] }>('POST', '/articles/page-codes', { ids })).items },
     businessCard: {
       get: async (contactId) => (await call<{ card: BusinessCard | null }>('GET', `/contacts/${encodeURIComponent(contactId)}/business-card`)).card,
       save: (contactId, input, version) => call('PUT', `/contacts/${encodeURIComponent(contactId)}/business-card`, { ...input, version }),
+      send: async (contactId, to) => void (await call('POST', `/contacts/${encodeURIComponent(contactId)}/business-card/send`, { to })),
     },
     displayTiles: {
       sources: () => call('GET', '/display-tiles/sources'),

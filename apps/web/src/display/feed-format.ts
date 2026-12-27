@@ -1,11 +1,11 @@
 /** Texte der Datenbildschirme: Tausender trennen, „Heute“ und „Gestern“ statt Datum, Nebenangaben einer Zeile */
+import { regionTimeZone, regionNumber } from '@cmx/contracts';
 import type { DisplayFeedRow, DisplayFeedTable } from '@cmx/contracts';
 
-const TZ = 'Europe/Zurich';
-const day = (d: Date) => new Intl.DateTimeFormat('de-CH', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
+const day = (d: Date) => new Intl.DateTimeFormat('de-CH', { timeZone: regionTimeZone(), day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
 
 /** 12422 → 12’422; alles andere bleibt */
-export const feedText = (v: string | undefined) => (v && /^\d{4,}$/.test(v) ? Number(v).toLocaleString('de-CH') : (v ?? ''));
+export const feedText = (v: string | undefined) => (v && /^\d{4,}$/.test(v) ? regionNumber(Number(v)) : (v ?? ''));
 
 /** „24.12.2026, 03:41“ → „Heute, 03:41“ bzw. „Gestern, 03:41“, sonst ohne Jahr */
 export function feedWhen(v: string, now: Date): string {

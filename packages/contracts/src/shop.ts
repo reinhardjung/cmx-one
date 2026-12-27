@@ -7,6 +7,7 @@
  * - Bestellung = Rechnung, die CMX automatisch versendet; bezahlt wird per Rechnung (QR) oder Payrexx.
  * - Versand je Artikel (Versandart + Kosten); je Versandart zahlt der Kunde einmal, und zwar die höchsten Kosten.
  */
+import type { RegionInfo } from './region';
 import type { Id, IsoDate } from './common';
 
 export type ShopPayment = 'invoice' | 'payrexx';
@@ -63,6 +64,7 @@ export interface ShopInfo {
   name: string;
   hasLogo: boolean;
   currency: string;
+  region: RegionInfo;
   payments: ShopPayment[];
   customer: ShopCustomer | null;
 }

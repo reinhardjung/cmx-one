@@ -55,6 +55,20 @@ test('Kontakt: Karte „Kundenbericht“ – aktivieren und Abschnitte wählen, 
   }
 });
 
+test('Kundenbericht ohne Postfach: die Meldung führt zum Postfach und bleibt stehen, Eingaben am Kontakt bleiben', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  const name = page.getByRole('textbox', { name: 'Firma' }).first();
+  await page.getByTestId('contact-report-send').click();
+  const link = page.getByTestId('open-senders');
+  await expect(link).toHaveText('Einstellungen → E-Mail-Absender');
+  await name.fill('Bergwerk geändert');
+  await page.waitForTimeout(8000); // gewöhnliche Fehlermeldungen verschwinden nach 7 Sekunden
+  await link.click();
+  await expect(page.getByTestId('senders-empty')).toBeInViewport();
+  await page.getByTestId('settings-dialog').getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(name).toHaveValue('Bergwerk geändert');
+});
+
 test('Kontakt: kein Kundenbericht ohne Administration', async ({ page }) => {
   await boot(page, `contacts/${BERGWERK}?module=start`, { role: 'member' });
   await expect(page.getByTestId('editor-title')).toHaveText('Bergwerk Studio');
