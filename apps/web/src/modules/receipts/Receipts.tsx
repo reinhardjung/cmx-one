@@ -88,6 +88,7 @@ import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
+import { insertPositions, revealPosition } from './PositionCard';
 import { ReceiptPositions } from './ReceiptPositions';
 import { ServicesDialog } from '../projects/Services';
 import { LightTextField } from '../shared/RichTextField';
@@ -316,7 +317,8 @@ export function ReceiptEditor({ id }: { id: string }) {
   };
   const lookupLabel = useLookupLabel();
   const [sendOpen, setSendOpen] = useState(false);
-  const [servicesOpen, setServicesOpen] = useState(false);
+  /** Dialog „Leistungen“ offen; mit `afterId` kommen sie direkt unter diese Position */
+  const [servicesFor, setServicesFor] = useState<{ afterId?: string } | null>(null);
   /** bei „Offen“ entfernte Teilzahlungen – bis zum Speichern wiederherstellbar */
   const parkedPayments = useRef<PartialPayment[]>([]);
   const [servers, setServers] = useState<Server[]>([]);
@@ -457,7 +459,27 @@ export function ReceiptEditor({ id }: { id: string }) {
   const amountRates = Array.from(new Set(d.positions.filter((p) => positionHasAmount(p.kind)).map((p) => p.vatPercent ?? DEFAULT_VAT_PERCENT)));
   const currentRate = amountRates.length === 1 ? amountRates[0]! : amountRates.length === 0 ? DEFAULT_VAT_PERCENT : null;
   const rateOptions = Array.from(new Set([...lookupLabels('receipt.vatRate').map((l) => Number(l.replace(/[^\d,.-]/g, '').replace(',', '.'))).filter((n) => Number.isFinite(n)), DEFAULT_VAT_PERCENT, ...amountRates])).sort((a, b) => a - b);
-  const addPosition = (kind: PositionKind) => set({ positions: [...d.positions, { ...newPosition(kind), ...(positionHasAmount(kind) ? { vatPercent: currentRate ?? DEFAULT_VAT_PERCENT } : {}) }] });
+  const insert = (added: ReceiptPosition[], afterId?: string) => {
+    set({ positions: insertPositions(d.positions, added, afterId) });
+    if (afterId) revealPosition(added[0]?.id);
+  };
+  const addPosition = (kind: PositionKind, afterId?: string) => insert([{ ...newPosition(kind), ...(positionHasAmount(kind) ? { vatPercent: currentRate ?? DEFAULT_VAT_PERCENT } : {}) }], afterId);
+  /** Auswahl des „+“ bei den Positionen: im Kartenkopf (am Schluss) und neben jeder Position (direkt darunter) */
+  const addMenu = (after?: { id: string; number: number }) => (
+    <ActionMenu
+      label={after ? `Position unter Position ${after.number} hinzufügen` : 'Position hinzufügen'}
+      trigger={<Plus size={18} aria-hidden />}
+      testId={after ? 'add-position-below' : 'add-position'}
+      actions={[
+        { key: 'article', label: 'Artikel', icon: Package, onAction: () => addPosition('article', after?.id) },
+        { key: 'section', label: 'Abschnitt', icon: Box, onAction: () => addPosition('section', after?.id) },
+        { key: 'server', label: 'Server', icon: ServerIcon, onAction: () => addPosition('server', after?.id) },
+        { key: 'text', label: 'Text', icon: FileText, onAction: () => addPosition('text', after?.id) },
+        // offene Zeit, Artikel und Festpreise des Kunden (22.12.2026)
+        ...(d.area === 'sales' && d.type !== 'credit_note' && (ed.record?.status ?? 'draft') === 'draft' ? [{ key: 'services', label: 'Leistungen', icon: Timer, onAction: () => setServicesFor({ afterId: after?.id }) }] : []),
+      ]}
+    />
+  );
   const monthEndOf = (ym: string) => {
     const [y, m] = ym.split('-').map(Number) as [number, number];
     return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
@@ -551,23 +573,7 @@ export function ReceiptEditor({ id }: { id: string }) {
 
           <SectionCard
             title="Positionen" icon={ListOrdered}
-            actions={
-              ro ? null : (
-                <ActionMenu
-                  label="Position hinzufügen"
-                  trigger={<Plus size={18} aria-hidden />}
-                  testId="add-position"
-                  actions={[
-                    { key: 'article', label: 'Artikel', icon: Package, onAction: () => addPosition('article') },
-                    { key: 'section', label: 'Abschnitt', icon: Box, onAction: () => addPosition('section') },
-                    { key: 'server', label: 'Server', icon: ServerIcon, onAction: () => addPosition('server') },
-                    { key: 'text', label: 'Text', icon: FileText, onAction: () => addPosition('text') },
-                    // offene Zeit, Artikel und Festpreise des Kunden (22.12.2026)
-                    ...(d.area === 'sales' && d.type !== 'credit_note' && (ed.record?.status ?? 'draft') === 'draft' ? [{ key: 'services', label: 'Leistungen', icon: Timer, onAction: () => setServicesOpen(true) }] : []),
-                  ]}
-                />
-              )
-            }
+            actions={ro ? null : addMenu()}
           >
             <ReceiptPositions
               positions={d.positions}
@@ -576,6 +582,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               ro={ro}
               errors={ed.fieldErrors}
               onChange={(positions) => set({ positions })}
+              addMenu={addMenu}
               pending={ed.pending}
               setPending={ed.setPending}
               onVariant={(p, aid, vid) => {
@@ -832,7 +839,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </EditorAside>
       </div>
-      {servicesOpen ? <ServicesDialog receipt={d} receiptId={ed.record?.id ?? null} onClose={() => setServicesOpen(false)} onAdd={(positions) => (set({ positions: [...d.positions, ...positions] }), setServicesOpen(false))} /> : null}
+      {servicesFor ? <ServicesDialog receipt={d} receiptId={ed.record?.id ?? null} onClose={() => setServicesFor(null)} onAdd={(positions) => (insert(positions, servicesFor.afterId), setServicesFor(null))} /> : null}
       {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}
     </div>
   );

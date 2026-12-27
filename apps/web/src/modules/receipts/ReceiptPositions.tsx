@@ -1,7 +1,7 @@
 import { positionTotal, type Article, type PositionKind, type ReceiptPosition, type Server } from '@cmx/contracts';
 import { NumberField, SearchSelect, TextField, type PendingValue } from '@cmx/core';
 import { LookupField, LookupLabel } from '../shared/fields';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { PositionCard, usePositionOrder } from './PositionCard';
 import { LightTextField } from '../shared/RichTextField';
 
@@ -35,6 +35,7 @@ export function ReceiptPositions({
   errors,
   onChange,
   onVariant,
+  addMenu,
   pending,
   setPending,
 }: {
@@ -46,6 +47,8 @@ export function ReceiptPositions({
   onChange: (next: ReceiptPosition[]) => void;
   /** Artikelnummer (Variante) gewählt: Bezeichnung, Preis, MWST und Belegtext aus Artikel/Variante übernehmen */
   onVariant: (p: ReceiptPosition, articleId: string | null, variantId: string | null) => void;
+  /** dieselbe Auswahl wie das „+“ im Kartenkopf, fügt direkt unter der Position ein */
+  addMenu: (after: { id: string; number: number }) => ReactNode;
   /** vorgemerkte neue Nachschlagewerte (z. B. neue Einheit), werden mit dem Beleg gespeichert */
   pending: PendingValue[];
   setPending: (p: PendingValue[]) => void;
@@ -71,7 +74,7 @@ export function ReceiptPositions({
         const label = POSITION_CARD_LABEL[p.kind];
         const total = amountKind(p.kind) ? amountText(positionTotal(p)) : '';
         return (
-          <PositionCard key={p.id} order={order} index={i} label={label} ro={ro} testId={`position-${p.kind}`}>
+          <PositionCard key={p.id} order={order} index={i} label={label} ro={ro} testId={`position-${p.kind}`} add={addMenu({ id: p.id, number: i + 1 })}>
             {!amountKind(p.kind) ? (
               <TextField label="Titel" aria-label={`Position ${i + 1} Titel`} value={p.title} onChange={(v) => setP(p.id, { title: v })} error={errors[`positions.${i}.title`]} disabled={ro} data-testid="position-title" />
             ) : (
