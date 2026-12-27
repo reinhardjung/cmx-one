@@ -1,4 +1,5 @@
 import {
+  regionNumber,
   ApiError,
   BACKUP_JOB_KIND_TEXT,
   BACKUP_JOB_STATE_TEXT,
@@ -146,7 +147,7 @@ export function BackupPage() {
                     <tr key={s.id}>
                       <td className="cmx-primary-cell">{fmt.dateTime(s.at)}</td>
                       <td>{s.source}</td>
-                      <td>{s.status === 'ok' ? `${formatBytes(s.sizeBytes)}${s.files ? ` · ${s.files.toLocaleString('de-CH')} Dateien` : ''}` : '–'}</td>
+                      <td>{s.status === 'ok' ? `${formatBytes(s.sizeBytes)}${s.files ? ` · ${regionNumber(s.files)} Dateien` : ''}` : '–'}</td>
                       <td>{s.status === 'ok' ? <StatusChip tone="success">Erfolgreich</StatusChip> : <StatusChip tone="danger">Fehlgeschlagen</StatusChip>}</td>
                       {admin ? (
                         <td className="text-right">

@@ -1,4 +1,4 @@
-import { isApiError, isWordPress, capabilityOf, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, isWordPress, capabilityOf, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey, SSH_KEY_TYPES } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -37,15 +37,15 @@ import {
   Users,
   LogIn,
   CircleArrowUp,
-  FileText,
+  FileText, labelOptions,
 } from '@cmx/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useApp, useCan } from '../../app/context';
+import { useApp, useCan, useLookups } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { tileHere } from '../../app/tile-filters';
-import { ContactField, TagsField, useContactOptions, useCreateLookup, UserField } from '../shared/fields';
+import { ContactField, LookupLabelField, TagsField, useContactOptions, UserField } from '../shared/fields';
 import { defaultOverviewTiles, statTile, useModuleOverview, type OverviewTileDef, type StatValue } from '../shared/ModuleOverview';
 import { InstanceHostingCard, ServerHostingCard } from './Hosting';
 import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerSiteBackupsCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
@@ -76,7 +76,7 @@ export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
 };
 /** Tags als kleine Chips in Listen */
 const TagChips = ({ tags }: { tags?: string[] }) => <span className="flex flex-wrap gap-1">{(tags ?? []).map((t) => <StatusChip key={t} tone="neutral">{t}</StatusChip>)}</span>;
-const healthOptions = Object.entries(HEALTH).map(([value, h]) => ({ value: value as HealthStatus, label: h.label }));
+const healthOptions = Object.entries(HEALTH).map(([value, h]) => ({ value: value as HealthStatus, ...h }));
 
 /**
  * Status direkt in der Liste ändern (Server und Instanzen, 15.12.2026): Klick auf den Status öffnet die Auswahl,
@@ -195,25 +195,6 @@ const usageTile: OverviewTileDef = statTile('usage', 'Auslastung', () => {
   return status === 'loading' ? null : { value: '–', hint: error };
 }, undefined, tileHere('all'));
 
-/** Auswahl aus einer Nachschlagetabelle, gespeichert wird die Bezeichnung (Server: Provider, Betriebssystem; 15.12.2026) */
-function LabelLookupSelect({ label, type, value, onChange, disabled, testId }: { label: string; type: 'server.provider' | 'server.os'; value: string; onChange: (v: string) => void; disabled?: boolean; testId?: string }) {
-  const { lookups } = useApp();
-  const createLookup = useCreateLookup();
-  const list = lookups.filter((l) => l.type === type && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'));
-  return (
-    <SelectField
-      searchable
-      label={label}
-      value={value || null}
-      onChange={(v) => onChange(v ?? '')}
-      options={[...list.map((l) => ({ value: l.label, label: l.label })), ...(value && !list.some((l) => l.label === value) ? [{ value, label: value }] : [])]}
-      isDisabled={disabled}
-      onCreate={disabled ? undefined : createLookup(type, 'label')}
-      data-testid={testId}
-    />
-  );
-}
-
 export function ServerEditor({ id }: { id: string }) {
   const { api, session } = useApp();
   const can = useCan();
@@ -223,7 +204,7 @@ export function ServerEditor({ id }: { id: string }) {
   useEffect(() => {
     api.sshKeys.list({ page: 1, pageSize: 200 }).then((r) => setKeys(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: session.user.id, sshPort: 22, sshUser: '', provider: '', tags: [] }));
+  const ed = useEditor<Server, ServerInput>(api.servers, id, () => ({ name: route.params.get('name') ?? '', status: 'unknown', hostname: '', ipAddress: '', os: 'Ubuntu 24.04 LTS', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: session.user.id, sshPort: 22, sshUser: '', provider: '', tags: [] }));
   const ro = !can('servers.write');
   const isAdmin = session.user.role === 'admin';
   const [runs, setRuns] = useState(0);
@@ -288,10 +269,10 @@ export function ServerEditor({ id }: { id: string }) {
                 <>
                   <NumberField label="SSH-Port" value={d.sshPort} onChange={(v) => set({ sshPort: v ?? 22 })} error={ed.fieldErrors.sshPort} disabled={ro} data-testid="field-sshPort" />
                   <TextField label="SSH-Benutzer" value={d.sshUser} onChange={(v) => set({ sshUser: v.trim() })} error={ed.fieldErrors.sshUser} disabled={ro} hint="Anmeldung und Schlüssel verwaltet Termix." data-testid="field-sshUser" />
-                  <LabelLookupSelect label="Betriebssystem" type="server.os" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} testId="field-os" />
+                  <LookupLabelField label="Betriebssystem" type="server.os" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} testId="field-os" />
                 </>
               )}
-              <LabelLookupSelect label="Provider" type="server.provider" value={d.provider ?? ''} onChange={(v) => set({ provider: v })} disabled={ro} testId="field-provider" />
+              <LookupLabelField label="Provider" type="server.provider" value={d.provider ?? ''} onChange={(v) => set({ provider: v })} disabled={ro} testId="field-provider" />
               {extern ? null : <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />}
               <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
             </FormGrid>
@@ -363,7 +344,7 @@ export function InstancesList() {
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'server', label: 'Server', width: 160, render: (s) => servers.find((x) => x.id === s.serverId)?.name ?? '' },
     { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: healthOptions.map((o) => ({ value: o.label, label: o.label })), render: (s) => <HealthStatusCell rec={s} save={(c) => api.instances.save(c)} write={can('instances.write')} onSaved={() => setTick((t) => t + 1)} /> },
-    { key: 'application', label: 'Instanztyp', width: 150, render: (s) => s.application },
+    { key: 'application', label: 'Instanztyp', width: 150, filter: 'suggest', filterOptions: labelOptions(useLookups('instance.type').map((l) => l.label)), render: (s) => s.application },
     { key: 'customer', label: 'Kunde / Organisation', width: 190, render: (s) => contacts.find((c) => c.value === s.contactId)?.label ?? '–' },
     { key: 'domain', label: 'Domain', width: 220, render: (s) => s.domain },
     { key: 'url', label: 'URL', width: 220, render: (s) => (s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-[var(--accent)] hover:underline" onClick={(e) => e.stopPropagation()}>{s.url}</a> : '') },
@@ -412,8 +393,7 @@ const wpTiles: OverviewTileDef[] = [
 ];
 
 export function InstanceEditor({ id }: { id: string }) {
-  const { api, session, lookups } = useApp();
-  const createLookup = useCreateLookup();
+  const { api, session } = useApp();
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'server';
@@ -421,7 +401,7 @@ export function InstanceEditor({ id }: { id: string }) {
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
   }, [api]);
-  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: '', status: 'unknown', serverId: route.params.get('server'), domain: '', application: '', appVersion: '', contactId: null, notes: [], responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
+  const ed = useEditor<Instance, InstanceInput>(api.instances, id, () => ({ name: route.params.get('name') ?? '', status: 'unknown', serverId: route.params.get('server'), domain: '', application: '', appVersion: '', contactId: null, notes: [], responsibleUserId: session.user.id, installPath: '', url: '', tags: [] }));
   // Hosting (16.12.2026): Für Astro und WordPress nur Server mit Status „Bereit“, die den Typ in den capabilities haben
   const hostingType = ['astro', 'wordpress'].includes((ed.draft?.application ?? '').trim().toLowerCase()) ? ed.draft.application : '';
   const [readyServers, setReadyServers] = useState<{ id: string; name: string }[] | null>(null);
@@ -580,18 +560,7 @@ export function InstanceEditor({ id }: { id: string }) {
                 <FormGrid cols={3} className="mt-3">
                   <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro} data-testid="field-server" />
                   {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
-                  <SelectField searchable
-                    label="Instanztyp"
-                    value={d.application || null}
-                    onChange={(v) => setApplication(v ?? '')}
-                    options={[
-                      ...lookups.filter((l) => l.type === 'instance.type' && l.active).sort((a, b) => a.sortOrder - b.sortOrder).map((l) => ({ value: l.label, label: l.label })),
-                      ...(d.application && !lookups.some((l) => l.type === 'instance.type' && l.label === d.application) ? [{ value: d.application, label: d.application }] : []),
-                    ]}
-                    isDisabled={ro}
-                    onCreate={ro ? undefined : createLookup('instance.type', 'label')}
-                    data-testid="field-application"
-                  />
+                  <LookupLabelField label="Instanztyp" type="instance.type" value={d.application} onChange={setApplication} disabled={ro} testId="field-application" />
                   <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
                   <TextField label="Domain" value={d.domain} onChange={setDomain} error={siteErrors.domain} disabled={ro} data-testid="field-domain" />
                   <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />
@@ -694,7 +663,7 @@ export function SnippetsList() {
   }, [api]);
   const columns: ColumnDef<Snippet>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
-    { key: 'scope', label: 'Verfügbar für', width: 140, render: (s) => SNIPPET_SCOPES.find((x) => x.value === s.scope)?.label },
+    { key: 'scope', label: 'Verfügbar für', width: 140, filter: 'suggest', filterOptions: labelOptions(SNIPPET_SCOPES.map((x) => x.label)), render: (s) => SNIPPET_SCOPES.find((x) => x.value === s.scope)?.label },
     { key: 'content', label: 'Inhalt', width: 280, render: (s) => <code className="text-xs whitespace-nowrap">{snippetPreview(s.content)}</code> },
     // Entscheid 14.12.2026: Ausführen als eigene Spalte (nicht im Menü) – Ziel wählen, Zugang kommt vom Server/der Instanz (Termix)
     ...(runAllowed ? [{ key: 'run', label: 'Ausführen', width: 150, filter: 'none' as const, sortable: false, render: (s: Snippet) => <SnippetRunCell snippet={s} targets={targets} /> }] : []),
@@ -726,7 +695,7 @@ export function SshKeysPage() {
   const open = (s: SshPublicKey) => navigate(href(`keys/${s.id}`, 'server'));
   const columns: ColumnDef<SshPublicKey>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
-    { key: 'keyType', label: 'Typ', width: 140, render: (s) => s.keyType },
+    { key: 'keyType', label: 'Typ', width: 140, filter: 'suggest', filterOptions: labelOptions(SSH_KEY_TYPES), render: (s) => s.keyType },
     { key: 'fingerprint', label: 'Fingerprint', width: 300, render: (s) => <code className="text-xs">{s.fingerprint}</code> },
     { key: 'fileName', label: 'Dateiname', width: 180, render: (s) => s.fileName },
   ];

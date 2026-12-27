@@ -1,3 +1,4 @@
+import { CONTACT_TONE } from '../shared/status-tones';
 import {
   ADDRESS_POINT_FIELDS,
   regionsFor,
@@ -63,7 +64,7 @@ import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { ActivityArticleSelect, useArticles, ContactField, CustomFieldsCard, DateWithToday, LookupField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
+import { ActivityArticleSelect, useArticles, ContactField, CustomFieldsCard, DateWithToday, LookupField, LookupLabelField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { saveBlob } from '../files/FileContent';
 import { EditorActions } from '../shared/EditorActions';
@@ -165,12 +166,6 @@ const ADDRESS_KINDS: { value: AddressKind; label: string }[] = [
 
 export function ContactEditor({ id }: { id: string }) {
   const { api, session, lookups } = useApp();
-  const labelOptions = (type: ChannelType, current?: string) => {
-    const lt = channelLabelLookup(type);
-    const opts = lt ? lookups.filter((l) => l.type === lt && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH')).map((l) => ({ value: l.label, label: l.label })) : [];
-    // gespeicherte Bezeichnung bleibt wählbar, auch wenn sie inzwischen umbenannt/entfernt wurde
-    return current && !opts.some((o) => o.value === current) ? [...opts, { value: current, label: current }] : opts;
-  };
   const can = useCan();
   const fmt = useFormat();
   // Tätigkeit: Artikel-Bezug aus der gewählten Dienstleistung (sonst Produkt) – 17.12.2026
@@ -231,7 +226,7 @@ export function ContactEditor({ id }: { id: string }) {
       value={d.status}
       onChange={(v) => v && set({ status: v as ContactStatus })}
       isDisabled={ro}
-      options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, description: CONTACT_STATUS[k].hint }))}
+      options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, tone: CONTACT_TONE[k] }))}
       data-testid="contact-status"
     />
   );
@@ -240,7 +235,7 @@ export function ContactEditor({ id }: { id: string }) {
     <div className="space-y-2 @container" data-testid={testScope}>
       {channels.map((ch, j) => {
         const upCh = (patch: Partial<CommunicationChannel>) => onChange(channels.map((c) => (c.id === ch.id ? { ...c, ...patch } : c)));
-        const labels = labelOptions(ch.type, ch.label);
+        const labelType = channelLabelLookup(ch.type);
         return (
           <div key={ch.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @md:grid-cols-[120px_130px_minmax(0,1fr)_auto] gap-2 items-start" data-testid="channel-row">
             <SelectField
@@ -251,15 +246,15 @@ export function ContactEditor({ id }: { id: string }) {
               options={CHANNEL_TYPES}
               isDisabled={ro}
             />
-            {channelLabelLookup(ch.type) ? (
-              <SelectField
+            {labelType ? (
+              <LookupLabelField
+                type={labelType}
                 aria-label={ch.type === 'messenger' || ch.type === 'social' ? 'Dienst' : 'Art'}
                 placeholder={ch.type === 'messenger' || ch.type === 'social' ? 'Dienst' : 'Art'}
-                value={ch.label || null}
-                onChange={(v) => upCh({ label: v ?? '' })}
-                options={labels}
-                isDisabled={ro}
-                data-testid="channel-label"
+                value={ch.label ?? ''}
+                onChange={(v) => upCh({ label: v })}
+                disabled={ro}
+                testId="channel-label"
               />
             ) : (
               <span />

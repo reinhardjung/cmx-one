@@ -48,3 +48,15 @@ test('Vertrag mit mehreren Artikeln: nur Abos wählbar, Betrag über alle Positi
   await ed.getByTestId('agreement-invoices').getByRole('link').click();
   await expect(page.getByTestId('position-article')).toHaveCount(2);
 });
+
+test('Regel 108: „+“ neben einer Vertragsposition fügt direkt darunter ein', async ({ page }) => {
+  await boot(page, 'agreements/new?module=business');
+  const cards = page.getByTestId('agreement-position');
+  await cards.nth(0).getByTestId('agreement-price').fill('10');
+  await cards.nth(0).getByTestId('add-position-below').click();
+  await cards.nth(1).getByTestId('agreement-price').fill('30');
+  await cards.nth(0).getByTestId('add-position-below').click();
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0).getByTestId('agreement-price')).toHaveValue('10');
+  await expect(cards.nth(2).getByTestId('agreement-price')).toHaveValue('30');
+});

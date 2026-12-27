@@ -56,6 +56,20 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(r).toBe('validation');
       expect((await api.lookups.all()).length).toBe(before);
     });
+    it('deaktivierter Wert wird wieder aktiviert statt doppelt angelegt (sofort und vorgemerkt)', async () => {
+      const v = await api.lookups.create('article.color', 'Türkis');
+      await api.lookups.update(v.id, { active: false });
+      const before = (await api.lookups.all()).length;
+      expect(await api.lookups.create('article.color', '  türkis ')).toMatchObject({ id: v.id, label: 'Türkis', active: true });
+      expect(await code(api.lookups.create('article.color', 'TÜRKIS'))).toBe('duplicate');
+      const cat = (await api.lookups.list('contact.category'))[0]!;
+      await api.lookups.update(cat.id, { active: false });
+      const { id, version, ...rest } = await api.contacts.get(sid(3, 1));
+      const saved = await api.contacts.save({ id, expectedVersion: version, data: { ...rest, categoryIds: ['tmp:r'] } as never, pendingLookups: [{ tempId: 'tmp:r', type: 'contact.category', label: cat.label.toUpperCase() }] });
+      expect(saved.categoryIds).toEqual([cat.id]);
+      expect((await api.lookups.list('contact.category')).some((l) => l.id === cat.id)).toBe(true);
+      expect((await api.lookups.all()).length).toBe(before);
+    });
     it('nicht verwendete Vormerkungen werden nicht angelegt', async () => {
       const before = (await api.lookups.all()).length;
       const c = await api.contacts.get(sid(3, 1));
@@ -158,6 +172,30 @@ export function contractSuite(make: () => Promise<Harness>) {
       const cur = await api.settings.update({ moduleCurrencies: { articles: 'EUR', receipts: 'CHF' } });
       expect(cur.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'CHF' });
       await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'CHF' } });
+    });
+    it('Land der Installation (Regel 137): Währung, Zeitzone und erste Stelle folgen, bestehende Belege bleiben', async () => {
+      const s0 = await api.settings.get();
+      expect([s0.defaultCountry, s0.timeZone, s0.defaultCurrency]).toEqual(['CH', 'Europe/Zurich', 'CHF']);
+      expect(await code(api.settings.update({ defaultCountry: 'XX' }))).toBe('validation');
+      const before = await api.receipts.get(sid(5, 2));
+      try {
+        const s1 = await api.settings.update({ defaultCountry: 'EE' });
+        expect([s1.defaultCountry, s1.timeZone, s1.defaultCurrency]).toEqual(['EE', 'Europe/Tallinn', 'EUR']);
+        expect(s1.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'EUR' });
+        expect(Object.values(s1.moduleCountries).map((x) => x[0])).toEqual(['EE', 'EE', 'EE']);
+        expect([...s1.moduleCountries.receipts].sort()).toEqual([...s0.moduleCountries.receipts].sort());
+        expect((await api.settings.get()).defaultCountry).toBe('EE');
+        expect(await api.receipts.get(sid(5, 2))).toEqual(before);
+        // Listen mit „heute“ in der neuen Zeitzone laufen weiter
+        await api.agreements.list({ page: 1, pageSize: 10, sort: { field: 'state', direction: 'asc' } });
+        // eigene Vorgabe je Bereich bleibt möglich und übersteht erneutes Speichern desselben Landes
+        await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'EUR' } });
+        expect((await api.settings.update({ defaultCountry: 'EE' })).moduleCurrencies.articles).toBe('CHF');
+      } finally {
+        await api.settings.update({ defaultCountry: 'CH' });
+      }
+      const s2 = await api.settings.get();
+      expect([s2.defaultCountry, s2.timeZone, s2.moduleCurrencies.receipts]).toEqual(['CH', 'Europe/Zurich', 'CHF']);
     });
     it('G40 Druckvorlage: Standardtexte des Originals, Briefprofil/Fusstext je Belegart speicherbar, ungültige Werte abgewiesen', async () => {
       const s0 = await api.settings.get();
@@ -325,6 +363,37 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(await code(api.lookups.update(rack.id, { parentId: rack.id }))).toBe('validation');
       expect(await code(api.lookups.update(server.id, { parentId: notebook.id }))).toBe('validation');
       expect(all.filter((l) => l.type === 'inventory.tag').map((l) => l.label)).toEqual(expect.arrayContaining(['Produktion', 'Test', 'Kritisch']));
+    });
+  });
+
+  describe('Spaltenfilter mit fester Auswahl (27.12.2026)', () => {
+    it('Zahlungsstatus wie angezeigt: „Bezahlt“ ohne „Teilweise bezahlt“, überfällig nach Fälligkeit; Bearbeitungsstatus als Text', async () => {
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = await api.receipts.get(sid(5, 2));
+      const make = async (subject: string, x: object) => (await api.receipts.save({ data: { ...data, number: '', subject, type: 'invoice', dueDate: null, partialPayments: [], ...x } as never })).id;
+      const paid = await make('F bezahlt', { paymentStatus: 'paid', paidOn: '2026-11-20' });
+      const partial = await make('F teilweise', { paymentStatus: 'partial' });
+      const open = await make('F offen', { paymentStatus: 'open', dueDate: '2099-01-01' });
+      const late = await make('F spät', { paymentStatus: 'open', dueDate: '2020-01-01' });
+      const by = async (filters: Record<string, string>) => {
+        const ids = (await api.receipts.list({ page: 1, pageSize: 200, filters })).items.map((x) => x.id);
+        return [paid, partial, open, late].filter((x) => ids.includes(x));
+      };
+      expect(await by({ paymentStatus: 'Bezahlt paid' })).toEqual([paid]);
+      expect(await by({ paymentStatus: 'bezahlt' })).toEqual([paid, partial]);
+      expect(await by({ paymentStatus: 'Offen open' })).toEqual([open]);
+      expect(await by({ paymentStatus: 'Überfällig overdue' })).toEqual([late]);
+      expect(await by({ type: 'Rechnung invoice', currency: data.currency })).toEqual([paid, partial, open, late]);
+      const all = (await api.receipts.list({ page: 1, pageSize: 200 })).items;
+      const drafts = (await api.receipts.list({ page: 1, pageSize: 200, filters: { status: 'Entwurf draft' } })).items;
+      expect(drafts.length).toBe(all.filter((x) => x.status === 'draft').length);
+    });
+
+    it('Verrechnung der Zeiterfassung: genau der angezeigte Zustand', async () => {
+      const all = (await api.timeEntries.list({ page: 1, pageSize: 500 })).items;
+      const state = (x: (typeof all)[number]) => (x.runningSince ? 'läuft' : x.receiptId ? 'verrechnet' : x.covered ? 'festpreis' : x.billable ? 'verrechenbar' : 'intern');
+      expect(all.length).toBeGreaterThan(0);
+      for (const s of ['läuft', 'verrechnet', 'festpreis', 'verrechenbar', 'intern'])
+        expect((await api.timeEntries.list({ page: 1, pageSize: 500, filters: { billable: `=${s}` } })).items.map((x) => x.id).sort()).toEqual(all.filter((x) => state(x) === s).map((x) => x.id).sort());
     });
   });
 
@@ -893,6 +962,17 @@ export function contractSuite(make: () => Promise<Harness>) {
       const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = t;
       return data;
     };
+    it('Kopie: Betreff aus der Nummer des Originals wird zur neuen Nummer, ein eigener Betreff bleibt', async () => {
+      const src = await api.receipts.get(sid(5, 2));
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = src;
+      const auto = await api.receipts.save({ data: { ...data, number: '', subject: '', fileIds: [], notes: [] } });
+      expect(auto.subject).toBe(auto.number);
+      const copy = await api.receipts.duplicate(auto.id);
+      expect(copy.number).not.toBe(auto.number);
+      expect(copy.subject).toBe(copy.number);
+      expect((await api.receipts.duplicate(src.id)).subject).toBe(src.subject);
+      expect((await api.receipts.get(auto.id)).subject).toBe(auto.number);
+    });
     it('verteilt eine Zahlung auf zwei Belege; Rest bleibt offen, Belegstatus folgt (auch Papierkorb)', async () => {
       const a = await api.receipts.get(sid(5, 2));
       const b = await api.receipts.duplicate(a.id);
@@ -1095,6 +1175,30 @@ export function contractSuite(make: () => Promise<Harness>) {
         const seen = JSON.stringify([await api.transactions.get(t.id), await api.audit('transaction', t.id).catch(() => null)]);
         expect(seen, role).not.toMatch(/budget|Miete Büro/i);
       }
+    });
+  });
+
+  describe('Regel 137: Belegpositionen', () => {
+    const blank = { title: '', articleId: null, variantId: null, serverId: null, instanceId: null, quantity: 1, unitPrice: 10, discountPercent: null, vatPercent: 8.1, note: '' };
+    it('Instanz speichern und kopieren; Artikel, Server und Instanz nur ausgewählt', async () => {
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      const instanceId = (await api.instances.list({ page: 1, pageSize: 5 })).items[0]!.id;
+      const add = (p: Record<string, unknown>) => ({ ...data, positions: [...data.positions, { ...blank, id: sid(99, 7), ...p }] }) as never;
+      for (const kind of ['article', 'server', 'instance']) expect(await code(api.receipts.save({ id, expectedVersion: version, data: add({ kind, title: 'Susi' }) })), kind).toBe('validation');
+      const saved = await api.receipts.save({ id, expectedVersion: version, data: add({ kind: 'instance', instanceId }) });
+      expect(saved.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId, title: '', vatPercent: 8.1 });
+      const copy = await api.receipts.duplicate(id);
+      expect(copy.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId });
+    });
+    it('Texte und Abschnitte sind Nachschlagewerte mit Notiz; der Beleg behält seine Kopie', async () => {
+      const v = await api.lookups.create('receipt.text', 'Zahlbar innert 10 Tagen');
+      expect(await api.lookups.update(v.id, { description: 'Ohne Abzug' })).toMatchObject({ description: 'Ohne Abzug' });
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      await api.receipts.save({ id, expectedVersion: version, data: { ...data, positions: [{ ...blank, id: sid(99, 8), kind: 'text', title: v.label, note: 'Ohne Abzug', quantity: null, unitPrice: null, vatPercent: null }] } as never });
+      await api.lookups.update(v.id, { label: 'Zahlbar innert 30 Tagen', description: 'Neu' });
+      expect((await api.receipts.get(id)).positions[0]).toMatchObject({ title: 'Zahlbar innert 10 Tagen', note: 'Ohne Abzug' });
+      await api.lookups.create('receipt.section', 'Einmalige Kosten');
+      await api.lookups.remove(v.id);
     });
   });
 

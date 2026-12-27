@@ -18,7 +18,7 @@ export function PeoplePicker({ label, values, options, onChange, disabled, testI
       ) : (
         <p className="text-sm text-[var(--muted)] mb-2">{empty}</p>
       )}
-      {!disabled ? <SelectField aria-label={`${label} hinzufügen`} placeholder="Hinzufügen …" value={null} onChange={(v) => v && onChange([...values, v])} options={options.filter((o) => !values.includes(o.value))} data-testid={`${testId}-add`} /> : null}
+      {!disabled ? <SelectField searchable aria-label={`${label} hinzufügen`} placeholder="Hinzufügen …" value={null} onChange={(v) => v && onChange([...values, v])} options={options.filter((o) => !values.includes(o.value))} data-testid={`${testId}-add`} /> : null}
       {error ? <p className="mt-1 text-xs text-[var(--danger)]" role="alert">{error}</p> : null}
     </div>
   );

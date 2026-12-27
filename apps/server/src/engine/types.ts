@@ -78,6 +78,8 @@ export interface HookCtx {
   recordId: string;
   /** Bestehender Stand wird übernommen (Duplikat, Import, Seed): Auswahlregeln für neue Eingaben gelten nicht */
   takeover: boolean;
+  /** Eingabe einer Person (Formular, Schnittstelle), nicht vom Server selbst erzeugt */
+  manual: boolean;
 }
 
 export type Row = Record<string, unknown>;

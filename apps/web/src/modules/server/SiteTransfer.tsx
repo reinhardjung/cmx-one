@@ -201,7 +201,7 @@ export function useSiteImport(mod: string) {
             </p>
             {file && !file.name.toLowerCase().endsWith(SITE_FILE_EXT) ? <p className="text-[var(--warning)]">Export-Dateien enden auf {SITE_FILE_EXT}.</p> : null}
             <TextField label="Kennwort der Datei" type="password" required value={password} onChange={setPassword} disabled={busy} error={fieldError(err, 'password')} autoComplete="off" data-testid="site-import-password" />
-            <SelectField label="Server" required value={serverId} onChange={(v) => setServerId(v ?? '')} options={servers ?? []} error={fieldError(err, 'serverId') ?? (servers && !servers.length ? 'Kein Server mit Status „Bereit“.' : undefined)} data-testid="site-import-server" />
+            <SelectField searchable label="Server" required value={serverId} onChange={(v) => setServerId(v ?? '')} options={servers ?? []} error={fieldError(err, 'serverId') ?? (servers && !servers.length ? 'Kein Server mit Status „Bereit“.' : undefined)} data-testid="site-import-server" />
             <p className="text-[var(--muted)]">Die Website startet zuerst unter einer Temp-Domain. Die alte läuft weiter, bis du hier „Auf Live übernehmen“ drückst.</p>
             {busy ? (
               <p aria-live="polite" data-testid="site-import-progress">

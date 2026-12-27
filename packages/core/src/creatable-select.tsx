@@ -12,6 +12,8 @@ export interface CreatableOption {
   hint?: string;
   /** kleine Marke rechts, auch im Feld, wenn gewählt (z. B. „Extern“) */
   badge?: string;
+  /** steht nicht in der Tabelle (früher eingetippter oder gerade getippter Wert): wählbar, zählt aber nicht als vorhanden */
+  loose?: boolean;
 }
 
 export interface PendingValue {
@@ -44,6 +46,16 @@ export interface CreatableSelectProps {
   onFreeText?: (text: string) => void;
   /** Zeile am Ende der Liste (z. B. „Externen Server hinzufügen“); erhält den eingetippten Text */
   action?: { label: string; onAction: (query: string) => void };
+  /** Nur Ausgewähltes gilt: beim Verlassen des Felds verschwindet eingetippter, nicht gewählter Text */
+  strict?: boolean;
+  /** Bezeichnungen deaktivierter Werte der Tabelle: statt „hinzufügen“ bietet die Liste „wieder aktivieren“ an */
+  inactive?: string[];
+  /** Vergleichsform eines Werts (Standard: ohne Gross-/Kleinschreibung und Mehrfachleerzeichen); leer = kein gültiger Wert */
+  normalize?: (text: string) => string;
+  /** Meldet jede Eingabe, wenn schon das Eingetippte gilt (Zahlen, freie Kategorie) */
+  onQueryChange?: (text: string) => void;
+  /** Pflichtfeld: kein × zum Leeren der Auswahl */
+  isRequired?: boolean;
   placeholder?: string;
   error?: string | null;
   className?: string;
@@ -75,6 +87,11 @@ export function CreatableSelect({
   onCreateNow,
   onFreeText,
   action,
+  strict,
+  inactive,
+  normalize = norm,
+  onQueryChange,
+  isRequired,
   placeholder,
   error,
   className,
@@ -99,13 +116,25 @@ export function CreatableSelect({
   const selectedIds: string[] = multiple ? ((value as string[] | null) ?? []) : value ? [value as string] : [];
   const selected = selectedIds.map((sid) => all.find((o) => o.id === sid)).filter(Boolean) as CreatableOption[];
 
+  const findExact = (text: string, list: CreatableOption[]) => {
+    const key = normalize(text);
+    return key ? list.find((o) => !o.loose && normalize(o.label) === key) : undefined;
+  };
+  const matching = (text: string) => {
+    const t = norm(text);
+    const key = normalize(text);
+    return all.filter((o) => (!t || norm(o.label).includes(t) || (!!key && normalize(o.label).startsWith(key)) || (!!o.hint && norm(o.hint).includes(t))) && (!multiple || !selectedIds.includes(o.id)));
+  };
   const q = norm(query);
-  const filtered = all.filter((o) => (!q || norm(o.label).includes(q) || (!!o.hint && norm(o.hint).includes(q))) && (!multiple || !selectedIds.includes(o.id)));
-  const exact = q ? all.find((o) => norm(o.label) === q) : undefined;
-  const showCreate = (canCreate || !!onFreeText) && !!q && !exact;
+  const filtered = matching(query);
+  const exact = findExact(query, all);
+  const showCreate = (canCreate || !!onFreeText) && !!q && !!normalize(query) && !exact;
+  // Deaktivierter Wert der Tabelle: nicht doppelt anlegen, sondern wieder aktivieren
+  const dormant = showCreate && !onFreeText ? inactive?.find((l) => normalize(l) === normalize(query)) : undefined;
+  const showHint = canCreate && !onFreeText && !q;
   const entries: Array<{ kind: 'opt'; opt: CreatableOption } | { kind: 'create'; label: string } | { kind: 'action' }> = [
     ...filtered.map((opt) => ({ kind: 'opt' as const, opt })),
-    ...(showCreate ? [{ kind: 'create' as const, label: query.trim().replace(/\s+/g, ' ') }] : []),
+    ...(showCreate ? [{ kind: 'create' as const, label: dormant ?? query.trim().replace(/\s+/g, ' ') }] : []),
     ...(action ? [{ kind: 'action' as const }] : []),
   ];
 
@@ -118,10 +147,13 @@ export function CreatableSelect({
     setQuery('');
     setActive(0);
   };
+  // Anlegen dauert einen Moment: danach mit dem dann aktuellen Formularstand wählen, sonst gingen Eingaben von dazwischen verloren
+  const chooseRef = useRef(choose);
+  chooseRef.current = choose;
 
   const create = (lbl: string) => {
     // Gleichwertiger vorgemerkter Wert vorhanden? → wiederverwenden
-    const existing = all.find((o) => norm(o.label) === norm(lbl));
+    const existing = findExact(lbl, all);
     if (existing) return choose(existing.id);
     if (onFreeText) {
       onFreeText(lbl);
@@ -132,7 +164,7 @@ export function CreatableSelect({
     }
     if (onCreateNow) {
       void onCreateNow(lbl).then((newIdValue) => {
-        if (newIdValue) choose(newIdValue);
+        if (newIdValue) chooseRef.current(newIdValue);
       });
       return;
     }
@@ -239,23 +271,29 @@ export function CreatableSelect({
           placeholder={!multiple && selected[0] ? '' : selected.length ? '' : placeholder}
           value={query}
           onChange={(e) => {
-            setQuery(e.target.value);
+            const text = e.target.value;
+            setQuery(text);
             setOpen(true);
-            setActive(0);
+            // genau Eingetipptes ist vorgewählt, auch wenn andere Treffer davor stehen („15“ bei 150 und 15)
+            const hit = findExact(text, all);
+            setActive(hit ? Math.max(matching(text).indexOf(hit), 0) : 0);
+            onQueryChange?.(text);
           }}
           onFocus={() => {
             // verzögertes Schliessen vom vorherigen Verlassen abbrechen, sonst klappt die Liste beim schnellen Zurückkehren wieder zu
             if (blurTimer.current) clearTimeout(blurTimer.current);
-            setOpen(true);
+            // Sprung zum Fehler nach dem Speichern: die Liste würde den Grund darunter verdecken; Klick und Tippen öffnen sie
+            if (!(strict && error)) setOpen(true);
           }}
           onBlur={() => {
             if (onFreeText && query.trim()) create(query.trim().replace(/\s+/g, ' '));
+            else if (strict) setQuery('');
             blurTimer.current = setTimeout(() => setOpen(false), 120);
           }}
           onKeyDown={onKeyDown}
         />
         {/* × leert das Feld, sobald etwas gewählt oder eingetippt ist – auch in den Filtern der Listen (15.12.2026) */}
-        {((!multiple && selected[0]) || query) && !isDisabled ? (
+        {((!multiple && selected[0] && !isRequired) || query) && !isDisabled ? (
           <button
             type="button"
             aria-label="Feld leeren"
@@ -264,7 +302,7 @@ export function CreatableSelect({
             onClick={(e) => {
               e.stopPropagation();
               setQuery('');
-              if (!multiple && selected[0]) remove(selected[0].id);
+              if (!multiple && selected[0] && !isRequired) remove(selected[0].id);
               inputRef.current?.focus();
             }}
             data-testid="field-clear"
@@ -278,10 +316,10 @@ export function CreatableSelect({
           id={listId}
           role="listbox"
           aria-multiselectable={multiple || undefined}
-          className="absolute z-50 mt-1 w-full max-h-60 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 shadow-lg"
+          className="absolute z-50 mt-1 w-full min-w-44 max-h-60 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 shadow-lg"
         >
           {entries.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-[var(--muted)]">{canCreate ? 'Wert eingeben, um ihn anzulegen' : 'Keine Treffer'}</li>
+            showHint ? null : <li className="px-3 py-2 text-sm text-[var(--muted)]">Keine Treffer</li>
           ) : (
             entries.map((en, i) => {
               const group = en.kind === 'opt' ? en.opt.group : undefined;
@@ -311,24 +349,24 @@ export function CreatableSelect({
                     </span>
                     {en.opt.badge ? <StatusChip tone="warning">{en.opt.badge}</StatusChip> : null}
                     {isTempId(en.opt.id) ? <span className="text-xs text-[var(--muted)]">vorgemerkt</span> : null}
-                    {selectedIds.includes(en.opt.id) ? <Check size={14} aria-hidden /> : null}
+                    {selectedIds.includes(en.opt.id) ? <Check size={14} className="shrink-0" aria-hidden /> : null}
                   </>
                 ) : en.kind === 'action' ? (
                   <>
-                    <Plus size={14} className="text-[var(--accent)]" aria-hidden />
+                    <Plus size={14} className="shrink-0 text-[var(--accent)]" aria-hidden />
                     <span className="font-medium text-[var(--accent)]">{action!.label}</span>
                   </>
                 ) : (
                   <>
-                    <Plus size={14} className="text-[var(--accent)]" aria-hidden />
-                    <span>
+                    <Plus size={14} className="shrink-0 text-[var(--accent)]" aria-hidden />
+                    <span className="min-w-0 break-words">
                       {onFreeText ? (
                         <>„{en.label}“ verwenden</>
                       ) : onCreateNow ? (
-                        <>„{en.label}“ neu anlegen</>
+                        <>„{en.label}“ {dormant ? 'wieder aktivieren' : 'hinzufügen'}</>
                       ) : (
                         <>
-                          „{en.label}“ anlegen <span className="text-xs text-[var(--muted)]">(beim Speichern)</span>
+                          „{en.label}“ {dormant ? 'wieder aktivieren' : 'hinzufügen'} <span className="text-xs text-[var(--muted)]">(beim Speichern)</span>
                         </>
                       )}
                     </span>
@@ -339,6 +377,11 @@ export function CreatableSelect({
               );
             })
           )}
+          {showHint ? (
+            <li role="presentation" className={cx('px-3 py-2 text-xs text-[var(--muted)]', entries.length > 0 && 'sticky -bottom-1 border-t border-[var(--separator)] bg-[var(--overlay)]')} data-testid="creatable-hint">
+              Eintippen zum Hinzufügen
+            </li>
+          ) : null}
         </ul>
       ) : null}
       {error ? (
@@ -367,12 +410,17 @@ export function SearchSelect<V extends string>({
   onCreate,
   onFreeText,
   action,
+  strict,
+  inactive,
+  normalize,
+  onQueryChange,
+  isRequired,
   ...rest
 }: {
   label?: ReactNode;
   value: V | null;
   onChange: (v: V | null) => void;
-  options: { value: V; label: string; group?: string; description?: string; badge?: string }[];
+  options: { value: V; label: string; group?: string; description?: string; badge?: string; loose?: boolean }[];
   placeholder?: string;
   displayLabel?: (label: string) => string;
   className?: string;
@@ -382,10 +430,15 @@ export function SearchSelect<V extends string>({
   onCreate?: (label: string) => Promise<V | null>;
   onFreeText?: (text: string) => void;
   action?: { label: string; onAction: (query: string) => void };
+  strict?: boolean;
+  inactive?: string[];
+  normalize?: (text: string) => string;
+  onQueryChange?: (text: string) => void;
+  isRequired?: boolean;
   'aria-label'?: string;
   'data-testid'?: string;
 }) {
-  const opts = useMemo(() => options.map((o) => ({ id: o.value, label: o.label, group: o.group, hint: o.description, badge: o.badge })), [options]);
+  const opts = useMemo(() => options.map((o) => ({ id: o.value, label: o.label, group: o.group, hint: o.description, badge: o.badge, loose: o.loose })), [options]);
   return (
     <CreatableSelect
       label={label}
@@ -397,6 +450,11 @@ export function SearchSelect<V extends string>({
       onCreateNow={onCreate}
       onFreeText={onFreeText}
       action={action}
+      strict={strict}
+      inactive={inactive}
+      normalize={normalize}
+      onQueryChange={onQueryChange}
+      isRequired={isRequired}
       value={value}
       onChange={(v) => onChange((v as V | null) ?? null)}
       placeholder={placeholder}

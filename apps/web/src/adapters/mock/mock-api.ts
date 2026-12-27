@@ -3,6 +3,10 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  countryTimeZone,
+  REGION_COUNTRIES,
+  withHomeCountry,
+  regionTimeZone,
   billsServices,
   claimIssue,
   fixedShareOf,
@@ -137,6 +141,7 @@ import {
   type MailSettings,
   type ReceiptDelivery,
   allowedOrUnchanged,
+  isReceiptOverdue,
   ORIGINAL_RECEIPT_MIME,
   RECEIPT_ORIGIN_TEXT,
   type Folder,
@@ -163,6 +168,7 @@ import {
   CONTACT_REPORT_DEFAULT_SECTIONS,
   CONTACT_REPORT_SECTIONS,
   SECURITY_NOTICE_PAGES,
+  RECEIPT_STATUS_TEXT,
   RECEIPT_TYPE_TEXT,
   PAYMENT_STATUS_TEXT,
   normalizeLookupLabel,
@@ -170,6 +176,7 @@ import {
   permissionsForRole,
   receiptNumberBase,
   retypeReceiptNumber,
+  repeatsReceiptNumber,
   RECEIPT_RENUMBER_STATUS,
   uniqueReceiptNumber,
   formatInventoryNumber,
@@ -356,7 +363,10 @@ import {
   exemptPayments,
   cleanIban,
   buildReceiptPdf,
+  positionIssues,
   renderReceiptPdf,
+  NO_SERVICE_PERIOD,
+  wholeMonths,
   receiptInboxIssues,
   type ReceiptInbox,
 } from '@cmx/contracts';
@@ -380,7 +390,7 @@ const selectedAll = (sel: Partial<Record<'contacts' | 'articles' | 'receipts', s
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
 /** Heutiges Datum in Zürich (wie Backend) */
-const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
+const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone() }).format(new Date());
 const uuid = () => crypto.randomUUID();
 const norm = (s: unknown) => (typeof s === 'string' ? lightToPlain(s) : String(s ?? '')).toLocaleLowerCase('de-CH');
 
@@ -901,6 +911,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         lv = { id: uuid(), type: p.type as LookupType, label, normalized: n, sortOrder: db.state.lookups.filter((l) => l.type === p.type).length, active: true };
         db.state.lookups.push(lv);
         audit('lookup', lv.id, 'create', `Auswahlwert „${label}“ (${LOOKUP_TYPES[p.type as LookupType]}) angelegt`);
+      } else if (!lv.active) {
+        lv.active = true;
+        audit('lookup', lv.id, 'update', `Auswahlwert „${lv.label}“ aktiviert`);
       }
       json = json.split(p.tempId).join(lv.id);
     }
@@ -1089,6 +1102,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if ('isOwnCompany' in data) data.isOwnCompany = false;
         if ('isMe' in data) data.isMe = false;
         if (NOTES_NOT_COPIED.has(o.coll)) data.notes = [];
+        if (o.coll === 'receipts' && repeatsReceiptNumber(data as unknown as Receipt)) data.subject = ''; // wie Backend: neue Nummer als Betreff
         if ('number' in data && o.coll === 'receipts') data.number = '';
         if ('originalFileId' in data) data.originalFileId = null; // Originalbeleg gehört nur zum Ursprungsbeleg
         if (o.coll === 'receipts') Object.assign(data, { intake: null, filingYear: null });
@@ -1319,6 +1333,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     }
   };
 
+  /** Zahlungsstatus, wie ihn die Liste zeigt: überfällig ergibt sich aus der Fälligkeit */
+  const paymentText = (r: Receipt) => {
+    const s = isReceiptOverdue(r, todayIso()) ? 'overdue' : r.paymentStatus;
+    return `${PAYMENT_STATUS_TEXT[s]} ${s}`;
+  };
+
   const receipts = resource<Receipt, Omit<Receipt, keyof RecordMeta>>({
     decorate: (r, st) => ({ ...withAssigned(st, r), filingYear: r.filingYear ?? null, intake: r.intake ?? null, sentFileIds: [], filedIn: r.intake && r.originalFileId ? `Business / ${receiptFolderPath(r).join(' / ')}` : null, recurringTemplate: (st.deliveryRules ?? []).some((x) => x.receiptId === r.id && x.mode === 'invoice' && (x.state === 'active' || x.state === 'blocked')) }),
     entity: 'receipt',
@@ -1328,7 +1348,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (r) => `#/receipts/${r.id}?module=business`,
     searchKeys: ['subject', 'number', 'customer'],
     text: (r, k, st) =>
-      k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(r.status) : k === 'type' ? norm(`${RECEIPT_TYPE_TEXT[r.type]} ${r.type}`) : k === 'paymentStatus' ? norm(`${PAYMENT_STATUS_TEXT[r.paymentStatus]} ${r.paymentStatus}`) : k === 'origin' ? norm(`${RECEIPT_ORIGIN_TEXT[r.origin ?? 'created']} ${r.origin ?? 'created'}`) : norm((r as unknown as AnyRecord)[k]),
+      k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(`${RECEIPT_STATUS_TEXT[r.status]} ${r.status}`) : k === 'type' ? norm(`${RECEIPT_TYPE_TEXT[r.type]} ${r.type}`) : k === 'paymentStatus' ? norm(paymentText(withAssigned(st, r))) : k === 'origin' ? norm(`${RECEIPT_ORIGIN_TEXT[r.origin ?? 'created']} ${r.origin ?? 'created'}`) : norm((r as unknown as AnyRecord)[k]),
     validate: (r, existing, st) => {
       const errs: FieldError[] = [];
       if (r.originalFileId) {
@@ -1951,9 +1971,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
                   : k === 'minutes'
                     ? String(x.minutes).padStart(5, '0')
                     : k === 'billable'
-                      ? x.billable
-                        ? 'ja verrechenbar true'
-                        : 'nein nicht verrechenbar false'
+                      ? `${x.billable ? 'ja verrechenbar true' : 'nein nicht verrechenbar false'} =${x.runningSince ? 'läuft' : x.receiptId ? 'verrechnet' : teCovered(st, x) ? 'festpreis' : x.billable ? 'verrechenbar' : 'intern'}`
                       : k === 'billed'
                         ? x.receiptId
                           ? 'verrechnet'
@@ -2163,8 +2181,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         area: 'sales', type: 'invoice', origin: 'created', originalFileId: null, vatIncluded: false, manualAmount: null,
         subject: o.subject.slice(0, 255), number: '', introText: '', projectId: o.projectId, contactId: o.contactId,
         billingAddressId: addr?.id ?? null, postalAddress: contact ? recipientBlock(contact, st.collections.contacts, (id) => lookupLabel(st, id), addr).join('\n') : '',
-        positions: o.positions, receiptDate: todayIso(), dueDate: null, validUntil: null, servicePeriod: '',
-        serviceFrom: dates[0] ?? null, serviceTo: dates.at(-1) ?? null, currency,
+        positions: o.positions, receiptDate: todayIso(), dueDate: null, validUntil: null,
+        ...(dates[0] ? wholeMonths(dates[0], dates.at(-1)) : NO_SERVICE_PERIOD), currency,
         bankAccountId: st.collections.bankAccounts.find((b) => b.isDefault && b.active && !b.deletedAt && b.currency === currency)?.id ?? null,
         qrStandard: 'auto', paidOn: null, paymentStatus: 'not_recorded', paymentMethod: '', paymentReason: '', paymentTerms: '', status: 'draft',
         partialPayments: [], fileIds: [], notes: [], responsibleUserId: user().id,
@@ -2568,7 +2586,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     articles,
-    receipts,
+    receipts: {
+      ...receipts,
+      // Eingaben im Beleg: nur ausgewählte Artikel, Server und Instanzen (vom System erzeugte Belege gehen an receipts.save vorbei)
+      async save(cmd) {
+        const errs = positionIssues(cmd.data.positions, db.state.collections.receipts.find((x) => x.id === cmd.id)?.positions);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        return receipts.save(cmd);
+      },
+    },
     agreements,
     budgetItems,
     budgetBookings,
@@ -2709,7 +2735,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             return f && blob ? { name: f.name, data: new Uint8Array(await blob.arrayBuffer()) } : null;
           },
           render: async (r) => {
-            const pdf = buildReceiptPdf(r, { contacts: st.collections.contacts, banks: accounts, servers: st.collections.servers, articles: st.collections.articles, lookupLabel: (id) => (id ? lookupLabel(st, id) : ''), date, print: st.settings.receiptPrint, logo: null });
+            const pdf = buildReceiptPdf(r, { contacts: st.collections.contacts, banks: accounts, servers: st.collections.servers, instances: st.collections.instances, articles: st.collections.articles, lookupLabel: (id) => (id ? lookupLabel(st, id) : ''), date, print: st.settings.receiptPrint, logo: null });
             return pdf.missingIssuer ? null : { name: pdf.fileName, data: renderReceiptPdf(pdf.data) };
           },
         });
@@ -4110,7 +4136,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           if (!n) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
           const category = statusCategory(type, opts?.category);
           const ex = db.state.lookups.find((l) => l.type === type && l.normalized === n);
-          if (ex) throw new ApiError('duplicate', `„${ex.label}“ existiert bereits.`);
+          if (ex?.active) throw new ApiError('duplicate', `„${ex.label}“ existiert bereits.`);
+          if (ex) {
+            ex.active = true;
+            audit('lookup', ex.id, 'update', `Auswahlwert „${ex.label}“ aktiviert`);
+            return structuredClone(ex);
+          }
           const lv: LookupValue = { id: uuid(), type, label: label.trim().replace(/\s+/g, ' '), normalized: n, sortOrder: 999, active: true, ...(category ? { category } : {}) };
           db.state.lookups.push(lv);
           audit('lookup', lv.id, 'create', `Auswahlwert „${lv.label}“ angelegt`);
@@ -4159,7 +4190,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           }
           if (patch.description !== undefined) {
             if (patch.description.length > 4000) throw new ApiError('validation', 'Beschreibung ist zu lang (höchstens 4000 Zeichen).');
-            if (patch.description.trim() && !LOOKUP_DESCRIBED.includes(lv.type)) throw new ApiError('validation', 'Beschreibungen gibt es nur für Kontaktstufen und Stundensätze.');
+            if (patch.description.trim() && !LOOKUP_DESCRIBED.includes(lv.type)) throw new ApiError('validation', 'Diese Nachschlagetabelle hat keine Beschreibungen.');
             lv.description = patch.description.trim();
           }
           if (patch.sortOrder !== undefined) {
@@ -4242,6 +4273,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         for (const [m, cur] of Object.entries(patch.moduleCurrencies ?? {})) {
           if ((m !== 'articles' && m !== 'receipts') || !currenciesFor(selectedCountries(db.state.settings.moduleCountries, m)).includes(cur))
             throw new ApiError('validation', 'Die Standardwährung muss zu einem Land der Länderauswahl gehören.', [{ field: `moduleCurrencies.${m}`, message: 'Währung nicht in der Länderauswahl.' }]);
+        }
+        const home = patch.defaultCountry;
+        if (home !== undefined && !REGION_COUNTRIES.includes(home)) throw new ApiError('validation', 'Unbekanntes Land.', [{ field: 'defaultCountry', message: 'Bitte ein Land aus der Liste wählen.' }]);
+        if (home !== undefined && home !== db.state.settings.defaultCountry) {
+          const { currency, defaultCountries, moduleCountries } = withHomeCountry(home, db.state.settings.defaultCountries, selectedAll(db.state.settings.moduleCountries));
+          patch = { defaultCurrency: currency, defaultCountries, moduleCountries, moduleCurrencies: { articles: currency, receipts: currency }, ...patch, timeZone: countryTimeZone(home) };
         }
         return db.transaction(() => {
           if (patch.moduleCurrencies) patch = { ...patch, moduleCurrencies: { ...{ articles: 'CHF', receipts: 'CHF' }, ...db.state.settings.moduleCurrencies, ...patch.moduleCurrencies } };

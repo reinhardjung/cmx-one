@@ -4,7 +4,7 @@
  * System, über die Alarmierung, ein Ticket je Vorfall, ohne E-Mail/SMS). Meldet es sich wieder, wird der Vorfall
  * entstört. Geräte, die sich nie gemeldet haben, zählen nicht.
  */
-import { DISPLAY_OFFLINE_MINUTES } from '@cmx/contracts';
+import { regionTimeZone, DISPLAY_OFFLINE_MINUTES } from '@cmx/contracts';
 import { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import type { Db } from '../db/pool';
@@ -26,7 +26,7 @@ export async function checkDisplayDevices(db: Db, config: ServerConfig): Promise
   const intake = alarmIntake(db, config);
   const keys = new KeyRing(config.instanceKey);
   const stamp = Date.now();
-  const tz = process.env.TZ || 'Europe/Zurich';
+  const tz = regionTimeZone();
   for (const d of devices) {
     const key = KEY(d.id);
     const inc = firing.get(key);

@@ -1,5 +1,5 @@
 /** Budget im Business-Dashboard (Regel 114): Plan, Ist und Forecast des laufenden Monats und die Budgetposten dazu */
-import { BUDGET_INTERVAL_TEXT, budgetBankView, budgetMonth, type Agreement, type BudgetBankTransaction, type BudgetFigures, type BudgetItem, type BudgetState, type Receipt } from '@cmx/contracts';
+import { regionNumber, BUDGET_INTERVAL_TEXT, budgetBankView, budgetMonth, type Agreement, type BudgetBankTransaction, type BudgetFigures, type BudgetItem, type BudgetState, type Receipt } from '@cmx/contracts';
 import { BarList, Clock, Download, Scale, Target, TileBadge, TileCard, TrendingUp, useFormat, type LucideIcon, type TileColor, type TileState } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { DashboardScope, DashGrid, DashTile } from '../../app/dashboard-config';
@@ -8,7 +8,7 @@ import { openTile } from '../../app/tile-filters';
 import { EmptyBox } from './DashboardParts';
 
 /** Beträge ohne Rappen; `|| 0` verhindert «-0» */
-const whole = (v: number) => (Math.round(v) || 0).toLocaleString('de-CH');
+const whole = (v: number) => regionNumber(Math.round(v) || 0);
 const signed = (v: number) => `${Math.round(v) > 0 ? '+' : ''}${whole(v)}`;
 const STATE: Record<BudgetState, { state: TileState; text: string; icon?: LucideIcon }> = {
   plan: { state: 'ok', text: 'Im Plan' },

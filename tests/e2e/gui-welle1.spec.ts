@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, ME_NAME, boot, selectOption, waitList, openSelect, pickView } from './helpers';
+import { chooseIn, BACKEND, ME_NAME, boot, selectOption, waitList, openSelect, pickView } from './helpers';
 
 /** Welle 1 der GUI-Änderungen (docs/GUI-AENDERUNGEN.md): G02, G07, G12, G23, G27. */
 
@@ -14,13 +14,13 @@ test('G12 Spalten: „Alle anzeigen“ und „Standard“', async ({ page }) => 
     if (!(await dlg.isVisible())) await page.getByTestId('tb-columns').click();
     await expect(dlg).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
-  // Standard (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien, Bestand; 9 weitere über die Auswahl
-  await expect(dlg).toContainText('8 von 17 Spalten sichtbar');
+  // Standard (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien; 10 weitere (Bestand seit 27.12.2026) über die Auswahl
+  await expect(dlg).toContainText('7 von 17 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await expect(dlg).toContainText('17 von 17 Spalten sichtbar');
   await expect(dlg.getByTestId('column-config-all')).toBeDisabled();
   await dlg.getByTestId('column-config-default').click();
-  await expect(dlg).toContainText('8 von 17 Spalten sichtbar');
+  await expect(dlg).toContainText('7 von 17 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await page.getByTestId('column-config-save').click();
   await expect(page.getByRole('columnheader', { name: /Geburtstag/ })).toBeVisible();
@@ -357,7 +357,7 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   await page.getByTestId('receipt-pdf').click();
   const pdf = await page.evaluate(async () => (await fetch((window as unknown as { __opened: string[] }).__opened[0]!)).text());
   expect(pdf).toContain('(Merci vielmal)');
-  expect(pdf).toContain('(Leistung f\\374r)');
+  expect(pdf).toContain('(Leistungszeitraum)');
   expect(pdf).toContain('(Eigener Betrieb GmbH \\225 Werkstrasse 5 \\225 CH-8049 Z\\374rich)');
   // Fenster rechts: Empfänger rechts der Seitenmitte, Datumsblock links
   const x = (t: string) => Number(new RegExp(`([\\d.]+) [\\d.]+ Td \\(${t}\\)`).exec(pdf)![1]);
@@ -543,7 +543,7 @@ test('Original: Nachschlagetabellen je Bereich – Reiter quer, Feld im Spaltenk
   await page.getByTestId('open-lookups').click();
   const dlg = page.getByTestId('lookup-dialog');
   await expect(dlg.getByRole('heading', { name: 'Nachschlagetabellen · Kontakte' })).toBeVisible();
-  await dlg.getByTestId('lookup-group').selectOption('articles');
+  await selectOption(page, 'lookup-group', 'Artikel');
   await expect(dlg.getByRole('heading', { name: 'Nachschlagetabellen · Artikel' })).toBeVisible();
   await dlg.getByTestId('lookup-type-article.unit').click();
   await expect(dlg.getByTestId('lookup-type-article.unit')).toHaveAttribute('aria-selected', 'true');
@@ -601,12 +601,12 @@ test('Altversion: Messenger/soziales Netzwerk mit Dienst, Kommunikationsart, Sta
   const card = page.getByTestId('person-card').first();
   await card.getByTestId('add-messenger').click();
   const row = card.getByTestId('channel-row').last();
-  await row.getByTestId('channel-label').click();
+  await openSelect(row.getByTestId('channel-label'));
   await page.getByRole('option', { name: 'Signal' }).click();
   await row.getByTestId('channel-messenger').fill('+41 79 123 45 67');
   await card.getByTestId('add-social').click();
   const social = card.getByTestId('channel-row').last();
-  await social.getByTestId('channel-label').click();
+  await openSelect(social.getByTestId('channel-label'));
   await page.getByRole('option', { name: 'LinkedIn' }).click();
   await social.getByTestId('channel-social').fill('https://www.linkedin.com/company/bergwerk');
   await page.getByTestId('contact-status').click();
@@ -843,16 +843,34 @@ test('Altversion: Beleg-Nachschlagetabellen – Zahlungsbedingungen als Vorlage,
   await page.keyboard.press('Escape');
 });
 
-test('Original: Leistungszeitraum als Monat mit „Dieser Monat“, gespeichert als ganzer Monat', async ({ page }) => {
+test('Original: Leistungszeitraum als Monat mit Schnellwahl, angezeigt als „Oktober 2026“', async ({ page }) => {
   await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
-  await page.getByTestId('field-service-period').fill('2026-10');
+  await page.getByTestId('field-service-period').fill('10.2026');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('field-service-period')).toHaveValue('2026-10');
-  await page.getByRole('button', { name: 'Dieser Monat' }).click();
-  await expect(page.getByTestId('field-service-period')).toHaveValue('2026-11');
+  await expect(page.getByTestId('field-service-period')).toHaveValue('Oktober 2026');
+  // mehrere Monate (Quartal) von Hand, bleibt nach dem Neuladen vollständig stehen
+  await page.getByTestId('field-service-period').fill('Okt - Dez 2026');
+  await page.getByTestId('field-service-period').blur();
+  await expect(page.getByTestId('field-service-period')).toHaveValue('Oktober bis Dezember 2026');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('field-service-period')).toHaveValue('Oktober bis Dezember 2026');
+  const field = page.getByTestId('field-service-period');
+  const [previous, next] = [page.getByRole('button', { name: 'letzter', exact: true }), page.getByRole('button', { name: 'nächster Monat' })];
+  await next.click();
+  await expect(field).toHaveValue('Januar 2027');
+  await previous.click();
+  await previous.press('Enter');
+  await expect(field).toHaveValue('November 2026');
+  await field.fill('');
+  await previous.click(); // leer: vom heutigen Monat (November 2026) aus
+  await expect(field).toHaveValue('Oktober 2026');
+  await page.getByText('Leistungszeitraum', { exact: true }).click();
+  await expect(field).toHaveValue('November 2026');
 });
 
 test('Altversion: Mahnung als PDF erscheint erst bei überfälliger offener Rechnung', async ({ page }) => {
@@ -966,9 +984,8 @@ test('Altversion: Artikelbild, Grössen/Farben aus Nachschlagetabelle, Artikel-D
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   await page.getByTestId('article-image-input').setInputFiles({ name: 'artikel.png', mimeType: 'image/png', buffer: png });
   await expect(page.getByTestId('article-image-preview')).toBeVisible();
-  await expect(page.locator('#dl-article-size option[value="512GB"]')).toHaveCount(1);
-  await expect(page.locator('#dl-article-color option[value="silber"]')).toHaveCount(1);
-  await expect(page.getByTestId('variant-size').first()).toHaveAttribute('list', 'dl-article-size');
+  await selectOption(page, 'variant-size', '512GB');
+  await selectOption(page, 'variant-color', 'silber');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   // innerhalb der App weg und zurück (der Mock hält Dateiinhalte nur im Speicher)
@@ -1075,7 +1092,7 @@ test('Altversion: Länder je Fachbereich – Land hinzufügen, Währung folgt, e
   await boot(page, 'contacts?module=start');
   await page.getByTestId('open-lookups').click();
   const dlg = page.getByTestId('lookup-dialog');
-  await dlg.getByTestId('lookup-group').selectOption('receipts');
+  await selectOption(page, 'lookup-group', 'Belege');
   await dlg.getByTestId('lookup-countries-receipts').click();
   const sel = dlg.getByTestId('country-selection');
   await expect(sel.getByRole('heading', { name: 'Länder – Belege' })).toBeVisible();
@@ -1086,10 +1103,10 @@ test('Altversion: Länder je Fachbereich – Land hinzufügen, Währung folgt, e
   await expect(sel.getByTestId('country-row').filter({ hasText: 'Japan' })).toBeVisible();
   await expect(sel.getByTestId('country-currencies')).toContainText('JPY');
   // andere Fachbereiche bleiben unverändert
-  await dlg.getByTestId('lookup-group').selectOption('contacts');
+  await selectOption(page, 'lookup-group', 'Kontakte');
   await dlg.getByTestId('lookup-countries-contacts').click();
   await expect(dlg.getByTestId('country-row').filter({ hasText: 'Japan' })).toHaveCount(0);
-  await dlg.getByTestId('lookup-group').selectOption('receipts');
+  await selectOption(page, 'lookup-group', 'Belege');
   await dlg.getByTestId('lookup-countries-receipts').click();
   await dlg.locator('button[aria-label="Japan aus der Auswahl entfernen"]').click();
   await expect(dlg.getByTestId('country-row').filter({ hasText: 'Japan' })).toHaveCount(0);
@@ -1192,6 +1209,28 @@ test('Altversion: Einstellungen · Artikel – Standardwährung aus der Ländera
   await expect(page.getByText('EUR – Euro').first()).toBeVisible();
 });
 
+test('Land der Installation (Regel 137): Währung, Zahlenformat und Vorgabe neuer Belege folgen dem Land', async ({ page }) => {
+  await boot(page, 'receipts?module=business');
+  await waitList(page);
+  await expect(page.locator('td.cmx-amount').filter({ hasText: /\.\d\d$/ }).first()).toBeVisible();
+  await page.goto('/#/contacts?module=start');
+  await page.getByTestId('open-settings').click();
+  const dlg = page.getByTestId('settings-dialog');
+  await dlg.getByRole('tab', { name: 'Allgemein' }).click();
+  await expect(dlg.getByTestId('home-country-details')).toContainText('CHF · Schweizer Franken');
+  await selectOption(page, 'home-country', 'DE – Deutschland');
+  await expect(dlg.getByTestId('home-country-details')).toHaveText('EUR (€) · Euro · 1.234,50 · Europe/Berlin');
+  await dlg.getByTestId('settings-save').click();
+  await expect(page.getByText('Einstellungen gespeichert')).toBeVisible();
+  await page.goto('/#/receipts?module=business');
+  // bestehende Belege: gleiche Währung, Beträge mit Komma
+  await expect(page.locator('td.cmx-amount').filter({ hasText: /,\d\d$/ }).first()).toBeVisible();
+  await expect(page.locator('td.cmx-amount').filter({ hasText: /\.\d\d$/ })).toHaveCount(0);
+  await expect(page.getByTestId('row').filter({ hasText: 'CHF' }).first()).toBeVisible();
+  await page.goto('/#/receipts/new?module=business');
+  await expect(page.getByText('EUR – Euro').first()).toBeVisible();
+});
+
 test('Altversion: Ticket mit Durchlaufzeit, Wartezeit und Statusverlauf', async ({ page }) => {
   await boot(page, 'tickets?module=tickets');
   await waitList(page);
@@ -1203,8 +1242,7 @@ test('Altversion: Ticket mit Durchlaufzeit, Wartezeit und Statusverlauf', async 
   const status = page.getByTestId('timeline').getByTestId('timeline-status');
   await expect(status.first()).toBeVisible();
   const before = await status.count();
-  await page.getByRole('button', { name: /Status Status/ }).first().click();
-  await page.getByRole('option', { name: 'Wartet', exact: true }).click();
+  await selectOption(page, 'field-status', 'Wartet');
   await page.getByTestId('editor-save').click();
   await expect(status).toHaveCount(before + 1);
   await expect(status.last()).toContainText('Status: Wartet');
@@ -1236,7 +1274,7 @@ test('Altversion: Portal-Übersichtskarten – Lieblink hinzufügen, Kachelgrös
   await boot(page, 'dashboard?module=start');
   const cards = page.getByTestId('overview-cards');
   await expect(cards.getByTestId('tile-recentContacts').getByRole('listitem')).toHaveCount(6);
-  await cards.getByTestId('tile-recentContacts').getByTestId('tile-size').selectOption('small');
+  await chooseIn(page, cards.getByTestId('tile-recentContacts').getByTestId('tile-size'), 'klein');
   await expect(cards.getByTestId('tile-recentContacts').getByRole('listitem')).toHaveCount(3);
   await expect(cards.getByTestId('tile-recentContacts')).toHaveAttribute('data-size', 'small');
   const fav = cards.getByTestId('tile-favoriteLinks');
@@ -1268,7 +1306,7 @@ test('Altversion: Portal-Übersichtskarten – Lieblink hinzufügen, Kachelgrös
   const tile = cards.getByTestId('tile-recentContacts');
   const full = (await cards.boundingBox())!.width;
   const width = async (sz: string) => {
-    await tile.getByTestId('tile-size').selectOption(sz);
+    await chooseIn(page, tile.getByTestId('tile-size'), { small: 'klein', medium: 'mittel', large: 'gross' }[sz]!);
     await expect(tile).toHaveAttribute('data-size', sz);
     return (await tile.boundingBox())!.width;
   };
@@ -1286,7 +1324,6 @@ test('Altversion: Dateien in Ordnern – anlegen, öffnen, markierte Datei versc
   await boot(page, 'files?module=files');
   await waitList(page);
   const tree = page.getByTestId('folder-tree');
-  const bar = page.getByTestId('folder-bar');
   await tree.getByTestId('folder-new').click();
   await tree.getByTestId('folder-name').fill('Verträge');
   await tree.getByTestId('folder-save').click();
@@ -1294,7 +1331,7 @@ test('Altversion: Dateien in Ordnern – anlegen, öffnen, markierte Datei versc
   const first = page.getByTestId('row').first();
   const name = (await first.getByRole('checkbox').getAttribute('aria-label'))!.replace(/ auswählen$/, '');
   await first.getByRole('checkbox').check({ force: true });
-  await bar.getByTestId('folder-move-target').selectOption({ label: 'Verträge' });
+  await selectOption(page, 'folder-move-target', 'Verträge');
   await tree.getByTestId('folder-item').filter({ hasText: 'Verträge' }).click();
   await expect(page.getByTestId('row')).toHaveCount(1);
   await expect(page.getByTestId('row').first()).toContainText(name);
@@ -1344,7 +1381,8 @@ test('Altversion: Inventar – Unterkategorien je Kategorie, Tag-Vorschläge', a
   // Kategoriewechsel setzt eine unpassende Unterkategorie zurück
   await pick('inv-categoryId', 'Notebook');
   await expect(page.getByTestId('inv-subcategoryId')).not.toContainText('Rack');
-  await expect(page.locator('#dl-inventory-tags option')).toHaveCount(3);
+  await page.getByTestId('inv-tags').getByRole('combobox').click();
+  await expect(page.getByRole('option')).toHaveText(['Produktion', 'Test', 'Kritisch']);
 });
 
 test('Preise immer exklusiv MWST: „Zuzüglich MWST“ je Satz, kein Schalter „inkl. MWST“ (14.12.2026)', async ({ page }) => {
@@ -1354,6 +1392,26 @@ test('Preise immer exklusiv MWST: „Zuzüglich MWST“ je Satz, kein Schalter �
   const totals = page.getByTestId('receipt-totals');
   await expect(totals).toContainText('Zuzüglich MWST 8.1 %');
   await expect(page.getByTestId('field-vat-included')).toHaveCount(0);
+});
+
+test('Kontakte: „Bestand“ ist im Standard ausgeblendet, archivierte Kontakte bleiben trotzdem draussen', async ({ page }) => {
+  await boot(page, 'contacts?module=business');
+  await waitList(page);
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  await expect(page.getByTestId('filter-__stock')).toHaveCount(0);
+  const before = await page.getByTestId('row').count();
+  const first = page.getByTestId('row').first();
+  const name = (await first.locator('.cmx-primary-cell').innerText()).trim();
+  await first.locator('button[aria-label^="Aktionen für"]').click();
+  await page.getByRole('menuitem', { name: 'Archivieren' }).click();
+  await expect(page.locator('.cmx-primary-cell', { hasText: name })).toHaveCount(0);
+  await expect(page.getByTestId('row')).toHaveCount(before - 1);
+  // über die Spaltenauswahl weiterhin einblendbar
+  await page.getByTestId('tb-columns').click();
+  await page.getByTestId('column-config-all').click();
+  await page.getByTestId('column-config-save').click();
+  await page.getByTestId('filter-__stock').selectOption('archived');
+  await expect(page.locator('.cmx-primary-cell', { hasText: name })).toHaveCount(1);
 });
 
 test('Original: Bestand „Aktive / Archivierte / Alle“ – archivierte Einträge abgeschwächt', async ({ page }) => {
@@ -1460,8 +1518,8 @@ test('Nachschlagetabellen: Reiter je Bereich alphabetisch (inkl. Länder)', asyn
   const dlg = page.getByTestId('lookup-dialog');
   const nav = dlg.getByTestId('lookup-type');
   await expect(nav).toContainText('Gesellschaftsformen');
-  for (const g of ['contacts', 'articles', 'receipts']) {
-    await dlg.getByTestId('lookup-group').selectOption(g);
+  for (const g of ['Kontakte', 'Artikel', 'Belege']) {
+    await selectOption(page, 'lookup-group', g);
     const names = (await nav.getByRole('tab').allTextContents()).map((t) => t.replace(/\d+$/, '').trim());
     expect(names.length, g).toBeGreaterThan(2);
     expect(names, g).toEqual([...names].sort((a, b) => a.localeCompare(b, 'de-CH')));
@@ -1477,12 +1535,12 @@ test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-S
   await dlg.getByTestId('lookup-type-project.taskStatus').click();
   await expect(dlg.getByTestId('lookup-category')).toHaveCount(3);
   await dlg.getByTestId('lookup-new').fill('Review');
-  await dlg.getByTestId('lookup-new-category').selectOption('in_progress');
+  await selectOption(page, 'lookup-new-category', 'Bedeutung: In Arbeit');
   await dlg.getByTestId('lookup-new').press('Enter');
   await expect(page.getByText('„Review“ angelegt')).toBeVisible();
   await expect(dlg.getByTestId('lookup-category')).toHaveCount(4);
   // verwendete Status: Grundbedeutung gesperrt
-  await expect(dlg.getByTestId('lookup-category').first()).toBeDisabled();
+  await expect(dlg.getByTestId('lookup-category').first().getByRole('button')).toBeDisabled();
   await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
   await expect(page.getByTestId('filter-status').locator('option', { hasText: 'Review' })).toHaveCount(1);
   // Aufgabe auf „Review“ setzen
@@ -1563,10 +1621,14 @@ test('Altversion: Beleg-PDF mit eigenem Zertifikat signiert (Einstellungen → B
 test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigter Auftrag, Historie, Versandplan)', async ({ page }) => {
   await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  // Ohne Postfach: Der Hinweis im Versandplan führt direkt zur richtigen Stelle, Angefangenes bleibt (Reiny 27.12.2026)
+  await page.getByTestId('delivery-rule-edit').click();
+  const plan = page.getByTestId('rule-dialog');
+  await plan.getByTestId('rule-to').fill('angefangen@example.invalid');
+  await plan.getByTestId('open-mail-settings').click();
   // Einstellungen → Belege → Persönlicher E-Mail-Versand (Passwort wird nie angezeigt)
-  await page.getByTestId('open-settings').click();
-  await page.getByRole('tab', { name: 'Belege' }).click();
   const box = page.getByTestId('mail-settings');
+  await expect(box.getByRole('heading')).toBeInViewport();
   await box.getByLabel('SMTP-Server').fill('mail.example.invalid');
   await box.getByLabel('Absender-E-Mail').fill('buchhaltung@example.invalid');
   await box.getByLabel('SMTP-Benutzername').fill('buchhaltung');
@@ -1576,6 +1638,9 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await expect(box.getByTestId('smtp-password')).toHaveValue('');
   await expect(box.getByTestId('smtp-password')).toHaveAttribute('placeholder', /Gespeichert/);
   await page.getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(plan.getByTestId('rule-to')).toHaveValue('angefangen@example.invalid');
+  await expect(plan.getByTestId('send-not-configured')).toHaveCount(0);
+  await plan.getByRole('button', { name: 'Abbrechen' }).click();
 
   // Versand: genau ein Empfänger, ausdrückliche Bestätigung, zusätzlicher Anhang
   await page.getByTestId('receipt-send').click();
@@ -1585,7 +1650,7 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await expect(dlg.getByTestId('send-submit')).toBeDisabled();
   await dlg.getByTestId('send-attach-input').setInputFiles({ name: 'AGB.txt', mimeType: 'text/plain', buffer: Buffer.from('AGB') });
   await expect(dlg.getByTestId('send-attachment')).toHaveText(/AGB\.txt/);
-  await dlg.getByText('Empfänger, Inhalt, PDF und Anhänge geprüft').click();
+  await dlg.getByText('Ja, alles geprüft: Beleg jetzt an kunde@example.invalid senden.').click();
   await dlg.getByTestId('send-submit').click();
   await expect(dlg.getByTestId('send-result')).toHaveText(/An SMTP übergeben|Eingeplant/);
   const item = dlg.getByTestId('delivery-item').first();
@@ -1601,7 +1666,7 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   // Rechnung: Vorgabe „Jedes Mal neue Rechnung“ (22.12.2026); hier das gleiche PDF erneut
   await rd.getByLabel('Was wird versendet').click();
   await page.getByRole('option', { name: 'Gleiches PDF erneut (keine neue Rechnung)' }).click();
-  await rd.getByText('Dauerhaften erneuten Versand desselben PDFs').click();
+  await rd.getByText('Ja, dieses PDF immer wieder automatisch an kunde@example.invalid senden.').click();
   await rd.getByTestId('rule-save').click();
   await expect(page.getByTestId('delivery-rule-summary')).toContainText('Monatlich · 09:00');
   await expect(page.getByTestId('delivery-rule-summary')).toContainText('kunde@example.invalid');
@@ -1616,7 +1681,11 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await rd.getByLabel('Versandrhythmus').click();
   await expect(page.getByRole('option', { name: /Alle 5 Minuten \(Test\), endet nach 12/ })).toBeVisible();
   await page.getByRole('option', { name: 'Halbjährlich' }).click();
-  await rd.getByText('Wiederkehrende Rechnungen an diesen Empfänger').click();
+  // Häkchen nennt die Adresse aus „Empfänger“, ohne Adresse „den Empfänger“ (Reiny 27.12.2026)
+  await rd.getByTestId('rule-to').fill('');
+  await expect(rd.getByTestId('rule-confirm')).toContainText('Ja, diese Rechnungen automatisch an den Empfänger senden.');
+  await rd.getByTestId('rule-to').fill('kunde@example.invalid');
+  await rd.getByText('Ja, diese Rechnungen automatisch an kunde@example.invalid senden.').click();
   await rd.getByTestId('rule-save').click();
   await expect(page.getByTestId('delivery-rule-summary')).toContainText('Halbjährlich · 09:00');
   await expect(page.getByTestId('delivery-rule')).toContainText('Jedes Mal neue Rechnung (neue Nummer): Dieser Beleg ist die Vorlage.');
@@ -2188,7 +2257,7 @@ test('Integration 6.4: DMS – Dokumentangaben, Texterkennung (Status) und Vollt
   // DMS-Angaben: Dokumenttyp (neu angelegt), Korrespondent, Dokumentdatum, Beschreibung
   const type = dlg.getByTestId('file-document-type');
   await type.getByRole('combobox').fill(`Verträge ${stamp}`);
-  await page.getByRole('option', { name: new RegExp(`„Verträge ${stamp}“ anlegen`) }).click();
+  await page.getByRole('option', { name: new RegExp(`„Verträge ${stamp}“ hinzufügen`) }).click();
   await dlg.getByLabel('Korrespondent').fill('Immobilien Muster AG');
   await dlg.getByLabel('Dokumentdatum').fill('30.11.2026');
   await dlg.getByLabel('Beschreibung').fill('Lagerfläche Halle 3');

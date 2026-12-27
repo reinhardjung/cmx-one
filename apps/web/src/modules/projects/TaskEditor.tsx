@@ -27,7 +27,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
-import { ParticipantsField, ProjectField, useProjects, UserField } from '../shared/fields';
+import { ParticipantsField, ProjectField, useAddLookupInTab, useProjects, UserField } from '../shared/fields';
 import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
@@ -36,7 +36,7 @@ import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { BillServicesAction, WorkItemsCard } from './Services';
 import { newTimeEntryHref, TimeEntriesCard } from './TimeTracking';
-import { rankOf, TASK_STATUS, PRIORITY, useWorkflow } from './status';
+import { rankOf, TASK_STATUS, PRIORITY, PRIORITY_TONE, useWorkflow } from './status';
 import { LightTextField } from '../shared/RichTextField';
 
 /** Aufgabe als eigene Seite wie der Kontakt-Editor (Designentscheid 30.11.2026, ersetzt den Dialog). */
@@ -48,6 +48,7 @@ export function TaskEditor({ id }: { id: string }) {
   const ret = route.params.get('return') ?? 'tasks';
   const p = route.params;
   const wf = useWorkflow('project.taskStatus');
+  const addStatus = useAddLookupInTab('project.taskStatus', 'Status');
   const initial = wf.pick(p.get('status')) ?? wf.pick('open') ?? { status: 'open', statusId: null };
   const ed = useEditor<Task, TaskInput>(api.tasks, id, () => ({
     title: '',
@@ -190,8 +191,8 @@ export function TaskEditor({ id }: { id: string }) {
           {/* 17.12.2026: Status, Priorität und Meilenstein als eigene Karte rechts (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
-              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TaskStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
-              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
+              <SelectField searchable label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TaskStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} action={ro ? undefined : addStatus} isDisabled={ro} data-testid="field-status" />
+              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l, tone: PRIORITY_TONE[value as Priority] }))} isDisabled={ro} />
             </FormGrid>
             <Checkbox className="mt-3" label="Meilenstein" checked={d.isMilestone} onChange={(v) => set({ isMilestone: v })} isDisabled={ro} data-testid="task-milestone" />
           </SectionCard>

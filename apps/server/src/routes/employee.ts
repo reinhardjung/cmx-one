@@ -2,7 +2,7 @@
  * KI-Mitarbeiter „Cemi“ (Regel 117): Einstellungen (Administration), Tagesüberblick, Vorschlag zum Ticket und Zahlen fürs
  * Dashboard im Menü KI. Alles bezieht sich auf die angemeldete Person; übernommen wird nur im Editor von Hand.
  */
-import { ApiError, DASHBOARD_DAYS, perDay, zurichParts, type EmployeeDashboard, type EmployeeInfo, type EmployeeStatus, type TicketPrep, type TicketPrepPart } from '@cmx/contracts';
+import { regionTimeZone, ApiError, DASHBOARD_DAYS, perDay, zurichParts, type EmployeeDashboard, type EmployeeInfo, type EmployeeStatus, type TicketPrep, type TicketPrepPart } from '@cmx/contracts';
 import { dayOverview, enqueuePrep, loadEmployeeSettings, openPreps, prepareTicket, saveEmployeeSettings, ticketPrep } from '../ai/employee';
 import { ollamaCheck } from '../ai/ollama';
 import { aiQueue } from '../ai/queue';
@@ -36,7 +36,7 @@ export function registerEmployeeRoutes(r: Router, { db, config, log }: AppDeps):
     configured: !!config.ai,
     model: config.ai?.model ?? '',
     lastRunAt: await lastRun(db),
-    preparedToday: Number((await db.query("SELECT count(*) FROM ai_ticket_prep WHERE (prepared_at AT TIME ZONE 'Europe/Zurich')::date = (now() AT TIME ZONE 'Europe/Zurich')::date")).rows[0].count),
+    preparedToday: Number((await db.query(`SELECT count(*) FROM ai_ticket_prep WHERE (prepared_at AT TIME ZONE '${regionTimeZone()}')::date = (now() AT TIME ZONE '${regionTimeZone()}')::date`)).rows[0].count),
   });
   r.get('/api/v1/employee/settings', async (req) => {
     requirePerm(actorOf(req), 'settings.manage');

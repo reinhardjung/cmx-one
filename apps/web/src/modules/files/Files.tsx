@@ -1,4 +1,4 @@
-import { lightToPlain } from '@cmx/contracts';
+import { regionNumber, lightToPlain } from '@cmx/contracts';
 import type { AuditEntry, FileArea, FileRecord } from '@cmx/contracts';
 import { Briefcase, Button, DateField, FolderKanban, IconButton, Image, Layers, LifeBuoy, Mail, Plug, Search, FileDropArea, Upload, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, X, type ColumnDef, type LucideIcon } from '@cmx/core';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -132,7 +132,7 @@ function useFileFigures(tick: number) {
 const fileStats = (tick: number): OverviewTileDef[] => [
   statTile('f-total', 'Bestand', () => {
     const f = useFileFigures(tick);
-    return f && { value: f.total.toLocaleString('de-CH'), hint: 'Dateien in allen Bereichen', testId: 'files-total' };
+    return f && { value: regionNumber(f.total), hint: 'Dateien in allen Bereichen', testId: 'files-total' };
   }, undefined, tileHere('all')),
   statTile('f-week', 'Neu diese Woche', () => {
     const f = useFileFigures(tick);
@@ -172,7 +172,7 @@ function AreaPanel({ area, onArea, tick, children }: { area: FileArea | null; on
               >
                 <a.icon size={16} className="shrink-0" aria-hidden />
                 <span className="flex-1 truncate">{a.label}</span>
-                <span className={`text-xs tabular-nums ${active ? '' : 'text-[var(--muted)]'}`}>{counts ? counts[i]!.toLocaleString('de-CH') : ''}</span>
+                <span className={`text-xs tabular-nums ${active ? '' : 'text-[var(--muted)]'}`}>{counts ? regionNumber(counts[i]!) : ''}</span>
               </button>
             </li>
           );
@@ -595,6 +595,7 @@ function FilePanel({ file, onClose, onChanged }: { file: FileRecord; onClose: ()
             ]}
           />
           <SelectField
+            searchable
             label="Ordner"
             value={folderId ?? 'root'}
             onChange={(v) => setFolderId(!v || v === 'root' ? null : v)}

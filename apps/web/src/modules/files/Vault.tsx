@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   StickyNote,
   useFormat,
-  type ColumnDef,
+  type ColumnDef, labelOptions,
 } from '@cmx/core';
 import { useMemo, useRef, useState, type DragEvent } from 'react';
 import { DRAG_FILES, FolderTree, type FolderOps } from './FolderBar';
@@ -155,7 +155,7 @@ export function VaultPage() {
         </span>
       ),
     },
-    { key: 'kind', label: 'Art', width: 110, render: (r) => (r.kind === 'note' ? 'Notiz' : 'Datei') },
+    { key: 'kind', label: 'Art', width: 110, filter: 'suggest', filterOptions: labelOptions(['Notiz', 'Datei']), render: (r) => (r.kind === 'note' ? 'Notiz' : 'Datei') },
     { key: 'size', label: 'Grösse', width: 110, filter: 'none', render: (r) => (r.kind === 'file' ? formatBytes(r.sizeBytes) : '–') },
     { key: 'updatedAt', label: 'Geändert', width: 170, filter: 'date', render: (r) => fmt.dateTime(r.updatedAt) },
     { key: 'createdAt', label: 'Angelegt', width: 170, filter: 'date', render: (r) => fmt.dateTime(r.createdAt) },

@@ -13,8 +13,9 @@ export function rowToLookup(r: Record<string, unknown>): LookupValue {
 /**
  * Nachschlagewert anlegen oder gleichwertigen wiederverwenden (R13).
  * Konkurrenzschutz: UNIQUE (type, normalized) + ON CONFLICT DO NOTHING; parallele Anlagen liefern dieselbe ID.
+ * Ein deaktivierter gleicher Wert wird wieder aktiviert, statt unwählbar zu bleiben (`revived`).
  */
-export async function upsertLookup(tx: Tx, actor: Actor, type: LookupType, label: string, category: string | null = null): Promise<{ value: LookupValue; created: boolean }> {
+export async function upsertLookup(tx: Tx, actor: Actor, type: LookupType, label: string, category: string | null = null): Promise<{ value: LookupValue; created: boolean; revived: boolean }> {
   const clean = cleanLabel(label);
   if (!clean) throw new ApiError('validation', 'Leerer Auswahlwert.');
   if (clean.length > 200) throw new ApiError('validation', 'Auswahlwert ist zu lang.');
@@ -31,10 +32,15 @@ export async function upsertLookup(tx: Tx, actor: Actor, type: LookupType, label
     if (type === 'ticket.slaLevel')
       for (const t of SLA_DEFAULT_TIMES) await tx.query('INSERT INTO ticket_sla_time (level_id, priority, response_minutes, resolve_minutes) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [value.id, t.priority, t.responseMinutes, t.resolveMinutes]);
     await audit(tx, actor, 'lookup', value.id, 'create', `Auswahlwert „${clean}“ (${LOOKUP_TYPES[type]}) angelegt`);
-    return { value, created: true };
+    return { value, created: true, revived: false };
+  }
+  const back = (await tx.query('UPDATE lookup_value SET active = true WHERE type = $1 AND normalized = $2 AND NOT active RETURNING *', [type, n])).rows[0];
+  if (back) {
+    await audit(tx, actor, 'lookup', back.id as string, 'update', `Auswahlwert „${back.label}“ aktiviert`);
+    return { value: rowToLookup(back), created: false, revived: true };
   }
   const ex = await tx.query('SELECT * FROM lookup_value WHERE type = $1 AND normalized = $2', [type, n]);
-  return { value: rowToLookup(ex.rows[0]), created: false };
+  return { value: rowToLookup(ex.rows[0]), created: false, revived: false };
 }
 
 /**

@@ -88,7 +88,7 @@ describe('Payrexx – Beleg-PDF', () => {
     const invoice = await api.receipts.get(sid(5, 2)); // offene eigene Verkaufsrechnung an Bergwerk Studio AG
     expect(invoice).toMatchObject({ type: 'invoice', area: 'sales', origin: 'created' });
     const contacts = db.state.collections.contacts;
-    const ctx = (print = { ...DEFAULT_RECEIPT_PRINT, payrexxInstance: 'firma', payrexxTerminalId: 'T1' }): ReceiptPdfContext => ({ contacts, banks: [], servers: [], articles: [], lookupLabel: () => '', date: (v) => v ?? '', print, logo: null });
+    const ctx = (print = { ...DEFAULT_RECEIPT_PRINT, payrexxInstance: 'firma', payrexxTerminalId: 'T1' }): ReceiptPdfContext => ({ contacts, banks: [], servers: [], instances: [], articles: [], lookupLabel: () => '', date: (v) => v ?? '', print, logo: null });
     const on = buildReceiptPdf(invoice, ctx()).data.onlinePayment;
     expect(on?.url).toMatch(/^https:\/\/firma\.payrexx\.com\/de\/vpos\?tid=T1&amount=\d+\.\d{2}&currency=[A-Z]{3}&purpose=/);
     expect(on?.url).toContain(`purpose=${encodeURIComponent(invoice.number)}`);

@@ -22,7 +22,7 @@ import {
   type RecordMeta,
   type TemplateDesign,
   type TilePeriod,
-  type TileView,
+  type TileView, TILE_SOURCES, TILE_TYPES,
 } from '@cmx/contracts';
 import {
   BarChart3,
@@ -43,7 +43,7 @@ import {
   Tabs,
   TextArea,
   TextField,
-  type ColumnDef,
+  type ColumnDef, labelOptions,
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -119,10 +119,10 @@ function TilesList() {
   if (!admin) return <ForbiddenState what="die Kacheln (nur Administration)" />;
   const columns: ColumnDef<Row>[] = [
     { key: 'name', label: 'Name', width: 260, primary: true, render: (t) => <span className="truncate">{t.name}</span> },
-    { key: 'source', label: 'Datenquelle', width: 180, render: (t) => tileSource(t.source)?.label ?? '–' },
-    { key: 'metric', label: 'Zeigt', width: 230, render: (t) => tileMetric(t.source, t.metric)?.label ?? '–' },
-    { key: 'type', label: 'Typ', width: 160, render: (t) => tileTypeLabel(t.type) },
-    { key: 'dashboard', label: 'Für Dashboards', width: 150, render: (t) => (t.dashboard ? 'Ja' : 'Nein') },
+    { key: 'source', label: 'Datenquelle', width: 180, filter: 'suggest', filterOptions: labelOptions(TILE_SOURCES.map((x) => x.label)), render: (t) => tileSource(t.source)?.label ?? '–' },
+    { key: 'metric', label: 'Zeigt', width: 230, filter: 'suggest', filterOptions: labelOptions(TILE_SOURCES.flatMap((x) => x.metrics.map((m) => m.label))), render: (t) => tileMetric(t.source, t.metric)?.label ?? '–' },
+    { key: 'type', label: 'Typ', width: 160, filter: 'suggest', filterOptions: labelOptions(TILE_TYPES.map((x) => x.label)), render: (t) => tileTypeLabel(t.type) },
+    { key: 'dashboard', label: 'Für Dashboards', width: 150, filter: 'suggest', filterOptions: labelOptions(['Ja', 'Nein']), render: (t) => (t.dashboard ? 'Ja' : 'Nein') },
     { key: 'usedIn', label: 'Vorlagen', width: 220, render: (t) => <span className="truncate">{t.usedIn.map((u) => u.name).join(', ') || '–'}</span> },
   ];
   return (
@@ -331,7 +331,7 @@ export function TileEditor({ id, embedded }: { id: string; embedded?: { onDone: 
           <SectionCard title="Daten" icon={Database}>
             <div className="space-y-3">
               {field(<TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={fieldError(err, 'name')} maxLength={TILE_LIMITS.name} autoFocus={isNew} data-testid="tile-name" />)}
-              {field(<SelectField searchable label="Datenquelle" required allowEmpty={false} value={d.source} onChange={(v) => v && v !== d.source && refit({ source: v, subjects: [], metric: sources.value?.find((s) => s.key === v)?.metrics[0] ?? '' })} options={sourceOptions} error={fieldError(err, 'source')} data-testid="tile-source" />)}
+              {field(<SelectField label="Datenquelle" required allowEmpty={false} value={d.source} onChange={(v) => v && v !== d.source && refit({ source: v, subjects: [], metric: sources.value?.find((s) => s.key === v)?.metrics[0] ?? '' })} options={sourceOptions} error={fieldError(err, 'source')} data-testid="tile-source" />)}
               {src.subject
                 ? field(
                     <CreatableSelect
@@ -350,7 +350,7 @@ export function TileEditor({ id, embedded }: { id: string; embedded?: { onDone: 
                     />,
                   )
                 : null}
-              {metricOptions.length > 1 ? field(<SelectField searchable label="Was anzeigen" required allowEmpty={false} value={d.metric} onChange={(v) => v && v !== d.metric && refit({ metric: v })} options={metricOptions} error={fieldError(err, 'metric')} data-testid="tile-metric" />) : null}
+              {metricOptions.length > 1 ? field(<SelectField label="Was anzeigen" required allowEmpty={false} value={d.metric} onChange={(v) => v && v !== d.metric && refit({ metric: v })} options={metricOptions} error={fieldError(err, 'metric')} data-testid="tile-metric" />) : null}
               {d.type === 'text' ? field(<TextArea label="Text" required rows={4} value={d.text} onChange={(v) => set({ text: v })} maxLength={TILE_LIMITS.text} error={fieldError(err, 'text')} data-testid="tile-text" />) : null}
               {periods.length ? field(<SelectField<TilePeriod> label="Zeitraum" required allowEmpty={false} value={d.period} onChange={(v) => v && set({ period: v })} options={periods.map((p) => ({ value: p, label: TILE_PERIODS.find((x) => x.key === p)!.label }))} error={fieldError(err, 'period')} data-testid="tile-period" />) : null}
               {d.type !== 'text' && d.type !== 'clock' ? field(<TextField label="Überschrift" value={d.title} onChange={(v) => set({ title: v })} placeholder={metric.label} error={fieldError(err, 'title')} maxLength={TILE_LIMITS.title} data-testid="tile-title" />) : null}

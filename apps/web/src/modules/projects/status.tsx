@@ -27,7 +27,7 @@ export const TICKET_STATUS: Record<TicketStatus, { label: string; tone: Tone }> 
 };
 
 /* ======================================================================= Konfigurierbare Status (Altversion) */
-const CATEGORY_TONE: Record<StatusLookupType, Record<string, { label: string; tone: Tone }>> = { 'project.status': PROJECT_STATUS, 'project.taskStatus': TASK_STATUS, 'project.ticketStatus': TICKET_STATUS };
+export const STATUS_CATEGORY_TONE: Record<StatusLookupType, Record<string, { label: string; tone: Tone }>> = { 'project.status': PROJECT_STATUS, 'project.taskStatus': TASK_STATUS, 'project.ticketStatus': TICKET_STATUS };
 type WorkflowStatus = { id: string; label: string; category: string; active: boolean; sortOrder: number };
 /**
  * Status aus der Nachschlagetabelle: Bezeichnung/Reihenfolge konfigurierbar, Farbe aus der Grundbedeutung.
@@ -35,7 +35,7 @@ type WorkflowStatus = { id: string; label: string; category: string; active: boo
  */
 export function useWorkflow(type: StatusLookupType) {
   const { lookups } = useApp();
-  const tones = CATEGORY_TONE[type];
+  const tones = STATUS_CATEGORY_TONE[type];
   const real: WorkflowStatus[] = lookups
     .filter((l) => l.type === type && l.category)
     .map((l) => ({ id: l.id, label: l.label, category: l.category!, active: l.active, sortOrder: l.sortOrder }))

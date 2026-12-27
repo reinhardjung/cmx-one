@@ -9,6 +9,7 @@
  * - Kündigungsfrist: 30 Tage vor dem letzten Kündigungstag eine Mitteilung an die zuständige Person (je Frist einmal).
  */
 import {
+  regionTimeZone,
   addDays,
   ApiError,
   duePeriods,
@@ -40,7 +41,7 @@ import { loadSettings } from './routes/system';
 
 export const AG = agreements as unknown as EntityDef<never, never>;
 
-export const zurichToday = async (q: Queryable): Promise<IsoDate> => (await q.query(`SELECT (now() AT TIME ZONE 'Europe/Zurich')::date::text AS d`)).rows[0].d as string;
+export const zurichToday = async (q: Queryable): Promise<IsoDate> => (await q.query(`SELECT (now() AT TIME ZONE '${regionTimeZone()}')::date::text AS d`)).rows[0].d as string;
 
 /** Im Namen der zuständigen Person (sonst Ersteller, sonst erste Administration) – mit deren Rechten. */
 async function agreementActor(q: Queryable, a: Agreement): Promise<Actor | null> {

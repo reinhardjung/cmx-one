@@ -1,13 +1,13 @@
-import { durationInput, HOURLY_RATE_RE, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput } from '@cmx/contracts';
-import { Checkbox, ChevronDown, DateField, EditorHeader, ErrorState, ForbiddenState, FormGrid, formatMoney, LoadingState, NumberField, notify, SectionCard, SelectField, TextField, Timer, todayIso, Users } from '@cmx/core';
-import { useEffect, useState, type ReactNode } from 'react';
+import { durationInput, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput } from '@cmx/contracts';
+import { Checkbox, DateField, EditorHeader, ErrorState, ForbiddenState, FormGrid, formatMoney, LoadingState, notify, SectionCard, SelectField, TextField, Timer, todayIso, Users } from '@cmx/core';
+import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { useBackTo } from '../shared/backTo';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
-import { ContactCard, openLookupTables, UserField } from '../shared/fields';
+import { ContactCard, LookupLabel, NumberLookupField, useNumberLookup, UserField } from '../shared/fields';
 import { rankOf } from './status';
 import { LightTextField } from '../shared/RichTextField';
 import { useEditor } from '../shared/useEditor';
@@ -185,45 +185,19 @@ const DURATION_ERROR = 'Dauer als h:mm (z. B. 1:30) oder in Minuten.';
  * Stundensatz: Zahl eintippen oder aus den Stundensätzen (Nachschlagetabelle, mit Beschreibung) wählen (15.12.2026).
  * Gespeichert wird nur der Betrag, damit gerechnet werden kann.
  */
-function RateField({ value, onChange, error, hint, disabled }: { value: number | null; onChange: (v: number | null) => void; error?: string; hint?: ReactNode; disabled?: boolean }) {
-  const { lookups } = useApp();
-  const rates = lookups
-    .filter((l) => l.type === 'time.hourlyRate' && l.active && HOURLY_RATE_RE.test(l.label))
-    .sort((a, b) => a.sortOrder - b.sortOrder || Number(a.label) - Number(b.label));
-  const picked = rates.find((r) => Number(r.label) === value);
+function RateField({ value, onChange, error, hint, disabled }: { value: number | null; onChange: (v: number | null) => void; error?: string; hint?: string; disabled?: boolean }) {
+  const picked = useNumberLookup('time.hourlyRate').options.find((o) => o.value === value);
   return (
-    <NumberField
-      label={
-        <span className="inline-flex items-center gap-1">
-          <button type="button" tabIndex={-1} className="hover:text-[var(--accent)] hover:underline cursor-pointer" title="Stundensätze in den Nachschlagetabellen bearbeiten" onClick={() => openLookupTables('time.hourlyRate')}>
-            Satz pro Stunde
-          </button>
-        </span>
-      }
+    <NumberLookupField
+      label={<LookupLabel type="time.hourlyRate">Satz pro Stunde</LookupLabel>}
+      aria-label="Satz pro Stunde"
+      type="time.hourlyRate"
       value={value}
       onChange={onChange}
       error={error}
-      hint={picked?.description ? `${picked.description}${hint ? ' · ' : ''}${typeof hint === 'string' ? hint : ''}` : hint}
+      hint={[picked?.description, hint].filter(Boolean).join(' · ')}
       disabled={disabled}
-      data-testid="time-rate"
-      endContent={
-        rates.length ? (
-          <span className="relative inline-flex size-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--default)]">
-            <ChevronDown size={16} aria-hidden />
-            <select aria-label="Stundensatz auswählen" className="absolute inset-0 cursor-pointer opacity-0 disabled:cursor-default" value="" disabled={disabled} onChange={(e) => e.target.value !== '' && onChange(Number(e.target.value))} data-testid="time-rate-pick">
-              <option value="" disabled hidden>
-                Auswählen
-              </option>
-              {rates.map((r) => (
-                <option key={r.id} value={r.label}>
-                  {r.label}
-                  {r.description ? ` – ${r.description}` : ''}
-                </option>
-              ))}
-            </select>
-          </span>
-        ) : undefined
-      }
+      testId="time-rate"
     />
   );
 }

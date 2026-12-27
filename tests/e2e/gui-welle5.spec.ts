@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot, FIXED_NOW, waitList, openSelect } from './helpers';
+import { BACKEND, boot, FIXED_NOW, waitList, openSelect, selectOption } from './helpers';
 
 /** GUI-Welle 5: Ticketverlauf (G28), Dateien mit Ordnerbaum und Vorschau (G22), Papierkorb mit 90-Tage-Frist (G33). */
 
@@ -16,8 +16,7 @@ test('G28: gemeinsamer Verlauf – Eröffnung, Antworten und Statuswechsel mit F
   await page.getByTestId('comment-add').click();
   await expect(tl.getByTestId('comment')).toHaveCount(2);
   // Statuswechsel erscheint mit Person im selben Verlauf
-  await page.getByRole('button', { name: /Status Status/ }).first().click();
-  await page.getByRole('option', { name: 'Wartet', exact: true }).click();
+  await selectOption(page, 'field-status', 'Wartet');
   await page.getByTestId('editor-save').click();
   await expect(tl.getByTestId('timeline-status').last()).toContainText('Status: Wartet');
   await expect(tl.getByTestId('timeline-status').last()).toHaveText(/^Status: Wartet· \S.+\d{2}:\d{2}$/);
