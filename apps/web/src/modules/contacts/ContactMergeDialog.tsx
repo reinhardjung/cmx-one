@@ -117,13 +117,9 @@ export function ContactMergeDialog({ open, onClose, aId, bId, onMerged }: { open
         } else out[r.key] = [...av, ...bv];
       }
     }
-    // Nur je ein Standard (Ansprechpartner, Adresse, Rechnungsadresse)
+    // Nur ein Standard-Ansprechpartner
     const persons = out.persons as Contact['persons'];
     out.persons = persons.map((p, i) => ({ ...p, isDefault: i === Math.max(0, persons.findIndex((x) => x.isDefault)) }));
-    const addrs = out.addresses as Contact['addresses'];
-    const defIdx = Math.max(0, addrs.findIndex((x) => x.isDefault));
-    const billIdx = addrs.findIndex((x) => x.isBilling);
-    out.addresses = addrs.map((x, i) => ({ ...x, isDefault: i === defIdx, isBilling: i === billIdx }));
     out.relations = (out.relations as Contact['relations']).filter((x) => x.relatedContactId !== a.id && x.relatedContactId !== b.id);
     if (out.organizationId === a.id || out.organizationId === b.id) out.organizationId = null;
     return out as unknown as ContactInput;

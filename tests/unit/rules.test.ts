@@ -8,6 +8,8 @@ import {
   parsePublicSshKey,
   permissionsForRole,
   pickBillingAddress,
+  pickMainAddress,
+  normalizeDeliveryFlag,
   positionHasTitleField,
   positionHeading,
   quickDueDate,
@@ -16,7 +18,7 @@ import {
 } from '@cmx/contracts';
 import { formatBytes, formatDatePattern } from '@cmx/core';
 
-const addr = (p: Partial<Address>): Address => ({ id: 'a', kind: 'business', isDefault: false, isBilling: false, street: '', houseNumber: '', addition: '', poBox: '', postalCode: '', city: '', countryCode: 'CH', region: '', label: '', latitude: null, longitude: null, ...p });
+const addr = (p: Partial<Address>): Address => ({ id: 'a', kind: 'business', isDelivery: false, street: '', houseNumber: '', addition: '', poBox: '', postalCode: '', city: '', countryCode: 'CH', region: '', label: '', latitude: null, longitude: null, ...p });
 
 describe('R06 Positionen', () => {
   it('Titel beginnt mit Nummer', () => {
@@ -38,9 +40,20 @@ describe('R07 Anschrift', () => {
     const lines = formatPostalAddress(['Muster', 'Muster'], addr({ postalCode: '8000', city: 'Zürich' }));
     expect(lines).toEqual(['Muster', 'CH-8000 Zürich']);
   });
-  it('Rechnungsadresse hat Vorrang vor Standard', () => {
-    const a = pickBillingAddress([addr({ id: '1', isDefault: true }), addr({ id: '2', isBilling: true })]);
-    expect(a?.id).toBe('2');
+  it('Regel 141: Die Art bestimmt die Rechnungs- und die Hauptadresse, bei gleicher Art die oberste', () => {
+    const list = (...kinds: Address['kind'][]) => kinds.map((kind, i) => addr({ id: String(i + 1), kind }));
+    const pick = (...kinds: Address['kind'][]) => [pickBillingAddress(list(...kinds))?.id, pickMainAddress(list(...kinds))?.id];
+    expect(pick('private', 'business', 'billing', 'billing')).toEqual(['3', '2']);
+    expect(pick('delivery', 'business', 'business')).toEqual(['2', '2']);
+    expect(pick('private', 'delivery')).toEqual(['1', '1']);
+    expect(pick('private', 'billing')).toEqual(['2', '1']);
+    expect(pick()).toEqual([undefined, undefined]);
+  });
+  it('Regel 141: „Auch Lieferadresse“ gilt höchstens einmal und nur ohne Adresse der Art „Lieferung“', () => {
+    const flags = (...xs: [Address['kind'], boolean][]) => normalizeDeliveryFlag(xs.map(([kind, isDelivery], i) => addr({ id: String(i), kind, isDelivery }))).map((a) => a.isDelivery);
+    expect(flags(['business', false], ['billing', true])).toEqual([false, true]);
+    expect(flags(['business', true], ['billing', true])).toEqual([true, false]);
+    expect(flags(['business', true], ['delivery', true])).toEqual([false, false]);
   });
 });
 

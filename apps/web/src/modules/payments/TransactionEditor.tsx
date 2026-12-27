@@ -113,6 +113,7 @@ export function TransactionEditor({ id }: { id: string }) {
           {d.amount < 0 || d.reversalOfId ? (
             <SectionCard title="Rückbuchung" icon={Undo2}>
               <SelectField
+                searchable
                 label="Rückbuchung einer ursprünglichen Zahlung"
                 placeholder="Keine Rückbuchung"
                 value={d.reversalOfId}

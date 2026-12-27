@@ -92,7 +92,7 @@ describe('Visitenkarte', () => {
 
     const p = c.persons[0]!;
     await edit(api, c, {
-      addresses: [{ id: crypto.randomUUID(), kind: 'private', isDefault: true, isBilling: false, street: 'Geheimweg', houseNumber: '3', addition: '', poBox: '', postalCode: '8000', city: 'Zürich', countryCode: 'CH', region: '', label: '', latitude: null, longitude: null }],
+      addresses: [{ id: crypto.randomUUID(), kind: 'private', isDelivery: false, street: 'Geheimweg', houseNumber: '3', addition: '', poBox: '', postalCode: '8000', city: 'Zürich', countryCode: 'CH', region: '', label: '', latitude: null, longitude: null }],
       persons: [{ ...p, jobTitle: 'Leitung', channels: [{ ...p.channels[0]!, value: '+41 44 555 01 77' }, p.channels[1]!, { id: crypto.randomUUID(), type: 'mobile', value: '+41 79 555 66 55', isDefault: false, label: 'Geschäftlich' }] }],
     });
     all = await everything(s, 'lina-muster');

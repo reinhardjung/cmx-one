@@ -149,8 +149,7 @@ const person = (patch: Partial<ContactPerson>): ContactPerson => ({
 const address = (patch: Partial<Address>, country: string): Address => ({
   id: newId(),
   kind: 'business',
-  isDefault: true,
-  isBilling: false,
+  isDelivery: false,
   street: '',
   houseNumber: '',
   addition: '',
@@ -261,7 +260,7 @@ function importedToDraft(c: ImportedVCardContact, ctx: { userId: string; lookups
           }),
         ]
       : [];
-  input.addresses = c.addresses.map((a, i) => address({ ...a, isDefault: i === 0, countryCode: a.countryCode || ctx.defaultCountry }, ctx.defaultCountry));
+  input.addresses = c.addresses.map((a) => address({ ...a, countryCode: a.countryCode || ctx.defaultCountry }, ctx.defaultCountry));
   input.categoryIds = c.categories.map((x) => resolve('contact.category', x)).filter((x): x is string => !!x);
   return { input, pending, photo: c.photo, name: c.displayName, email: c.channels.find((x) => x.type === 'email')?.value ?? '' };
 }

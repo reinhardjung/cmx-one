@@ -76,7 +76,7 @@ test('G26: Timer in der Aufgabe, eigene Seite mit Verrechnung und Satz, Übernah
   await expect(page.getByTestId('time-editor')).toBeVisible();
   await page.getByTestId('time-description').fill('Bilder übertragen');
   await page.getByTestId('time-billable').click();
-  await page.getByTestId('time-rate').fill('150');
+  await page.getByTestId('time-rate').getByRole('combobox').fill('150');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.getByTestId('editor-back').click();
@@ -133,7 +133,7 @@ test('G26/G29: Projekt-Editor mit Karten und Summen; Zeit in Rechnung und in bes
   await expect(bill.getByTestId('service-sum')).toContainText('1 gewählt');
   await bill.getByRole('button', { name: 'Abbrechen' }).click();
   await page.getByTestId('time-entry').filter({ hasText: 'Abstimmung mit Kunde' }).click();
-  await page.getByTestId('time-rate').fill('120');
+  await page.getByTestId('time-rate').getByRole('combobox').fill('120');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.getByTestId('editor-back').click();
@@ -158,6 +158,22 @@ test('G26/G29: Projekt-Editor mit Karten und Summen; Zeit in Rechnung und in bes
   await page.getByTestId('services-run').click();
   await expect(dlg).toHaveCount(0);
   await expect(page.getByTestId('positions').getByTestId('position-title')).toHaveValue('Workshop Rollen');
+  // „+“ neben einer Position: Leistungen kommen direkt darunter, nicht an den Schluss (Regel 108)
+  const numbers = page.getByTestId('positions').getByTestId('position-number');
+  await page.getByTestId('position-remove').click();
+  for (const count of [1, 2]) {
+    await page.getByTestId('add-position').click();
+    await page.getByRole('menuitem', { name: 'Text', exact: true }).click();
+    await expect(numbers).toHaveCount(count);
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+  }
+  await page.getByTestId('add-position-below').first().click();
+  await page.getByRole('menuitem', { name: 'Leistungen' }).click();
+  await dlg.getByRole('checkbox', { name: 'Alle' }).check({ force: true });
+  await page.getByTestId('services-run').click();
+  await expect(numbers).toHaveText(['1 Text', '2 Artikel', '3 Text']);
+  await page.getByTestId('position-text').last().getByTestId('position-remove').click();
+  await page.getByTestId('position-text').first().getByTestId('position-remove').click();
   // schon im Entwurf: nicht nochmals wählbar
   await openServices();
   await expect(dlg).toContainText('Keine offenen Leistungen');

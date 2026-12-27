@@ -1,10 +1,10 @@
-import { WP_LOCALES, WP_WEEKDAYS, type WpPluginHit, type WpTemplate, type WpTemplateSettings } from '@cmx/contracts';
+import { regionNumber, WP_LOCALES, WP_WEEKDAYS, type WpPluginHit, type WpTemplate, type WpTemplateSettings } from '@cmx/contracts';
 import { Button, IconButton, notify, Plug, Plus, Search, SelectField, SlidersHorizontal, SwitchField, TextField, Trash2 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 
-const num = (n: number) => n.toLocaleString('de-CH');
+const num = (n: number) => regionNumber(n);
 
 /**
  * Die eine WordPress-Vorlage (20.12.2026, Reiny): Plugins aus dem offiziellen Verzeichnis wordpress.org und

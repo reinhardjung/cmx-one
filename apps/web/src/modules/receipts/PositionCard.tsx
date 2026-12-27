@@ -1,6 +1,24 @@
 import { IconButton, Package, Trash2 } from '@cmx/core';
 import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
+/** Neue Positionen direkt unter `afterId` einfügen, ohne Angabe am Schluss (Regel 108, 27.12.2026). */
+export function insertPositions<T extends { id: string }>(positions: T[], added: T[], afterId?: string): T[] {
+  const at = afterId ? positions.findIndex((x) => x.id === afterId) : -1;
+  return at < 0 ? [...positions, ...added] : [...positions.slice(0, at + 1), ...added, ...positions.slice(at + 1)];
+}
+
+/** Eine eben eingefügte Position ins Bild holen, falls sie ausserhalb liegt – nie unter der festen Kopfzeile des Editors. */
+export function revealPosition(id: string | undefined) {
+  if (!id) return;
+  requestAnimationFrame(() => {
+    const card = document.querySelector<HTMLElement>(`[data-position-id="${id}"]`);
+    if (!card) return;
+    const head = document.querySelector('[data-testid="editor-title"]')?.closest<HTMLElement>('.sticky');
+    card.style.scrollMarginTop = `${head?.offsetHeight ?? 0}px`;
+    card.scrollIntoView({ block: 'nearest' });
+  });
+}
+
 /**
  * Karte einer Position („1 Artikel“) mit Ziehgriff und Papierkorb, gemeinsam für Belege und Verträge.
  * Reihenfolge per Ziehen am Symbol oder per Tastatur (Symbol fokussieren, Pfeil hoch/runter).
@@ -23,7 +41,7 @@ export function usePositionOrder<T extends { id: string }>(positions: T[], onCha
   return { ids: positions.map((x) => x.id), dragId, setDragId, overId, setOverId, announce, handles, move, remove };
 }
 
-export function PositionCard({ order, index: i, label, ro, testId, children }: { order: ReturnType<typeof usePositionOrder>; index: number; label: string; ro: boolean; testId: string; children: ReactNode }) {
+export function PositionCard({ order, index: i, label, ro, testId, add, children }: { order: ReturnType<typeof usePositionOrder>; index: number; label: string; ro: boolean; testId: string; /** „+“ rechts neben der Überschrift: fügt direkt unter dieser Position ein */ add?: ReactNode; children: ReactNode }) {
   const { ids, dragId, setDragId, overId, setOverId, handles, move, remove } = order;
   const id = ids[i]!;
   const onHandleKey = (e: KeyboardEvent) => {
@@ -34,6 +52,7 @@ export function PositionCard({ order, index: i, label, ro, testId, children }: {
     <div
       className={`cmx-subcard p-3 md:p-4 ${overId === id && dragId !== id ? 'outline outline-2 -outline-offset-2 outline-[var(--accent)]' : ''}`}
       data-testid={testId}
+      data-position-id={id}
       onDragOver={(e) => {
         if (!dragId) return;
         e.preventDefault();
@@ -71,9 +90,11 @@ export function PositionCard({ order, index: i, label, ro, testId, children }: {
         >
           <Package size={18} aria-hidden />
         </button>
-        <h3 className="font-semibold text-sm flex-1" data-testid="position-number">
+        <h3 className="font-semibold text-sm" data-testid="position-number">
           {i + 1} {label}
         </h3>
+        {!ro ? add : null}
+        <span className="flex-1" />
         {!ro ? <IconButton icon={Trash2} size="sm" label={`Position ${i + 1} entfernen`} onPress={() => remove(i)} tooltip={false} data-testid="position-remove" /> : null}
       </div>
       {children}

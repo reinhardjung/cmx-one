@@ -5,10 +5,11 @@
  * Erinnerung bleiben in CMX. Fremde Angaben im Kalender (Teilnehmende, Alarme, Kategorien, X-…) bleiben erhalten.
  * Serientermine werden nicht übernommen (CMX kennt keine Wiederholungen). Reine Regeln ohne Abhängigkeiten.
  */
+import { regionTimeZone } from './region';
 import type { IsoDate, IsoDateTime } from './common';
 import type { AddressBookSyncInput, ContactSyncState, SyncConflictKind, SyncResolution, SyncRunResult, SyncRunState } from './address-books';
 import { foldLine } from './vcard';
-import { zonedLocalToMs, zurichLocalOf } from './work';
+import { zonedLocalToMs, zurichLocalOf, zurichLocalToIso } from './work';
 
 /* ------------------------------------------------------------------------------------------ Typen */
 
@@ -61,7 +62,6 @@ export const CAL_SYNC_CONFLICT_TEXT: Record<SyncConflictKind, string> = {
 export const CALDAV_PAST_DAYS = 90;
 export const CALDAV_TITLE_MAX = 300;
 export const CALDAV_TEXT_MAX = 20_000;
-export const CALDAV_TZ = 'Europe/Zurich';
 
 /* ------------------------------------------------------------------------------------------ Lesen */
 
@@ -174,9 +174,9 @@ const validTz = (tz: string) => {
     return false;
   }
 };
-/** TZID auflösen; unbekannte Namen gelten als Zürcher Zeit (Kalender in der Schweiz). */
+/** TZID auflösen; unbekannte Namen gelten als Ortszeit der Installation. */
 export function resolveTzid(tzid: string | undefined): string {
-  if (!tzid) return CALDAV_TZ;
+  if (!tzid) return regionTimeZone();
   const t = tzid.trim().replace(/^\/+/, '');
   if (WINDOWS_TZ[t]) return WINDOWS_TZ[t]!;
   if (validTz(t)) return t;
@@ -186,7 +186,7 @@ export function resolveTzid(tzid: string | undefined): string {
     const cand = parts.slice(-n).join('/');
     if (parts.length >= n && /^[A-Za-z]+\/[A-Za-z_+-]+(\/[A-Za-z_+-]+)?$/.test(cand) && validTz(cand)) return cand;
   }
-  return CALDAV_TZ;
+  return regionTimeZone();
 }
 
 const DATE8 = /^(\d{4})(\d{2})(\d{2})$/;
@@ -196,7 +196,7 @@ const addDays = (d: IsoDate, n: number): IsoDate => new Date(Date.parse(`${d}T00
 
 type When = { kind: 'date'; date: IsoDate } | { kind: 'time'; ms: number | null; date: IsoDate; time: string };
 
-/** Zeitpunkt lesen: Datum, UTC (…Z), mit TZID oder „schwebend“ (gilt als Zürcher Zeit). */
+/** Zeitpunkt lesen: Datum, UTC (…Z), mit TZID oder „schwebend“ (gilt als Ortszeit). */
 function readWhen(p: IcalProperty | undefined): When | null {
   if (!p) return null;
   const v = p.value.trim();
@@ -209,7 +209,7 @@ function readWhen(p: IcalProperty | undefined): When | null {
   const sec = `${time}:${t[6] ?? '00'}`;
   if (t[7]) return { kind: 'time', ms: Date.UTC(Number(t[1]), Number(t[2]) - 1, Number(t[3]), Number(t[4]), Number(t[5]), Number(t[6] ?? 0)), date, time };
   const tz = resolveTzid(p.params.TZID?.[0]);
-  if (tz === CALDAV_TZ) return { kind: 'time', ms: null, date, time };
+  if (tz === regionTimeZone()) return { kind: 'time', ms: null, date, time };
   return { kind: 'time', ms: zonedLocalToMs(date, sec, tz), date, time };
 }
 const zurich = (w: Extract<When, { kind: 'time' }>) => (w.ms === null ? { date: w.date, time: w.time } : zurichLocalOf(w.ms));
@@ -255,7 +255,7 @@ export function parseEventIcs(ics: string): ParsedEvent {
   let end = s;
   if (endProp?.kind === 'time') end = zurich(endProp);
   else if (endProp?.kind === 'date') end = { date: endProp.date, time: '00:00' };
-  else if (dur !== null) end = zurichLocalOf((start.ms ?? zonedLocalToMs(start.date, start.time, CALDAV_TZ)) + dur * 1000);
+  else if (dur !== null) end = zurichLocalOf((start.ms ?? zonedLocalToMs(start.date, start.time, regionTimeZone())) + dur * 1000);
   if (`${end.date}T${end.time}` < `${s.date}T${s.time}`) end = s;
   return { ok: true, event: { ...base, allDay: false, startDate: s.date, startTime: s.time, endDate: end.date, endTime: end.time } };
 }
@@ -284,13 +284,15 @@ const VTIMEZONE_ZURICH = [
 const compact = (d: IsoDate) => d.replace(/-/g, '');
 const stamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
-/** Termin als Kalenderobjekt (VCALENDAR mit VTIMEZONE Europe/Zurich und genau einem VEVENT). */
+/** Termin als Kalenderobjekt (VCALENDAR mit genau einem VEVENT): in der Schweiz mit VTIMEZONE Europe/Zurich, sonst in UTC. */
 export function eventToIcs(e: Omit<CalendarEvent, 'uid'>, uid: string, updatedAt: IsoDateTime): string {
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//CMX One//Kalender//DE', 'CALSCALE:GREGORIAN'];
-  if (!e.allDay) lines.push(...VTIMEZONE_ZURICH);
+  const zurichTime = regionTimeZone() === 'Europe/Zurich';
+  if (!e.allDay && zurichTime) lines.push(...VTIMEZONE_ZURICH);
   lines.push('BEGIN:VEVENT', `UID:${uid.replace(/[\r\n]/g, '')}`, `DTSTAMP:${stamp(updatedAt)}`);
   if (e.allDay) lines.push(`DTSTART;VALUE=DATE:${compact(e.startDate)}`, `DTEND;VALUE=DATE:${compact(addDays(e.endDate, 1))}`);
-  else lines.push(`DTSTART;TZID=${CALDAV_TZ}:${compact(e.startDate)}T${e.startTime.replace(':', '')}00`, `DTEND;TZID=${CALDAV_TZ}:${compact(e.endDate)}T${e.endTime.replace(':', '')}00`);
+  else if (zurichTime) lines.push(`DTSTART;TZID=Europe/Zurich:${compact(e.startDate)}T${e.startTime.replace(':', '')}00`, `DTEND;TZID=Europe/Zurich:${compact(e.endDate)}T${e.endTime.replace(':', '')}00`);
+  else lines.push(`DTSTART:${stamp(zurichLocalToIso(e.startDate, e.startTime))}`, `DTEND:${stamp(zurichLocalToIso(e.endDate, e.endTime))}`);
   lines.push(`SUMMARY:${escapeIcalText(e.title.trim())}`);
   if (e.location.trim()) lines.push(`LOCATION:${escapeIcalText(e.location.trim())}`);
   if (e.description.trim()) lines.push(`DESCRIPTION:${escapeIcalText(e.description)}`);

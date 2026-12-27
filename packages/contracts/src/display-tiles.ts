@@ -8,6 +8,7 @@
  * öffentlichen Vorlagen; die Sperre setzt der Server durch.
  */
 import type { IsoDateTime } from './common';
+import { cleanLight, lightEmpty, lightTooLong } from './light-text';
 import type { Note } from './domain';
 import { can, type Permission, type SessionUser } from './identity';
 
@@ -462,13 +463,14 @@ const PERIOD_KEYS: readonly string[] = TILE_PERIODS.map((t) => t.key);
 export function displayTileIssues(v: unknown): Issue[] {
   const out: Issue[] = [];
   const o = (v ?? {}) as Partial<DisplayTileInput>;
-  const text = (k: 'name' | 'title' | 'text', max: number) => {
+  const text = (k: 'name' | 'title', max: number) => {
     if (o[k] !== undefined && (typeof o[k] !== 'string' || o[k].length > max)) out.push({ field: k, message: `Höchstens ${max} Zeichen.` });
   };
   if (typeof o.name !== 'string' || !o.name.trim()) out.push({ field: 'name', message: 'Name ist erforderlich.' });
   text('name', TILE_LIMITS.name);
   text('title', TILE_LIMITS.title);
-  text('text', TILE_LIMITS.text);
+  // Text aus dem einfachen Editor (Regel 102): gezählt wird der lesbare Text
+  if (o.text !== undefined && (typeof o.text !== 'string' || lightTooLong(o.text, TILE_LIMITS.text))) out.push({ field: 'text', message: `Höchstens ${TILE_LIMITS.text} Zeichen.` });
   const src = typeof o.source === 'string' ? tileSource(o.source) : undefined;
   if (!src) return [...out, { field: 'source', message: 'Bitte eine Datenquelle wählen.' }];
   const metric = src.metrics.find((x) => x.key === o.metric);
@@ -488,7 +490,7 @@ export function displayTileIssues(v: unknown): Issue[] {
     out.push({ field: 'crit', message: o.better === 'less' ? 'Rot muss bei einem höheren Wert beginnen als Gelb.' : 'Rot muss bei einem tieferen Wert beginnen als Gelb.' });
   if (o.target != null && o.target <= 0) out.push({ field: 'target', message: 'Das Ziel muss grösser als 0 sein.' });
   if (o.type === 'gauge' && metric.unit !== 'percent' && o.target == null) out.push({ field: 'target', message: 'Der Tacho braucht ein Ziel.' });
-  if (o.type === 'text' && !String(o.text ?? '').trim()) out.push({ field: 'text', message: 'Bitte einen Text eingeben.' });
+  if (o.type === 'text' && lightEmpty(String(o.text ?? ''))) out.push({ field: 'text', message: 'Bitte einen Text eingeben.' });
   return out;
 }
 /** Nur die bekannten Felder, bereinigt */
@@ -507,7 +509,7 @@ export function normalizeTile(o: DisplayTileInput): DisplayTileInput {
     warn: o.warn ?? null,
     crit: o.crit ?? null,
     target: o.target ?? null,
-    text: o.type === 'text' ? (o.text ?? '').trim() : '',
+    text: o.type === 'text' ? cleanLight((o.text ?? '').trim()) : '',
     dashboard: o.dashboard === true,
   };
 }

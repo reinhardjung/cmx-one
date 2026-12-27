@@ -2,6 +2,7 @@
  * Welle 4 – Arbeit organisieren: Termine im Kalender (G25) und Zeiterfassung (G26).
  * Reine Typen und Regeln ohne Abhängigkeiten – gemeinsam für Server, Mock und Oberfläche.
  */
+import { regionTimeZone } from './region';
 import type { FieldError, Id, IsoDate, IsoDateTime, RecordMeta } from './common';
 import type { AppointmentSyncInfo } from './calendar-sync';
 import type { Note, ReceiptPosition } from './domain';
@@ -24,7 +25,7 @@ export const REMINDER_OPTIONS: { minutes: number; label: string }[] = [
 ];
 
 /**
- * Termin mit lokaler Zeit (Europe/Zurich): Datum und Uhrzeit getrennt, damit ganztägige Termine ohne Uhrzeit
+ * Termin mit lokaler Zeit (Zeitzone des Landes, sonst Europe/Zurich): Datum und Uhrzeit getrennt, damit ganztägige Termine ohne Uhrzeit
  * auskommen und ein späterer CalDAV-Abgleich die Zeitzone ausdrücklich setzen kann.
  */
 export interface Appointment extends RecordMeta {
@@ -91,13 +92,13 @@ export function zonedLocalToMs(date: IsoDate, time: string, timeZone: string): n
   return t;
 }
 
-/** Lokale Zürcher Zeit (Datum + HH:mm) → ISO-Zeitpunkt (UTC), Sommer-/Winterzeit berücksichtigt. */
-export const zurichLocalToIso = (date: IsoDate, time: string): IsoDateTime => new Date(zonedLocalToMs(date, time, 'Europe/Zurich')).toISOString();
+/** Ortszeit der Installation (Datum + HH:mm) → ISO-Zeitpunkt (UTC), Sommer-/Winterzeit berücksichtigt. */
+export const zurichLocalToIso = (date: IsoDate, time: string): IsoDateTime => new Date(zonedLocalToMs(date, time, regionTimeZone())).toISOString();
 
-/** Zeitpunkt → lokale Zürcher Zeit (Datum, HH:mm) */
+/** Zeitpunkt → Ortszeit der Installation (Datum, HH:mm) */
 export function zurichLocalOf(ms: number): { date: IsoDate; time: string } {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Zurich', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]),
+    new Intl.DateTimeFormat('en-GB', { timeZone: regionTimeZone(), hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]),
   );
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }

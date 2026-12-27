@@ -58,7 +58,6 @@ export function mapDbError(e: unknown): ApiError | null {
       if (c === 'user_self_contact_contact_id_key') return new ApiError('validation', 'Diese Person ist bereits einem anderen Benutzer als „Das bin ich“ zugeordnet.', [{ field: 'isMe', message: 'Bereits einem anderen Benutzer zugeordnet.' }]);
       if (c === 'lookup_unique') return new ApiError('duplicate', 'Gleichwertiger Auswahlwert existiert bereits.');
       if (c === 'ssh_public_key_fingerprint_key') return new ApiError('duplicate', 'Dieser Schlüssel ist bereits hinterlegt.', [{ field: 'publicKey', message: 'Schlüssel bereits vorhanden.' }]);
-      if (c === 'address_one_billing') return new ApiError('validation', 'Nur eine Adresse darf als Rechnungsadresse markiert sein.');
       return new ApiError('duplicate', 'Ein gleichwertiger Datensatz existiert bereits.');
     case '23503': // foreign_key_violation
       return new ApiError('conflict', 'Der Datensatz ist mit anderen Daten verknüpft bzw. verweist auf einen nicht vorhandenen Datensatz.');

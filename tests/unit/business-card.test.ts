@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { businessCardIssues, cardData, cardMessengerUrl, cardPageHtml, CARD_SLUG_RE, cardUrl, cardVCard, cardView, inkOn, newBusinessCard, qrMatrix, randomCardSlug, telNumber, type BusinessCardInput, type CardSource } from '../../packages/contracts/src';
+import { type Address, businessCardIssues, cardData, cardMessengerUrl, cardPageHtml, CARD_SLUG_RE, cardUrl, cardVCard, cardView, inkOn, newBusinessCard, qrMatrix, randomCardSlug, telNumber, type BusinessCardInput, type CardSource } from '../../packages/contracts/src';
 
 /** Digitale Visitenkarte (Regel 116) */
-const adr = (kind: string, street: string, o = {}) => ({ kind, label: '', isDefault: false, street, houseNumber: '7', poBox: '', postalCode: '8001', city: 'Zürich', countryCode: 'CH', ...o });
+const adr = (kind: Address['kind'], street: string, o = {}) => ({ kind, label: '', street, houseNumber: '7', poBox: '', postalCode: '8001', city: 'Zürich', countryCode: 'CH', ...o });
 const blank: CardSource = { displayName: '', firstName: '', lastName: '', companyName: '', website: '', persons: [], addresses: [] };
 const self: CardSource = {
   ...blank,
   displayName: 'Muster, Lina',
   firstName: 'Lina',
   lastName: 'Muster',
-  addresses: [adr('private', 'Privatweg', { isDefault: true })],
+  addresses: [adr('private', 'Privatweg')],
   persons: [
     {
       isDefault: true, firstName: 'Lina', lastName: 'Muster', jobTitle: 'Beratung', role: '',

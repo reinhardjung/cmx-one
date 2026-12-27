@@ -1,9 +1,11 @@
 import { isKindLookup, LOOKUP_KIND_TEXT, isStatusLookup, STATUS_CATEGORY_TEXT, LOOKUP_DESCRIBED, LOOKUP_TYPES, normalizeLookupLabel, PRIORITY_TEXT, selectedCountries, SLA_DEFAULT_TIMES, SLA_PRIORITIES, slaTimesIssues, type CountryModule, type LookupType, type SlaTime } from '@cmx/contracts';
-import { ArrowDown, ArrowUp, Button, Checkbox, cx, Dialog, IconButton, notify, NumberField, Pagination, Save, StatusChip, SwitchField, Timer, Trash2, Users } from '@cmx/core';
+import { ArrowDown, ArrowUp, Button, Checkbox, cx, Dialog, IconButton, notify, NumberField, Pagination, Save, SelectField, StatusChip, SwitchField, Timer, Trash2, Users } from '@cmx/core';
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
 import { useRoute } from '../app/router';
+import { STATUS_CATEGORY_TONE } from '../modules/projects/status';
+import { LightTextField } from '../modules/shared/RichTextField';
 import { CountrySelection } from './CountrySelection';
 
 /** Nachschlagetabellen je Bereich (Original CMX One: „Nachschlagetabellen · Kontakte“ mit Reitern quer). */
@@ -59,7 +61,7 @@ type Tab = LookupType | `countries-${CountryModule}`;
  * Zeile mit Speichern-Symbol, Entfernen mit Rückfrage, Seiten. Ergänzt um Reihenfolge, „verwendet in“, Aktiv,
  * Grundbedeutung (Status), Kategorie (Inventar) und Gruppenmitglieder aus den früheren Anforderungen.
  */
-export function LookupTablesDialog({ open, onClose, initialType }: { open: boolean; onClose: () => void; initialType?: LookupType }) {
+export function LookupTablesDialog({ open, onClose, initialType, initialValue }: { open: boolean; onClose: () => void; initialType?: LookupType; /** neuer Wert, schon ins Kopffeld eingetragen */ initialValue?: string }) {
   const { api, lookups, refreshLookups, settings } = useApp();
   const can = useCan();
   const route = useRoute();
@@ -103,6 +105,8 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const existing = !!needle && all.some((l) => l.normalized === needle);
   const canCreate = write && !!type && !!filter.trim() && !existing && !busy;
   const described = !!type && LOOKUP_DESCRIBED.includes(type);
+  // Vorlagen für Belegpositionen: die Beschreibung wird zur zusätzlichen Notiz der Position
+  const template = type === 'receipt.section' || type === 'receipt.text';
 
   useEffect(() => {
     if (open) {
@@ -110,6 +114,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
       setGroupKey(g);
       setTab(initialType ?? tabsOf(GROUPS.find((x) => x.key === g)!)[0]!.key);
       reset();
+      setFilter(initialValue ?? '');
       void loadUsage();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -200,14 +205,16 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
       delete n[id];
       return n;
     });
-  /** Original (lookupEntryKeys): Enter speichert, Esc verwirft; in Textfeldern speichert Ctrl+Enter */
-  const keys = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, onSave: () => void, onRevert: () => void) => {
+  /** Original (lookupEntryKeys): Enter speichert, Esc verwirft; im Editor speichert Shift+Enter bzw. Ctrl+Enter (Regel 102) */
+  const keys = (e: KeyboardEvent<HTMLElement>, onSave: () => void, onRevert: () => void) => {
     if (e.nativeEvent.isComposing) return;
+    // Rahmen um den Editor: Werkzeugknöpfe und Link-Eingabe behalten ihre Tasten
+    if (e.currentTarget.tagName !== 'INPUT' && !(e.target as HTMLElement).matches('[contenteditable="true"], textarea')) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       onRevert();
-    } else if (e.key === 'Enter' && (e.currentTarget.tagName === 'INPUT' || e.ctrlKey || e.metaKey)) {
+    } else if (e.key === 'Enter' && (e.currentTarget.tagName === 'INPUT' || e.shiftKey || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       onSave();
     }
@@ -219,16 +226,10 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
       <div className="min-w-0 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-[var(--muted)] flex-1">Nachschlagetabellen für {group.label}.</p>
-          <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
-            Bereich
-            <select className="cmx-field h-8 min-h-8 text-sm" value={group.key} onChange={(e) => chooseGroup(e.target.value)} data-testid="lookup-group">
-              {GROUPS.map((g) => (
-                <option key={g.key} value={g.key}>
-                  {g.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
+            <span aria-hidden>Bereich</span>
+            <SelectField compact aria-label="Bereich" className="w-52" required value={group.key} onChange={(v) => v && chooseGroup(v)} options={GROUPS.map((g) => ({ value: g.key as string, label: g.label }))} data-testid="lookup-group" />
+          </div>
         </div>
         <div role="tablist" aria-label={title} className="flex gap-x-5 gap-y-1 flex-wrap border-b border-[var(--border)]" data-testid="lookup-type">
           {tabs.map((t) => (
@@ -278,13 +279,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                         data-testid="lookup-new"
                       />
                       {isStatusLookup(type) && canCreate ? (
-                        <select className="cmx-field h-9 min-h-9 w-full mt-1.5" aria-label="Grundbedeutung des neuen Status" value={newCategory || Object.keys(STATUS_CATEGORY_TEXT[type])[0]} onChange={(e) => setNewCategory(e.target.value)} data-testid="lookup-new-category">
-                          {Object.entries(STATUS_CATEGORY_TEXT[type]).map(([k, l]) => (
-                            <option key={k} value={k}>
-                              Bedeutung: {l}
-                            </option>
-                          ))}
-                        </select>
+                        <SelectField className="mt-1.5" aria-label="Grundbedeutung des neuen Status" required value={newCategory || Object.keys(STATUS_CATEGORY_TEXT[type])[0]!} onChange={(v) => v && setNewCategory(v)} options={Object.entries(STATUS_CATEGORY_TEXT[type]).map(([value, l]) => ({ value, label: `Bedeutung: ${l}`, tone: STATUS_CATEGORY_TONE[type][value]?.tone }))} data-testid="lookup-new-category" />
                       ) : null}
                       {existing ? (
                         <span className="block text-xs mt-1 text-[var(--muted)]" data-testid="lookup-duplicate">
@@ -296,8 +291,10 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                     </th>
                     {described ? (
                       <th scope="col" className="text-left font-normal p-3 w-[40%]">
-                        <span className="block text-xs text-[var(--muted)] mb-2">Beschreibung</span>
-                        <textarea className="cmx-field w-full min-h-9 py-1.5" rows={1} maxLength={4000} aria-label="Beschreibung für neuen Wert" value={newDescription} disabled={!write} onChange={(e) => setNewDescription(e.target.value)} onKeyDown={(e) => keys(e, () => void create(), () => setNewDescription(''))} />
+                        <span className="block text-xs text-[var(--muted)] mb-2">{template ? 'Zusätzliche Notiz' : 'Beschreibung'}</span>
+                        <div onKeyDown={(e) => keys(e, () => void create(), () => setNewDescription(''))}>
+                          <LightTextField rows={template ? 3 : 2} aria-label={template ? 'Zusätzliche Notiz für neuen Wert' : 'Beschreibung für neuen Wert'} value={newDescription} disabled={!write} onChange={setNewDescription} data-testid="lookup-new-description" />
+                        </div>
                       </th>
                     ) : null}
                     <th scope="col" className="p-3 w-px whitespace-nowrap text-right align-bottom">
@@ -333,18 +330,17 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                           </td>
                           {described ? (
                             <td className="px-3 py-1.5">
-                              <textarea
-                                className="cmx-field w-full min-h-9 py-1.5"
-                                rows={1}
-                                maxLength={4000}
-                                aria-label={`${v.label} Beschreibung bearbeiten`}
-                                placeholder="Bedeutung der Stufe (optional)"
-                                value={d.description}
-                                readOnly={!write}
-                                onChange={(e) => setDrafts((x) => ({ ...x, [v.id]: { ...d, description: e.target.value } }))}
-                                onKeyDown={(e) => keys(e, () => save(v), () => revert(v.id))}
-                                data-testid="lookup-description"
-                              />
+                              <div onKeyDown={(e) => keys(e, () => save(v), () => revert(v.id))}>
+                                <LightTextField
+                                  rows={template ? 3 : 2}
+                                  aria-label={`${v.label} Beschreibung bearbeiten`}
+                                  placeholder={template ? 'optional' : 'Bedeutung der Stufe (optional)'}
+                                  value={d.description}
+                                  disabled={!write}
+                                  onChange={(description) => setDrafts((x) => ({ ...x, [v.id]: { ...(x[v.id] ?? d), description } }))}
+                                  data-testid="lookup-description"
+                                />
+                              </div>
                             </td>
                           ) : null}
                           <td className="px-3 py-1.5">
@@ -352,46 +348,39 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                               {!v.active ? <StatusChip tone="neutral">inaktiv</StatusChip> : null}
                               {isStatusLookup(type) && v.category ? (
                                 // Altversion: Grundbedeutung steuert Abschluss, Fortschritt und Wartezeit; bei verwendeten Status fest
-                                <select
-                                  className="cmx-field h-8 min-h-8 text-xs max-w-44"
-                                  aria-label={`Grundbedeutung von ${v.label}`}
-                                  title={usage[v.id] ? 'Verwendet – Grundbedeutung bleibt fest' : 'Grundbedeutung'}
-                                  value={v.category}
-                                  disabled={!write || busy || !!usage[v.id]}
-                                  onChange={(e) => void run(() => api.lookups.update(v.id, { category: e.target.value }), 'Grundbedeutung geändert')}
-                                  data-testid="lookup-category"
-                                >
-                                  {Object.entries(STATUS_CATEGORY_TEXT[type]).map(([k, l]) => (
-                                    <option key={k} value={k}>
-                                      {l}
-                                    </option>
-                                  ))}
-                                </select>
+                                <span className="w-44" title={usage[v.id] ? 'Verwendet – Grundbedeutung bleibt fest' : 'Grundbedeutung'}>
+                                  <SelectField
+                                    compact
+                                    aria-label={`Grundbedeutung von ${v.label}`}
+                                    required
+                                    value={v.category}
+                                    isDisabled={!write || busy || !!usage[v.id]}
+                                    onChange={(category) => category && void run(() => api.lookups.update(v.id, { category }), 'Grundbedeutung geändert')}
+                                    options={Object.entries(STATUS_CATEGORY_TEXT[type]).map(([value, label]) => ({ value, label, tone: STATUS_CATEGORY_TONE[type][value]?.tone }))}
+                                    data-testid="lookup-category"
+                                  />
+                                </span>
                               ) : null}
                               {isKindLookup(type) ? (
                                 // Artikelkategorien (16.12.2026): gehören zu Produkt oder Dienstleistung, ohne Zuordnung zu beiden
-                                <select className="cmx-field h-8 min-h-8 text-xs max-w-40" aria-label={`Art von ${v.label}`} value={v.category ?? ''} disabled={!write || busy} onChange={(e) => void run(() => api.lookups.update(v.id, { category: e.target.value || null }), 'Art zugeordnet')} data-testid="lookup-kind">
-                                  <option value="">für beide</option>
-                                  {Object.entries(LOOKUP_KIND_TEXT[type]).map(([k, l]) => (
-                                    <option key={k} value={k}>
-                                      {l}
-                                    </option>
-                                  ))}
-                                </select>
+                                <SelectField compact className="w-44" aria-label={`Art von ${v.label}`} required value={v.category || 'both'} isDisabled={!write || busy} onChange={(k) => void run(() => api.lookups.update(v.id, { category: k === 'both' ? null : k }), 'Art zugeordnet')} options={[{ value: 'both', label: 'für beide' }, ...Object.entries(LOOKUP_KIND_TEXT[type]).map(([value, label]) => ({ value, label }))]} data-testid="lookup-kind" />
                               ) : null}
                               {type === 'inventory.subcategory' ? (
                                 // Altversion Inventar: Unterkategorie gehört zu einer Kategorie
-                                <select className="cmx-field h-8 min-h-8 text-xs max-w-40" aria-label={`Kategorie von ${v.label}`} value={v.parentId ?? ''} disabled={!write || busy} onChange={(e) => void run(() => api.lookups.update(v.id, { parentId: e.target.value || null }), 'Kategorie zugeordnet')} data-testid="lookup-parent">
-                                  <option value="">ohne Kategorie</option>
-                                  {lookups
+                                <SelectField
+                                  searchable
+                                  className="w-44"
+                                  aria-label={`Kategorie von ${v.label}`}
+                                  placeholder="ohne Kategorie"
+                                  value={v.parentId ?? null}
+                                  isDisabled={!write || busy}
+                                  onChange={(parentId) => void run(() => api.lookups.update(v.id, { parentId }), 'Kategorie zugeordnet')}
+                                  options={lookups
                                     .filter((l) => l.type === 'inventory.category')
                                     .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'))
-                                    .map((l) => (
-                                      <option key={l.id} value={l.id}>
-                                        {l.label}
-                                      </option>
-                                    ))}
-                                </select>
+                                    .map((l) => ({ value: l.id, label: l.label }))}
+                                  data-testid="lookup-parent"
+                                />
                               ) : null}
                               {write ? (
                                 <span className="text-xs text-[var(--muted)]" data-testid="lookup-usage">

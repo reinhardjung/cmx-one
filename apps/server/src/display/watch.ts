@@ -4,11 +4,12 @@
  * System, über die Alarmierung, ein Ticket je Vorfall, ohne E-Mail/SMS). Meldet es sich wieder, wird der Vorfall
  * entstört. Geräte, die sich nie gemeldet haben, zählen nicht.
  */
-import { DISPLAY_OFFLINE_MINUTES } from '@cmx/contracts';
+import { regionTimeZone, DISPLAY_OFFLINE_MINUTES } from '@cmx/contracts';
 import { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import type { Db } from '../db/pool';
 import { notifyAdmins } from '../mail/ticket-inbound';
+import { alreadyReported } from '../platform/auto-entry';
 import { alarmIntake } from '../routes/alarms';
 
 const KEY = (id: string) => `display:${id}`;
@@ -26,12 +27,12 @@ export async function checkDisplayDevices(db: Db, config: ServerConfig): Promise
   const intake = alarmIntake(db, config);
   const keys = new KeyRing(config.instanceKey);
   const stamp = Date.now();
-  const tz = process.env.TZ || 'Europe/Zurich';
+  const tz = regionTimeZone();
   for (const d of devices) {
     const key = KEY(d.id);
     const inc = firing.get(key);
     if (d.offline) {
-      if (inc && inc.t_status && inc.t_status !== 'closed' && !inc.t_deleted) continue;
+      if (alreadyReported(inc)) continue;
       const seen = new Date(d.last_seen_at).toLocaleString('de-CH', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' });
       const link = `${config.publicOrigin}/#/displays/${d.id}?module=display`;
       await intake(

@@ -4,6 +4,8 @@
  * Bereichs Monitoring (gleiche Ampeln und Zahlen wie in CMX), Tickets und Geschäft zählen direkt in der Datenbank.
  */
 import {
+  regionNumber,
+  regionTimeZone,
   DISPLAY_FEEDS,
   DISPLAY_FEED_LIMITS,
   worstMonitorHealth,
@@ -24,9 +26,9 @@ type Cfg = Pick<ServerConfig, 'monitoring' | 'serviceLinks'> & { mailProvisionFi
 const L = DISPLAY_FEED_LIMITS;
 const txt = (v: unknown) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, L.text));
 const NO_TABLE: DisplayFeedTable = { title: '', columns: [], rows: [], empty: '' };
-const tz = () => process.env.TZ || 'Europe/Zurich';
+const tz = () => regionTimeZone();
 const fmtDay = (d: Date | string | null) => (d ? new Date(d).toLocaleDateString('de-CH', { timeZone: tz(), day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
-const num = (v: number) => v.toLocaleString('de-CH');
+const num = (v: number) => regionNumber(v);
 
 export async function companyName(db: Db): Promise<string> {
   const r = (await db.query("SELECT display_name FROM contact WHERE is_own_company AND deleted_at IS NULL LIMIT 1")).rows[0];

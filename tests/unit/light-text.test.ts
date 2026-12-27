@@ -1,4 +1,4 @@
-import { cleanLight, clipLight, isLightHtml, joinLight, lightEmpty, lightFromHtml, lightFromPlain, lightLines, lightMailHtml, lightPreview, lightToHtml, lightToPlain, linkUrls, unlinkUrls } from '@cmx/contracts';
+import { assistantText, cleanLight, clipLight, displayTileIssues, EMPTY_TILE, isLightHtml, joinLight, lightEmpty, lightFromHtml, lightFromPlain, lightLines, lightMailHtml, lightPreview, lightToHtml, lightToPlain, linkUrls, normalizeDisplayOptions, unlinkUrls } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 
 /** Bild im Editor: Wert → HTML → Wert */
@@ -83,5 +83,22 @@ describe('Einfacher Editor: Werte (Regel 102)', () => {
       { indent: 1, marker: '', runs: [{ text: 'q', bold: false, italic: false }] },
       { indent: 1, marker: '', runs: [{ text: 'r', bold: false, italic: false }] },
     ]);
+  });
+});
+
+/** Regel 102, Ausweitung 27.12.2026: Kacheltext, Empfangszeile und KI-Nachricht */
+describe('Grenzen zählen den lesbaren Text', () => {
+  const bold = (n: number) => `<p><strong>${'a'.repeat(n)}</strong></p>`;
+  it('Kacheltext, Zeile am Empfang und Nachricht an die KI', () => {
+    const tile = (text: string) => displayTileIssues({ ...EMPTY_TILE, name: 'T', source: 'general', metric: 'text', type: 'text', text }).filter((i) => i.field === 'text');
+    expect(tile(bold(400))).toEqual([]);
+    expect(tile(bold(401))).toHaveLength(1);
+    expect(tile('<p><br></p>')).toHaveLength(1);
+    expect(normalizeDisplayOptions({ line: '<p>Bitte <strong onclick="x()">läuten</strong></p><script>x</script>' }).line).toBe('<p>Bitte <strong>läuten</strong></p>');
+    expect(normalizeDisplayOptions({ line: ' 1. Stock\n<b>so getippt</b> ' }).line).toBe('1. Stock\n<b>so getippt</b>');
+    expect(assistantText(bold(4000))).toBe(bold(4000));
+    expect(assistantText(bold(4001))).toBeNull();
+    expect(assistantText('<p><br></p>')).toBeNull();
+    expect(assistantText(' Hallo\nWelt ')).toBe('Hallo\nWelt');
   });
 });

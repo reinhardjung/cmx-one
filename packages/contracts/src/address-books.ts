@@ -356,17 +356,18 @@ export function applyRemoteCard(existing: ContactInput, imp: ImportedVCardContac
   data.channels = orgChannels;
   data.persons = persons;
 
-  // Adressen: gleiche Adresse behält Art, Bezeichnung, Rechnungskennzeichen und Kartenpunkt
+  // Adressen: gleiche Adresse behält Art, Bezeichnung und Kartenpunkt
   const key = (a: Pick<Address, 'street' | 'houseNumber' | 'addition' | 'poBox' | 'postalCode' | 'city' | 'countryCode'>, fallback: string) =>
     [a.street, a.houseNumber, a.addition, a.poBox, a.postalCode, a.city, a.countryCode || fallback].map(lc).join('|');
   const left = [...data.addresses];
   const addresses: Address[] = imp.addresses.map((r) => {
     const i = left.findIndex((a) => key(a, ctx.defaultCountry) === key(r, ctx.defaultCountry));
     if (i >= 0) return { ...left.splice(i, 1)[0]!, region: r.region };
-    return { id: ctx.newId(), kind: r.kind, isDefault: false, isBilling: false, street: r.street, houseNumber: r.houseNumber, addition: r.addition, poBox: r.poBox, postalCode: r.postalCode, city: r.city, countryCode: r.countryCode || ctx.defaultCountry, region: r.region, label: '', latitude: null, longitude: null };
+    return { id: ctx.newId(), kind: r.kind, isDelivery: false, street: r.street, houseNumber: r.houseNumber, addition: r.addition, poBox: r.poBox, postalCode: r.postalCode, city: r.city, countryCode: r.countryCode || ctx.defaultCountry, region: r.region, label: '', latitude: null, longitude: null };
   });
-  if (addresses.length && !addresses.some((a) => a.isDefault)) addresses[0]!.isDefault = true;
-  data.addresses = addresses;
+  // Die Reihenfolge zählt (Regel 141): bekannte Adressen bleiben, wie sie in CMX stehen, neue kommen dahinter
+  const rank = new Map(data.addresses.map((a, i) => [a.id, i]));
+  data.addresses = addresses.sort((a, b) => (rank.get(a.id) ?? rank.size) - (rank.get(b.id) ?? rank.size));
 
   data.categoryIds = [...new Set(imp.categories.map((c) => resolve('contact.category', c)).filter((x): x is string => !!x))];
   return { data, pending };

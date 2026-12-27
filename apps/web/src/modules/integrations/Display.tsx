@@ -25,14 +25,13 @@ import {
   SectionCard,
   SelectField,
   StatusChip,
-  TextArea,
   TextField,
   Ticket,
   Trash2,
   useFormat,
   Users,
   Wifi,
-  type ColumnDef,
+  type ColumnDef, labelOptions,
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
@@ -48,6 +47,7 @@ import { localListService } from '../shared/localList';
 import { NotesCard } from '../shared/NotesCard';
 import { statTile, type OverviewTileDef } from '../shared/ModuleOverview';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { LightTextField } from '../shared/RichTextField';
 
 type Row = DisplayDevice & RecordMeta;
 const toRow = (d: DisplayDevice): Row => ({ ...d, createdBy: null, updatedBy: null, deletedAt: null, archived: false });
@@ -100,8 +100,8 @@ function DisplaysList() {
   const columns: ColumnDef<Row>[] = [
     { key: 'name', label: 'Name', width: 240, primary: true, render: (d) => <span className="truncate">{d.name}</span> },
     { key: 'screen', label: 'Vorlage', width: 220, render: (d) => <span className="truncate">{showsText(d)}</span> },
-    { key: 'design', label: 'Design', width: 120, render: (d) => designText(d) },
-    { key: 'state', label: 'Status', width: 170, render: (d) => <StateChip d={d} /> },
+    { key: 'design', label: 'Design', width: 120, filter: 'suggest', filterOptions: labelOptions(TEMPLATE_DESIGNS.map((x) => x.label)), render: (d) => designText(d) },
+    { key: 'state', label: 'Status', width: 170, filter: 'suggest', filterOptions: labelOptions(['Online', 'Offline', 'Noch nie gemeldet']), render: (d) => <StateChip d={d} /> },
     { key: 'lastSeenAt', label: 'Zuletzt gemeldet', width: 190, filter: 'date', render: (d) => (d.lastSeenAt ? fmt.dateTime(d.lastSeenAt) : '–') },
   ];
   // Übersicht (Reiny 23.12.2026): was läuft und was ausgefallen ist, statt „Bestand“ und „Zuletzt geändert“
@@ -404,7 +404,7 @@ function DisplayEditor({ id }: { id: string }) {
             <SectionCard title="Empfang" icon={Wifi}>
               <FormGrid cols={2}>
                 <TextField label="Begrüssung" value={d.options.greeting} onChange={(v) => setOpt({ greeting: v })} maxLength={80} error={fieldError(err, 'options.greeting')} data-testid="display-greeting" />
-                <TextArea label="Zeile darunter" rows={2} value={d.options.line} onChange={(v) => setOpt({ line: v })} error={fieldError(err, 'options.line')} data-testid="display-line" />
+                <LightTextField label="Zeile darunter" rows={2} value={d.options.line} onChange={(v) => setOpt({ line: v })} error={fieldError(err, 'options.line')} data-testid="display-line" />
                 <TextField label="Gäste-WLAN (Name)" value={d.options.wifiSsid} onChange={(v) => setOpt({ wifiSsid: v })} maxLength={32} hint="leer = kein WLAN-Code" error={fieldError(err, 'options.wifiSsid')} data-testid="display-wifi-ssid" />
                 <TextField label="WLAN-Passwort" value={d.options.wifiPassword} onChange={(v) => setOpt({ wifiPassword: v })} maxLength={63} error={fieldError(err, 'options.wifiPassword')} data-testid="display-wifi-password" />
               </FormGrid>

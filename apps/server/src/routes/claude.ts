@@ -2,7 +2,7 @@
  * Einstellungen „Claude für Websites“ (Reiny 23.12.2026), nur Administration. Schlüssel wie bei SMSly: verschlüsselt
  * gespeichert, nie ausgeliefert, nicht protokolliert, über MCP und KI-Assistent nicht erreichbar.
  */
-import { ApiError, CLAUDE_MODELS, CLAUDE_TERMS, claudeModelLabel, claudeSettingsIssues, type ClaudeSettings } from '@cmx/contracts';
+import { regionTimeZone, ApiError, CLAUDE_MODELS, CLAUDE_TERMS, claudeModelLabel, claudeSettingsIssues, type ClaudeSettings } from '@cmx/contracts';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { decField, encField, type KeyRing } from '../auth/keys';
@@ -34,7 +34,7 @@ export const claudeKey = (keys: KeyRing, r: Row) => decField(keys.sharedKey(), .
 /** Verbrauch des laufenden Monats (Schweizer Zeit) in Millionstel USD, samt Reservierungen laufender Aufrufe */
 export async function claudeMonthMicro(q: Queryable): Promise<number> {
   return Number(
-    (await q.query("SELECT coalesce(sum(cost_micro + reserved_micro), 0) AS n FROM site_generation WHERE started_at >= date_trunc('month', now() AT TIME ZONE 'Europe/Zurich') AT TIME ZONE 'Europe/Zurich'")).rows[0].n,
+    (await q.query(`SELECT coalesce(sum(cost_micro + reserved_micro), 0) AS n FROM site_generation WHERE started_at >= date_trunc('month', now() AT TIME ZONE '${regionTimeZone()}') AT TIME ZONE '${regionTimeZone()}'`)).rows[0].n,
   );
 }
 

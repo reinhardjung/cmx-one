@@ -6,6 +6,8 @@
  */
 import type { FieldError, Id } from './common';
 import { countryName } from './countries';
+import type { Address } from './domain';
+import { pickMainAddress } from './rules';
 import { foldLine } from './vcard';
 
 export type CardRowKind = 'mobile' | 'phone' | 'email' | 'website';
@@ -117,7 +119,7 @@ interface Channel {
   value: string;
   label?: string;
 }
-type SourceAddress = CardAddress & { kind: string; isDefault: boolean; houseNumber: string; poBox: string; label: string };
+type SourceAddress = CardAddress & { kind: Address['kind']; houseNumber: string; poBox: string; label: string };
 /** Eigener Kontakt und Firma, soweit für die Karte gebraucht (Aufbau wie Contact) */
 export interface CardSource {
   displayName: string;
@@ -163,8 +165,8 @@ export function cardData(account: { email: string }, self: CardSource, firm: Car
     if (kind === 'email') row('account-email', kind, account.email, '', true);
   }
   const address = [self, firm].flatMap((s) => {
-    const a = (s?.addresses ?? []).filter((x) => x.kind !== 'private' && x.label.trim().toLowerCase() !== 'privat' && (x.street.trim() || x.poBox.trim() || x.city.trim()));
-    return a.find((x) => x.kind === 'business') ?? a.find((x) => x.isDefault) ?? a[0] ?? [];
+    const a = (s?.addresses ?? []).filter((x) => x.kind !== 'private' && !/^privat\b/i.test(x.label.trim()) && (x.street.trim() || x.poBox.trim() || x.city.trim()));
+    return pickMainAddress(a) ?? [];
   })[0];
   if (address) {
     const a: CardAddress = { street: [address.street, address.houseNumber].map(clean).filter(Boolean).join(' ') || clean(address.poBox), postalCode: clean(address.postalCode), city: clean(address.city), countryCode: address.countryCode };

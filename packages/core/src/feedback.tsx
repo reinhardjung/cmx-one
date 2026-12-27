@@ -395,11 +395,12 @@ export const toneClass: Record<Tone, string> = {
   danger: 'bg-[var(--danger-soft)] text-[var(--danger-soft-foreground)]',
 };
 
-export function StatusChip({ tone = 'neutral', children, dot }: { tone?: Tone; children: ReactNode; dot?: boolean }) {
+/** `truncate`: kürzt langen Text im Feld einer Auswahl (Regel 142), sonst bleibt die Marke immer ganz lesbar */
+export function StatusChip({ tone = 'neutral', children, dot, truncate }: { tone?: Tone; children: ReactNode; dot?: boolean; truncate?: boolean }) {
   return (
-    <span className={cx('inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap', toneClass[tone])}>
-      {dot ? <span className="size-1.5 rounded-full bg-current" aria-hidden /> : null}
-      {children}
+    <span className={cx('inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap', truncate && 'min-w-0 max-w-full', toneClass[tone])}>
+      {dot ? <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden /> : null}
+      {truncate ? <span className="truncate" title={typeof children === 'string' ? children : undefined}>{children}</span> : children}
     </span>
   );
 }

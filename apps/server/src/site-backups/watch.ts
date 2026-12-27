@@ -10,6 +10,7 @@ import { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import { withTx, type Db } from '../db/pool';
 import { isRecord } from '../engine/values';
+import { alreadyReported } from '../platform/auto-entry';
 import { alarmIntake } from '../routes/alarms';
 import { hostingFile, parseLines } from '../routes/hosting';
 import { syncServer } from '../routes/terminal';
@@ -186,8 +187,8 @@ export async function evaluateSiteBackupAlarms(db: Db, config: ServerConfig, ser
     const key = prefix + x.domain;
     bad.add(key);
     const inc = incidents.get(key);
-    // läuft bereits ein Vorfall mit offenem Ticket: nichts Neues melden
-    if (inc?.state === 'firing' && inc.t_status && inc.t_status !== 'closed' && !inc.t_deleted) continue;
+    // läuft bereits ein gemeldeter Vorfall (Ticket offen oder gelöscht): nichts Neues melden
+    if (alreadyReported(inc)) continue;
     const link = x.instanceId ? `${config.publicOrigin}/#/instances/${x.instanceId}?module=server` : `${config.publicOrigin}/#/servers/${serverId}?module=server`;
     await intake(
       'system',

@@ -30,7 +30,7 @@ import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from '../projects/boards';
-import { ContactField, LookupField, useContactOptions, UserField } from '../shared/fields';
+import { ContactField, LookupField, LookupTagsField, useContactOptions, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
@@ -106,7 +106,6 @@ export function InventoryEditor({ id }: { id: string }) {
     ipAddress: '',
     deviceId: null,
   }));
-  const [tagInput, setTagInput] = useState('');
   const [labelOpen, setLabelOpen] = useState(false);
   const lookupLabel = useLookupLabel();
   const ro = !can('inventory.write');
@@ -196,7 +195,7 @@ export function InventoryEditor({ id }: { id: string }) {
             />
             <LookupField label="Unterkategorie" type="inventory.subcategory" parentId={d.categoryId} value={d.subcategoryId} onChange={(v) => set({ subcategoryId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="inv-subcategoryId" />
             {lf('Hersteller', 'inventory.manufacturer', 'manufacturerId')}
-            <SelectField label="Status" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, label: s.label }))} isDisabled={ro} data-testid="inv-status" />
+            <SelectField label="Status" required value={d.partStatus} onChange={(v) => v && set({ partStatus: v })} options={Object.entries(PART_STATUS).map(([value, s]) => ({ value: value as InventoryPartStatus, ...s }))} isDisabled={ro} data-testid="inv-status" />
             {lf('Zustand', 'inventory.condition', 'conditionId')}
             <TextField label="Inventarnummer" value={ed.record?.inventoryNumber ?? ''} onChange={() => undefined} readOnly placeholder="Wird automatisch vergeben" data-testid="inv-number" />
           </FormGrid>
@@ -204,36 +203,7 @@ export function InventoryEditor({ id }: { id: string }) {
           <SectionCard title="Beschreibung" icon={FileText}>
             <LightTextField label="Beschreibung" rows={3} value={d.description} onChange={(v) => set({ description: v })} disabled={ro} />
             <div className="mt-3">
-              <TextField
-                label="Tags"
-                value={tagInput}
-                onChange={setTagInput}
-                disabled={ro}
-                placeholder="Tag eingeben und Enter drücken"
-                list="dl-inventory-tags"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && tagInput.trim()) {
-                    e.preventDefault();
-                    if (!d.tags.includes(tagInput.trim())) set({ tags: [...d.tags, tagInput.trim()] });
-                    setTagInput('');
-                  }
-                }}
-              />
-              <datalist id="dl-inventory-tags">
-                {lookups
-                  .filter((l) => l.type === 'inventory.tag' && l.active && !d.tags.includes(l.label))
-                  .sort((a, b) => a.sortOrder - b.sortOrder)
-                  .map((l) => (
-                    <option key={l.id} value={l.label} />
-                  ))}
-              </datalist>
-              <div className="mt-2 flex flex-wrap gap-1">
-                {d.tags.map((t) => (
-                  <button key={t} type="button" disabled={ro} onClick={() => set({ tags: d.tags.filter((x) => x !== t) })} className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 text-xs" aria-label={`Tag ${t} entfernen`}>
-                    {t} ×
-                  </button>
-                ))}
-              </div>
+              <LookupTagsField type="inventory.tag" value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="inv-tags" />
             </div>
           </SectionCard>
           <SectionCard title="Technische Daten" icon={Cpu}>

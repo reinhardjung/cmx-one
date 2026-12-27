@@ -1,9 +1,18 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
 import { DateField } from './date-field';
 import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, notify, type MenuAction } from './feedback';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
+
+export interface FilterOption {
+  value: string;
+  label: string;
+  match?: string;
+  text?: string;
+}
+/** Vorschläge für Spalten, deren Filterwert gleich dem angezeigten Text ist (ohne Doppelte) */
+export const labelOptions = (labels: readonly string[]): FilterOption[] => [...new Set(labels.filter(Boolean))].map((l) => ({ value: l, label: l }));
 
 export interface ColumnDef<T> {
   key: string;
@@ -16,7 +25,9 @@ export interface ColumnDef<T> {
   /** Filtertyp im Spaltenkopf; 'none' = kein Filter; 'select' = Auswahl (filterOptions, „Alle“ = leer);
    *  'suggest' = Textfeld mit Vorschlagsliste aus filterOptions (Tippen grenzt ein, Pfeiltasten + Enter wählen). */
   filter?: 'text' | 'date' | 'select' | 'suggest' | 'none';
-  filterOptions?: { value: string; label: string }[];
+  /** `match`: Suchtext, der bei der Auswahl genau diesen Wert trifft („Bezahlt“ nicht auch „Teilweise bezahlt“); Eintippen sucht weiterhin frei.
+   *  `text`: ausführlicher Eintrag in der Vorschlagsliste („CHF – Schweizer Franken“), ins Feld kommt `label`. */
+  filterOptions?: FilterOption[];
   /** Beschriftung des leeren Filterwerts bei 'select' (Standard „Alle“). */
   filterEmptyLabel?: string;
   sortable?: boolean;
@@ -25,6 +36,17 @@ export interface ColumnDef<T> {
   defaultVisible?: boolean;
   /** Betrag (Regel 119): Kopf und Werte rechtsbündig, Ziffern gleich breit, damit die Dezimalzeichen untereinander stehen */
   amount?: boolean;
+  /** Reine Symbolspalte (27.12.2026): fest so breit wie die Klickfläche, Symbol im Kopf genau über dem in der Zeile; gespeicherte Breiten gelten hier nicht */
+  iconOnly?: boolean;
+}
+
+/** Klickfläche eines kleinen Symbolknopfs (32 px) plus 4 px Rand je Seite, siehe `.cmx-icon-col` */
+const ICON_COLUMN_WIDTH = 40;
+
+/** Spaltenfilter für die Abfrage: ein ausgewählter Wert wird durch seinen genauen Suchtext (`match`) ersetzt */
+export function resolveFilters<T>(cols: ColumnDef<T>[], filters: Record<string, string>): Record<string, string> {
+  const norm = (s: string) => s.trim().toLocaleLowerCase('de-CH');
+  return Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, cols.find((c) => c.key === k)?.filterOptions?.find((o) => o.match && norm(o.label) === norm(v))?.match ?? v]));
 }
 
 export interface ColumnState {
@@ -40,8 +62,26 @@ export interface TableQueryState {
   sort?: { field: string; direction: 'asc' | 'desc' };
 }
 
+const DEFAULT_COLUMN_WIDTH = 180;
+
 export const defaultColumnState = <T,>(cols: ColumnDef<T>[]): ColumnState[] =>
-  cols.map((c) => ({ key: c.key, visible: c.primary || c.defaultVisible !== false, width: c.width ?? 180 }));
+  cols.map((c) => ({ key: c.key, visible: c.primary || c.defaultVisible !== false, width: c.width ?? DEFAULT_COLUMN_WIDTH }));
+
+/** Spaltenbreite in px; dieselben Grenzen prüft der Server beim Speichern */
+export const MIN_COLUMN_WIDTH = 30;
+export const MAX_COLUMN_WIDTH = 800;
+/** Darunter schrumpfen Innenabstand und Filterfeld, damit auch 30 px sauber aussehen */
+const SLIM_COLUMN_WIDTH = 60;
+const clampWidth = (w: number) => Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(w)));
+
+/** Hat die Person mindestens eine sichtbare Spalte selbst verstellt? Dann gelten alle Breiten genau, freier Platz
+ *  bleibt rechts leer. Sonst verteilt sich der freie Platz wie bisher auf die Spalten (Regel 49). */
+export function hasOwnWidths<T>(cols: ColumnDef<T>[], state: ColumnState[]): boolean {
+  return state.some((s) => {
+    const def = cols.find((c) => c.key === s.key);
+    return !!def && s.visible && !def.iconOnly && s.width !== (def.width ?? DEFAULT_COLUMN_WIDTH);
+  });
+}
 
 /** Gespeicherte Konfiguration mit aktuellen Spalten zusammenführen (neue Spalten ergänzen, entfernte verwerfen). */
 export function mergeColumnState<T>(cols: ColumnDef<T>[], saved: ColumnState[] | undefined): ColumnState[] {
@@ -188,11 +228,50 @@ export function DataTable<T>({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dragCol, columnState]);
+  // Breite verstellen (27.12.2026): am rechten Rand des Spaltenkopfs ziehen, nur bei offenem Schloss. Beim ersten
+  // Ruck werden alle Spalten auf ihre angezeigte Breite gesetzt, damit sich nur die gezogene ändert.
+  const [resizing, setResizing] = useState<string | null>(null);
+  const [liveState, setLiveState] = useState<ColumnState[] | null>(null);
+  const resizeRef = useRef<{ key: string; x: number; width: number; state: ColumnState[] | null } | null>(null);
+  useEffect(() => {
+    if (!resizeRef.current) setLiveState(null); // gespeicherter Stand ist da
+  }, [columnState]);
+  const headWidth = (key: string) => cardRef.current?.querySelector(`th[data-col="${key}"]`)?.getBoundingClientRect().width;
+  const startResize = (e: ReactPointerEvent<HTMLElement>, key: string) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resizeRef.current = { key, x: e.clientX, width: headWidth(key) ?? MIN_COLUMN_WIDTH, state: null };
+    setResizing(key);
+  };
+  const moveResize = (e: ReactPointerEvent<HTMLElement>) => {
+    const r = resizeRef.current;
+    if (!r || (!r.state && Math.abs(e.clientX - r.x) < 3)) return;
+    const base = r.state ?? columnState.map((c) => (c.visible ? { ...c, width: clampWidth(headWidth(c.key) ?? c.width) } : c));
+    r.state = base.map((c) => (c.key === r.key ? { ...c, width: clampWidth(r.width + e.clientX - r.x) } : c));
+    setLiveState(r.state);
+  };
+  const endResize = (save: boolean) => {
+    const r = resizeRef.current;
+    if (!r) return;
+    resizeRef.current = null;
+    setResizing(null);
+    if (!r.state) return;
+    if (!save) return setLiveState(null);
+    onColumnStateChange?.(r.state);
+  };
   if (narrow) view = 'grid';
-  const visibleCols = columnState
+  const shownState = liveState ?? columnState;
+  const ownWidths = !!liveState || hasOwnWidths(columns, columnState);
+  /** Klassen bei selbst verstellten Breiten: abschneiden statt in die Nachbarspalte laufen; schmaler als im Standard = einzeilig */
+  const sizeClass = (def: ColumnDef<T>, width: number, cell = false) =>
+    ownWidths && !def.iconOnly ? cx('cmx-col-clip', cell && width < (def.width ?? DEFAULT_COLUMN_WIDTH) && 'whitespace-nowrap', width < SLIM_COLUMN_WIDTH && 'cmx-col-slim') : undefined;
+  const visibleCols = shownState
     .filter((s) => s.visible)
     .map((s) => ({ def: columns.find((c) => c.key === s.key)!, width: s.width }))
-    .filter((c) => c.def);
+    .filter((c) => c.def)
+    .map((c) => (c.def.iconOnly ? { ...c, width: ICON_COLUMN_WIDTH } : c));
   const pageIds = rows.map(rowKey);
   const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
   const someSelected = pageIds.some((id) => selected.includes(id));
@@ -232,7 +311,7 @@ export function DataTable<T>({
       ) : null}
       <div ref={cardRef} className="cmx-card overflow-hidden">
         <div className="cmx-table-scroll" hidden={narrow}>
-          <table className="cmx-table" style={{ minWidth: view === 'list' ? undefined : '100%' }} aria-label={caption} aria-rowcount={total}>
+          <table className={cx('cmx-table', ownWidths && 'table-fixed')} style={{ minWidth: view === 'list' ? undefined : '100%' }} aria-label={caption} aria-rowcount={total}>
             <thead>
               <tr>
                 {selectable ? (
@@ -249,7 +328,8 @@ export function DataTable<T>({
                 {visibleCols.map(({ def, width }) => (
                   <th
                     key={def.key}
-                    className={def.amount ? 'cmx-amount' : undefined}
+                    data-col={def.key}
+                    className={cx('relative', def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col', sizeClass(def, width))}
                     style={{
                       width,
                       minWidth: width,
@@ -283,8 +363,8 @@ export function DataTable<T>({
                   >
                     <span
                       draggable={canMoveCols}
-                      className={canMoveCols ? 'inline-block cursor-grab active:cursor-grabbing' : 'inline-block'}
-                      title={canMoveCols ? 'Spalte ziehen, um sie zu verschieben' : undefined}
+                      className={cx('cmx-col-label inline-block', canMoveCols && 'cursor-grab active:cursor-grabbing')}
+                      title={canMoveCols ? 'Spalte ziehen, um sie zu verschieben' : ownWidths ? def.label : undefined}
                       onDragStart={(e) => {
                         if (!canMoveCols) return e.preventDefault();
                         e.dataTransfer.effectAllowed = 'move';
@@ -299,7 +379,7 @@ export function DataTable<T>({
                     >
                       {def.sortable !== false ? (
                         <button type="button" className="inline-flex items-center gap-1 hover:text-[var(--accent)]" onClick={() => toggleSort(def.key)}>
-                          {def.label}
+                          <span>{def.label}</span>
                           {query.sort?.field === def.key ? query.sort.direction === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden /> : null}
                         </button>
                       ) : def.headerIcon ? (
@@ -352,8 +432,22 @@ export function DataTable<T>({
                     ) : (
                       <div className="h-9 mt-2" />
                     )}
+                    {(canMoveCols || resizing === def.key) && !def.iconOnly ? (
+                      <span
+                        aria-hidden
+                        className="cmx-col-resize"
+                        title="Ziehen, um die Breite zu ändern"
+                        data-active={resizing === def.key || undefined}
+                        onPointerDown={(e) => startResize(e, def.key)}
+                        onPointerMove={moveResize}
+                        onPointerUp={() => endResize(true)}
+                        onPointerCancel={() => endResize(false)}
+                        data-testid={`col-resize-${def.key}`}
+                      />
+                    ) : null}
                   </th>
                 ))}
+                {ownWidths ? <td aria-hidden className="cmx-col-fill" /> : null}
                 <th className="cmx-sticky-actions !align-bottom">
                   <span className="sr-only">Aktionen</span>
                   {/* Anzahl und Papierkorb erscheinen erst ab einem markierten Eintrag (G35) */}
@@ -395,8 +489,11 @@ export function DataTable<T>({
                           />
                         </td>
                       ) : null}
-                      {visibleCols.map(({ def }) => (
-                        <td key={def.key} className={cx(def.primary && 'cmx-primary-cell', def.amount && 'cmx-amount')}>
+                      {visibleCols.map(({ def, width }) => (
+                        <td
+                          key={def.key}
+                          className={cx(def.primary && 'cmx-primary-cell', def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col', sizeClass(def, width, true))}
+                        >
                           {def.primary && onOpen ? (
                             <a
                               href="#"
@@ -414,6 +511,7 @@ export function DataTable<T>({
                           )}
                         </td>
                       ))}
+                      {ownWidths ? <td aria-hidden className="cmx-col-fill" /> : null}
                       <td className="cmx-sticky-actions text-center" onClick={(e) => e.stopPropagation()}>
                         {rowActions ? <ActionMenu actions={rowActions(r)} label={`Aktionen für ${labelOf(r)}`} testId="row-menu" /> : null}
                       </td>
@@ -624,6 +722,9 @@ export function ColumnConfigDialog<T>({
 }) {
   const [draft, setDraft] = useState<ColumnState[]>(state);
   const [dragKey, setDragKey] = useState<string | null>(null);
+  // Breite während des Tippens frei („2“ auf dem Weg zu „240“), begrenzt wird beim Verlassen des Felds
+  const [widthDraft, setWidthDraft] = useState<{ key: string; text: string } | null>(null);
+  const selectOnUp = useRef(false);
   useEffect(() => {
     if (open) setDraft(state);
   }, [open, state]);
@@ -702,18 +803,42 @@ export function ColumnConfigDialog<T>({
                 onChange={(v) => setDraft(draft.map((d) => (d.key === s.key ? { ...d, visible: v } : d)))}
               />
               <span className="flex-1" />
-              <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                Breite
-                <input
-                  type="number"
-                  min={60}
-                  max={800}
-                  className="cmx-field w-20 h-9 min-h-9"
-                  value={s.width}
-                  onChange={(e) => setDraft(draft.map((d) => (d.key === s.key ? { ...d, width: Math.max(60, Number(e.target.value) || 60) } : d)))}
-                  aria-label={`Breite ${def.label}`}
-                />
-              </label>
+              {def.iconOnly ? null : (
+                <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
+                  Breite
+                  <input
+                    type="number"
+                    min={MIN_COLUMN_WIDTH}
+                    max={MAX_COLUMN_WIDTH}
+                    className="cmx-field w-20 h-9 min-h-9"
+                    value={widthDraft?.key === s.key ? widthDraft.text : s.width}
+                    onPointerDown={(e) => {
+                      // erster Klick markiert die ganze Zahl; ein zweiter setzt den Cursor wie gewohnt (27.12.2026)
+                      if (document.activeElement !== e.currentTarget) selectOnUp.current = true;
+                    }}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onMouseUp={(e) => {
+                      // Safari hebt die Markierung sonst beim Loslassen der Maustaste wieder auf
+                      if (selectOnUp.current) e.preventDefault();
+                    }}
+                    onClick={(e) => {
+                      if (selectOnUp.current) e.currentTarget.select();
+                      selectOnUp.current = false;
+                    }}
+                    onChange={(e) => {
+                      const text = e.target.value;
+                      setWidthDraft({ key: s.key, text });
+                      const n = Number(text);
+                      if (n >= MIN_COLUMN_WIDTH && n <= MAX_COLUMN_WIDTH) setDraft(draft.map((d) => (d.key === s.key ? { ...d, width: clampWidth(n) } : d)));
+                    }}
+                    onBlur={() => {
+                      if (widthDraft?.key === s.key && widthDraft.text) setDraft(draft.map((d) => (d.key === s.key ? { ...d, width: clampWidth(Number(widthDraft.text)) } : d)));
+                      setWidthDraft(null);
+                    }}
+                    aria-label={`Breite ${def.label}`}
+                  />
+                </label>
+              )}
               <IconButton icon={ArrowUp} label={`${def.label} nach oben`} size="sm" onPress={() => move(i, -1)} isDisabled={i === 0} tooltip={false} />
               <IconButton icon={ArrowDown} label={`${def.label} nach unten`} size="sm" onPress={() => move(i, 1)} isDisabled={i === draft.length - 1} tooltip={false} />
             </li>
@@ -732,7 +857,7 @@ const cellOf = (v: ReactNode): ReactNode => (typeof v === 'string' && /^\s*[-–
  * Pfeiltasten wählen, Enter übernimmt, Esc schliesst. Freitext bleibt möglich. Die Liste liegt fest über der
  * Tabelle, damit sie nicht vom scrollbaren Tabellenrahmen abgeschnitten wird.
  */
-function SuggestFilter({ label, value, onChange, options, testId }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; testId: string }) {
+function SuggestFilter({ label, value, onChange, options, testId }: { label: string; value: string; onChange: (v: string) => void; options: FilterOption[]; testId: string }) {
   const ref = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
@@ -741,17 +866,26 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
   const [rect, setRect] = useState<DOMRect | null>(null);
   const norm = (s: string) => s.trim().toLocaleLowerCase('de-CH');
   const q = norm(value);
+  const hit = (o: FilterOption, needle: string) => norm(o.text ?? o.label).includes(needle);
   const exact = options.some((o) => norm(o.label) === q);
   // bei genauem Treffer alle zeigen (zum Wechseln), sonst eingrenzen; „Alle“ nur, wenn ein Filter gesetzt ist
-  const items = [...(value.trim() ? [{ value: '', label: 'Alle' }] : []), ...options.filter((o) => !q || exact || norm(o.label).includes(q))];
+  const items: FilterOption[] = [...(value.trim() ? [{ value: '', label: 'Alle' }] : []), ...options.filter((o) => !q || exact || hit(o, q))];
   const show = () => {
     setRect(ref.current?.getBoundingClientRect() ?? null);
+    if (!open) setActive(exact ? items.findIndex((o) => norm(o.label) === q) : 0);
     setOpen(true);
   };
+  /** Vorauswahl für Enter: beim Tippen der erste Treffer, nicht „Alle“ (27.12.2026) */
+  const firstHit = (v: string) => (norm(v) && options.some((o) => hit(o, norm(v))) ? 1 : 0);
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
       if (listRef.current && e.target instanceof Node && listRef.current.contains(e.target)) return;
+      // Beim Hineinspringen rollt der Browser ein angeschnittenes Feld selbst ins Bild: Die Liste folgt dem Feld
+      // und schliesst erst, wenn es aus dem sichtbaren Bereich gerollt ist (27.12.2026)
+      const field = ref.current?.getBoundingClientRect();
+      const area = e.type === 'scroll' && e.target instanceof Element && e.target.contains(ref.current) ? e.target.getBoundingClientRect() : new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+      if (e.type === 'scroll' && field && field.right > area.left && field.left < area.right && field.bottom > area.top && field.top < area.bottom) return setRect(field);
       setOpen(false);
     };
     window.addEventListener('scroll', close, true);
@@ -787,8 +921,8 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
         onBlur={() => setTimeout(() => setOpen(false), 120)}
         onChange={(e) => {
           onChange(e.target.value);
-          setActive(0);
           show();
+          setActive(firstHit(e.target.value));
         }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
@@ -831,7 +965,7 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
           id={listId}
           role="listbox"
           className="fixed z-50 max-h-64 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 shadow-lg text-sm font-normal normal-case tracking-normal"
-          style={{ left: rect.left, top: rect.bottom + 4, width: Math.max(rect.width, 180) }}
+          style={{ left: rect.left, top: rect.bottom + 4, minWidth: Math.max(rect.width, 180), maxWidth: Math.min(360, window.innerWidth - rect.left - 8) }}
           data-testid={`${testId}-options`}
         >
           {items.map((o, i) => {
@@ -848,7 +982,7 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pick(o)}
               >
-                <span className="truncate">{o.label}</span>
+                <span className="truncate">{o.text ?? o.label}</span>
                 {on && o.value !== '' ? <Check size={14} className="text-[var(--accent)] shrink-0" aria-hidden /> : null}
               </li>
             );

@@ -17,7 +17,7 @@ export const PART_STATUS: Record<InventoryPartStatus, { label: string; tone: Ton
   wiped: { label: 'Daten gelöscht', tone: 'neutral' },
   disposed: { label: 'Entsorgt', tone: 'neutral' },
 };
-export const PART_STATUS_OPTIONS = INVENTORY_PART_STATUSES.map((value) => ({ value, label: PART_STATUS[value].label }));
+export const PART_STATUS_OPTIONS = INVENTORY_PART_STATUSES.map((value) => ({ value, ...PART_STATUS[value] }));
 export const KIND_TONE: Record<HandoverKind, Tone> = { issue: 'accent', sale: 'success', return: 'neutral' };
 
 export const useMod = () => useRoute().params.get('module') ?? 'inventory';

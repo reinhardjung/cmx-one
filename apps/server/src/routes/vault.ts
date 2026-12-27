@@ -1,4 +1,4 @@
-import { ApiError, E2E_TOKEN_RE, type VaultE2ESetup, type VaultFolder, type VaultItem, type VaultNote } from '@cmx/contracts';
+import { ApiError, cleanLight, E2E_TOKEN_RE, type VaultE2ESetup, type VaultFolder, type VaultItem, type VaultNote } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -92,7 +92,7 @@ function noteInput(body: unknown): { title: string; text: string; e2e: boolean }
   if (d.title.length > 300) errs.push({ field: 'title', message: 'Titel ist zu lang.' });
   if (d.text.length > MAX_NOTE) errs.push({ field: 'text', message: 'Text ist zu lang.' });
   if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
-  return { title: d.title.trim(), text: d.text, e2e };
+  return { title: d.title.trim(), text: cleanLight(d.text), e2e };
 }
 
 const e2eRow = (r: Record<string, unknown>): VaultE2ESetup => ({ salt: r.salt as string, iterations: r.iterations as number, wrappedKey: r.wrapped_key as string, version: r.version as number });

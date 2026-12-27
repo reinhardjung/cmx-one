@@ -10,6 +10,7 @@ import { compareVersion, fixedInOf, matchAdvisories, parseWpvResponse, SEVERITY_
 import { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import { withTx, type Db } from '../db/pool';
+import { alreadyReported } from '../platform/auto-entry';
 import { alarmIntake } from '../routes/alarms';
 
 export const WPV_BASE = 'https://www.wpvulnerability.net';
@@ -144,7 +145,7 @@ export async function vulnAlarms(db: Db, config: ServerConfig, instanceId: strin
   for (const [comp, list] of byComp) {
     const key = `wpvuln:${instanceId}:${comp}`;
     const inc = firing.get(key);
-    if (inc?.state === 'firing' && inc.t_status && inc.t_status !== 'closed' && !inc.t_deleted) continue;
+    if (alreadyReported(inc)) continue;
     const top = list.reduce((a, b) => (SEVERITY_RANK[b.severity as WpSeverity] > SEVERITY_RANK[a.severity as WpSeverity] ? b : a));
     const sev = top.severity as WpSeverity;
     const kind = list[0]!.kind as WpKind;

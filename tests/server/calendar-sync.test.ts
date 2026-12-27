@@ -174,12 +174,21 @@ describe('Kalender-Abgleich mit Stalwart (CalDAV)', () => {
     expect(s!.last).toMatchObject({ pulled: 0, pushed: 0 });
     expect((await api.appointments.list({ page: 1, pageSize: 200 })).total).toBe(before);
 
+    // ---- ohne Abgleich gelöscht und Papierkorb geleert, danach neu eingerichtet: der Termin kommt nicht zurück (Regel 143)
+    await api.calendarSync.save({ enabled: false, url: '', username: '', password: '' });
+    const gone = await api.appointments.get(back.id);
+    await api.appointments.remove(gone.id, gone.version);
+    await srv.db.query('DELETE FROM appointment WHERE id = $1', [gone.id]);
+    await api.calendarSync.save({ enabled: true, url: dav.url, username: 'anna@example.invalid', password: 'app-passwort' });
+    expect((await api.calendarSync.run())!.last).toMatchObject({ pulled: 0 });
+    expect((await api.appointments.list({ page: 1, pageSize: 200 })).total).toBe(before - 1);
+
     // ---- falsches Passwort: verständlicher Fehler, nichts verändert
     dav.password = 'neu';
     expect(await api.calendarSync.test()).toEqual({ ok: false, message: 'Anmeldung abgelehnt (Benutzername oder App-Passwort prüfen).' });
     s = await api.calendarSync.run();
     expect(s).toMatchObject({ state: 'error', error: 'Anmeldung abgelehnt (Benutzername oder App-Passwort prüfen).' });
-    expect((await api.appointments.list({ page: 1, pageSize: 200 })).total).toBe(before);
+    expect((await api.appointments.list({ page: 1, pageSize: 200 })).total).toBe(before - 1);
     dav.password = 'app-passwort';
     await dav.close();
   });

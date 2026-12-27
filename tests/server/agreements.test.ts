@@ -156,8 +156,8 @@ describe('Verträge', () => {
     const r = await api.receipts.get(inv[0]!.receiptId);
     expect(r.subject).toBe(`IT-Betreuung ${a.number}`);
     expect(r.positions.map((p) => [p.title, p.articleId, p.quantity, p.unitPrice, p.vatPercent])).toEqual([
-      ['Hosting · 1.4.2027–30.4.2027', ARTICLE, 3, 49.95, 8.1],
-      ['Wartung · 1.4.2027–30.4.2027', WARTUNG, 1, 90, 2.6],
+      ['Hosting · April 2027', ARTICLE, 3, 49.95, 8.1],
+      ['Wartung · April 2027', WARTUNG, 1, 90, 2.6],
     ]);
     expect(receiptTotals(r)).toMatchObject({ net: 239.85, vat: 14.48 });
     expect((await s.db.query('SELECT 1 FROM receipt_delivery WHERE receipt_id = $1', [r.id])).rowCount).toBe(1);

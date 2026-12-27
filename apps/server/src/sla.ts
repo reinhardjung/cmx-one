@@ -6,12 +6,12 @@
  * sie an. Bei 75 % und bei Überschreitung bekommt die verantwortliche Person (sonst die Administration) genau eine
  * Mitteilung je Frist – mit Ton und Hinweis über die Signale („SLA-Frist“).
  */
-import { ApiError, SLA_DEFAULT_CALENDAR, SLA_PRIORITIES, slaCalendarIssues, slaClockText, slaTimesIssues, strictestSla, ticketSla, type Priority, type SlaCalendar, type SlaHolidayKey, type SlaLevelTimes, type SlaTime, type TicketSla, type TicketSlaBasis, type TicketStatus } from '@cmx/contracts';
+import { regionTimeZone, ApiError, SLA_DEFAULT_CALENDAR, SLA_PRIORITIES, slaCalendarIssues, slaClockText, slaTimesIssues, strictestSla, ticketSla, type Priority, type SlaCalendar, type SlaHolidayKey, type SlaLevelTimes, type SlaTime, type TicketSla, type TicketSlaBasis, type TicketStatus } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { withTx, type Db, type Queryable } from './db/pool';
 
 const iso = (v: unknown) => new Date(v as string).toISOString();
-const zurichToday = async (q: Queryable): Promise<string> => (await q.query(`SELECT (now() AT TIME ZONE 'Europe/Zurich')::date::text AS d`)).rows[0].d as string;
+const zurichToday = async (q: Queryable): Promise<string> => (await q.query(`SELECT (now() AT TIME ZONE '${regionTimeZone()}')::date::text AS d`)).rows[0].d as string;
 
 /** Stufen samt Zeiten eines Kontakts (direkt und über seine Organisation) für eine Priorität */
 async function levelsFor(q: Queryable, contactId: string, priority: Priority) {

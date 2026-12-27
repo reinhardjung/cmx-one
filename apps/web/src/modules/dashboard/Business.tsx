@@ -2,7 +2,7 @@
  * Business-Dashboard (Regel 112): Kennzahlen mit Vergleich zum Vorjahr und Diagramme. Die Berechnungen liegen in
  * @cmx/contracts (business-dashboard.ts). Umsatz, Ausgaben und Gewinn ohne MWST, nur in der Standardwährung.
  */
-import { businessCharts, businessFigures, businessHints, changePercent, contactListName, expectedFlows, invoicesByAge, largestOpen, monthRange, newCustomers, openQuotes, receiptTotals, type Agreement, type BudgetBankTransaction, type BudgetItem, type Contact, type PaymentTransaction, type Receipt } from '@cmx/contracts';
+import { regionNumber, businessCharts, businessFigures, businessHints, changePercent, contactListName, expectedFlows, invoicesByAge, largestOpen, monthRange, newCustomers, openQuotes, receiptTotals, type Agreement, type BudgetBankTransaction, type BudgetItem, type Contact, type PaymentTransaction, type Receipt } from '@cmx/contracts';
 import { AlertTriangle, BarChart3, BarList, Bell, CalendarDays, Check, ColumnChart, DonutChart, Download, FileText, formatMoney, List, PieChart, Scale, StatTile, TileBadge, TileCard, todayIso, TrendBadge, TrendingUp, UserPlus, Wallet, X, type LucideIcon, type TileColor } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -16,7 +16,7 @@ import { EmptyBox } from './DashboardParts';
 
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const short = (m: number) => MONTHS[m]!.slice(0, 3);
-const whole = (v: number) => Math.round(v).toLocaleString('de-CH');
+const whole = (v: number) => regionNumber(Math.round(v));
 
 interface Data {
   receipts: Receipt[];

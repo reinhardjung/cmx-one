@@ -1,7 +1,8 @@
 /**
  * Newsletter (16.12.2026, Regel 60): Anbindung an Listmonk (v6, API-Benutzer, „Authorization: token user:token“).
  * Lesend: Listen, Kampagnen, Abonnenten. Schreibend ausschliesslich Abonnent anlegen und Listen eines Abonnenten
- * hinzufügen/entfernen – nie „bestätigt“ setzen, nie eine Abmeldung oder Sperre aufheben.
+ * hinzufügen/entfernen – nie „bestätigt“ setzen, nie eine Abmeldung oder Sperre aufheben. Gelöscht werden nur die
+ * unveränderten Beispieldaten von Listmonk (samples.ts, Regel 143).
  * Jede Abfrage mit Zeitgrenze, ohne Weiterleitungen, mit begrenzter Antwortgrösse.
  */
 import type { NewsletterCampaign, NewsletterHistoryItem, NewsletterList, NewsletterSubscriberStatus, NewsletterSubscriptionStatus } from '@cmx/contracts';
@@ -39,7 +40,8 @@ export interface ListmonkSubscriber {
   contactId: string | null;
   attribs: Record<string, unknown>;
   status: NewsletterSubscriberStatus;
-  lists: { id: number; name: string; status: NewsletterSubscriptionStatus }[];
+  /** `at` = letzte An- oder Bestätigung dieses Abonnements */
+  lists: { id: number; name: string; status: NewsletterSubscriptionStatus; at?: string }[];
 }
 
 /** E-Mail für einen SQL-Ausdruck der Listmonk-Suche (nur geprüfte Adressen; Hochkomma verdoppelt) */
@@ -48,7 +50,7 @@ export const sqlEmail = (email: string) => `subscribers.email = '${email.toLower
 export class ListmonkClient {
   constructor(private readonly c: ListmonkConfig) {}
 
-  private async request(method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, body?: unknown): Promise<unknown> {
+  private async request(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
     let res: Response;
     try {
       res = await (listmonkHooks.fetch ?? fetch)(`${this.c.url}/api${path}`, {
@@ -102,12 +104,15 @@ export class ListmonkClient {
     }));
   }
 
-  /** Anzahl Abonnenten (gesamt, gesperrt) und abgemeldete Abonnements */
+  /**
+   * Anzahl Abonnenten: gesamt, gesperrt und abgemeldet (von mindestens einer Liste, jede Person einmal). Listmonk 6.2
+   * beachtet `subscription_status` nur zusammen mit `list_id`, darum die Abmeldungen als Suchausdruck.
+   */
   async counts(): Promise<{ subscribers: number; blocklisted: number; unsubscribed: number }> {
     const [all, blocked, unsub] = await Promise.all([
       this.results('/subscribers?per_page=1'),
       this.results(`/subscribers?per_page=1&query=${encodeURIComponent("subscribers.status = 'blocklisted'")}`),
-      this.results('/subscribers?per_page=1&subscription_status=unsubscribed'),
+      this.results(`/subscribers?per_page=1&query=${encodeURIComponent("subscribers.id IN (SELECT subscriber_id FROM subscriber_lists WHERE status = 'unsubscribed')")}`),
     ]);
     return { subscribers: all.total, blocklisted: blocked.total, unsubscribed: unsub.total };
   }
@@ -134,6 +139,26 @@ export class ListmonkClient {
       if (!results.length || out.length >= total) break;
     }
     return out.slice(0, max);
+  }
+
+  /* ---- Rohdaten und Löschen, nur für die Beispieldaten (samples.ts) */
+  async rawCampaigns(): Promise<Row[]> {
+    return (await this.results('/campaigns?per_page=all&no_body=true')).results;
+  }
+  async rawLists(): Promise<Row[]> {
+    return (await this.results('/lists?per_page=all')).results;
+  }
+  async rawTemplates(): Promise<Row[]> {
+    const d = await this.request('GET', '/templates?no_body=true');
+    if (!Array.isArray(d)) throw new ListmonkFailure('invalid_response');
+    return d as Row[];
+  }
+  /** Abonnenten einer Liste (jeder Status), gezählt statt aus dem Zwischenspeicher von Listmonk */
+  async listSize(listId: number): Promise<number> {
+    return (await this.results(`/subscribers?per_page=1&query=${encodeURIComponent(`subscribers.id IN (SELECT subscriber_id FROM subscriber_lists WHERE list_id = ${Math.trunc(listId)})`)}`)).total;
+  }
+  async remove(what: 'subscribers' | 'lists' | 'campaigns' | 'templates', id: number): Promise<void> {
+    await this.request('DELETE', `/${what}/${Math.trunc(id)}`);
   }
 
   /** Name, E-Mail und Zusatzangaben ändern (Listen bleiben unverändert) */
@@ -176,6 +201,7 @@ function toSubscriber(s: Row): ListmonkSubscriber {
       id: num(l.id),
       name: str(l.name),
       status: SUB_STATUS.includes(l.subscription_status as NewsletterSubscriptionStatus) ? (l.subscription_status as NewsletterSubscriptionStatus) : 'unconfirmed',
+      at: [str(l.subscription_created_at, 40), str(l.subscription_updated_at, 40)].filter((d) => Date.parse(d)).sort((a, b) => Date.parse(b) - Date.parse(a))[0],
     })),
   };
 }

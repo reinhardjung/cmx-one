@@ -1,4 +1,5 @@
-import { contactListName, receiptTotals, type Contact, type Instance, type PaymentStatus, type Receipt, type Server } from '@cmx/contracts';
+import { PAYMENT_TONE } from '../shared/status-tones';
+import { regionTimeZone, contactListName, receiptTotals, type Contact, type Instance, type PaymentStatus, type Receipt, type Server } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { ContactLink } from '../shared/fields';
 import { Boxes, CalendarDays, formatMoney, Receipt as ReceiptIcon, Server as ServerIcon, StatusChip, useFormat, type Tone, type LucideIcon } from '@cmx/core';
@@ -11,11 +12,11 @@ import { listAll } from '../projects/boards';
 import { contactEvents } from './contact-events';
 
 const PAY: Record<PaymentStatus, { label: string; tone: Tone }> = {
-  not_recorded: { label: 'Nicht erfasst', tone: 'neutral' },
-  open: { label: 'Offen', tone: 'warning' },
-  partial: { label: 'Teilbezahlt', tone: 'warning' },
-  paid: { label: 'Bezahlt', tone: 'success' },
-  overdue: { label: 'Überfällig', tone: 'danger' },
+  not_recorded: { label: 'Nicht erfasst', tone: PAYMENT_TONE.not_recorded },
+  open: { label: 'Offen', tone: PAYMENT_TONE.open },
+  partial: { label: 'Teilbezahlt', tone: PAYMENT_TONE.partial },
+  paid: { label: 'Bezahlt', tone: PAYMENT_TONE.paid },
+  overdue: { label: 'Überfällig', tone: PAYMENT_TONE.overdue },
 };
 
 interface Data {
@@ -64,7 +65,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key]);
 
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: regionTimeZone() });
   const events = data ? contactEvents(data.contacts, today).slice(0, 6) : [];
   const name = (id: string | null) => data?.contacts.find((c) => c.id === id);
   const state = (loading: string, empty: string, n: number) => (error ? <Empty>Derzeit nicht verfügbar: {error}</Empty> : !data ? <Empty>{loading}</Empty> : !n ? <Empty>{empty}</Empty> : null);

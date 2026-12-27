@@ -5,7 +5,7 @@
  * der Verträge) und mit dem Versandplan verschickt. Die Rechnung entsteht im Namen der Person, die den Plan bestätigt
  * hat, mit deren Rechten.
  */
-import { addDays, todayIn, withoutSource, type Receipt, type ReceiptInput, type Role } from '@cmx/contracts';
+import { addDays, repeatsReceiptNumber, todayIn, withoutSource, type Receipt, type ReceiptInput, type Role } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { serverReceiptPdf, type AgreementSendOpts } from '../agreement-send';
 import { audit } from '../audit';
@@ -48,6 +48,7 @@ export async function createRecurringInvoice(
   const data: ReceiptInput = {
     ...base,
     number: '',
+    subject: repeatsReceiptNumber(t) ? '' : t.subject, // Betreff = Nummer der Vorlage: die neue Nummer übernehmen
     origin: 'created',
     originalFileId: null,
     filingYear: null,

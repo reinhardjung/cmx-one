@@ -2,13 +2,15 @@
  * Fachregeln, die UI, Mock-Adapter und späteres Backend identisch anwenden.
  * Reine Funktionen ohne Seiteneffekte – mit Unit-Tests abgesichert.
  */
+import { regionSeparators, regionTimeZone } from './region';
 import type { FieldError } from './common';
-import type { Address, Contact, LetterProfile, PaymentStatus, PaymentTransaction, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
+import type { Address, AddressKind, Contact, LetterProfile, PaymentStatus, PaymentTransaction, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
 
 export const POSITION_KIND_LABEL: Record<PositionKind, string> = {
   section: 'Abschnitt',
   article: 'Artikel',
   server: 'Server',
+  instance: 'Instanz',
   text: 'Text',
 };
 
@@ -16,17 +18,17 @@ export const POSITION_KIND_LABEL: Record<PositionKind, string> = {
 export const positionHeading = (index: number, kind: PositionKind): string =>
   `${index + 1} ${POSITION_KIND_LABEL[kind]}`;
 
-/** R06: Serverpositionen haben kein redundantes Titelfeld. */
-export const positionHasTitleField = (kind: PositionKind): boolean => kind !== 'server';
+/** R06: Server- und Instanzpositionen haben kein redundantes Titelfeld. */
+export const positionHasTitleField = (kind: PositionKind): boolean => kind !== 'server' && kind !== 'instance';
 
 /** Anzeigename im Listen: Personen „Vorname Nachname“, Organisationen Firmenname (R04). */
 /**
- * Kundennummer (Entscheid 14.12.2026): automatisch „KD-{YYMMDD}-{HHMMSS}“ nach Schweizer Zeit beim Anlegen,
+ * Kundennummer (Entscheid 14.12.2026): automatisch „KD-{YYMMDD}-{HHMMSS}“ nach Ortszeit (regionTimeZone) beim Anlegen,
  * im Kontakt überschreibbar. Beispiel: KD-261214-181310.
  */
 export function customerNumberFor(at: Date = new Date()): string {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+    new Intl.DateTimeFormat('de-CH', { timeZone: regionTimeZone(), year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
       .formatToParts(at)
       .map((x) => [x.type, x.value]),
   );
@@ -50,9 +52,26 @@ export function companyNameWithLegalForm(companyName: string, legalForm: string 
   return `${name} ${lf}`;
 }
 
-/** R07: Rechnungsadresse wählen – explizit markierte Rechnungsadresse, sonst Standardadresse, sonst erste. */
+export const ADDRESS_KIND_LABEL: Record<AddressKind, string> = { business: 'Geschäftlich', billing: 'Rechnung', delivery: 'Lieferung', private: 'Privat', other: 'Andere' };
+
+/** Hauptadresse (Regel 141): Art „Geschäftlich“, sonst die erste. Bei mehreren derselben Art gilt die oberste. */
+export function pickMainAddress<T extends Pick<Address, 'kind'>>(addresses: T[]): T | null {
+  return addresses.find((a) => a.kind === 'business') ?? addresses[0] ?? null;
+}
+
+/** „Auch Lieferadresse“ (Regel 141): fällt weg, sobald es eine Adresse der Art „Lieferung“ gibt; sonst gilt es bei der obersten. */
+export function normalizeDeliveryFlag(addresses: Address[]): Address[] {
+  let taken = addresses.some((a) => a.kind === 'delivery');
+  return addresses.map((a) => {
+    const isDelivery = !taken && a.isDelivery === true;
+    if (isDelivery) taken = true;
+    return a.isDelivery === isDelivery ? a : { ...a, isDelivery };
+  });
+}
+
+/** R07: Rechnungsadresse (Regel 141): Art „Rechnung“, sonst die Hauptadresse. */
 export function pickBillingAddress(addresses: Address[]): Address | null {
-  return addresses.find((a) => a.isBilling) ?? addresses.find((a) => a.isDefault) ?? addresses[0] ?? null;
+  return addresses.find((a) => a.kind === 'billing') ?? pickMainAddress(addresses);
 }
 
 /**
@@ -90,8 +109,30 @@ export const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 1
 /** Schweizer Normalsatz als Vorgabe für neue Positionen (änderbar je Position). */
 export const DEFAULT_VAT_PERCENT = 8.1;
 
-/** Positionen mit Betrag (Artikel, Server) tragen einen MWST-Satz; Abschnitte und Texte nicht. */
-export const positionHasAmount = (kind: PositionKind): boolean => kind === 'article' || kind === 'server';
+/** Positionen mit Betrag (Artikel, Server, Instanz) tragen einen MWST-Satz; Abschnitte und Texte nicht. */
+export const positionHasAmount = (kind: PositionKind): boolean => kind === 'article' || kind === 'server' || kind === 'instance';
+
+/** Was der Position als ausgewählter Eintrag fehlt (27.12.2026); verrechnete Leistungen brauchen keinen Artikel. */
+const POSITION_REF = {
+  article: { field: 'variantId', has: (p: ReceiptPosition) => !!(p.articleId || p.timeEntryId || p.workItemId || p.fixedProjectId), message: 'Bitte einen Artikel aus der Liste wählen. Fehlt er, über „Artikel hinzufügen“ erfassen.' },
+  server: { field: 'serverId', has: (p: ReceiptPosition) => !!p.serverId, message: 'Bitte einen Server aus der Liste wählen. Fehlt er, über „Server hinzufügen“ erfassen.' },
+  instance: { field: 'instanceId', has: (p: ReceiptPosition) => !!p.instanceId, message: 'Bitte eine Instanz aus der Liste wählen. Fehlt sie, über „Instanz hinzufügen“ erfassen.' },
+} as const;
+/** Position ohne ausgewählten Artikel, Server oder ausgewählte Instanz (frühere freie Eingabe) */
+export const isFreePosition = (p: ReceiptPosition): boolean => (p.kind === 'article' || p.kind === 'server' || p.kind === 'instance') && !POSITION_REF[p.kind].has(p);
+
+/**
+ * Artikel, Server und Instanzen werden nur ausgewählt, nie frei eingetippt (27.12.2026). Schon gespeicherte freie
+ * Positionen (`before`: Lieferantenbelege aus dem Postfach, Versandkosten, frühere Belege) bleiben gültig.
+ */
+export function positionIssues(positions: ReceiptPosition[], before: ReceiptPosition[] = []): FieldError[] {
+  const old = new Set(before.filter(isFreePosition).map((p) => `${p.kind}:${p.id}`));
+  return positions.flatMap((p, i) => {
+    if (!isFreePosition(p) || old.has(`${p.kind}:${p.id}`)) return [];
+    const ref = POSITION_REF[p.kind as keyof typeof POSITION_REF];
+    return [{ field: `positions.${i}.${ref.field}`, message: ref.message }];
+  });
+}
 
 export interface VatLine {
   rate: number;
@@ -226,11 +267,11 @@ export const RECEIPT_PREFIX: Record<Receipt['type'], string> = {
 };
 
 /**
- * G18: Belegnummer = Typkürzel + JJMMTT + hhmmss der Erstellung (Zeit in Zürich), z. B. RE-261126-100000.
+ * G18: Belegnummer = Typkürzel + JJMMTT + hhmmss der Erstellung (Ortszeit), z. B. RE-261126-100000.
  * Vergabe beim Anlegen (auch Entwürfe), danach unveränderlich.
  */
 export function receiptNumberBase(type: Receipt['type'], at: Date): string {
-  const parts = new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(at);
+  const parts = new Intl.DateTimeFormat('de-CH', { timeZone: regionTimeZone(), year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(at);
   const g = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? '00';
   return `${RECEIPT_PREFIX[type]}-${g('year')}${g('month')}${g('day')}-${g('hour')}${g('minute')}${g('second')}`;
 }
@@ -280,6 +321,9 @@ export function isoWeek(date: Date): number {
 }
 
 /** Einfache Validierung eines öffentlichen OpenSSH-Schlüssels; private Schlüssel werden abgewiesen. */
+/** angenommene Schlüsselarten (Reihenfolge der Filterauswahl) */
+export const SSH_KEY_TYPES = ['ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'sk-ssh-ed25519@openssh.com', 'sk-ecdsa-sha2-nistp256@openssh.com'] as const;
+
 export function parsePublicSshKey(text: string): { keyType: string; body: string; comment: string } | { error: string } {
   const t = text.trim();
   if (/PRIVATE KEY/.test(t)) return { error: 'Private Schlüssel werden nicht angenommen. Bitte nur den öffentlichen Schlüssel (.pub) hochladen.' };
@@ -325,21 +369,13 @@ export function receiptPrintFor(s: Partial<ReceiptPrintSettings> | null | undefi
 }
 
 /**
- * Zahl wie im Original-PDF: Tausender mit geradem Apostroph, Punkt als Dezimalzeichen,
+ * Zahl wie im Original-PDF: Tausender mit geradem Apostroph, Punkt als Dezimalzeichen (andere Länder: ihre Trennzeichen),
  * mindestens `min` Nachkommastellen, weitere nur wenn vorhanden (max. 4).
  */
 export function swissNumber(n: number, min = 2): string {
   const neg = n < 0;
   const [whole, frac = ''] = Math.abs(Math.round(n * 10000) / 10000).toFixed(4).split('.');
   const f = frac.replace(/0+$/, '').padEnd(min, '0');
-  return `${neg ? '-' : ''}${whole!.replace(/\B(?=(\d{3})+(?!\d))/g, "'")}${f ? `.${f}` : ''}`;
-}
-
-/** Leistungszeitraum „JJJJ-MM“ → Monatsname (mit Jahr, falls anderes Jahr als das Belegdatum). */
-export function servicePeriodLabel(period: string, receiptDate: string): string {
-  const m = /^(\d{4})-(\d{2})$/.exec(period);
-  if (!m) return period;
-  const months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-  const name = months[Number(m[2]) - 1] ?? period;
-  return receiptDate.slice(0, 4) === m[1] ? name : `${name} ${m[1]}`;
+  const { group, decimal } = regionSeparators();
+  return `${neg ? '-' : ''}${whole!.replace(/\B(?=(\d{3})+(?!\d))/g, group === '’' ? "'" : group)}${f ? `${decimal}${f}` : ''}`;
 }

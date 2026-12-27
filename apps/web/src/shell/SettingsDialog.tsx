@@ -1,4 +1,4 @@
-import { COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings, payrexxInstance, PAYREXX_INSTANCE_ERROR } from '@cmx/contracts';
+import { countryDetails, countryName, REGION_COUNTRIES, COUNTRY_MODULES, CUSTOM_FIELD_TYPE_LABEL, currenciesFor, currencyLabel, moduleDefaultCurrency, selectedCountries, DEFAULT_RECEIPT_PRINT, LETTER_PROFILES, RECEIPT_TYPE_ORDER, type CustomFieldDefinition, type CustomFieldType, type DateFormat, type LetterProfile, type ReceiptPrintSettings, payrexxInstance, PAYREXX_INSTANCE_ERROR } from '@cmx/contracts';
 import { SpamSettingsPanel } from '../modules/mail/SpamSettingsPanel';
 import { EmployeeSettingsPanel } from '../modules/employee/EmployeeSettingsPanel';
 import { ApiKeysPanel } from './ApiKeysPanel';
@@ -82,6 +82,8 @@ const MODULE_TEXT: Record<string, string> = {
   shop: 'Dein Shop mit den zugehörigen Websites.',
 };
 
+const HOME_COUNTRIES = REGION_COUNTRIES.map((c) => ({ value: c, label: `${c} – ${countryName(c)}` }));
+
 export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; onClose: () => void; initialTab?: SettingsTab }) {
   const route = useRoute();
   const mod = moduleOfRoute(route.segments.join('/'), route.params.get('module'));
@@ -94,7 +96,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
   const { mode, setMode } = useTheme();
   const [tab, setTab] = useState<SettingsTab>('general');
   const [dateFormat, setDateFormat] = useState<DateFormat>(settings.dateFormat);
-  const [currency, setCurrency] = useState(settings.defaultCurrency);
+  const [country, setCountry] = useState(settings.defaultCountry);
   const [saving, setSaving] = useState(false);
   const manage = can('settings.manage');
   useEffect(() => {
@@ -108,7 +110,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
   useEffect(() => {
     if (open) {
       setDateFormat(settings.dateFormat);
-      setCurrency(settings.defaultCurrency);
+      setCountry(settings.defaultCountry);
     }
   }, [open, settings]);
 
@@ -131,7 +133,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
               onPress={async () => {
                 setSaving(true);
                 try {
-                  await updateSettings({ dateFormat, defaultCurrency: currency.toUpperCase() });
+                  await updateSettings({ dateFormat, defaultCountry: country });
                   notify.success('Einstellungen gespeichert');
                   onClose();
                 } catch (e) {
@@ -168,7 +170,12 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         {active === 'general' ? (
           <div className="grid gap-4 sm:grid-cols-2">
             <SelectField label="Datumsformat (systemweit)" value={dateFormat} onChange={(v) => v && setDateFormat(v)} options={DATE_FORMATS} required isDisabled={!manage} data-testid="date-format" />
-            <TextField label="Standardwährung (ISO)" value={currency} onChange={setCurrency} maxLength={3} disabled={!manage} />
+            <div>
+              <SelectField label="Land" value={country} onChange={(v) => v && setCountry(v)} options={HOME_COUNTRIES} required isDisabled={!manage} data-testid="home-country" />
+              <p className="mt-1 text-xs text-[var(--muted)]" data-testid="home-country-details">
+                {countryDetails(country)}
+              </p>
+            </div>
             <SelectField
               label="Darstellung (persönlich)"
               value={mode}

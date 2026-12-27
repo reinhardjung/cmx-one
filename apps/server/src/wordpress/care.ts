@@ -15,6 +15,7 @@ import { audit } from '../audit';
 import type { ServerConfig } from '../config';
 import { withTx, type Db } from '../db/pool';
 import type { Actor } from '../engine/types';
+import { alreadyReported } from '../platform/auto-entry';
 import { alarmIntake } from '../routes/alarms';
 import { reasonText, strArr, wpLong, wpShort, wpTarget, type WpTarget } from './remote';
 import { evaluateInstance } from './vuln';
@@ -124,7 +125,7 @@ async function phpAlarms(db: Db, config: ServerConfig, instanceId: string) {
   const keys = new KeyRing(config.instanceKey);
   const stamp = Date.now();
   if (s.fatal_24h > 0) {
-    if (inc?.state === 'firing' && inc.t_status && inc.t_status !== 'closed' && !inc.t_deleted) return;
+    if (alreadyReported(inc)) return;
     const msgs = (await db.query("SELECT message FROM wp_php_error WHERE instance_id = $1 AND level IN ('fatal','error') ORDER BY position LIMIT 10", [instanceId])).rows.map((r) => `- ${r.message}`);
     await intake(
       'system',
@@ -338,7 +339,7 @@ async function scanAlarm(db: Db, config: ServerConfig, t: WpTarget, s: { core: s
     if (inc?.state === 'firing') await intake('system', { schema: 1, event_id: `${key}:resolved:${Date.now()}`, incident_key: key, resource: t.domain, summary: `Malware-Prüfung ohne Funde (${t.domain})`, message: 'Die letzte Prüfung fand nichts mehr.', state: 'resolved', severity: 'info', channels: [] }, keys).catch(() => undefined);
     return;
   }
-  if (inc?.state === 'firing' && inc.t_status && inc.t_status !== 'closed' && !inc.t_deleted) return;
+  if (alreadyReported(inc)) return;
   const part = (title: string, l: string[]) => (l.length ? `${title}:\n${l.slice(0, 15).map((x) => `- ${x}`).join('\n')}\n` : '');
   await intake(
     'system',

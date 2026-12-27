@@ -391,9 +391,11 @@ setup)
     out=$(printf '%s\n' "$pw" | docker exec -i -u 33 -w /var/www/html "$CT" wp core install --url="https://$HOST" --title="$title" --admin_user="$u" \
       --admin_email="$e" --skip-email --prompt=admin_password 2>&1) && wpl core is-installed >/dev/null 2>&1 \
       || { out=${out//"$pw"/***}; emit install fail "Installation fehlgeschlagen"; fail "WordPress liess sich nicht installieren: $(printf '%s' "$out" | tail -c 300)"; }
-    fresh=1
-    emit install ok "Installiert"
-    emit admin ok "$u ($e), Kennwort in den Zugangsdaten"
+    # War die Datenbank bei der Prüfung oben nur kurz weg, meldet „core install“ „already installed“ und ändert nichts:
+    # Dann ist es eine bestehende Website, an der weder gelöscht noch eingestellt wird
+    case $out in *"already installed"*) ;; *) fresh=1 ;; esac
+    emit install ok "$([ $fresh -eq 1 ] && echo Installiert || echo 'Schon installiert')"
+    if [ $fresh -eq 1 ]; then emit admin ok "$u ($e), Kennwort in den Zugangsdaten"; else emit admin warn "Bestehende Administratoren bleiben unverändert"; fi
   else
     emit install ok "Schon installiert"
     # passt das hinterlegte Kennwort noch? (ändert nichts; CMX behält sonst keine falschen Zugangsdaten)
@@ -410,6 +412,9 @@ setup)
     emit visibility ok "$([ "${V[PUBLIC]}" = 1 ] && echo 'Suchmaschinen erlaubt' || echo 'Temp-Domain: Suchmaschinen ausgeschlossen')"
   fi
   if [ $fresh -eq 1 ]; then
+    # Beispielinhalte von WordPress (Beitrag „Hello world!“ samt Kommentar, „Sample Page“) nur bei der Neuinstallation
+    # entfernen (Regel 143); vor Sprache, Vorlage und Plugins, damit sicher nur diese beiden getroffen werden
+    wpl post delete 1 2 --force >/dev/null 2>&1 || true
     # Grundeinstellungen der WordPress-Vorlage (nur was übergeben wurde; ohne Vorlage bleibt WordPress, wie es ist)
     if [ -n "${V[LOCALE]:-}" ] && [ "${V[LOCALE]}" != en_US ]; then
       emit settings running "Sprache ${V[LOCALE]}"

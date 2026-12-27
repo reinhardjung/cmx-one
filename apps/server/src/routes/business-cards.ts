@@ -41,7 +41,7 @@ async function source(q: Queryable, id: string): Promise<CardSource & { photo: s
     logo: c.logo_file_id ?? c.photo_file_id,
     channels: await channels('contact_channel', 'contact_id', id),
     persons: await Promise.all(persons.map(async (p) => ({ isDefault: p.is_default, firstName: p.first_name, lastName: p.last_name, jobTitle: p.job_title, role: p.role, channels: await channels('communication_channel', 'contact_person_id', p.id) }))),
-    addresses: (await q.query('SELECT kind, label, is_default AS "isDefault", street, house_number AS "houseNumber", po_box AS "poBox", postal_code AS "postalCode", city, country_code AS "countryCode" FROM address WHERE contact_id = $1 ORDER BY position', [id])).rows,
+    addresses: (await q.query('SELECT kind, label, street, house_number AS "houseNumber", po_box AS "poBox", postal_code AS "postalCode", city, country_code AS "countryCode" FROM address WHERE contact_id = $1 ORDER BY position', [id])).rows,
   };
 }
 
