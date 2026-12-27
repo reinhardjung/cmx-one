@@ -102,7 +102,7 @@ test('Empfangsbildschirm zeigt die Zeile formatiert, reiner Text bleibt Text', a
   let line = '<p>Bitte <strong>klingeln</strong></p>';
   await page.addInitScript(() => localStorage.setItem('cmx.display.secret', 'x'.repeat(43)));
   await page.route('**/api/v1/display/view', (r) =>
-    r.fulfill({ json: { state: 'ready', name: 'Empfang', company: 'Muster AG', screen: 'empfang', design: 'dark', options: { greeting: 'Willkommen', line, wifiSsid: '', wifiPassword: '', wifiShowPassword: false, ticketGroups: [] }, feeds: [], templates: [], weather: null, reloadToken: 'x', serverTime: new Date().toISOString() } }),
+    r.fulfill({ json: { state: 'ready', region: { country: 'CH', timeZone: 'Europe/Zurich' }, name: 'Empfang', company: 'Muster AG', screen: 'empfang', design: 'dark', options: { greeting: 'Willkommen', line, wifiSsid: '', wifiPassword: '', wifiShowPassword: false, ticketGroups: [] }, feeds: [], templates: [], weather: null, reloadToken: 'x', serverTime: new Date().toISOString() } }),
   );
   await page.goto('/display');
   await expect(page.locator('.welcome .line strong')).toHaveText('klingeln');
@@ -119,7 +119,7 @@ test('Online-Shop: Bemerkung mit dem Editor', async ({ page }) => {
   await page.addInitScript((v) => localStorage.setItem('cmx.shop.cart', JSON.stringify([{ variantId: v, quantity: 1 }])), variantId);
   await page.route('**/api/v1/shop/**', (r) => {
     const u = r.request().url();
-    if (u.endsWith('/info')) return r.fulfill({ json: { enabled: true, name: 'Muster Shop', hasLogo: false, currency: 'CHF', payments: ['invoice'], customer } });
+    if (u.endsWith('/info')) return r.fulfill({ json: { enabled: true, region: { country: 'CH', timeZone: 'Europe/Zurich' }, name: 'Muster Shop', hasLogo: false, currency: 'CHF', payments: ['invoice'], customer } });
     if (u.endsWith('/catalog')) return r.fulfill({ json: [] });
     if (u.endsWith('/quote')) return r.fulfill({ json: { currency: 'CHF', lines: [], shipping: [], net: 100, vat: 8.1, total: 108.1, unavailable: [] } });
     order = r.request().postDataJSON() as { note?: string };

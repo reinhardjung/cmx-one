@@ -1,7 +1,7 @@
 import { listmonkLink } from '@cmx/contracts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig, loadServiceLinks } from '../../apps/server/src/config';
-import { planLists, sqlEmail } from '../../apps/server/src/newsletter/listmonk';
+import { listmonkClient, listmonkHooks, planLists, sqlEmail } from '../../apps/server/src/newsletter/listmonk';
 import { contactEmail } from '../../apps/server/src/routes/newsletter';
 import { splitName, wantsContact } from '../../apps/server/src/newsletter/sync';
 
@@ -54,5 +54,18 @@ describe('Links nach Listmonk (Kacheln und Zeilen der Newsletter-Seite)', () => 
   it('führen in die Verwaltung; ohne Adresse gibt es keinen Link', () => {
     expect(listmonkLink('https://news.example.ch', 'subscribers/lists/3')).toBe('https://news.example.ch/admin/subscribers/lists/3');
     expect(listmonkLink('', 'lists')).toBe('');
+  });
+});
+
+describe('Kennzahlen aus Listmonk', () => {
+  afterEach(() => void delete listmonkHooks.fetch);
+  it('«Abgemeldet» zählt nur Personen mit einer Abmeldung, nicht alle Abonnenten', async () => {
+    // wie Listmonk 6.2: subscription_status ohne list_id wird nicht beachtet, nur `query` schränkt ein
+    listmonkHooks.fetch = (async (u: string) => {
+      const q = new URL(u).searchParams.get('query') ?? '';
+      const total = !q ? 5 : q.includes("status = 'blocklisted'") ? 0 : /^subscribers\.id IN \(SELECT subscriber_id FROM subscriber_lists WHERE status = 'unsubscribed'\)$/.test(q) ? 1 : -1;
+      return new Response(JSON.stringify({ data: { results: [], total } }));
+    }) as typeof fetch;
+    expect(await listmonkClient({ url: 'http://listmonk:9000', user: 'cmx', token: 't', publicUrl: '' }).counts()).toEqual({ subscribers: 5, blocklisted: 0, unsubscribed: 1 });
   });
 });
