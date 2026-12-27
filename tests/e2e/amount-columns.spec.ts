@@ -9,8 +9,8 @@ const DEFAULT = [
   ['brand', 150],
   ['category', 190],
   ['status', 170],
-  ['purchase', 130],
-  ['price', 130],
+  ['purchase', 96],
+  ['price', 96],
 ] as const;
 
 const shownColumns = (page: Page) => page.locator('thead [data-testid^="col-drag-"]').evaluateAll((xs) => xs.map((x) => x.getAttribute('data-testid')!.replace('col-drag-', '')));
@@ -61,7 +61,7 @@ test('Artikelliste: Standardspalten, „Standard“ stellt sie her, eigene Auswa
   await expect.poll(async () => (await shownColumns(page)).length).toBe(17);
   // Bestand-Filter wirkt weiter, sobald die Spalte eingeblendet ist
   await expect(page.getByTestId('filter-__stock')).toBeVisible();
-  await expectAligned(page, ['Einkaufspreis', 'Verkaufspreis', 'Kosten', 'Deckungsbeitrag']);
+  await expectAligned(page, ['EK', 'VK', 'Kosten', 'Deckungsbeitrag']);
 
   // selbst gespeicherte Spalten überleben das Neuladen
   await page.goto('/#/contacts?module=start');
@@ -79,7 +79,7 @@ test('Artikelliste: Standardspalten, „Standard“ stellt sie her, eigene Auswa
 test('Beträge stehen in den Listen rechtsbündig unter dem Dezimalzeichen', async ({ page }) => {
   await boot(page, 'articles?module=business');
   await waitList(page);
-  const articles = await expectAligned(page, ['Einkaufspreis', 'Verkaufspreis']);
+  const articles = await expectAligned(page, ['EK', 'VK']);
   expect(articles[1]!.points.length).toBeGreaterThan(1);
   for (const [hash, labels] of [
     ['receipts?module=business', ['Gesamt']],
@@ -99,4 +99,24 @@ test('Beträge stehen in den Listen rechtsbündig unter dem Dezimalzeichen', asy
   const filter = (await page.getByTestId('filter-amount').boundingBox())!;
   expect(filter.y).toBeGreaterThanOrEqual(label.y + label.height);
   expect(Math.abs(filter.x + filter.width - label.x - label.width)).toBeLessThan(2);
+});
+
+test('Belegliste: PDF und E-Mail nur so breit wie die Klickfläche, Symbol im Kopf über dem in der Zeile, auch bei gespeicherten Breiten', async ({ page }) => {
+  await page.setViewportSize({ width: 1664, height: 900 });
+  await boot(page, 'receipts?module=business');
+  const check = async () => {
+    await expect(page.getByTestId('row').first()).toBeVisible();
+    for (const [key, button] of [['pdf', 'row-pdf'], ['mail', 'row-mail']] as const) {
+      const th = page.locator('thead th').filter({ has: page.getByTestId(`col-drag-${key}`) });
+      expect((await th.boundingBox())!.width, key).toBeLessThanOrEqual(44);
+      const head = (await th.locator('svg').boundingBox())!;
+      const row = (await page.getByTestId(button).first().locator('svg').boundingBox())!;
+      expect(Math.abs(head.x + head.width / 2 - row.x - row.width / 2), key).toBeLessThan(1);
+    }
+  };
+  await check();
+  await page.getByTestId('tb-columns').click();
+  await expect(page.getByLabel('Breite PDF anzeigen')).toHaveCount(0);
+  await page.getByTestId('column-config-save').click();
+  await check();
 });

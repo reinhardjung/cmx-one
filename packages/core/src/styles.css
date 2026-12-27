@@ -368,6 +368,11 @@
   .cmx-table td.cmx-amount {
     white-space: nowrap;
   }
+  /* Reine Symbolspalten: nur so breit wie die Klickfläche, Kopf und Zeile gleich ausgerichtet */
+  .cmx-table .cmx-icon-col {
+    padding-inline: 0.25rem;
+    text-align: center;
+  }
   .cmx-table td.cmx-primary-cell {
     color: var(--foreground);
     font-weight: 600;

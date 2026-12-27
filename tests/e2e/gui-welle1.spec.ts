@@ -14,13 +14,13 @@ test('G12 Spalten: „Alle anzeigen“ und „Standard“', async ({ page }) => 
     if (!(await dlg.isVisible())) await page.getByTestId('tb-columns').click();
     await expect(dlg).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
-  // Standard (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien, Bestand; 9 weitere über die Auswahl
-  await expect(dlg).toContainText('8 von 17 Spalten sichtbar');
+  // Standard (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien; 10 weitere (Bestand seit 27.12.2026) über die Auswahl
+  await expect(dlg).toContainText('7 von 17 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await expect(dlg).toContainText('17 von 17 Spalten sichtbar');
   await expect(dlg.getByTestId('column-config-all')).toBeDisabled();
   await dlg.getByTestId('column-config-default').click();
-  await expect(dlg).toContainText('8 von 17 Spalten sichtbar');
+  await expect(dlg).toContainText('7 von 17 Spalten sichtbar');
   await dlg.getByTestId('column-config-all').click();
   await page.getByTestId('column-config-save').click();
   await expect(page.getByRole('columnheader', { name: /Geburtstag/ })).toBeVisible();
@@ -1354,6 +1354,26 @@ test('Preise immer exklusiv MWST: „Zuzüglich MWST“ je Satz, kein Schalter �
   const totals = page.getByTestId('receipt-totals');
   await expect(totals).toContainText('Zuzüglich MWST 8.1 %');
   await expect(page.getByTestId('field-vat-included')).toHaveCount(0);
+});
+
+test('Kontakte: „Bestand“ ist im Standard ausgeblendet, archivierte Kontakte bleiben trotzdem draussen', async ({ page }) => {
+  await boot(page, 'contacts?module=business');
+  await waitList(page);
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  await expect(page.getByTestId('filter-__stock')).toHaveCount(0);
+  const before = await page.getByTestId('row').count();
+  const first = page.getByTestId('row').first();
+  const name = (await first.locator('.cmx-primary-cell').innerText()).trim();
+  await first.locator('button[aria-label^="Aktionen für"]').click();
+  await page.getByRole('menuitem', { name: 'Archivieren' }).click();
+  await expect(page.locator('.cmx-primary-cell', { hasText: name })).toHaveCount(0);
+  await expect(page.getByTestId('row')).toHaveCount(before - 1);
+  // über die Spaltenauswahl weiterhin einblendbar
+  await page.getByTestId('tb-columns').click();
+  await page.getByTestId('column-config-all').click();
+  await page.getByTestId('column-config-save').click();
+  await page.getByTestId('filter-__stock').selectOption('archived');
+  await expect(page.locator('.cmx-primary-cell', { hasText: name })).toHaveCount(1);
 });
 
 test('Original: Bestand „Aktive / Archivierte / Alle“ – archivierte Einträge abgeschwächt', async ({ page }) => {

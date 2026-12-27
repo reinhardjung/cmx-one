@@ -239,7 +239,7 @@ export function ReceiptsList() {
       key: 'pdf',
       label: 'PDF anzeigen',
       headerIcon: FileText,
-      width: 70,
+      iconOnly: true,
       filter: 'none',
       sortable: false,
       render: (r) => (
@@ -252,7 +252,7 @@ export function ReceiptsList() {
       key: 'mail',
       label: 'Per E-Mail senden',
       headerIcon: Mail,
-      width: 80,
+      iconOnly: true,
       filter: 'none',
       sortable: false,
       render: (r) => {
