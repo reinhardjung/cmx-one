@@ -270,7 +270,7 @@ describe('Visitenkarte', () => {
     expect(await code(api.businessCard.send(c.id, 'gast@example.ch'))).toBe('validation');
     await on();
     // kein Postfach eingetragen
-    await expect(api.businessCard.send(c.id, 'gast@example.ch')).rejects.toThrow(/E-Mail-Versand einrichten/);
+    await expect(api.businessCard.send(c.id, 'gast@example.ch')).rejects.toThrow(/Persönlicher E-Mail-Versand/);
     const box = { smtpHost: 'smtp.example.ch', smtpPort: 465, smtpTls: 'smtps' as const, fromName: 'Lina Muster', smtpUser: 'lina', password: 'geheim', timezone: 'Europe/Zurich', expectedVersion: 0 };
     await api.mail.saveSettings({ ...box, fromAddress: 'lina@example.ch' });
     for (const bad of ['', 'gast', 'a@example.ch, b@example.ch', 'a@example.ch;b@example.ch', 'a@example.ch\r\nBcc: b@example.ch']) expect(await code(api.businessCard.send(c.id, bad)), bad).toBe('validation to');
