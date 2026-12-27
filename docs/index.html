@@ -24,6 +24,16 @@
   ul.features li { padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
   ul.features b { display: block; }
   pre { background: #0f1724; color: #e6edf6; padding: 16px; border-radius: 10px; overflow-x: auto; font-size: 14px; }
+  .code { position: relative; display: flex; margin: 14px 0; background: #0f1724; border-radius: 10px; }
+  .code pre { flex: 1; min-width: 0; margin: 0; font-size: 13px; }
+  .copy { flex: none; align-self: center; width: 36px; height: 36px; margin: 0 8px; padding: 8px; border: 0; border-radius: 8px; background: #263247; color: #e6edf6; cursor: pointer; opacity: 0; transition: opacity .15s; }
+  .copy:hover { background: #35445e; }
+  .copy svg { display: block; width: 20px; height: 20px; }
+  .code:hover .copy, .copy:focus-visible, .copy.done { opacity: 1; }
+  .copy:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .copy-note { position: absolute; right: 8px; bottom: calc(100% + 6px); padding: 3px 10px; border-radius: 6px; background: var(--ink); color: #fff; font-size: 13px; pointer-events: none; }
+  .copy-note:empty { display: none; }
+  @media (hover: none) { .copy { opacity: 1; } }
   code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   p code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
   ul.links { padding-left: 20px; }
@@ -95,6 +105,67 @@
 <footer>
   <div class="wrap">CMX One · Freie Software unter der AGPL-3.0</div>
 </footer>
+
+<script>
+// Kopieren-Knopf für jeden Codeblock; ohne JavaScript bleiben die Blöcke unverändert.
+(() => {
+  const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const ICON_COPY = svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>');
+  const ICON_DONE = svg('<path d="M4 12.5l5 5L20 6.5"/>');
+
+  function select(node) {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  async function copy(code) {
+    try {
+      await navigator.clipboard.writeText(code.textContent);
+      return true;
+    } catch {
+      // In eingebetteten Fenstern (iframe) ist die Zwischenablage-API oft gesperrt.
+      select(code);
+      const ok = document.execCommand('copy');
+      if (ok) getSelection().removeAllRanges();
+      return ok; // sonst bleibt der Befehl markiert
+    }
+  }
+
+  document.querySelectorAll('pre > code').forEach((code) => {
+    const pre = code.parentElement;
+    const box = document.createElement('div');
+    box.className = 'code';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy';
+    button.title = 'Kopieren';
+    button.setAttribute('aria-label', 'Befehl kopieren');
+    button.innerHTML = ICON_COPY;
+    const note = document.createElement('span');
+    note.className = 'copy-note';
+    note.setAttribute('role', 'status');
+    pre.replaceWith(box);
+    box.append(pre, button, note);
+
+    let timer;
+    button.addEventListener('click', async () => {
+      const ok = await copy(code);
+      clearTimeout(timer);
+      button.innerHTML = ok ? ICON_DONE : ICON_COPY;
+      button.classList.add('done');
+      note.textContent = ok ? 'Kopiert' : 'Markiert, bitte mit Cmd/Strg + C kopieren';
+      timer = setTimeout(() => {
+        button.innerHTML = ICON_COPY;
+        button.classList.remove('done');
+        note.textContent = '';
+      }, 2000);
+    });
+  });
+})();
+</script>
 
 </body>
 </html>
