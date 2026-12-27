@@ -18,6 +18,7 @@ import { registerEmployeeRoutes } from './routes/employee';
 import { registerAssistantRoutes } from './ai/assistant';
 import { registerBudgetBookingRoutes } from './routes/budget-bookings';
 import { registerBookkeepingRoutes } from './routes/bookkeeping';
+import { registerAccountingRoutes } from './routes/accounting';
 import { registerCamtRoutes } from './routes/camt';
 import { registerCommentRoutes } from './routes/comments';
 import { registerNoteRoutes } from './routes/notes';
@@ -95,6 +96,7 @@ export function createApp(deps: AppDeps) {
   registerFileRoutes(router, deps);
   registerCamtRoutes(router, deps);
   registerBookkeepingRoutes(router, deps);
+  registerAccountingRoutes(router, { ...deps, log });
   registerBudgetBookingRoutes(router, deps);
   registerCommentRoutes(router, deps);
   registerNoteRoutes(router, deps);

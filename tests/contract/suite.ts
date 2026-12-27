@@ -1186,6 +1186,21 @@ export function contractSuite(make: () => Promise<Harness>) {
       await h().signOut();
       expect(await code(api.bookkeeping.yearZip(2026))).not.toBe('ok');
     });
+    it('Regel 135: Übergabe erst mit gewähltem Programm, Einstellungen mit Version und nur für die Administration', async () => {
+      const s = await api.bookkeeping.settings();
+      expect(s).toMatchObject({ program: null, version: 0, bexio: { company: null, secretConfigured: false } });
+      expect(await api.bookkeeping.status(2026)).toMatchObject({ program: null, ready: false });
+      expect(await code(api.bookkeeping.exportFile(2026, 'new'))).toBe('validation');
+      const { bexio: _b, version: _v, ...rest } = s;
+      const input = { ...rest, program: 'abacus' as const, revenue: '3400', expense: '4400', bexioClientId: '', expectedVersion: 0 };
+      expect(await code(api.bookkeeping.saveSettings({ ...input, revenue: 'Ertrag' }))).toBe('validation');
+      expect(await api.bookkeeping.saveSettings(input)).toMatchObject({ program: 'abacus', revenue: '3400', version: 1 });
+      expect(await code(api.bookkeeping.saveSettings(input))).toBe('conflict');
+      expect(await api.bookkeeping.status(2026)).toMatchObject({ program: 'abacus', ready: true });
+      await h().setRole('readonly');
+      expect(await code(api.bookkeeping.settings())).toBe('forbidden');
+      expect(await code(api.bookkeeping.exportFile(2026, 'new'))).toBe('forbidden');
+    });
   });
 
   describe('Regel 115: Bankbuchungen im Budget', () => {

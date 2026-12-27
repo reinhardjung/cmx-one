@@ -151,7 +151,7 @@ describe('Pakete: Bedarf und Menüs', () => {
   });
   it('1.0.73: Absender und Dateien gehören zum Kern, Einstellungen folgen den Paketen', () => {
     for (const t of ['senders', 'receipts', 'contacts']) expect(settingsInstalled(t, ['mail']), t).toBe(true);
-    for (const t of ['shop', 'articles', 'banks', 'tickets', 'wordpress']) expect(settingsInstalled(t, ['mail']), t).toBe(false);
+    for (const t of ['shop', 'articles', 'banks', 'accounting', 'tickets', 'wordpress']) expect(settingsInstalled(t, ['mail']), t).toBe(false);
     expect(settingsInstalled('shop', null)).toBe(true);
     const team = installedModules(['team']);
     for (const k of ['projects', 'tickets']) expect(team.find((m) => m.key === k)!.items.at(-1)!.key, k).toBe('files');

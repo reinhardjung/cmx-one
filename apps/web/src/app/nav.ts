@@ -296,7 +296,7 @@ const SERVICE_NEED: Record<string, PackageKey[]> = {
   meet: ['team'], video: ['display'], display: ['display'], mail: ['mail'], webmail: ['mail'], newsletter: ['web'],
 };
 /** Bereiche der Einstellungen; alle anderen gehören zum Kern (E-Mail-Absender: Alarme und Berichte; „Belege“ enthält das eigene Postfach) */
-const SETTINGS_NEED: Record<string, PackageKey[]> = { articles: PAGE_NEED.articles!, banks: PAGE_NEED.payments!, tickets: PAGE_NEED.tickets!, shop: ['shop'], wordpress: PAGE_NEED.instances! };
+const SETTINGS_NEED: Record<string, PackageKey[]> = { articles: PAGE_NEED.articles!, banks: PAGE_NEED.payments!, accounting: PAGE_NEED.payments!, tickets: PAGE_NEED.tickets!, shop: ['shop'], wordpress: PAGE_NEED.instances! };
 export const settingsInstalled = (tab: string, packages: Packages) => inPackages(SETTINGS_NEED[tab], packages);
 export const serviceInstalled = (key: string, packages: Packages) => inPackages(SERVICE_NEED[key], packages);
 

@@ -29,6 +29,7 @@ import type { DisplayClaimInput, DisplayDevice, DisplayDeviceInput } from './dis
 import type { AvailableTileSource, DashboardTile, DisplayTemplate, DisplayTemplateInput, DisplayTile, DisplayTileInput, TemplateUsage } from './display-tiles';
 import type { TileView } from './display-tile-data';
 import type { InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
+import type { AccountingScope, AccountingSettings, AccountingSettingsInput, AccountingStatus, AccountingTransferResult } from './accounting';
 import type { ClaudeSettings, ClaudeSettingsInput } from './claude';
 import type { SiteBrief, SiteBriefImage, SiteBriefInput, SiteGenerationInfo, SiteGenerationPreview, SiteGenerationStart } from './site-generation';
 import type { SmsMessage, SmsSendInput, SmsSettings, SmsSettingsInput } from './sms';
@@ -382,6 +383,18 @@ export interface CmxApi {
   /** Regel 133: Download pro Jahr mit allen Beleg-PDFs und der Übersicht Zahlung → Beleg (für den Treuhänder) */
   bookkeeping: {
     yearZip(year: number): Promise<{ fileName: string; blob: Blob }>;
+    /** Regel 135: Programm, Konten und MWST-Codes des Treuhänders (nur Administration) */
+    settings(): Promise<AccountingSettings>;
+    saveSettings(input: AccountingSettingsInput): Promise<AccountingSettings>;
+    /** Regel 135: was für ein Jahr noch zu übergeben ist */
+    status(year: number): Promise<AccountingStatus>;
+    /** Regel 135: Datei für Banana oder Abacus; die enthaltenen Belege gelten danach als übergeben */
+    exportFile(year: number, scope: AccountingScope): Promise<{ fileName: string; blob: Blob }>;
+    /** Regel 135: Adresse der Anmeldung bei bexio */
+    bexioConnect(): Promise<{ url: string }>;
+    bexioDisconnect(): Promise<AccountingSettings>;
+    /** Regel 135: übergibt die nächsten Belege an bexio; wiederholen, bis nichts mehr übrig ist */
+    bexioTransfer(year: number): Promise<AccountingTransferResult>;
   };
   /** Regel 133: Postfächer, aus denen Lieferantenbelege als Entwurf übernommen werden (nur Administration) */
   receiptInboxes: {

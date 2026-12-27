@@ -60,6 +60,8 @@ const KEEP = new Set([
   'backup_request_entry',
   'backup_snapshot',
   'backup_worker',
+  'accounting_bexio',
+  'accounting_bexio_login',
   'alarm_key',
   'alarm_settings',
   'platform_worker',
