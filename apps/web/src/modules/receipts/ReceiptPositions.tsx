@@ -1,5 +1,6 @@
 import { positionTotal, type Article, type PositionKind, type ReceiptPosition, type Server } from '@cmx/contracts';
 import { NumberField, SearchSelect, TextField, type PendingValue } from '@cmx/core';
+import { ArticleVariantSelect } from '../shared/ArticleVariantSelect';
 import { LookupField, LookupLabel } from '../shared/fields';
 import { useState } from 'react';
 import { PositionCard, usePositionOrder } from './PositionCard';
@@ -54,10 +55,6 @@ export function ReceiptPositions({
   // Rabatt-Eingabe während der Bearbeitung unverändert anzeigen („10%“, „12.5“), erst beim Verlassen formatiert
   const [discDraft, setDiscDraft] = useState<{ id: string; text: string } | null>(null);
   const setP = (id: string, patch: Partial<ReceiptPosition>) => onChange(positions.map((x) => (x.id === id ? { ...x, ...patch } : x)));
-  // Artikelnummern: alle Varianten mit Nummer, Beschreibung „Artikel · Variante“ wie im Original
-  const variantOptions = articles.flatMap((a) =>
-    a.variants.filter((v) => v.number.trim()).map((v) => ({ value: v.id, label: [v.number, a.title, v.name].filter(Boolean).join(' · '), articleId: a.id })),
-  );
 
   if (!positions.length) return <p className="text-sm text-[var(--muted)]">Noch keine Positionen.</p>;
   return (
@@ -77,17 +74,15 @@ export function ReceiptPositions({
             ) : (
               <div className="grid gap-3 grid-cols-2 md:grid-cols-[minmax(0,1.7fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.1fr)] items-start">
                 {p.kind === 'article' ? (
-                  <SearchSelect
-                    label="Artikelnummer"
+                  <ArticleVariantSelect
                     aria-label={`Position ${i + 1} Artikelnummer`}
                     className="col-span-2 md:col-span-1"
+                    articles={articles}
                     value={p.variantId}
-                    onChange={(vid) => onVariant(p, variantOptions.find((o) => o.value === vid)?.articleId ?? null, vid)}
-                    options={variantOptions.map(({ value, label }) => ({ value, label }))}
-                    displayLabel={(l) => l.split(' · ')[0] ?? l}
+                    onChange={(articleId, variantId) => onVariant(p, articleId, variantId)}
                     error={errors[`positions.${i}.variantId`] ?? errors[`positions.${i}.articleId`]}
-                    isDisabled={ro}
-                    data-testid="position-article-select"
+                    disabled={ro}
+                    testId="position-article-select"
                   />
                 ) : (
                   <SearchSelect
@@ -96,7 +91,8 @@ export function ReceiptPositions({
                     className="col-span-2 md:col-span-1"
                     value={p.serverId}
                     onChange={(sid) => setP(p.id, { serverId: sid })}
-                    options={servers.map((s) => ({ value: s.id, label: s.name }))}
+                    // der eigene CMX-Server wird nicht verkauft; in bestehenden Belegen bleibt er stehen
+                    options={servers.filter((s) => !s.own || s.id === p.serverId).map((s) => ({ value: s.id, label: s.name }))}
                     error={errors[`positions.${i}.serverId`]}
                     isDisabled={ro}
                     data-testid="position-server-select"

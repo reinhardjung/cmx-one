@@ -1043,10 +1043,12 @@ export interface Server extends RecordMeta {
   tags: string[];
   /** nicht von CMX One verwaltet: kein Zugang, keine Updates, keine Überwachung (Regel 123); `hostname` ist dann die Domain */
   external?: boolean;
+  /** nur lesend: der Server, auf dem dieses CMX One selbst läuft; er wird nicht verkauft (Belegposition „Server“) */
+  own?: boolean;
   /** Kachel „Interne Notizen“ (Regel 106); Aktionen am Server legt CMX hier automatisch ab */
   notes?: Note[];
 }
-export type ServerInput = OptionalKeys<Omit<Server, keyof RecordMeta>, 'provider' | 'tags'>;
+export type ServerInput = OptionalKeys<Omit<Server, keyof RecordMeta | 'own'>, 'provider' | 'tags'>;
 
 export interface Instance extends RecordMeta {
   name: string;

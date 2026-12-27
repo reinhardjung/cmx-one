@@ -381,7 +381,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   }, [api, isNew, edStatus, articleParam, edUpdate, route.params]);
   useEffect(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
-    api.articles.list({ page: 1, pageSize: 500 }).then((r) => setArticles(r.items), () => undefined);
+    api.articles.list({ page: 1, pageSize: 1000 }).then((r) => setArticles(r.items), () => undefined);
     api.bankAccounts.list({ page: 1, pageSize: 100 }).then((r) => setBanks(r.items), () => undefined);
   }, [api]);
   // G39: neue Belege mit der Standardbank vorbelegen (je Beleg änderbar)

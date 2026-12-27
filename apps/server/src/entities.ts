@@ -95,6 +95,7 @@ import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
+import { ownServerId } from './platform/install-owner';
 import { assignTicketSla, decorateTicketSla } from './sla';
 import { decField, encField } from './auth/keys';
 import { lightTextSql, loadRecords } from './engine/repo';
@@ -1527,6 +1528,10 @@ export const servers: EntityDef<Server, ServerInput> = {
     x.external ??= false;
     // externe Server überwacht CMX nicht: kein Zustand, also auch keine Warnung (Regel 123)
     if (x.external) Object.assign(x, { status: 'unknown', ramUsagePercent: null, diskUsagePercent: null });
+  },
+  decorate: async (recs, { tx }) => {
+    const own = await ownServerId(tx);
+    for (const s of recs) if (s.id === own) s.own = true;
   },
   listExpr: { external: "CASE WHEN t.external THEN 'Extern' ELSE 'Verwaltet' END", tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM server_tag x WHERE x.server_id = t.id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
   searchKeys: ['name', 'hostname', 'ipAddress'],
