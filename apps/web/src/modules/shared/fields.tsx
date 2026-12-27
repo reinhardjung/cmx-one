@@ -1,4 +1,4 @@
-import { contactListName, isApiError, normalizeLookupLabel, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
+import { contactListName, isApiError, lightPreview, normalizeLookupLabel, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
 import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, StickyNote, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
@@ -120,7 +120,7 @@ export function useNumberLookup(type: NumberLookupType) {
   const create = useCreateLookup()(type, 'label');
   const options = values.flatMap((l) => {
     const n = lookupNumber(l.label);
-    return n === null ? [] : [{ value: n, label: l.label, description: l.description || undefined }];
+    return n === null ? [] : [{ value: n, label: l.label, description: lightPreview(l.description) || undefined }];
   });
   return {
     options: options.filter((o, i) => options.findIndex((x) => x.value === o.value) === i),
