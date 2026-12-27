@@ -14,6 +14,7 @@ import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarg
 import type { OpenServices, OpenServicesQuery, ServicePick, WorkItem, WorkItemInput } from './services';
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
 import type { BusinessCard, BusinessCardInput } from './business-card';
+import type { ArticlePageCode } from './article-page';
 import type { BudgetItem, BudgetItemInput } from './budget';
 import type { BudgetBankTransaction, BudgetBooking, BudgetBookingInput } from './budget-bank';
 import type { KnowledgeEntry, KnowledgeEntryInput } from './knowledge';
@@ -895,6 +896,8 @@ export interface CmxApi {
     /** abmelden: das Gerät zeigt danach wieder einen Code */
     remove(id: Id): Promise<void>;
   };
+  /** Adressen der Kundenseite für QR-Aufkleber (Regel 148); vergibt fehlende Codes, sie bleiben für immer beim Artikel */
+  articlePages: { codes(ids: Id[]): Promise<ArticlePageCode[]> };
   /** Visitenkarte am eigenen Kontakt (Regel 116); null, wenn der Kontakt keinem Benutzer gehört oder einem anderen (ausser Administration) */
   businessCard: {
     get(contactId: Id): Promise<BusinessCard | null>;

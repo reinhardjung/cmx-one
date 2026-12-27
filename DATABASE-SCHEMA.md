@@ -19,6 +19,8 @@ Bei der bisherigen statischen Suche wurden 294 CREATE-TABLE-Fundstellen in histo
 
 **Visitenkarte mit Anzeigename (Migration 0163, 27.12.2026, Regel 116):** `business_card_name(name, user_id, created_at)` hält jeden je gezeigten Namen der Adresse `/user/<name>`. Alte Namen bleiben der Person, damit Links und QR-Codes nach einer Umbenennung weiter gelten.
 
+**Kundenseite und QR-Aufkleber (Migration 0167, 27.12.2026, Regel 148):** `article.page_enabled` schaltet die Seite ein. `article_link(id, article_id, position, title, url, public)` sind Links am Artikel, `article_public_file(article_id, file_id)` die für Kunden freigegebenen Dateien (gezeigt nur, solange sie in `file_link` am Artikel hängen). `article_code(code, base, article_id, created_at)` hält jeden je vergebenen Code der Adresse `/artikel/<code>`, eindeutig ohne Gross-/Kleinschreibung; er geht nie an einen anderen Artikel. `inventory_item.article_id` ordnet einem Gerät den Artikel zu, `inventory_item.page_key` ist der zufällige Teil der Adresse `/geraet/<Inventarnummer>-<page_key>`.
+
 **Schmalere Spalten in Listen (Migration 0159, 27.12.2026, Regel 49):** `user_list_column.width_px` erlaubt 30 bis 800 px (vorher ab 60).
 
 **Website exportieren und importieren (Migration 0156, 26.12.2026, Regel 134):** `site_transfer` je Export oder Import. Export: `running`, `ready`, `failed`. Import: `uploaded` (Datei liegt da, 24 Stunden), `pending` (Instanz angelegt, noch nicht fertig, 30 Tage), `done`, `expired`. `file_key` = Schlüssel der Datei, verschlüsselt und nur solange `pending`. Die Dateien liegen verschlüsselt unter `site-transfer/<id>` im Speicherordner. Laufzeitdaten, nie im Export unter System → Daten. `hosting_run.kind` kennt zusätzlich `export`.

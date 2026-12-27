@@ -323,6 +323,13 @@ export interface ArticlePart {
 }
 /** Verkaufspreis eines Artikels mit Stückliste: Summe der Teile oder von Hand */
 export type PartsPrice = 'calculated' | 'fixed';
+/** Link am Artikel (Handbuch, Video …); public = auf der Kundenseite sichtbar (Regel 148) */
+export interface ArticleLink {
+  id: Id;
+  title: string;
+  url: string;
+  public: boolean;
+}
 
 export interface Article extends RecordMeta {
   title: string;
@@ -353,6 +360,10 @@ export interface Article extends RecordMeta {
   partsPrice?: PartsPrice;
   suppliers: ArticleSupplier[];
   fileIds: Id[];
+  /** Kundenseite (Regel 148): eingeschaltet, dort sichtbare Dateien (Teil von fileIds) und Links */
+  pageEnabled?: boolean;
+  publicFileIds?: Id[];
+  links?: ArticleLink[];
   notes: Note[];
   customFields: CustomFieldValue[];
   responsibleUserId: Id | null;
@@ -660,8 +671,12 @@ export interface InventoryItem extends RecordMeta {
   ipAddress: string;
   /** Zugehöriges Gerät (Zusammenstellung), falls Komponente. */
   deviceId: Id | null;
+  /** Artikel, dessen Kundenseite das QR-Etikett zeigt (Regel 148) */
+  articleId?: Id | null;
+  /** Nicht erratbarer Teil der Adresse auf dem QR-Etikett; vergibt der Server */
+  pageKey?: string;
 }
-export type InventoryItemInput = Omit<InventoryItem, keyof RecordMeta | 'inventoryNumber'>;
+export type InventoryItemInput = Omit<InventoryItem, keyof RecordMeta | 'inventoryNumber' | 'pageKey'>;
 
 /** Set (bis 16.12.2026 „Gerät“): mehrere Geräte, die zusammen ausgegeben werden, z. B. ein Arbeitsplatz. */
 export interface InventoryDevice extends RecordMeta {

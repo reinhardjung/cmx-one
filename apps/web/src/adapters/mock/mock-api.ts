@@ -3,6 +3,9 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  articleCode,
+  articleLabelNumber,
+  articleLinkIssues,
   countryTimeZone,
   REGION_COUNTRIES,
   withHomeCountry,
@@ -1348,11 +1351,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       ...(sanitizeRichText(a.description).length > RICH_TEXT_MAX ? [{ field: 'description', message: 'Beschreibung ist zu lang.' }] : []),
       ...(a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100) ? [{ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' }] : []),
       ...articlePartIssues(st, { ...a, parts: a.parts ?? existing?.parts }, existing?.id ?? null),
+      ...articleLinkIssues(a.links),
     ],
     prepare: (a, existing, st) => {
       const parts = a.parts ?? existing?.parts ?? [];
       const partsPrice = a.partsPrice || existing?.partsPrice || 'calculated';
-      return { number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', parts, partsPrice, variants: variantsWithParts({ variants: a.variants.map(withVariantCost), parts, partsPrice }, liveArticle(st)), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a) };
+      return { publicFileIds: (a.publicFileIds ?? []).filter((f) => a.fileIds.includes(f)), number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', parts, partsPrice, variants: variantsWithParts({ variants: a.variants.map(withVariantCost), parts, partsPrice }, liveArticle(st)), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a) };
     },
     // Teil mit neuen Preisen: Artikel mit diesem Teil nachführen (wie Backend refreshPartOwners)
     after: (a, st) => {
@@ -1471,7 +1475,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     prepare: (_i, existing, st) => {
       if (existing) return {};
       st.counters.inventory += 1;
-      return { inventoryNumber: formatInventoryNumber(st.counters.inventory) } as Partial<InventoryItem>;
+      return { inventoryNumber: formatInventoryNumber(st.counters.inventory), pageKey: crypto.randomUUID().replace(/-/g, '').slice(0, 12) } as Partial<InventoryItem>;
     },
   });
 
@@ -2523,6 +2527,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate(null, 'read'),
         users.map((u) => ({ ...u, contactId: u.id === USER_ADMIN ? db.state.collections.contacts.find((c) => c.isMe && !c.deletedAt)?.id ?? null : null }))
       ),
+    },
+    articlePages: {
+      async codes(ids) {
+        await gate('articles.read', 'read');
+        return db.state.collections.articles.filter((a) => ids.includes(a.id) && !a.deletedAt).map((a) => {
+          const code = articleCode(articleLabelNumber(a)) || null;
+          return { id: a.id, code, url: code ? `${window.location.origin}/artikel/${code}` : null };
+        });
+      },
     },
     businessCard: mockBusinessCard({ db, gate, user, requireMail, audit }),
     contacts: {

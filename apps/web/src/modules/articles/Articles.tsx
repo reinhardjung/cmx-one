@@ -22,7 +22,7 @@ import {
   Package,
   Receipt,
   type ColumnDef,
-  Users, Database, FileText, Layers, Tags, Send, labelOptions,
+  Users, Database, FileText, Layers, Tags, Send, labelOptions, Button, Eye, QrCode,
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -39,7 +39,9 @@ import { DashboardMenu } from '../shared/DashboardMenu';
 import { ARTICLE_DASHBOARD_TILES, ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
-import { EditorAside } from '../shared/EditorAside';
+import { ArticlePageCard, ArticleStickerDialog, customerView, useArticlePages } from './ArticlePage';
+import { listAll } from '../shared/DataBackup';
+import { AsideCard, EditorAside } from '../shared/EditorAside';
 
 export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }[] = [
   { value: 'available', label: 'Lieferbar', tone: 'success' },
@@ -67,6 +69,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(Math.round(n * 100) / 100, 2));
   // Standard (Regel 119, 22.12.2026): Titel, Varianten-SKU, Art, Marke, Kategorien, Status, EK, VK (kurz und schmal, 27.12.2026); weitere über die Spaltenauswahl
   const [tick, setTick] = useState(0);
+  const [stickers, setStickers] = useState<Article[] | null>(null);
   const setStatus = async (a: Article, status: VariantStatus) => {
     try {
       const { id: _id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _ar, ...rest } = a;
@@ -122,6 +125,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
     { key: 'shop', label: 'Online-Shop', width: 120, filter: 'none', sortable: false, defaultVisible: !!shopOnly, render: (a) => (a.variants.some((v) => v.onlineShop) ? <StatusChip tone="success">im Shop</StatusChip> : '–') },
   ];
   return (
+    <>
     <ResourceListPage<Article>
       listKey={shopOnly ? 'shop-articles' : 'articles'}
       pageKey="articles"
@@ -138,7 +142,23 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       reloadKey={tick}
       above={shopOnly || !dash.any ? undefined : (ctx) => <ArticleDashboard reloadKey={ctx.reloadKey} show={dash.show} hide={dash.hide} />}
       headerIcon={shopOnly ? undefined : <DashboardMenu d={dash} />}
+      extraRowActions={(a) => [{ key: 'sticker', label: 'QR-Aufkleber drucken', icon: QrCode, onAction: () => setStickers([a]) }]}
+      toolbarStart={({ selected }) =>
+        selected.length ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={QrCode}
+            data-testid="articles-print-stickers"
+            onPress={() => void listAll(api.articles, {}).then((all) => setStickers(all.filter((a) => selected.includes(a.id))), (e) => notify.error('Artikel nicht geladen', errorMessage(e)))}
+          >
+            {selected.length === 1 ? 'Aufkleber drucken' : `${selected.length} Aufkleber drucken`}
+          </Button>
+        ) : null
+      }
     />
+    <ArticleStickerDialog articles={stickers} onClose={() => setStickers(null)} />
+    </>
   );
 }
 
@@ -205,10 +225,16 @@ export function ArticleEditor({ id }: { id: string }) {
     partsPrice: 'calculated',
     suppliers: [],
     fileIds: [],
+    pageEnabled: false,
+    publicFileIds: [],
+    links: [],
     notes: [],
     customFields: [],
     responsibleUserId: session.user.id,
   }));
+  const { codes } = useArticlePages(ed.record ? [ed.record] : []);
+  const pageUrl = ed.record ? (codes?.find((c) => c.id === ed.record!.id)?.url ?? null) : null;
+  const [stickers, setStickers] = useState(false);
   const ro = !can('articles.write');
   const back = () => navigate(href('articles', mod));
   if (ed.status === 'loading') return <LoadingState rows={8} />;
@@ -271,8 +297,13 @@ export function ArticleEditor({ id }: { id: string }) {
             canDelete={can('articles.delete')}
             dirty={ed.dirty}
             actions={
-              /* „Beleg erstellen“ – neuer Beleg mit diesem Artikel als erster Position */
+              <>
+              {/* „Beleg erstellen“ – neuer Beleg mit diesem Artikel als erster Position */}
               <IconButton icon={Receipt} label="Beleg erstellen" isDisabled={ed.isNew || !can('receipts.write')} onPress={() => navigate(href('receipts/new', 'business', { article: ed.record!.id }))} data-testid="article-create-receipt" />
+              {/* Regel 148: Seite, wie sie der Kunde sieht (gespeicherter Stand), und Aufkleber mit QR-Code */}
+              <IconButton icon={Eye} label="Kundenansicht öffnen" isDisabled={ed.isNew} onPress={() => (pageUrl ? window.open(customerView(pageUrl), '_blank', 'noopener') : notify.info('Artikel-Nummer fehlt', 'Die Adresse der Kundenseite entsteht aus der Artikel-Nummer.'))} data-testid="article-customer-view" />
+              <IconButton icon={QrCode} label="QR-Aufkleber drucken" isDisabled={ed.isNew} onPress={() => setStickers(true)} data-testid="article-print-sticker" />
+              </>
             }
             onDuplicate={(rid) => api.articles.duplicate(rid)}
             onArchive={(rid, a) => api.articles.setArchived(rid, a).then(() => invalidateArticleCache())}
@@ -283,6 +314,7 @@ export function ArticleEditor({ id }: { id: string }) {
           />
         }
       />
+      <ArticleStickerDialog articles={stickers && ed.record ? [ed.record] : null} onClose={() => setStickers(false)} />
       <div className="grid gap-4 xl:grid-cols-[1fr_440px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Beschreibung" icon={FileText}>
@@ -383,7 +415,22 @@ export function ArticleEditor({ id }: { id: string }) {
           <SectionCard title="Zuständig" icon={Users}>
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={fe('responsibleUserId')} disabled={ro} />
           </SectionCard>
-          <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `article:${ed.record.id}` : undefined} disabled={ro} />
+          {/* Regel 148: Kundenseite direkt über „Dateien und Links“, weil deren Häkchen dafür gelten */}
+          <AsideCard slot="files">
+            <ArticlePageCard enabled={!!d.pageEnabled} onChange={(pageEnabled) => set({ pageEnabled })} url={pageUrl} saved={!!ed.record} disabled={ro} />
+          </AsideCard>
+          <RecordFiles
+            title="Dateien und Links"
+            fileIds={d.fileIds}
+            onChange={(fileIds) => set({ fileIds })}
+            link={ed.record ? `article:${ed.record.id}` : undefined}
+            disabled={ro}
+            publicIds={d.publicFileIds ?? []}
+            onPublicChange={(publicFileIds) => set({ publicFileIds })}
+            links={d.links ?? []}
+            onLinksChange={(links) => set({ links })}
+            error={Object.entries(ed.fieldErrors).find(([k]) => k.startsWith('links'))?.[1]}
+          />
           <SectionCard title="Stammdaten" icon={Database}>
             {/* Entscheid 07.12.2026: Art zuerst über die ganze Breite (Auswahl nebeneinander), darunter Währung | MWST-Satz.
                 15.12.2026: Beschriftung „Art“ ausnahmsweise links auf derselben Zeile. */}

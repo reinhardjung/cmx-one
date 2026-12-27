@@ -71,6 +71,28 @@ describe('Visitenkarten – karte.<Domain> öffnet nur die Karte', () => {
   });
 });
 
+describe('Kundenseiten der QR-Aufkleber (Regel 148) – /artikel und /geraet öffnen trotz NetBird-Sperre nur diese Seiten', () => {
+  const site = readFileSync('deploy/Caddyfile', 'utf8');
+  const block = site.match(/@kundenseite \{[\s\S]*?handle @kundenseiteRest \{[\s\S]*?\n\t\}/)![0];
+  const get = new RegExp(block.match(/path_regexp seite (\S+)/)![1]!);
+  const post = new RegExp(block.match(/path_regexp hilfe (\S+)/)![1]!);
+  it('Pfad wird aus geprüften Teilen neu gesetzt, POST nur für „Hilfe anfordern“, alles andere 404', () => {
+    expect(site.match(/import \/etc\/caddy\/vpn\/sperre\*\.caddy (.*)\n/)![1]!.split(' ')).toEqual(
+      expect.arrayContaining(['/artikel/*', '/geraet/*']),
+    );
+    expect(block.match(/method .*/g)).toEqual(['method GET HEAD', 'method POST']);
+    expect(block).toContain('rewrite * /{re.seite.1}/{re.seite.2}{re.seite.3}?{query}');
+    expect(block).toContain('rewrite * /{re.hilfe.1}/{re.hilfe.2}/hilfe');
+    expect(block).toMatch(/max_size 32KB/);
+    expect(block).toMatch(/@kundenseiteRest path \/artikel\/\* \/geraet\/\*\n\thandle @kundenseiteRest \{\n\t\trespond 404/);
+    const id = '0b8f7c1e-1111-4222-8333-444455556666';
+    for (const p of ['/artikel/A-210', '/artikel/A-210/bild', '/artikel/A-210/logo', '/artikel/A-210/hilfe', `/artikel/A-210/datei/${id}`, '/geraet/INV-00012-0123456789ab', '/geraet/INV-00012-0123456789ab/hilfe']) expect(get.test(p), p).toBe(true);
+    for (const p of ['/artikel', '/artikel/', '/artikel/A-210/', '/artikel/A-210/x', '/artikel/A-210/datei/x', '/artikel/../api', '/artikel/..', '/artikel/A%2fb', '/artikel/a b', `/artikel/a/datei/${id}/x`, '/api/v1/contacts', '/artikelx/A']) expect(get.test(p), p).toBe(false);
+    expect(post.test('/artikel/A-210/hilfe')).toBe(true);
+    for (const p of ['/artikel/A-210', `/artikel/A-210/datei/${id}`, '/artikel/A-210/hilfe/x', '/api/hilfe']) expect(post.test(p), p).toBe(false);
+  });
+});
+
 describe('Visitenkarten – one.<Domain>/user/<Name> öffnet trotz NetBird-Sperre nur die Karte', () => {
   const site = readFileSync('deploy/Caddyfile', 'utf8');
   const block = site.match(/@karte \{[\s\S]*?handle \/user\/\* \{[\s\S]*?\n\t\}/)![0];
