@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Locator } from '@playwright/test';
 import { BACKEND, boot, mockOnly, selectOption } from './helpers';
 
 /** 27.12.2026 (Regel 149): Instanzen direkt am Server zuordnen und lösen; betriebene Websites bleiben an ihrem Server. */
@@ -54,6 +54,17 @@ test('Server: „Instanz hinzufügen“ öffnet eine neue Instanz mit Name und S
   await expect(row(page, 'Neue Website')).toBeVisible();
 });
 
+/** Karten darüber laden nach und verschieben den Knopf: warten, bis er eine Sekunde am selben Ort steht, erst dann (einmal) klicken */
+async function settled(target: Locator) {
+  let last = '';
+  let since = Date.now();
+  await expect.poll(async () => {
+    const now = JSON.stringify(await target.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.top + (e.closest('main')?.scrollTop ?? 0), r.left]; }));
+    if (now !== last) [last, since] = [now, Date.now()];
+    return Date.now() - since;
+  }, { intervals: [100], timeout: 15_000 }).toBeGreaterThan(1_000);
+}
+
 test('Betriebene Website: Server fest in Instanz und Server, nach „Vom Server entfernen“ wieder frei', async ({ page }) => {
   mockOnly();
   await boot(page, 'instances/new?module=server');
@@ -67,6 +78,7 @@ test('Betriebene Website: Server fest in Instanz und Server, nach „Vom Server 
   const server = page.getByTestId('field-server').getByRole('combobox');
   await expect(server).toBeEnabled();
   const hosting = page.getByTestId('instance-hosting');
+  await settled(hosting.getByTestId('instance-provision'));
   await hosting.getByTestId('instance-provision').click();
   await expect(server).toBeDisabled();
   await expect(page.getByTestId('server-fixed')).toContainText('zieht durch eine andere Zuordnung nicht um');
@@ -84,6 +96,7 @@ test('Betriebene Website: Server fest in Instanz und Server, nach „Vom Server 
   await expect(page.getByTestId('confirm-dialog')).toHaveCount(0);
 
   await page.goto(url);
+  await settled(hosting.getByTestId('instance-remove'));
   await hosting.getByTestId('instance-remove').click();
   await page.getByTestId('instance-remove-confirm').fill('kunde.example.ch');
   await page.getByTestId('instance-remove-run').click();
