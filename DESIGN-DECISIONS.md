@@ -274,3 +274,8 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - **Lange Listen** (ab 7 Werten) haben oben ein Suchfeld, das beim Rollen stehen bleibt. Enter wählt und speichert nicht den Datensatz; am Handy öffnet sich die Tastatur erst beim Tippen ins Suchfeld.
     - **Ausgenommen:** Filter über Listen (Regel 52), Prozentfelder mit freier Eingabe, Auswahlknöpfe nebeneinander und der Online-Shop für Kunden.
     - **Neue Felder** ordnet `tests/unit/select-look.test.tsx` zu; er schlägt fehl, wenn ein Feld die falsche Optik hat.
+
+144. **Kontaktbild: hochladen oder aus Dateien wählen** (27.12.2026, Reiny): Im Kontakt lädt die Kamera immer ein Bild vom Gerät hoch, auch wenn schon eines da ist oder der Kontakt noch nicht gespeichert wurde. Ein Klick auf das runde Bild (oder den Platzhalter) öffnet „Bild aus Dateien wählen“ mit Vorschaubildern und Suche; ein Klick auf ein Bild übernimmt es. Gezeigt werden nur PNG, JPEG und WebP.
+    - Das gewählte Bild wird kopiert wie beim Hochladen: Wird die Datei später gelöscht, bleibt das Kontaktbild.
+    - Die Auswahl braucht das Recht, Dateien zu lesen und hochzuladen; sonst ist das Bild nicht anklickbar.
+    - Im Code: `ImagePicker` (`apps/web/src/modules/files/ImagePicker.tsx`).
