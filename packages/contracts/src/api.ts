@@ -190,6 +190,8 @@ export interface CmxApi {
   /** NetScan (24.12.2026): Seite unter System, Netze mit allen Scans; nur Administration */
   netscan: {
     overview(): Promise<NetscanOverview>;
+    /** Skript cmx-netscan.sh zum Herunterladen */
+    script(): Promise<{ content: string }>;
     /** Ergebnisdatei lesen und zeigen, was darin steht und zu welchem Netz sie passt – noch nichts wird abgelegt */
     check(file: File): Promise<NetscanCheck>;
     /** ZIP bzw. inventur.json hochladen → PDF in Dateien → „Netzwerkdokumentationen“, bei einem Kontakt auch dort */

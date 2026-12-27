@@ -278,6 +278,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     },
     netscan: {
       overview: () => call('GET', '/netscan'),
+      script: () => call('GET', '/netscan/script'),
       check: (file) => rawUpload(`${BASE}/netscan/check`, file),
       create: (file, o) => rawUpload(`${BASE}/netscan?${new URLSearchParams({ network: o.networkId ?? '', contact: o.contactId ?? '', name: o.name })}`, file),
     },
