@@ -33,10 +33,21 @@ export const mainSite = (publicOrigin: string): string | null => {
   return d ? `https://${d}/` : null;
 };
 
+/** Je Installation: wo die Website bei der letzten Abfrage geantwortet hat (nach Weiterleitungen); fehlt, wenn nicht */
+const reached = new WeakMap<Db, string>();
+
+/** Hauptdomain als Ziel eines Links, nur wenn dort zuletzt eine Website geantwortet hat, die nicht CMX One selbst ist */
+export function mainSiteOnline(db: Db, publicOrigin: string): string | null {
+  const at = reached.get(db);
+  return at && new URL(at).hostname !== new URL(publicOrigin).hostname ? mainSite(publicOrigin) : null;
+}
+
 /** 'gefunden' | 'unverändert' (Website ohne brauchbares Logo); wirft, wenn die Website nicht erreichbar ist */
 export async function refreshSiteLogo(db: Db, site: string, src: LogoSource = { get: fetchPublic, render: renderPreview }): Promise<'gefunden' | 'unverändert'> {
+  reached.delete(db);
   const page = await src.get(site, MAX_PAGE);
   if (page.status !== 200) throw new Error(`Antwort ${page.status}`);
+  reached.set(db, page.url);
   const found = findLogos(page.body.toString('utf8'), page.url);
   let failed = false;
   const first = async (list: LogoCandidate[], minSide: number): Promise<CheckedImage | null> => {
