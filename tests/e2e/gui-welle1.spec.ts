@@ -244,7 +244,8 @@ test('G37/G38 Datensicherung: ZIP exportieren, ändern, ZIP im Seitenbereich imp
   await page.getByRole('link', { name: 'Wartung' }).click();
   await page.getByRole('textbox', { name: 'Titel', exact: true }).fill('Wartung GEÄNDERT');
   await page.getByTestId('editor-save').click();
-  await expect(page.getByTestId('editor-title')).toHaveText('Wartung GEÄNDERT');
+  // der Titel folgt schon der Eingabe; erst nach dem Speichern zur Liste, sonst fragt CMX One nach ungespeicherten Änderungen
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible();
   await page.goto('/#/articles?module=start');
   await waitList(page);
   // Import-Bereich erscheint in der Seite, kein Dialog
@@ -261,6 +262,17 @@ test('G37/G38 Datensicherung: ZIP exportieren, ändern, ZIP im Seitenbereich imp
   await expect(page.getByText('Import abgeschlossen')).toBeVisible();
   await expect(page.getByTestId('import-panel')).toHaveCount(0); // nach dem Import wieder ausgeblendet
   await expect(page.getByRole('row', { name: /Wartung/ })).not.toContainText('GEÄNDERT');
+});
+
+test('Speichern läuft noch und jemand wählt „Speichern und verlassen“: ein Datensatz, kein falscher Konflikt', async ({ page }) => {
+  await boot(page, 'articles/new?module=start', { latency: 1200 });
+  await page.getByRole('textbox', { name: 'Titel', exact: true }).fill('Nur einmal');
+  await page.getByTestId('editor-save').click();
+  await page.goto('/#/articles?module=start');
+  await page.getByTestId('leave-save').click();
+  await expect(page).toHaveURL(/#\/articles\?/);
+  await expect(page.getByRole('link', { name: 'Nur einmal', exact: true })).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.getByText('Speichern fehlgeschlagen')).toHaveCount(0);
 });
 
 test('G22 Dateien: Knopf „Hochladen“ statt Ablagefläche (G38 abgelöst)', async ({ page }) => {
