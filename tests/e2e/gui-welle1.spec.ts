@@ -735,7 +735,7 @@ test('Regel 141: Die Adressart bestimmt die Rechnungsadresse; „+“ neben eine
   await expect(box(2)).toBeDisabled();
   await expect(box(2)).not.toBeChecked();
   await page.getByTestId('editor-save').click();
-  await expect(page.getByTestId('editor-save')).toBeDisabled();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
   // zwei Adressen der Art „Rechnung“: Der Beleg nimmt die oberste
   await page.goto('/#/receipts/new?module=business');
   await selectOption(page, 'field-receipt-contact', 'Bergwerk Studio');

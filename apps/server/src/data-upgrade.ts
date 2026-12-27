@@ -29,7 +29,11 @@ function deviceDesigns(entries: ZipEntry[], read: (name: string) => Row[] | null
 async function addressKinds(q: Queryable, entries: ZipEntry[], read: (name: string) => Row[] | null): Promise<ZipEntry[]> {
   const rows = read(ADDRESSES);
   if (!rows?.some((a) => a.is_billing !== undefined)) return entries;
-  const changed = new Map((await q.query('SELECT id::text, position, kind, label, is_delivery FROM address_kinds_from_flags($1::json)', [JSON.stringify(rows)])).rows.map((r) => [r.id as string, r as Row]));
+  const res = await q.query(
+    'SELECT id::text, position, kind, label, is_delivery FROM address_kinds_from_flags($1::uuid[], $2::uuid[], $3::int[], $4::text[], $5::text[], $6::boolean[], $7::boolean[])',
+    ['id', 'contact_id', 'position', 'kind', 'label', 'is_default', 'is_billing'].map((c) => rows.map((a) => a[c] ?? null)),
+  );
+  const changed = new Map(res.rows.map((r) => [r.id as string, r as Row]));
   const next = rows.map((a) => ({ ...a, is_delivery: false, ...changed.get(String(a.id)) }));
   return entries.map((e) => (e.name === ADDRESSES ? { ...e, data: new TextEncoder().encode(JSON.stringify(next)) } : e));
 }

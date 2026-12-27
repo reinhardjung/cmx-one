@@ -30,6 +30,7 @@ import { DateField,
   ForbiddenState,
   FormGrid,
   IconButton,
+  cx,
   Plus,
   LoadingState,
   Mail,
@@ -158,6 +159,8 @@ const ADD_CHANNEL: { type: ChannelType; label: string; icon: typeof Mail }[] = [
   { type: 'social', label: 'Soziales Netzwerk', icon: Share2 },
   { type: 'website', label: 'Webseite', icon: Globe },
 ];
+/** Zeile der Kopfkarte: umbricht nach der Breite der Karte, nicht des Fensters */
+const HEAD_ROW = 'grid gap-3 grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-4';
 const ADDRESS_KINDS = (Object.keys(ADDRESS_KIND_LABEL) as AddressKind[]).map((value) => ({ value, label: ADDRESS_KIND_LABEL[value] }));
 
 export function ContactEditor({ id }: { id: string }) {
@@ -226,6 +229,8 @@ export function ContactEditor({ id }: { id: string }) {
       data-testid="contact-status"
     />
   );
+  const customerSinceField = <DateField label="Kunde seit" value={d.customerSince ?? ''} onChange={(v) => set({ customerSince: v || null })} disabled={ro} data-testid="field-customer-since" />;
+  const customerNumberField = <TextField label="KundenNr." value={d.customerNumber} onChange={(v) => set({ customerNumber: v })} disabled={ro} />;
   /** Kanalzeilen (E-Mail, Telefon, Messenger …) – für Ansprechpartner und die allgemeinen Kontaktdaten der Organisation (G11). */
   const channelEditor = (channels: CommunicationChannel[], onChange: (next: CommunicationChannel[]) => void, errAt: (j: number) => string | undefined, testScope?: string) => (
     <div className="space-y-2 @container" data-testid={testScope}>
@@ -425,8 +430,8 @@ export function ContactEditor({ id }: { id: string }) {
       <section className="cmx-card p-4 md:p-6 mb-4" aria-label="Stammdaten">
         <div className="flex flex-col md:flex-row gap-6">
           <ContactPhoto fileId={d.photoFileId} kind={d.kind} onChange={(id) => set({ photoFileId: id })} disabled={ro} />
-          <div className="flex-1 min-w-0 space-y-3">
-            <FormGrid cols={5}>
+          <div className="@container flex-1 min-w-0 space-y-3">
+            <div className={cx(HEAD_ROW, d.kind === 'person' ? '@min-[53rem]:grid-cols-[240px_minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]' : '@min-[53rem]:grid-cols-[240px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_144px]')}>
               <SelectField
                 label="Kontaktart"
                 required
@@ -442,7 +447,7 @@ export function ContactEditor({ id }: { id: string }) {
               <TextField
                 label="Anzeigename"
                 required
-                className="lg:col-span-2"
+                className={d.kind === 'organization' ? '@2xl:col-span-2 @min-[53rem]:col-span-1' : undefined}
                 value={d.displayName}
                 onChange={(v) => set({ displayName: v })}
                 placeholder={contactListName({ ...d, displayName: '' }) || undefined}
@@ -458,46 +463,36 @@ export function ContactEditor({ id }: { id: string }) {
               ) : (
                 <>
                   <TextField label="Firma" value={d.companyName} onChange={(v) => set({ companyName: v })} disabled={ro} data-testid="field-companyName" />
+                  <TextField label="Website" type="url" value={d.website} onChange={(v) => set({ website: v })} disabled={ro} className="@2xl:col-span-3 @min-[53rem]:col-span-1" />
                   <LookupField label="Gesellschaftsform" type="contact.legalForm" value={d.legalFormId} onChange={(v) => set({ legalFormId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} testId="field-legalForm" />
                 </>
               )}
-            </FormGrid>
-            <FormGrid cols={5}>
-              {d.kind === 'organization' ? (
-                <>
-                  <TextField label="Website" type="url" value={d.website} onChange={(v) => set({ website: v })} disabled={ro} />
-                  <DateField label="Firmengründung" value={d.foundedOn ?? ''} onChange={(v) => set({ foundedOn: v || null })} disabled={ro} />
-                </>
-              ) : (
-                <ContactField label="Organisation" value={d.organizationId} onChange={(v) => set({ organizationId: v })} filter={(c) => c.kind === 'organization'} disabled={ro} testId="field-organization" />
-              )}
-              <DateField
-                label="Kunde seit"
-                value={d.customerSince ?? ''}
-                onChange={(v) => set({ customerSince: v || null })}
-                disabled={ro}
-                data-testid="field-customer-since"
-              />
-              <TextField label="KundenNr." value={d.customerNumber} onChange={(v) => set({ customerNumber: v })} disabled={ro} />
-              <TextField label="HR-ID" value={d.hrId} onChange={(v) => set({ hrId: v })} disabled={ro} />
-              {/* G10: bei Personen füllt der Status die fünfte Spalte – keine Lücke, keine eigene Zeile */}
-              {d.kind === 'person' ? statusField : null}
-            </FormGrid>
-            {/* R05: getrennte Kennzeichen; G10: auf demselben 5-Spalten-Raster wie die Zeilen darüber */}
+            </div>
+            {/* Reiny 27.12.2026: zwei Zeilen, Kennzeichen zuerst, kurze Felder schmal; Status und „Kunde seit“ bei beiden Arten gleich breit */}
             {d.kind === 'person' ? (
-              <div>
-                <Checkbox label="Das bin ich" checked={d.isMe} onChange={(v) => set({ isMe: v })} isDisabled={ro} data-testid="flag-isMe" />
-                {err('isMe') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1">{err('isMe')}</p> : null}
+              <div className={cx(HEAD_ROW, '@min-[53rem]:grid-cols-[240px_minmax(0,2fr)_136px_minmax(0,1fr)_144px]')}>
+                <div className="@md:col-span-2 @2xl:col-span-4 @min-[53rem]:col-span-1 self-end @min-[53rem]:pb-2.5">
+                  <Checkbox label="Das bin ich" checked={d.isMe} onChange={(v) => set({ isMe: v })} isDisabled={ro} data-testid="flag-isMe" />
+                  {err('isMe') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1">{err('isMe')}</p> : null}
+                </div>
+                <ContactField label="Organisation" value={d.organizationId} onChange={(v) => set({ organizationId: v })} filter={(c) => c.kind === 'organization'} disabled={ro} testId="field-organization" />
+                {customerSinceField}
+                {customerNumberField}
+                {statusField}
               </div>
             ) : (
-              <FormGrid cols={5}>
-                <div className="lg:col-span-2 self-end sm:pb-2.5">
+              <div className={cx(HEAD_ROW, '@min-[72rem]:grid-cols-[240px_136px_136px_minmax(150px,1fr)_minmax(192px,1.2fr)_minmax(80px,0.7fr)_144px]')}>
+                <div className="@md:col-span-2 @min-[72rem]:col-span-1 self-end @md:pb-2.5">
                   <Checkbox label="Unsere Firma / Belegaussteller" checked={d.isOwnCompany} onChange={(v) => set({ isOwnCompany: v })} isDisabled={ro} data-testid="flag-isOwnCompany" />
                   {err('isOwnCompany') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1 max-w-md">{err('isOwnCompany')}</p> : null}
                 </div>
-                <TextField label="MWST-Nr." value={d.vatNumber} onChange={(v) => set({ vatNumber: v })} placeholder="CHE-123.456.789 MWST" className="lg:col-span-2" disabled={ro} data-testid="field-vatNumber" />
+                <DateField label="Firmengründung" value={d.foundedOn ?? ''} onChange={(v) => set({ foundedOn: v || null })} disabled={ro} />
+                {customerSinceField}
+                {customerNumberField}
+                <TextField label="MWST-Nr." value={d.vatNumber} onChange={(v) => set({ vatNumber: v })} placeholder="CHE-123.456.789 MWST" disabled={ro} data-testid="field-vatNumber" />
+                <TextField label="HR-ID" value={d.hrId} onChange={(v) => set({ hrId: v })} disabled={ro} />
                 {statusField}
-              </FormGrid>
+              </div>
             )}
           </div>
         </div>

@@ -13,14 +13,14 @@ ALTER TABLE address ADD COLUMN is_delivery boolean NOT NULL DEFAULT false;
 
 -- Als Funktion über die Zeilen, weil auch ältere Datensicherungen (System → Daten) so übernommen werden.
 -- Liefert nur Adressen, die sich ändern.
-CREATE FUNCTION address_kinds_from_flags(addresses json)
+CREATE FUNCTION address_kinds_from_flags(ids uuid[], contacts uuid[], positions int[], kinds text[], labels text[], defaults boolean[], billings boolean[])
 RETURNS TABLE (id uuid, contact_id uuid, "position" int, kind text, label text, is_delivery boolean)
 LANGUAGE sql STABLE AS $$
   WITH a AS (
     SELECT r.id, r.contact_id, r.position AS pos, r.kind, COALESCE(r.label, '') AS label,
            COALESCE(r.is_default, false) AS is_default, COALESCE(r.is_billing, false) AS is_billing,
            row_number() OVER (PARTITION BY r.contact_id ORDER BY r.position, r.id) AS ord
-      FROM json_to_recordset(addresses) AS r(id uuid, contact_id uuid, "position" int, kind text, label text, is_default boolean, is_billing boolean)
+      FROM unnest(ids, contacts, positions, kinds, labels, defaults, billings) AS r(id, contact_id, "position", kind, label, is_default, is_billing)
   ), old AS (
     -- bill = bisherige Rechnungsadresse, main = bisherige Hauptadresse
     SELECT a.*,
@@ -76,7 +76,12 @@ LANGUAGE sql STABLE AS $$
 $$;
 
 WITH changed AS (
-  SELECT * FROM address_kinds_from_flags((SELECT COALESCE(json_agg(a), '[]') FROM address a))
+  SELECT c.* FROM (
+    SELECT array_agg(id ORDER BY id) AS ids, array_agg(contact_id ORDER BY id) AS contacts, array_agg(position ORDER BY id) AS positions,
+           array_agg(kind ORDER BY id) AS kinds, array_agg(label ORDER BY id) AS labels,
+           array_agg(is_default ORDER BY id) AS defaults, array_agg(is_billing ORDER BY id) AS billings
+      FROM address
+  ) x, address_kinds_from_flags(x.ids, x.contacts, x.positions, x.kinds, x.labels, x.defaults, x.billings) c
 ), upd AS (
   UPDATE address a SET kind = c.kind, position = c.position, label = c.label, is_delivery = c.is_delivery FROM changed c WHERE a.id = c.id
 )

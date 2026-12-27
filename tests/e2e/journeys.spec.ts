@@ -142,6 +142,28 @@ test('J6b Meeting aus der Liste gestartet: Beenden führt zur Liste zurück', as
   await waitList(page);
 });
 
+test('Regel 141: Kopfkarte einer Organisation in zwei Zeilen, „Unsere Firma“ zuerst, nichts abgeschnitten; Handy ohne seitliches Schieben', async ({ page }) => {
+  await page.setViewportSize({ width: 1650, height: 1000 });
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  const head = page.getByLabel('Stammdaten');
+  const y = async (l: import('@playwright/test').Locator) => (await l.boundingBox())!;
+  await head.getByTestId('field-vatNumber').fill('CHE-123.456.789 MWST');
+  const flag = await y(head.getByTestId('flag-isOwnCompany'));
+  const vat = await y(head.getByTestId('field-vatNumber'));
+  for (const id of ['field-customer-since', 'contact-status']) expect(Math.abs((await y(head.getByTestId(id))).y - vat.y)).toBeLessThan(40);
+  expect(flag.x + flag.width).toBeLessThan((await y(head.getByLabel('Firmengründung').first())).x);
+  expect(Math.abs(flag.y + flag.height / 2 - (vat.y + vat.height / 2))).toBeLessThan(20);
+  const cut = await head.locator('input:not([type=url])').evaluateAll((els) => els.filter((e) => (e as HTMLInputElement).value && e.scrollWidth > e.clientWidth + 1).map((e) => (e as HTMLInputElement).value));
+  expect(cut).toEqual([]);
+  // längster Status in einer Zeile und ganz lesbar
+  await selectOption(page, 'contact-status', 'Kontakt-Verbot');
+  const status = await head.getByTestId('contact-status').getByText('Kontakt-Verbot').first().evaluate((e) => ({ cut: e.scrollWidth > e.clientWidth + 1, height: e.getBoundingClientRect().height }));
+  expect(status).toEqual({ cut: false, height: expect.any(Number) });
+  expect(status.height).toBeLessThan(30);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test('R14: neuer Datensatz hat angemeldeten Benutzer als Verantwortlichen', async ({ page }) => {
   await boot(page, 'contacts/new?module=start');
   await expect(page.getByTestId('field-responsible')).toContainText(ME_NAME);
@@ -157,4 +179,24 @@ test('R05: Kennzeichen getrennt, MWST neben Organisationskennzeichen', async ({ 
   await page.goto(`/#/contacts/${ALEX}?module=start`);
   await expect(page.getByTestId('flag-isMe')).toBeVisible();
   await expect(page.getByTestId('flag-isOwnCompany')).toHaveCount(0);
+});
+
+test('Regel 141: Kopfkarte einer Person – „Das bin ich“ zuerst in der zweiten Zeile, keine HR-ID; Wechsel der Kontaktart passt die Zeile an', async ({ page }) => {
+  await boot(page, `contacts/${ALEX}?module=start`);
+  const head = page.getByLabel('Stammdaten');
+  const me = head.getByTestId('flag-isMe');
+  await expect(me).toBeVisible();
+  await expect(head.getByLabel('HR-ID')).toHaveCount(0);
+  const [m, o, n] = [(await me.boundingBox())!, (await head.getByTestId('field-organization').boundingBox())!, (await head.getByTestId('field-customer-since').boundingBox())!];
+  expect(m.x + m.width).toBeLessThan(o.x);
+  expect(o.x).toBeLessThan(n.x);
+  // auf Höhe der Eingabefelder: innerhalb der Zeile, unterhalb der Beschriftung
+  expect(m.y).toBeGreaterThan(o.y + 15);
+  expect(m.y + m.height).toBeLessThanOrEqual(o.y + o.height + 2);
+  await selectOption(page, 'field-kind', 'Organisation');
+  await expect(head.getByLabel('HR-ID')).toBeVisible();
+  await expect(me).toHaveCount(0);
+  await selectOption(page, 'field-kind', 'Person');
+  await expect(me).toBeVisible();
+  await expect(head.getByLabel('HR-ID')).toHaveCount(0);
 });
