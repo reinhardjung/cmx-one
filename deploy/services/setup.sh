@@ -314,10 +314,19 @@ fi
 for sv in $SERVICES; do
   has "$sv" || continue
   for unit in $(units "$sv"); do
-    st="$(container_state "$unit")"
-    case "$st" in running*) ;; *) wait_report "$unit" "nicht gestartet"; DOWN+=" $sv"; FAILED+=" $sv"; break ;; esac
+    # Der Beszel-Agent startet ohne Schlüssel ständig neu; den Schlüssel schreibt erst services/beszel/setup.sh
+    [[ "$unit" == beszel-agent && ! -s secrets/beszel-agent.env ]] && continue
+    wait_running "$unit" || { wait_report "$unit" "nicht gestartet"; DOWN+=" $sv"; FAILED+=" $sv"; break; }
   done
 done
+# Agenten, NetBird und der Forgejo-Runner greifen gleich über https://<dienst>.<Domain> zu: zuerst die Zertifikate abwarten
+if [[ "${CMX_TLS:-0}" == "1" ]]; then
+  hs=""; for sv in patchmon:CMX_PATCHMON_HOST fleet:CMX_FLEET_HOST vpn:CMX_VPN_HOST git:CMX_GIT_HOST beszel:CMX_BESZEL_HOST wazuh:CMX_WAZUH_HOST; do
+    var="${sv#*:}"; has "${sv%%:*}" && [[ -n "${!var:-}" ]] && hs+=" ${!var}"
+  done
+  # shellcheck disable=SC2086
+  [[ -z "$hs" ]] || { wait_https 180 $hs && ok "HTTPS: Zertifikate der Dienste vorhanden"; } || true
+fi
 
 
 # ------------------------------------------------------------------ Beszel: Lesebenutzer, Agent, eigener Server

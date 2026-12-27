@@ -5,7 +5,7 @@ set -uo pipefail
 . ./.env
 . services/lib.sh
 H="https://${CMX_PATCHMON_HOST}"; I="http://patchmon:3000"
-# PatchMon prüft den Host gegen CORS_ORIGIN – interne Aufrufe tragen deshalb den öffentlichen Host.
+# PatchMon prüft den Host gegen CORS_ORIGIN (auch bei /health) – interne Aufrufe tragen deshalb immer den öffentlichen Host.
 icp() { docker run --rm -i --network cmx-one_internal curlimages/curl:8.11.1 --connect-timeout 5 --max-time "${CMX_CURL_TIMEOUT:-10}" -H "Host: ${CMX_PATCHMON_HOST}" -H "Origin: https://${CMX_PATCHMON_HOST}" -H "X-Forwarded-Proto: https" "$@" </dev/null; }
 js() { python3 -c "
 import json,sys
@@ -15,7 +15,8 @@ except Exception:
     print('')"; }
 [[ -s secrets/patchmon_service_password ]] || printf 'Cmx-%s!9a' "$(openssl rand -hex 20)" > secrets/patchmon_service_password
 P="$(cat secrets/patchmon_service_password)"; U=cmx-dienst; E="cmx-dienst@${CMX_BASE_DOMAIN}"
-wait_for patchmon "$WAIT" ic -fsS -o /dev/null "$I/health" || exit 1
+rc=0
+wait_for patchmon "$WAIT" icp -fsS -o /dev/null "$I/health" || exit 1
 body="{\"username\":\"$U\",\"email\":\"$E\",\"password\":\"$P\",\"firstName\":\"CMX\",\"lastName\":\"Dienst\"}"
 for ep in /api/v1/auth/setup-admin /api/v1/auth/setup /api/v1/setup/admin; do
   out=$(icp -s -w '\n%{http_code}' -X POST "$I$ep" -H 'Content-Type: application/json' -d "$body"); code="${out##*$'\n'}"
@@ -29,20 +30,20 @@ TOK=$(echo "$LR" | js 'd.get("token") or d.get("accessToken") or ""')
 if [[ -z "$TOK" ]]; then
   echo "✗ PatchMon: Anmeldung des Dienst-Administrators fehlgeschlagen – vorhandene Auth-Routen:"
   docker exec cmx-one-patchmon-1 sh -c 'for f in /app/* /usr/local/bin/*; do [ -f "$f" ] && grep -aoE "/api/v1/(auth|setup)[a-zA-Z0-9/_-]*" "$f"; done 2>/dev/null | sort -u | head -30'
-  exit 0
+  exit 1
 fi
 if [[ ! -s secrets/patchmon_enroll ]]; then
   R=$(icp -s -X POST "$I/api/v1/auto-enrollment/tokens" -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' -d '{"token_name":"CMX eigener Server","max_hosts_per_day":10}')
   printf '%s\n%s\n' "$(echo "$R" | js 'd["token"]["token_key"]')" "$(echo "$R" | js 'd["token"]["token_secret"]')" > secrets/patchmon_enroll
 fi
 K=$(sed -n 1p secrets/patchmon_enroll); S=$(sed -n 2p secrets/patchmon_enroll)
-[[ -n "$K" && -n "$S" ]] || { echo "✗ PatchMon: kein Enrollment-Token"; exit 0; }
+[[ -n "$K" && -n "$S" ]] || { echo "✗ PatchMon: kein Enrollment-Token"; exit 1; }
 # Die Server-Adresse steht in der Datenbank (Standard http://localhost:3001) und landet in jedem Agent-Installer.
 cur=$(docker exec cmx-one-patchmon-db-1 psql -U patchmon -d patchmon -tAc "SELECT server_url FROM settings LIMIT 1" </dev/null 2>/dev/null)
 if [[ -n "$cur" && "$cur" != "$H" ]]; then
   docker exec cmx-one-patchmon-db-1 psql -U patchmon -d patchmon -qc "UPDATE settings SET server_url='$H', server_protocol='https', server_host='${CMX_PATCHMON_HOST}', server_port=443, updated_at=now()" </dev/null
   docker restart cmx-one-patchmon-1 >/dev/null
-  wait_for patchmon "$WAIT" ic -fsS -o /dev/null "$I/health" || exit 1
+  wait_for patchmon "$WAIT" icp -fsS -o /dev/null "$I/health" || exit 1
   echo "✓ PatchMon: Server-Adresse auf $H gesetzt"
 fi
 # Zugangsdaten des eigenen Servers werden aufbewahrt, damit eine Wiederholung keinen zweiten Host anlegt.
@@ -51,12 +52,12 @@ if [[ ! -s /etc/patchmon/config.yml && ! -s /etc/patchmon/credentials.yml ]]; th
     R=$(icp -s -X POST "$I/api/v1/auto-enrollment/enroll" -H "X-Auto-Enrollment-Key: $K" -H "X-Auto-Enrollment-Secret: $S" -H 'Content-Type: application/json' \
         -d "{\"friendly_name\":\"$(hostname -f)\",\"metadata\":{\"hostname\":\"$(hostname -f)\"}}")
     AID=$(echo "$R" | js '(d.get("host") or d).get("api_id","")'); AKEY=$(echo "$R" | js '(d.get("host") or d).get("api_key","")')
-    [[ -n "$AID" && -n "$AKEY" ]] || { echo "✗ PatchMon: Enrollment fehlgeschlagen: $(echo "$R" | head -c 200)"; exit 0; }
+    [[ -n "$AID" && -n "$AKEY" ]] || { echo "✗ PatchMon: Enrollment fehlgeschlagen: $(echo "$R" | head -c 200)"; exit 1; }
     (umask 077; printf '%s\n%s\n' "$AID" "$AKEY" > secrets/patchmon_host)
   fi
   AID=$(sed -n 1p secrets/patchmon_host); AKEY=$(sed -n 2p secrets/patchmon_host)
   curl -fsS -H "X-API-ID: $AID" -H "X-API-KEY: $AKEY" "$H/api/v1/hosts/install" -o /tmp/patchmon-install.sh && bash /tmp/patchmon-install.sh >/tmp/patchmon-install.log 2>&1 \
-    && echo "✓ PatchMon: Agent auf $(hostname -f) installiert" || { echo "✗ PatchMon: Agent-Installation fehlgeschlagen:"; tail -5 /tmp/patchmon-install.log; }
+    && echo "✓ PatchMon: Agent auf $(hostname -f) installiert" || { echo "✗ PatchMon: Agent-Installation fehlgeschlagen:"; tail -5 /tmp/patchmon-install.log; rc=1; }
   rm -f /tmp/patchmon-install.sh
 else echo "✓ PatchMon: Agent schon eingerichtet"; fi
 
@@ -78,3 +79,4 @@ if [[ -n "$GID" && -s secrets/patchmon_host ]]; then
       && echo "✓ PatchMon: eigener Server in Gruppe $G" || echo "✗ PatchMon: Gruppe $G nicht zugeordnet"
   fi
 fi
+exit $rc
