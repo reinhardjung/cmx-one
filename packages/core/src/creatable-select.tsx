@@ -237,7 +237,7 @@ export function CreatableSelect({
         </label>
       ) : null}
       <div
-        className={cx('cmx-field relative flex flex-wrap items-center gap-1 py-1 cursor-text', quiet && 'cmx-field-quiet', isDisabled && 'opacity-60')}
+        className={cx('cmx-field relative flex items-center gap-1 py-1 cursor-text', multiple ? 'flex-wrap' : 'flex-nowrap', quiet && 'cmx-field-quiet', isDisabled && 'opacity-60')}
         aria-invalid={!!error || undefined}
         onClick={() => {
           if (isDisabled) return;
@@ -273,7 +273,7 @@ export function CreatableSelect({
           aria-label={rest['aria-label']}
           aria-activedescendant={activeId}
           disabled={isDisabled}
-          className="flex-1 min-w-16 bg-transparent outline-none text-sm h-7"
+          className={cx('flex-1 bg-transparent outline-none text-sm h-7', multiple ? 'min-w-16' : 'min-w-0')}
           placeholder={!multiple && selected[0] ? '' : selected.length ? '' : placeholder}
           value={query}
           onChange={(e) => {
