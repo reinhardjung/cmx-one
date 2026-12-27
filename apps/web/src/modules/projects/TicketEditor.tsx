@@ -37,7 +37,7 @@ import { useTicketMail } from './TicketMail';
 import { useTicketPlaceholders } from './Knowledge';
 import { BillServicesAction, WorkItemsCard } from './Services';
 import { TimeEntriesCard } from './TimeTracking';
-import { rankOf, PRIORITY, PRIORITY_TONE, TICKET_STATUS, useWorkflow } from './status';
+import { rankOf, PRIORITY, TICKET_STATUS, useWorkflow } from './status';
 import { LightTextField } from '../shared/RichTextField';
 
 const formatMinutes = formatWorkMinutes;
@@ -161,8 +161,8 @@ export function TicketEditor({ id }: { id: string }) {
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
-              <SelectField searchable label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} action={ro ? undefined : addStatus} isDisabled={ro} data-testid="field-status" />
-              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l, tone: PRIORITY_TONE[value as Priority] }))} isDisabled={ro} />
+              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} action={ro ? undefined : addStatus} isDisabled={ro} data-testid="field-status" />
+              <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
             </FormGrid>
             {/* SLAs (20.12.2026): Fristen aus dem Abo des Kontakts */}
             {ed.record?.sla ? <TicketSlaLines sla={ed.record.sla} /> : null}
@@ -217,7 +217,7 @@ function TicketServerField({ value, onChange, disabled }: { value: string | null
   const can = useCan();
   const { value: servers } = useLoad(async () => (can('servers.read') ? (await api.servers.list({ page: 1, pageSize: 500 })).items : []), [api]);
   if (!can('servers.read')) return null;
-  return <SelectField searchable label="Server" value={value} onChange={onChange} options={(servers ?? []).map((x) => ({ value: x.id, label: x.name }))} isDisabled={disabled} data-testid="field-server" />;
+  return <SelectField label="Server" value={value} onChange={onChange} options={(servers ?? []).map((x) => ({ value: x.id, label: x.name }))} isDisabled={disabled} data-testid="field-server" />;
 }
 
 const SLA_TONE: Record<SlaClockState, Tone> = { running: 'neutral', warning: 'warning', breached: 'danger', met: 'success', late: 'danger' };

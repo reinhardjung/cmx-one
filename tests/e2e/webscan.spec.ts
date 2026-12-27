@@ -73,7 +73,7 @@ test('WebScan: Scanner wählen, Adresse bestätigen, Fortschritt, Bericht, erneu
   await expect(dialog.getByLabel('IP-Adresse')).toHaveValue('198.51.100.20');
   await page.getByTestId('webscan-scanner-run').click();
   await expect(dialog).toContainText('Bitte das Kennwort eingeben.');
-  await dialog.getByTestId('webscan-scanner-login').getByRole('button').click();
+  await dialog.getByTestId('webscan-scanner-login').getByRole('combobox').click();
   await page.getByRole('option', { name: 'Mit SSH-Schlüssel' }).click();
   await expect(page.getByTestId('webscan-scanner-key')).toHaveText('ssh-ed25519 AAAATEST cmx');
   if (process.env.SHOT) await page.screenshot({ path: '/tmp/scan-b.png' });

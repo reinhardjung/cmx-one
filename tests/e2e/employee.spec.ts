@@ -89,7 +89,7 @@ test('Ticket: Vorschlag übernehmen füllt nur Feld und Antwort, gesendet wird n
   await card.getByRole('button', { name: 'Priorität übernehmen' }).click();
   await expect(card.getByTestId('prep-priority')).toContainText('Übernommen');
   // das Feld rechts zeigt den neuen Wert, gespeichert ist er noch nicht
-  await expect(page.getByTestId('ticket-editor').getByRole('button', { name: /Hoch/ })).toBeVisible();
+  await expect(page.getByTestId('ticket-editor').getByTestId('creatable-value').filter({ hasText: 'Hoch' })).toBeVisible();
   await expect(page.getByTestId('editor-save')).toBeEnabled();
 
   await card.getByTestId('prep-reply').click();

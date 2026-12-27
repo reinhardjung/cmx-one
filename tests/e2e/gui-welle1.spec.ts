@@ -317,14 +317,14 @@ test('G03 QR-Standard: Vorschlag automatisch, bei CH-IBAN in EUR Swiss QR oder E
   await expect(field).toContainText('Automatisch – Swiss QR-Rechnung');
   await expect(page.getByTestId('qr-standard-hint')).toContainText('CH-IBAN in CHF');
   // CHF: EPC nicht angeboten
-  await field.getByRole('button').click();
+  await field.getByRole('combobox').click();
   await expect(page.getByRole('option')).toHaveText(['Automatisch – Swiss QR-Rechnung', 'Swiss QR-Rechnung', 'Ohne QR-Code (Bankverbindung)']);
   await page.keyboard.press('Escape');
   // EUR auf SEPA-fähiger CH-IBAN: beide Standards wählbar
   // Altversion: Währung aus der Beleg-Länderauswahl
   await selectOption(page, 'field-currency', 'EUR – Euro');
   await expect(page.getByTestId('qr-standard-hint')).toContainText('EPC-QR ebenfalls möglich');
-  await field.getByRole('button').click();
+  await field.getByRole('combobox').click();
   await page.getByRole('option', { name: 'EPC-QR (SEPA/GiroCode)' }).click();
   await expect(field).toContainText('EPC-QR (SEPA/GiroCode)');
   // zurück auf CHF: Wahl wird als nicht möglich gemeldet, nicht stillschweigend ersetzt
@@ -340,7 +340,7 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   const box = page.getByTestId('receipt-print-settings');
   await expect(box.getByTestId('print-footer-invoice')).toHaveText('**Vielen Dank für den Auftrag und das Vertrauen in meine Dienstleistungen**');
   await box.getByTestId('print-footer-invoice').fill('**Merci vielmal**');
-  await box.getByTestId('print-profile-invoice').getByRole('button').click();
+  await box.getByTestId('print-profile-invoice').getByRole('combobox').click();
   await page.getByRole('option', { name: 'DL, Fenster rechts' }).click();
   await box.getByTestId('print-save').click();
   await expect(page.getByText('Druckvorlage gespeichert')).toBeVisible();
@@ -1694,7 +1694,7 @@ test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-S
   await expect(page.getByText('„Review“ angelegt')).toBeVisible();
   await expect(dlg.getByTestId('lookup-category')).toHaveCount(4);
   // verwendete Status: Grundbedeutung gesperrt
-  await expect(dlg.getByTestId('lookup-category').first().getByRole('button')).toBeDisabled();
+  await expect(dlg.getByTestId('lookup-category').first().getByRole('combobox')).toBeDisabled();
   await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
   await expect(page.getByTestId('filter-status').locator('option', { hasText: 'Review' })).toHaveCount(1);
   // Aufgabe auf „Review“ setzen

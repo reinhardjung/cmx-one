@@ -213,7 +213,7 @@ export function SupportOverview() {
   if (status === 'error' || !value) return <ErrorState message={error} onRetry={reload} />;
   return (
     <div data-testid="page-support">
-      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} iconSlot={overview.menu} actions={<><SelectField searchable aria-label="Gruppe" className="w-52" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={ticketGroups.map((g) => ({ value: g.id, label: g.label }))} /><OverviewLockButton /></>} />
+      <PageHeader title={PAGE_TEXT.support!.title} subtitle={PAGE_TEXT.support!.subtitle} onAdd={() => navigate(href('tickets/new', 'tickets'))} iconSlot={overview.menu} actions={<><SelectField aria-label="Gruppe" className="w-52" placeholder="Alle Gruppen" value={group} onChange={setGroup} options={ticketGroups.map((g) => ({ value: g.id, label: g.label }))} /><OverviewLockButton /></>} />
       {overview.view ?? <p className="text-sm text-[var(--muted)]">Alle Kacheln sind ausgeblendet. Über das Symbol links vom Modulnamen wieder einblenden.</p>}
     </div>
   );

@@ -48,7 +48,6 @@ export function SendersPanel({ onLeave }: { onLeave: () => void }) {
         value={draft[key] ?? NONE}
         onChange={(v) => v && setDraft({ ...draft, [key]: v === NONE ? null : v })}
         options={[{ value: NONE, label: empty }, ...accounts.map((a) => ({ value: a.id, label: a.label }))]}
-        searchable
         allowEmpty={false}
         error={fieldError(err, key)}
         data-testid={`sender-${key}`}

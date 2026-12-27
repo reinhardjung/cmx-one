@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, mockOnly } from './helpers';
+import { boot, mockOnly, selectOption } from './helpers';
 
 test('Budgetposten erfassen und im Business-Dashboard mit Plan, Ist und Forecast sehen', async ({ page }) => {
   await boot(page, 'budget/new?module=business');
@@ -9,8 +9,9 @@ test('Budgetposten erfassen und im Business-Dashboard mit Plan, Ist und Forecast
   await page.getByRole('button', { name: 'Speichern' }).first().click();
   // Quelle „bestimmte Kontakte“ braucht einen Kontakt
   await expect(page.getByTestId('budget-editor')).toContainText('Bitte mindestens einen Kontakt wählen.');
-  await page.getByTestId('budget-source').click();
-  await page.getByRole('option', { name: 'Ohne Beleg' }).click();
+  // nach dem fehlgeschlagenen Speichern springt der Cursor ins Feld mit dem Fehler
+  await expect(page.getByTestId('budget-contacts').getByRole('combobox')).toBeFocused();
+  await selectOption(page, 'budget-source', 'Ohne Beleg');
   await page.getByRole('button', { name: 'Speichern' }).first().click();
   await expect(page).toHaveURL(/budget\/[0-9a-f-]{36}/);
 

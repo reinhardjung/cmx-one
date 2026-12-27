@@ -200,7 +200,7 @@ function Card({ tileKey, title, icon, hint, onOpen, size, onSize, onRemove, chil
         onOpen={onOpen}
         onRemove={onRemove}
         extra={
-          <SelectField compact className="w-28" required aria-label={`Kachelgrösse ${title}`} value={size} onChange={(v) => v && onSize(v)} options={(Object.keys(SIZE_LABEL) as TileSize[]).map((value) => ({ value, label: SIZE_LABEL[value] }))} data-testid="tile-size" />
+          <SelectField className="w-28" required aria-label={`Kachelgrösse ${title}`} value={size} onChange={(v) => v && onSize(v)} options={(Object.keys(SIZE_LABEL) as TileSize[]).map((value) => ({ value, label: SIZE_LABEL[value] }))} data-testid="tile-size" />
         }
       >
         {children}

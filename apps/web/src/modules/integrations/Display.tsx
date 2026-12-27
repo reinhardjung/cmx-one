@@ -353,7 +353,7 @@ function DisplayEditor({ id }: { id: string }) {
                 />
               ) : null}
               <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={fieldError(err, 'name')} maxLength={80} hint="z. B. Empfang, Serverraum, Büro 2. OG" data-testid="display-name" />
-              <SelectField searchable label="Vorlage" required allowEmpty={false} value={isOwn ? `own:${d.templates[0]?.templateId ?? ''}` : d.screen} onChange={(v) => v && pick(v)} options={options} error={fieldError(err, 'screen') ?? fieldError(err, 'templates')} data-testid="display-screen-select" />
+              <SelectField label="Vorlage" required allowEmpty={false} value={isOwn ? `own:${d.templates[0]?.templateId ?? ''}` : d.screen} onChange={(v) => v && pick(v)} options={options} error={fieldError(err, 'screen') ?? fieldError(err, 'templates')} data-testid="display-screen-select" />
               <Choice label="Design" value={d.design} options={TEMPLATE_DESIGNS} onChange={(design) => set({ design })} testId="display-design" />
             </FormGrid>
             {ready.length ? (
@@ -386,7 +386,7 @@ function DisplayEditor({ id }: { id: string }) {
                 <ul className="space-y-3" data-testid="display-rotation">
                   {d.templates.map((x, i) => (
                     <li key={i} className="flex items-end gap-2">
-                      <SelectField searchable label={i ? undefined : 'Vorlage'} aria-label={`Vorlage ${i + 1}`} allowEmpty={false} value={x.templateId} onChange={(v) => v && setStep(i, { templateId: v })} options={ownOptions} className="flex-1" />
+                      <SelectField label={i ? undefined : 'Vorlage'} aria-label={`Vorlage ${i + 1}`} allowEmpty={false} value={x.templateId} onChange={(v) => v && setStep(i, { templateId: v })} options={ownOptions} className="flex-1" />
                       <MinutesField label={i ? undefined : 'Minuten'} aria-label={`Minuten für Vorlage ${i + 1}`} seconds={x.seconds} onChange={(seconds) => setStep(i, { seconds })} />
                       <span className="flex pb-0.5">
                         <IconButton icon={ArrowUp} label="Früher zeigen" size="sm" isDisabled={!i} onPress={() => swap(i, i - 1)} />

@@ -1,4 +1,3 @@
-import { CONTACT_TONE } from '../shared/status-tones';
 import {
   ADDRESS_KIND_LABEL,
   normalizeDeliveryFlag,
@@ -233,7 +232,7 @@ export function ContactEditor({ id }: { id: string }) {
       value={d.status}
       onChange={(v) => v && set({ status: v as ContactStatus })}
       isDisabled={ro}
-      options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, tone: CONTACT_TONE[k] }))}
+      options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label }))}
       data-testid="contact-status"
     />
   );
@@ -512,7 +511,7 @@ export function ContactEditor({ id }: { id: string }) {
         direkt anschliessend – keine Lücke, wenn die Seitenspalte länger ist (zweite Zeile 1fr nimmt den Rest).
         DOM-Reihenfolge = Reihenfolge auf schmalen Bildschirmen (R19).
       */}
-      <div className="grid gap-4 xl:grid-cols-3 xl:grid-rows-[auto_1fr] items-start" data-testid="contact-layout">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3 xl:grid-rows-[auto_1fr] items-start" data-testid="contact-layout">
         {/* G10: Kommunikation, Ansprechpartner und Adressen untereinander über zwei Spalten – keine Leerflächen zwischen Karten */}
         {/* Original CMX One: Kommunikation und Adressen nebeneinander */}
         <div className="grid gap-4 lg:grid-cols-2 items-start xl:col-span-2 min-w-0" data-testid="contact-primary">
@@ -693,7 +692,7 @@ export function ContactEditor({ id }: { id: string }) {
               </ul>
             ) : null}
             {!ro ? (
-              <SelectField searchable
+              <SelectField
                 label="Projekt verknüpfen"
                 className="mt-3"
                 placeholder={projects.some((p) => !d.projectIds.includes(p.id)) ? 'Projekt wählen' : 'Alle Projekte verknüpft'}

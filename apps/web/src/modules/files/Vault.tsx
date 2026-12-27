@@ -173,7 +173,6 @@ export function VaultPage() {
           <div className="flex flex-wrap items-center gap-3">
             {isAdmin ? (
               <SelectField
-                searchable
                 label="Tresor von"
                 className="w-60"
                 value={owner}

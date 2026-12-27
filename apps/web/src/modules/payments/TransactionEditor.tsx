@@ -113,7 +113,6 @@ export function TransactionEditor({ id }: { id: string }) {
           {d.amount < 0 || d.reversalOfId ? (
             <SectionCard title="Rückbuchung" icon={Undo2}>
               <SelectField
-                searchable
                 label="Rückbuchung einer ursprünglichen Zahlung"
                 placeholder="Keine Rückbuchung"
                 value={d.reversalOfId}
@@ -189,7 +188,7 @@ function Allocations({ value, receipts, onChange, disabled }: { value: PaymentTr
               </Button>
             </div>
           ))}
-      <SelectField searchable
+      <SelectField
         label={list.length ? 'Weiteren Beleg zuordnen' : 'Beleg zuordnen'}
         placeholder={remaining === 0 && value.amount !== 0 ? 'Vollständig zugeordnet' : 'Beleg wählen'}
         value={null}

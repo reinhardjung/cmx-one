@@ -104,7 +104,6 @@ export function CredentialEditor({ id }: { id: string }) {
             <FormGrid cols={2}>
               <TextField label="Bezeichnung" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="credential-title" />
               <SelectField
-                searchable
                 label="Server / Instanz"
                 value={targetValue}
                 onChange={(v) => set({ serverId: v?.startsWith('s:') ? v.slice(2) : null, instanceId: v?.startsWith('i:') ? v.slice(2) : null })}

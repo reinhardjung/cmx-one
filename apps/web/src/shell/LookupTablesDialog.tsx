@@ -4,7 +4,6 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
 import { useRoute } from '../app/router';
-import { STATUS_CATEGORY_TONE } from '../modules/projects/status';
 import { LightTextField } from '../modules/shared/RichTextField';
 import { CountrySelection } from './CountrySelection';
 
@@ -228,7 +227,7 @@ export function LookupTablesDialog({ open, onClose, initialType, initialValue }:
           <p className="text-sm text-[var(--muted)] flex-1">Nachschlagetabellen für {group.label}.</p>
           <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
             <span aria-hidden>Bereich</span>
-            <SelectField compact aria-label="Bereich" className="w-52" required value={group.key} onChange={(v) => v && chooseGroup(v)} options={GROUPS.map((g) => ({ value: g.key as string, label: g.label }))} data-testid="lookup-group" />
+            <SelectField aria-label="Bereich" className="w-52" required value={group.key} onChange={(v) => v && chooseGroup(v)} options={GROUPS.map((g) => ({ value: g.key as string, label: g.label }))} data-testid="lookup-group" />
           </div>
         </div>
         <div role="tablist" aria-label={title} className="flex gap-x-5 gap-y-1 flex-wrap border-b border-[var(--border)]" data-testid="lookup-type">
@@ -279,7 +278,7 @@ export function LookupTablesDialog({ open, onClose, initialType, initialValue }:
                         data-testid="lookup-new"
                       />
                       {isStatusLookup(type) && canCreate ? (
-                        <SelectField className="mt-1.5" aria-label="Grundbedeutung des neuen Status" required value={newCategory || Object.keys(STATUS_CATEGORY_TEXT[type])[0]!} onChange={(v) => v && setNewCategory(v)} options={Object.entries(STATUS_CATEGORY_TEXT[type]).map(([value, l]) => ({ value, label: `Bedeutung: ${l}`, tone: STATUS_CATEGORY_TONE[type][value]?.tone }))} data-testid="lookup-new-category" />
+                        <SelectField className="mt-1.5" aria-label="Grundbedeutung des neuen Status" required value={newCategory || Object.keys(STATUS_CATEGORY_TEXT[type])[0]!} onChange={(v) => v && setNewCategory(v)} options={Object.entries(STATUS_CATEGORY_TEXT[type]).map(([value, l]) => ({ value, label: `Bedeutung: ${l}` }))} data-testid="lookup-new-category" />
                       ) : null}
                       {existing ? (
                         <span className="block text-xs mt-1 text-[var(--muted)]" data-testid="lookup-duplicate">
@@ -350,25 +349,23 @@ export function LookupTablesDialog({ open, onClose, initialType, initialValue }:
                                 // Altversion: Grundbedeutung steuert Abschluss, Fortschritt und Wartezeit; bei verwendeten Status fest
                                 <span className="w-44" title={usage[v.id] ? 'Verwendet – Grundbedeutung bleibt fest' : 'Grundbedeutung'}>
                                   <SelectField
-                                    compact
                                     aria-label={`Grundbedeutung von ${v.label}`}
                                     required
                                     value={v.category}
                                     isDisabled={!write || busy || !!usage[v.id]}
                                     onChange={(category) => category && void run(() => api.lookups.update(v.id, { category }), 'Grundbedeutung geändert')}
-                                    options={Object.entries(STATUS_CATEGORY_TEXT[type]).map(([value, label]) => ({ value, label, tone: STATUS_CATEGORY_TONE[type][value]?.tone }))}
+                                    options={Object.entries(STATUS_CATEGORY_TEXT[type]).map(([value, label]) => ({ value, label }))}
                                     data-testid="lookup-category"
                                   />
                                 </span>
                               ) : null}
                               {isKindLookup(type) ? (
                                 // Artikelkategorien (16.12.2026): gehören zu Produkt oder Dienstleistung, ohne Zuordnung zu beiden
-                                <SelectField compact className="w-44" aria-label={`Art von ${v.label}`} required value={v.category || 'both'} isDisabled={!write || busy} onChange={(k) => void run(() => api.lookups.update(v.id, { category: k === 'both' ? null : k }), 'Art zugeordnet')} options={[{ value: 'both', label: 'für beide' }, ...Object.entries(LOOKUP_KIND_TEXT[type]).map(([value, label]) => ({ value, label }))]} data-testid="lookup-kind" />
+                                <SelectField className="w-44" aria-label={`Art von ${v.label}`} required value={v.category || 'both'} isDisabled={!write || busy} onChange={(k) => void run(() => api.lookups.update(v.id, { category: k === 'both' ? null : k }), 'Art zugeordnet')} options={[{ value: 'both', label: 'für beide' }, ...Object.entries(LOOKUP_KIND_TEXT[type]).map(([value, label]) => ({ value, label }))]} data-testid="lookup-kind" />
                               ) : null}
                               {type === 'inventory.subcategory' ? (
                                 // Altversion Inventar: Unterkategorie gehört zu einer Kategorie
                                 <SelectField
-                                  searchable
                                   className="w-44"
                                   aria-label={`Kategorie von ${v.label}`}
                                   placeholder="ohne Kategorie"
