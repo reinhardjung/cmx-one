@@ -59,7 +59,7 @@ type Tab = LookupType | `countries-${CountryModule}`;
  * Zeile mit Speichern-Symbol, Entfernen mit Rückfrage, Seiten. Ergänzt um Reihenfolge, „verwendet in“, Aktiv,
  * Grundbedeutung (Status), Kategorie (Inventar) und Gruppenmitglieder aus den früheren Anforderungen.
  */
-export function LookupTablesDialog({ open, onClose, initialType }: { open: boolean; onClose: () => void; initialType?: LookupType }) {
+export function LookupTablesDialog({ open, onClose, initialType, initialValue }: { open: boolean; onClose: () => void; initialType?: LookupType; /** neuer Wert, schon ins Kopffeld eingetragen */ initialValue?: string }) {
   const { api, lookups, refreshLookups, settings } = useApp();
   const can = useCan();
   const route = useRoute();
@@ -103,6 +103,8 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
   const existing = !!needle && all.some((l) => l.normalized === needle);
   const canCreate = write && !!type && !!filter.trim() && !existing && !busy;
   const described = !!type && LOOKUP_DESCRIBED.includes(type);
+  // Vorlagen für Belegpositionen: die Beschreibung wird zur zusätzlichen Notiz der Position
+  const template = type === 'receipt.section' || type === 'receipt.text';
 
   useEffect(() => {
     if (open) {
@@ -110,6 +112,7 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
       setGroupKey(g);
       setTab(initialType ?? tabsOf(GROUPS.find((x) => x.key === g)!)[0]!.key);
       reset();
+      setFilter(initialValue ?? '');
       void loadUsage();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -296,8 +299,8 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                     </th>
                     {described ? (
                       <th scope="col" className="text-left font-normal p-3 w-[40%]">
-                        <span className="block text-xs text-[var(--muted)] mb-2">Beschreibung</span>
-                        <textarea className="cmx-field w-full min-h-9 py-1.5" rows={1} maxLength={4000} aria-label="Beschreibung für neuen Wert" value={newDescription} disabled={!write} onChange={(e) => setNewDescription(e.target.value)} onKeyDown={(e) => keys(e, () => void create(), () => setNewDescription(''))} />
+                        <span className="block text-xs text-[var(--muted)] mb-2">{template ? 'Zusätzliche Notiz' : 'Beschreibung'}</span>
+                        <textarea className="cmx-field w-full min-h-9 py-1.5" rows={template ? 3 : 1} maxLength={4000} aria-label={template ? 'Zusätzliche Notiz für neuen Wert' : 'Beschreibung für neuen Wert'} value={newDescription} disabled={!write} onChange={(e) => setNewDescription(e.target.value)} onKeyDown={(e) => keys(e, () => void create(), () => setNewDescription(''))} />
                       </th>
                     ) : null}
                     <th scope="col" className="p-3 w-px whitespace-nowrap text-right align-bottom">
@@ -335,10 +338,10 @@ export function LookupTablesDialog({ open, onClose, initialType }: { open: boole
                             <td className="px-3 py-1.5">
                               <textarea
                                 className="cmx-field w-full min-h-9 py-1.5"
-                                rows={1}
+                                rows={template ? 3 : 1}
                                 maxLength={4000}
                                 aria-label={`${v.label} Beschreibung bearbeiten`}
-                                placeholder="Bedeutung der Stufe (optional)"
+                                placeholder={template ? 'optional' : 'Bedeutung der Stufe (optional)'}
                                 value={d.description}
                                 readOnly={!write}
                                 onChange={(e) => setDrafts((x) => ({ ...x, [v.id]: { ...d, description: e.target.value } }))}

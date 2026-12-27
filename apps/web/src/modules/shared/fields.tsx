@@ -451,6 +451,25 @@ export function ParticipantsField({ participantIds, onChange, disabled }: { part
 /** Nachschlagetabellen beim Typ öffnen (Shell hört auf das Ereignis) */
 export const openLookupTables = (type: LookupType) => window.dispatchEvent(new CustomEvent('cmx:open-lookups', { detail: type }));
 
+const ADD_IN_TAB = {
+  article: { label: 'Artikel hinzufügen', permission: 'articles.write', url: (name: string) => href('articles/new', 'business', { name }) },
+  server: { label: 'Server hinzufügen', permission: 'servers.write', url: (name: string) => href('servers/new', 'business', { name }) },
+  instance: { label: 'Instanz hinzufügen', permission: 'instances.write', url: (name: string) => href('instances/new', 'business', { name }) },
+  section: { label: 'Abschnitt hinzufügen', permission: 'lookups.write', url: (name: string) => href('receipts', 'business', { lookup: 'receipt.section', name }) },
+  text: { label: 'Text hinzufügen', permission: 'lookups.write', url: (name: string) => href('receipts', 'business', { lookup: 'receipt.text', name }) },
+} as const;
+/**
+ * Zeile „… hinzufügen“ am Ende einer Auswahl (27.12.2026): öffnet die Verwaltung mit dem eingetippten Namen in einem
+ * neuen Tab, das offene Formular bleibt unberührt. Ohne Schreibrecht keine Zeile.
+ */
+export function useAddInTab() {
+  const can = useCan();
+  return (kind: keyof typeof ADD_IN_TAB) => {
+    const a = ADD_IN_TAB[kind];
+    return can(a.permission) ? { label: a.label, onAction: (query: string) => void window.open(a.url(query), '_blank', 'noopener') } : undefined;
+  };
+}
+
 /** Feld-Label als Link: Klick öffnet die Nachschlagetabelle des Felds (z. B. Einheiten), dort direkt erfassen. Labels sind nie Tab-Stopps – Tab geht von Feld zu Feld (17.12.2026). */
 export function LookupLabel({ type, children }: { type: LookupType; children: ReactNode }) {
   return (

@@ -356,6 +356,7 @@ import {
   exemptPayments,
   cleanIban,
   buildReceiptPdf,
+  positionIssues,
   renderReceiptPdf,
   receiptInboxIssues,
   type ReceiptInbox,
@@ -2568,7 +2569,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     articles,
-    receipts,
+    receipts: {
+      ...receipts,
+      // Eingaben im Beleg: nur ausgewählte Artikel, Server und Instanzen (vom System erzeugte Belege gehen an receipts.save vorbei)
+      async save(cmd) {
+        const errs = positionIssues(cmd.data.positions, db.state.collections.receipts.find((x) => x.id === cmd.id)?.positions);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        return receipts.save(cmd);
+      },
+    },
     agreements,
     budgetItems,
     budgetBookings,
@@ -2709,7 +2718,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             return f && blob ? { name: f.name, data: new Uint8Array(await blob.arrayBuffer()) } : null;
           },
           render: async (r) => {
-            const pdf = buildReceiptPdf(r, { contacts: st.collections.contacts, banks: accounts, servers: st.collections.servers, articles: st.collections.articles, lookupLabel: (id) => (id ? lookupLabel(st, id) : ''), date, print: st.settings.receiptPrint, logo: null });
+            const pdf = buildReceiptPdf(r, { contacts: st.collections.contacts, banks: accounts, servers: st.collections.servers, instances: st.collections.instances, articles: st.collections.articles, lookupLabel: (id) => (id ? lookupLabel(st, id) : ''), date, print: st.settings.receiptPrint, logo: null });
             return pdf.missingIssuer ? null : { name: pdf.fileName, data: renderReceiptPdf(pdf.data) };
           },
         });
@@ -4159,7 +4168,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           }
           if (patch.description !== undefined) {
             if (patch.description.length > 4000) throw new ApiError('validation', 'Beschreibung ist zu lang (höchstens 4000 Zeichen).');
-            if (patch.description.trim() && !LOOKUP_DESCRIBED.includes(lv.type)) throw new ApiError('validation', 'Beschreibungen gibt es nur für Kontaktstufen und Stundensätze.');
+            if (patch.description.trim() && !LOOKUP_DESCRIBED.includes(lv.type)) throw new ApiError('validation', 'Diese Nachschlagetabelle hat keine Beschreibungen.');
             lv.description = patch.description.trim();
           }
           if (patch.sortOrder !== undefined) {

@@ -37,6 +37,9 @@ export const LOOKUP_TYPES = {
   'receipt.paymentTerms': 'Zahlungsbedingungen',
   'receipt.paymentMethod': 'Zahlungsarten',
   'receipt.paymentReason': 'Zahlungsgründe',
+  /** Vorlagen für Belegpositionen (27.12.2026): Bezeichnung = Titel, Beschreibung = zusätzliche Notiz; der Beleg übernimmt eine Kopie */
+  'receipt.section': 'Abschnitte',
+  'receipt.text': 'Texte',
   'inventory.category': 'Inventarkategorien',
   'inventory.subcategory': 'Inventar-Unterkategorien',
   'inventory.manufacturer': 'Hersteller',
@@ -85,7 +88,7 @@ export interface LookupValue {
 }
 
 /** Nachschlagetypen, deren Werte eine Beschreibung tragen dürfen. */
-export const LOOKUP_DESCRIBED: readonly LookupType[] = ['contact.level', 'time.hourlyRate'];
+export const LOOKUP_DESCRIBED: readonly LookupType[] = ['contact.level', 'time.hourlyRate', 'receipt.section', 'receipt.text'];
 /** Stundensatz als Bezeichnung: nur eine Zahl (z. B. 150 oder 162.50), damit damit gerechnet werden kann */
 export const HOURLY_RATE_RE = /^\d{1,6}(\.\d{1,2})?$/;
 
@@ -349,17 +352,19 @@ export type ReceiptType = 'quote' | 'order_confirmation' | 'delivery_note' | 'in
 export type ReceiptStatus = 'draft' | 'review' | 'sent' | 'accepted' | 'cancelled';
 export type PaymentStatus = 'not_recorded' | 'open' | 'partial' | 'paid' | 'overdue';
 
-/** Positionstypen. Serverposition hat KEIN Titelfeld (R06). */
-export type PositionKind = 'section' | 'article' | 'server' | 'text';
+/** Positionstypen. Server- und Instanzposition haben KEIN Titelfeld (R06). */
+export type PositionKind = 'section' | 'article' | 'server' | 'instance' | 'text';
 
 export interface ReceiptPosition {
   id: Id;
   kind: PositionKind;
-  /** Nur für section/article/text. Für server bewusst nicht vorhanden bzw. ignoriert. */
+  /** Nur für section/article/text. Für server/instance bewusst nicht vorhanden bzw. ignoriert. */
   title: string;
   articleId: Id | null;
   variantId: Id | null;
   serverId: Id | null;
+  /** Instanz der Position (27.12.2026), wie serverId */
+  instanceId?: Id | null;
   quantity: number | null;
   unitPrice: number | null;
   discountPercent: number | null;

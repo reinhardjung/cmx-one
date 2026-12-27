@@ -21,6 +21,7 @@ import {
   type BankAccount,
   type PartialPayment,
   type Contact,
+  type Instance,
   type PositionKind,
   type Receipt,
   type ReceiptInput,
@@ -42,6 +43,7 @@ import {
 import { DateField,
   Timer,
   Box,
+  Boxes,
   Button,
   EditorHeader,
   ErrorState,
@@ -70,7 +72,7 @@ import { DateField,
   type ColumnDef,
   type Tone, StatusChip, AlertTriangle, ArrowUpRight, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
 } from '@cmx/core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
@@ -79,7 +81,7 @@ import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
-import { errorMessage, useDashboardTiles } from '../../app/hooks';
+import { errorMessage, useDashboardTiles, useReturnToTab } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
@@ -131,11 +133,11 @@ function useReceiptActions() {
   const lookupLabel = useLookupLabel();
   const signing = useSigningStatus();
   const contacts = useContactOptions();
-  const [ctx, setCtx] = useState<{ banks: BankAccount[]; servers: Server[]; articles: Article[] } | null>(null);
+  const [ctx, setCtx] = useState<{ banks: BankAccount[]; servers: Server[]; instances: Instance[]; articles: Article[] } | null>(null);
   const load = async () => {
     if (ctx) return ctx;
-    const [b, s, a] = await Promise.all([api.bankAccounts.list({ page: 1, pageSize: 100 }), api.servers.list({ page: 1, pageSize: 500 }), api.articles.list({ page: 1, pageSize: 500 })]);
-    const c = { banks: b.items, servers: s.items, articles: a.items };
+    const [b, s, i, a] = await Promise.all([api.bankAccounts.list({ page: 1, pageSize: 100 }), api.servers.list({ page: 1, pageSize: 500 }), api.instances.list({ page: 1, pageSize: 500 }).catch(() => ({ items: [] as Instance[] })), api.articles.list({ page: 1, pageSize: 500 })]);
+    const c = { banks: b.items, servers: s.items, instances: i.items, articles: a.items };
     setCtx(c);
     return c;
   };
@@ -289,10 +291,10 @@ export function ReceiptsList() {
   );
 }
 
-const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kind, title: '', articleId: null, variantId: null, serverId: null, quantity: kind === 'section' || kind === 'text' ? null : 1, unitPrice: null, discountPercent: null, vatPercent: positionHasAmount(kind) ? DEFAULT_VAT_PERCENT : null, note: '' });
+const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kind, title: '', articleId: null, variantId: null, serverId: null, instanceId: null, quantity: kind === 'section' || kind === 'text' ? null : 1, unitPrice: null, discountPercent: null, vatPercent: positionHasAmount(kind) ? DEFAULT_VAT_PERCENT : null, note: '' });
 
 export function ReceiptEditor({ id }: { id: string }) {
-  const { api, session, settings, lookups } = useApp();
+  const { api, session, settings, lookups, refreshLookups } = useApp();
   const lookupLabels = (t: LookupType) =>
     lookups
       .filter((l) => l.type === t && l.active)
@@ -322,6 +324,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   /** bei „Offen“ entfernte Teilzahlungen – bis zum Speichern wiederherstellbar */
   const parkedPayments = useRef<PartialPayment[]>([]);
   const [servers, setServers] = useState<Server[]>([]);
+  const [instances, setInstances] = useState<Instance[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [banks, setBanks] = useState<BankAccount[]>([]);
   const [history, setHistory] = useState<AuditEntry[]>([]);
@@ -381,11 +384,17 @@ export function ReceiptEditor({ id }: { id: string }) {
       (e) => notify.error('Artikel nicht übernommen', errorMessage(e)),
     );
   }, [api, isNew, edStatus, articleParam, edUpdate, route.params]);
-  useEffect(() => {
+  const loadChoices = useCallback(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
+    api.instances.list({ page: 1, pageSize: 500 }).then((r) => setInstances(r.items), () => undefined);
     api.articles.list({ page: 1, pageSize: 1000 }).then((r) => setArticles(r.items), () => undefined);
-    api.bankAccounts.list({ page: 1, pageSize: 100 }).then((r) => setBanks(r.items), () => undefined);
   }, [api]);
+  // im anderen Tab Erfasstes ist nach der Rückkehr ohne Neuladen wählbar; der Beleg selbst bleibt, wie er ist
+  useReturnToTab(() => (loadChoices(), void refreshLookups().catch(() => undefined)));
+  useEffect(() => {
+    loadChoices();
+    api.bankAccounts.list({ page: 1, pageSize: 100 }).then((r) => setBanks(r.items), () => undefined);
+  }, [api, loadChoices]);
   // G39: neue Belege mit der Standardbank vorbelegen (je Beleg änderbar)
   const defaultBankId = banks.find((b) => b.isDefault && b.active)?.id ?? null;
   const { applyDefaults } = ed;
@@ -446,7 +455,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   };
   /** E-Mail-Versand: PDF des gespeicherten Belegs (signiert, wenn eingeschaltet – sonst kein Versand) */
   const mailPdf = async () => {
-    const { data, missingIssuer, fileName } = buildReceiptPdf(ed.record!, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(await payrexxCtx(api, ed.record!.id)) });
+    const { data, missingIssuer, fileName } = buildReceiptPdf(ed.record!, { contacts: contacts.map((c) => c.contact), banks, servers, instances, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(await payrexxCtx(api, ed.record!.id)) });
     if (missingIssuer) throw new Error('Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
     const bytes = renderReceiptPdf(data);
     return { fileName, bytes: signing?.enabled && signing.certificate ? await api.signing.sign(bytes, { reason: fileName.replace(/\.pdf$/i, ''), fileName }) : bytes };
@@ -463,7 +472,9 @@ export function ReceiptEditor({ id }: { id: string }) {
     set({ positions: insertPositions(d.positions, added, afterId) });
     if (afterId) revealPosition(added[0]?.id);
   };
-  const addPosition = (kind: PositionKind, afterId?: string) => insert([{ ...newPosition(kind), ...(positionHasAmount(kind) ? { vatPercent: currentRate ?? DEFAULT_VAT_PERCENT } : {}) }], afterId);
+  // Server und Instanzen werden immer als „Stück“ verkauft
+  const pieceUnitId = lookups.find((l) => l.type === 'article.unit' && ['stück', 'stk', 'stk.'].includes(l.normalized))?.id ?? null;
+  const addPosition = (kind: PositionKind, afterId?: string) => insert([{ ...newPosition(kind), ...(positionHasAmount(kind) ? { vatPercent: currentRate ?? DEFAULT_VAT_PERCENT } : {}), ...(kind === 'server' || kind === 'instance' ? { unitId: pieceUnitId } : {}) }], afterId);
   /** Auswahl des „+“ bei den Positionen: im Kartenkopf (am Schluss) und neben jeder Position (direkt darunter) */
   const addMenu = (after?: { id: string; number: number }) => (
     <ActionMenu
@@ -474,6 +485,7 @@ export function ReceiptEditor({ id }: { id: string }) {
         { key: 'article', label: 'Artikel', icon: Package, onAction: () => addPosition('article', after?.id) },
         { key: 'section', label: 'Abschnitt', icon: Box, onAction: () => addPosition('section', after?.id) },
         { key: 'server', label: 'Server', icon: ServerIcon, onAction: () => addPosition('server', after?.id) },
+        { key: 'instance', label: 'Instanz', icon: Boxes, onAction: () => addPosition('instance', after?.id) },
         { key: 'text', label: 'Text', icon: FileText, onAction: () => addPosition('text', after?.id) },
         // offene Zeit, Artikel und Festpreise des Kunden (22.12.2026)
         ...(d.area === 'sales' && d.type !== 'credit_note' && (ed.record?.status ?? 'draft') === 'draft' ? [{ key: 'services', label: 'Leistungen', icon: Timer, onAction: () => setServicesFor({ afterId: after?.id }) }] : []),
@@ -487,7 +499,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   const setServiceMonth = (ym: string) => set({ servicePeriod: ym, serviceFrom: ym ? `${ym}-01` : null, serviceTo: ym ? monthEndOf(ym) : null });
   const areaText: Record<string, string> = { sales: 'Geschäftsvorgang mit einem Kunden', purchase: 'Geschäftsvorgang mit einem Lieferanten', other: 'Allgemeiner Geschäftsvorgang' };
   const pdf = (dunning?: boolean) => {
-    const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(payLink?.api ? { payrexxUrl: ed.record ? payLink.url : null } : {}), ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
+    const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, instances, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(payLink?.api ? { payrexxUrl: ed.record ? payLink.url : null } : {}), ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
     if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
     if (paymentError && !dunning) notify.error('Ohne Zahlungs-QR erstellt', paymentError);
     deliverPdf(renderReceiptPdf(data), fileName);
@@ -579,17 +591,18 @@ export function ReceiptEditor({ id }: { id: string }) {
               positions={d.positions}
               articles={articles}
               servers={servers}
+              instances={instances}
+              saved={ed.record?.positions}
+              pieceUnitId={pieceUnitId}
               ro={ro}
               errors={ed.fieldErrors}
               onChange={(positions) => set({ positions })}
               addMenu={addMenu}
-              pending={ed.pending}
-              setPending={ed.setPending}
               onVariant={(p, aid, vid) => {
                 const a = articles.find((x) => x.id === aid);
                 const v = a?.variants.find((x) => x.id === vid);
                 // G13: MWST-Satz des Artikels, danach änderbar
-                setP(p.id, { articleId: aid, variantId: vid, title: a?.title ?? p.title, unitPrice: v?.salesPrice ?? p.unitPrice, vatPercent: a?.vatPercent ?? p.vatPercent, note: v?.receiptDescription || p.note, unitId: v?.unitId ?? p.unitId ?? null });
+                setP(p.id, { articleId: aid, variantId: vid, title: a?.title ?? '', unitPrice: v?.salesPrice ?? p.unitPrice, vatPercent: a?.vatPercent ?? p.vatPercent, note: v?.receiptDescription || p.note, unitId: v?.unitId ?? null });
                 if (a && !d.currency) set({ currency: a.currency });
               }}
             />

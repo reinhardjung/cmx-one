@@ -6,7 +6,8 @@ import type { Article } from '@cmx/contracts';
 import { ReceiptPositions } from '../../apps/web/src/modules/receipts/ReceiptPositions';
 import { ArticleVariantSelect } from '../../apps/web/src/modules/shared/ArticleVariantSelect';
 
-vi.mock('../../apps/web/src/modules/shared/fields', () => ({ LookupField: () => null, LookupLabel: () => null }));
+vi.mock('../../apps/web/src/modules/shared/fields', () => ({ LookupLabel: () => null, useAddInTab: () => () => undefined }));
+vi.mock('../../apps/web/src/app/context', async (load) => ({ ...(await load<object>()), useApp: () => ({ lookups: [] }), useLookupLabel: () => () => '' }));
 
 afterEach(cleanup);
 
@@ -60,12 +61,12 @@ describe('Artikel- und Serverauswahl in Belegen und Leistungen', () => {
     const position = { id: 'p1', kind: 'server' as const, title: '', articleId: null, variantId: null, serverId: null as string | null, quantity: 1, unitPrice: null, discountPercent: null, vatPercent: 8.1, note: '' };
     const servers = [{ ...fx.servers[0]!, id: 's1', name: 'example.ch · ONE', own: true }, { ...fx.servers[1]!, id: 's2', name: 'Kundenserver' }];
     const onChange = vi.fn();
-    const props = { articles, servers, ro: false, errors: {}, onChange, onVariant: () => undefined, pending: [], setPending: () => undefined };
+    const props = { articles, servers, ro: false, errors: {}, onChange, onVariant: () => undefined, instances: [], pieceUnitId: 'stk', addMenu: () => null };
     const { rerender } = render(h(ReceiptPositions, { ...props, positions: [position] }));
     fireEvent.focus(within(screen.getByTestId('position-server-select')).getByRole('combobox'));
     expect(texts()).toEqual(['Kundenserver']);
     fireEvent.click(screen.getByRole('option'));
-    expect(onChange).toHaveBeenCalledWith([{ ...position, serverId: 's2' }]);
+    expect(onChange).toHaveBeenCalledWith([{ ...position, serverId: 's2', unitId: 'stk' }]);
     rerender(h(ReceiptPositions, { ...props, positions: [{ ...position, serverId: 's1' }] }));
     expect(screen.getByTestId('creatable-value').textContent).toBe('example.ch · ONE');
   });
@@ -73,7 +74,7 @@ describe('Artikel- und Serverauswahl in Belegen und Leistungen', () => {
   it('Belegposition bietet Artikel ohne Nummer an', () => {
     const position = { id: 'p1', kind: 'article' as const, title: '', articleId: null, variantId: null, serverId: null, quantity: 1, unitPrice: null, discountPercent: null, vatPercent: 8.1, note: '' };
     const onVariant = vi.fn();
-    render(h(ReceiptPositions, { positions: [position], articles, servers: [], ro: false, errors: {}, onChange: () => undefined, onVariant, pending: [], setPending: () => undefined }));
+    render(h(ReceiptPositions, { positions: [position], articles, servers: [], ro: false, errors: {}, onChange: () => undefined, onVariant, instances: [], pieceUnitId: 'stk', addMenu: () => null }));
     const field = within(screen.getByTestId('position-article-select'));
     fireEvent.focus(field.getByRole('combobox'));
     fireEvent.click(field.getByRole('option', { name: 'Attika' }));

@@ -294,11 +294,11 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     const d = def as EntityDef<never, never>;
     r.get(base, (req) => listRecords(db, d, parseListQuery(req.query), actorOf(req)));
     r.get(`${base}/:id`, (req) => getRecord(db, d, validId(req.params.id!), actorOf(req)));
-    r.post(base, async (req) => saveRecord(db, d, await saveBody(req) as never, actorOf(req)));
+    r.post(base, async (req) => saveRecord(db, d, await saveBody(req) as never, actorOf(req), { manual: true }));
     r.put(`${base}/:id`, async (req) => {
       const body = await saveBody(req);
       const expectedVersion = ifMatch(req);
-      return saveRecord(db, d, { id: validId(req.params.id!), expectedVersion, ...body } as never, actorOf(req), { requireVersion: true });
+      return saveRecord(db, d, { id: validId(req.params.id!), expectedVersion, ...body } as never, actorOf(req), { requireVersion: true, manual: true });
     });
     r.delete(`${base}/:id`, async (req) => {
       await removeRecord(db, d, validId(req.params.id!), actorOf(req), ifMatch(req));

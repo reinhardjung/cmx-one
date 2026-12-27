@@ -6,7 +6,7 @@ import { useMemo } from 'react';
  * Artikelauswahl „Artikelnummer“ in Belegpositionen und bei erfassten Leistungen: alle Varianten der übergebenen
  * Artikel, auch ohne Nummer. Eintrag „Nummer · Titel · Variante“; im Feld steht danach die Nummer, ohne Nummer der Titel.
  */
-export function ArticleVariantSelect({ articles, value, onChange, error, disabled, className, testId, 'aria-label': ariaLabel }: { articles: Article[]; value: string | null; onChange: (articleId: string | null, variantId: string | null) => void; error?: string; disabled?: boolean; className?: string; testId?: string; 'aria-label'?: string }) {
+export function ArticleVariantSelect({ articles, value, onChange, error, disabled, className, testId, action, 'aria-label': ariaLabel }: { articles: Article[]; value: string | null; onChange: (articleId: string | null, variantId: string | null) => void; error?: string; disabled?: boolean; className?: string; testId?: string; action?: { label: string; onAction: (query: string) => void }; 'aria-label'?: string }) {
   const options = useMemo(
     () =>
       articles
@@ -32,6 +32,8 @@ export function ArticleVariantSelect({ articles, value, onChange, error, disable
       displayLabel={(l) => selected?.short ?? l}
       error={error}
       isDisabled={disabled}
+      action={action}
+      strict
       data-testid={testId}
     />
   );

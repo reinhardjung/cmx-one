@@ -65,7 +65,7 @@ import {
   type Ticket,
   type TicketInput,
   qrStandardOptions,
-  isValidBic,
+  isValidBic, positionIssues,
   allocationIssues,
   derivedPaymentStatus,
   sanitizeRichText,
@@ -497,7 +497,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id')],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'instance', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), ref('instanceId', 'instance_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id')],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
     noteChild('receipt'),
@@ -546,9 +546,9 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
   href: (id) => `#/receipts/${id}?module=business`,
-  async validate(r, existing, { tx }) {
+  async validate(r, existing, { tx, manual }) {
     // Betreff leer → Belegnummer (prepare, Entscheid 14.12.2026)
-    const errs: FieldError[] = [];
+    const errs: FieldError[] = manual ? positionIssues(r.positions, existing?.positions) : [];
     // Altversion: Originalbeleg nur beim Fremdbeleg, genau eine PDF/PNG/JPEG-Datei
     if (r.originalFileId) {
       if (r.origin !== 'received') errs.push({ field: 'originalFileId', message: 'Ein Originalbeleg kann nur bei einem Fremdbeleg hinzugefügt werden.' });
@@ -587,11 +587,11 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     });
     return errs;
   },
-  /** R06: Serverposition hat kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
+  /** R06: Server- und Instanzposition haben kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
   normalize(r) {
     if (!r.qrStandard) r.qrStandard = 'auto'; // ältere Clients/Sicherungen ohne Feld
     for (const p of Array.isArray(r.positions) ? r.positions : []) {
-      if (p && typeof p === 'object' && p.kind === 'server') p.title = '';
+      if (p && typeof p === 'object' && (p.kind === 'server' || p.kind === 'instance')) p.title = '';
       if (p && typeof p === 'object' && (p.kind === 'section' || p.kind === 'text')) p.vatPercent = null;
     }
   },

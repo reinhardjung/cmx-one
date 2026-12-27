@@ -1,8 +1,8 @@
 import { buildPaymentPart, groupIban, partyFromAddress, type PaymentPart } from './payment';
 import { payrexxAmount, payrexxVposUrl } from './payrexx';
 import type { ReceiptPdfData, ReceiptPdfLogo, ReceiptPdfRow } from './receipt-pdf';
-import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, positionTotal, receiptPrintFor, receiptTotals, servicePeriodLabel, swissNumber } from '../rules';
-import { contactChannels, type Article, type BankAccount, type Contact, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
+import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, positionHasAmount, positionTotal, receiptPrintFor, receiptTotals, servicePeriodLabel, swissNumber } from '../rules';
+import { contactChannels, type Article, type BankAccount, type Contact, type Instance, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
 
 /**
  * Liegt seit 20.12.2026 in den Verträgen, damit auch der Server (Rechnungslauf der Abos) Beleg-PDFs erzeugen kann.
@@ -65,7 +65,8 @@ function letterheadLines(c: Contact, lookupLabel: (id: string | null | undefined
 export interface ReceiptPdfContext {
   contacts: Contact[];
   banks: BankAccount[];
-  servers: Server[];
+  servers: Pick<Server, 'id' | 'name' | 'hostname'>[];
+  instances: Pick<Instance, 'id' | 'name' | 'domain'>[];
   articles: Article[];
   lookupLabel: (id: string | null | undefined) => string;
   date: (v: string | null | undefined) => string;
@@ -119,10 +120,11 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     posNo++;
     const art = ctx.articles.find((a) => a.id === p.articleId);
     const variant = art?.variants.find((v) => v.id === p.variantId) ?? (art ? art.variants.find((v) => v.isDefault) ?? art.variants[0] : undefined);
-    const srv = ctx.servers.find((x) => x.id === p.serverId);
-    const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.title || art?.title || '';
+    const srv = p.kind === 'server' ? ctx.servers.find((x) => x.id === p.serverId) : undefined;
+    const inst = p.kind === 'instance' ? ctx.instances.find((x) => x.id === p.instanceId) : undefined;
+    const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.kind === 'instance' ? `Instanz ${inst?.name ?? ''}`.trim() : p.title || art?.title || '';
     const attrs = variant ? [variant.size.trim() ? `Grösse: ${variant.size.trim()}` : '', variant.color.trim() ? `Farbe: ${variant.color.trim()}` : ''].filter(Boolean).join('   ') : '';
-    const details = [...(p.kind === 'server' && srv?.hostname ? [srv.hostname] : []), ...(variant?.receiptDescription.trim() ? [variant.receiptDescription] : []), ...(attrs ? [attrs] : []), ...(p.note.trim() ? [p.note] : [])];
+    const details = [...(srv?.hostname ? [srv.hostname] : []), ...(inst?.domain && inst.domain !== inst.name ? [inst.domain] : []), ...(variant?.receiptDescription.trim() ? [variant.receiptDescription] : []), ...(attrs ? [attrs] : []), ...(p.note.trim() ? [p.note] : [])];
     const gross = (p.quantity ?? 0) * (p.unitPrice ?? 0);
     const total = positionTotal(p);
     const discount = gross - total > 0.004 ? swissNumber(gross - total) : '';
@@ -142,7 +144,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
 
   // Summen (Original: Zwischensumme und MWST nur bei Steuerpflicht; Total ohne Währungszusatz)
   const taxable = t.vatLines.some((l) => l.rate > 0);
-  const totals = prices && r.positions.some((p) => p.kind === 'article' || p.kind === 'server')
+  const totals = prices && r.positions.some((p) => positionHasAmount(p.kind))
     ? { subtotal: taxable ? swissNumber(t.net) : null, vat: t.vatLines.filter((l) => l.rate > 0).map((l) => `${t.vatIncluded ? 'inkl.' : 'zzgl.'} ${swissNumber(l.rate, 0)}% MwSt. ${swissNumber(l.vat)}`), total: swissNumber(t.gross) }
     : null;
   const openText = swissNumber(t.open).replace(/^-/, '- ');

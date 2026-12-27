@@ -1098,6 +1098,30 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Regel 137: Belegpositionen', () => {
+    const blank = { title: '', articleId: null, variantId: null, serverId: null, instanceId: null, quantity: 1, unitPrice: 10, discountPercent: null, vatPercent: 8.1, note: '' };
+    it('Instanz speichern und kopieren; Artikel, Server und Instanz nur ausgewählt', async () => {
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      const instanceId = (await api.instances.list({ page: 1, pageSize: 5 })).items[0]!.id;
+      const add = (p: Record<string, unknown>) => ({ ...data, positions: [...data.positions, { ...blank, id: sid(99, 7), ...p }] }) as never;
+      for (const kind of ['article', 'server', 'instance']) expect(await code(api.receipts.save({ id, expectedVersion: version, data: add({ kind, title: 'Susi' }) })), kind).toBe('validation');
+      const saved = await api.receipts.save({ id, expectedVersion: version, data: add({ kind: 'instance', instanceId }) });
+      expect(saved.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId, title: '', vatPercent: 8.1 });
+      const copy = await api.receipts.duplicate(id);
+      expect(copy.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId });
+    });
+    it('Texte und Abschnitte sind Nachschlagewerte mit Notiz; der Beleg behält seine Kopie', async () => {
+      const v = await api.lookups.create('receipt.text', 'Zahlbar innert 10 Tagen');
+      expect(await api.lookups.update(v.id, { description: 'Ohne Abzug' })).toMatchObject({ description: 'Ohne Abzug' });
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      await api.receipts.save({ id, expectedVersion: version, data: { ...data, positions: [{ ...blank, id: sid(99, 8), kind: 'text', title: v.label, note: 'Ohne Abzug', quantity: null, unitPrice: null, vatPercent: null }] } as never });
+      await api.lookups.update(v.id, { label: 'Zahlbar innert 30 Tagen', description: 'Neu' });
+      expect((await api.receipts.get(id)).positions[0]).toMatchObject({ title: 'Zahlbar innert 10 Tagen', note: 'Ohne Abzug' });
+      await api.lookups.create('receipt.section', 'Einmalige Kosten');
+      await api.lookups.remove(v.id);
+    });
+  });
+
   describe('O10/O14: Tresor und Zugangsdaten', () => {
     it('Zugangsdaten: Passwort nie im Datensatz, nur per reveal; bleibt bei Änderung erhalten', async () => {
       const data = { title: 'Wartungszugang', serverId: sid(7, 1), instanceId: null, username: 'wartung', address: 'ssh://node-1.example.invalid', port: 22, notes: '', sharedWithUserIds: [], password: 'Pw-Test-1' };

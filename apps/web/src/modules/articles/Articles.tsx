@@ -183,7 +183,8 @@ export function ArticleEditor({ id }: { id: string }) {
   const units = useLookups('article.unit');
   const createLookup = useCreateLookup();
   const ed = useEditor<Article, ArticleInput>(api.articles, id, () => ({
-    title: '',
+    // „Artikel hinzufügen“ aus dem Beleg bringt den eingetippten Namen mit
+    title: route.params.get('name') ?? '',
     number: '',
     description: '',
     kind: 'product',

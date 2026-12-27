@@ -21,13 +21,13 @@ test('Artikelauswahl: alle Artikel ohne Eingabe, Suche über den Titel, archivie
   const position = page.getByTestId('position-article');
   const field = position.getByTestId('position-article-select');
   await field.getByRole('combobox').click();
-  await expect(page.getByRole('option')).toHaveText(['A-110 · Managed Hosting', 'Support-Stunde']);
+  await expect(page.getByRole('option')).toHaveText(['A-110 · Managed Hosting', 'Support-Stunde', 'Artikel hinzufügen']);
   await field.getByRole('combobox').fill('support');
-  await expect(page.getByRole('option')).toHaveText(['Support-Stunde']);
-  await page.getByRole('option').click();
+  await expect(page.getByRole('option')).toHaveText(['Support-Stunde', /Artikel hinzufügen/]);
+  await page.getByRole('option').first().click();
   await expect(field.getByTestId('creatable-value')).toHaveText('Support-Stunde');
   await expect(position.getByTestId('position-price')).toHaveValue(/140/);
-  await expect(position.getByTestId('position-unit')).toContainText('Stunde');
+  await expect(position.getByTestId('position-unit')).toHaveValue('Stunde');
 
   // Kundenserver lassen sich wählen
   await page.getByTestId('add-position').click();

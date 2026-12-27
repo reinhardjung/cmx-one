@@ -44,6 +44,8 @@ export interface CreatableSelectProps {
   onFreeText?: (text: string) => void;
   /** Zeile am Ende der Liste (z. B. „Externen Server hinzufügen“); erhält den eingetippten Text */
   action?: { label: string; onAction: (query: string) => void };
+  /** Nur Ausgewähltes gilt: beim Verlassen des Felds verschwindet eingetippter, nicht gewählter Text */
+  strict?: boolean;
   placeholder?: string;
   error?: string | null;
   className?: string;
@@ -75,6 +77,7 @@ export function CreatableSelect({
   onCreateNow,
   onFreeText,
   action,
+  strict,
   placeholder,
   error,
   className,
@@ -246,10 +249,12 @@ export function CreatableSelect({
           onFocus={() => {
             // verzögertes Schliessen vom vorherigen Verlassen abbrechen, sonst klappt die Liste beim schnellen Zurückkehren wieder zu
             if (blurTimer.current) clearTimeout(blurTimer.current);
-            setOpen(true);
+            // Sprung zum Fehler nach dem Speichern: die Liste würde den Grund darunter verdecken; Klick und Tippen öffnen sie
+            if (!(strict && error)) setOpen(true);
           }}
           onBlur={() => {
             if (onFreeText && query.trim()) create(query.trim().replace(/\s+/g, ' '));
+            else if (strict) setQuery('');
             blurTimer.current = setTimeout(() => setOpen(false), 120);
           }}
           onKeyDown={onKeyDown}
@@ -367,6 +372,7 @@ export function SearchSelect<V extends string>({
   onCreate,
   onFreeText,
   action,
+  strict,
   ...rest
 }: {
   label?: ReactNode;
@@ -382,6 +388,7 @@ export function SearchSelect<V extends string>({
   onCreate?: (label: string) => Promise<V | null>;
   onFreeText?: (text: string) => void;
   action?: { label: string; onAction: (query: string) => void };
+  strict?: boolean;
   'aria-label'?: string;
   'data-testid'?: string;
 }) {
@@ -397,6 +404,7 @@ export function SearchSelect<V extends string>({
       onCreateNow={onCreate}
       onFreeText={onFreeText}
       action={action}
+      strict={strict}
       value={value}
       onChange={(v) => onChange((v as V | null) ?? null)}
       placeholder={placeholder}

@@ -432,6 +432,8 @@ export interface SaveOpts {
   createValues?: Record<string, unknown>;
   /** Duplikat/Import: siehe HookCtx.takeover (mit createId immer) */
   takeover?: boolean;
+  /** siehe HookCtx.manual */
+  manual?: boolean;
 }
 
 export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityDef<T, I>, cmd: SaveCommand<I>, actor: Actor, opts: SaveOpts = {}): Promise<T> {
@@ -461,7 +463,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true, actor);
   errs.push(...(await checkLookupTypes(tx, refs)));
   const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
-  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId) };
+  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId), manual: !!opts.manual };
   if (!errs.length && def.validate) errs.push(...(await def.validate(data as I, existing, ctx)));
   if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
 
