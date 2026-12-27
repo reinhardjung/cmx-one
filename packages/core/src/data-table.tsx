@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
 import { DateField } from './date-field';
 import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, notify, type MenuAction } from './feedback';
@@ -62,8 +62,26 @@ export interface TableQueryState {
   sort?: { field: string; direction: 'asc' | 'desc' };
 }
 
+const DEFAULT_COLUMN_WIDTH = 180;
+
 export const defaultColumnState = <T,>(cols: ColumnDef<T>[]): ColumnState[] =>
-  cols.map((c) => ({ key: c.key, visible: c.primary || c.defaultVisible !== false, width: c.width ?? 180 }));
+  cols.map((c) => ({ key: c.key, visible: c.primary || c.defaultVisible !== false, width: c.width ?? DEFAULT_COLUMN_WIDTH }));
+
+/** Spaltenbreite in px; dieselben Grenzen prüft der Server beim Speichern */
+export const MIN_COLUMN_WIDTH = 30;
+export const MAX_COLUMN_WIDTH = 800;
+/** Darunter schrumpfen Innenabstand und Filterfeld, damit auch 30 px sauber aussehen */
+const SLIM_COLUMN_WIDTH = 60;
+const clampWidth = (w: number) => Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(w)));
+
+/** Hat die Person mindestens eine sichtbare Spalte selbst verstellt? Dann gelten alle Breiten genau, freier Platz
+ *  bleibt rechts leer. Sonst verteilt sich der freie Platz wie bisher auf die Spalten (Regel 49). */
+export function hasOwnWidths<T>(cols: ColumnDef<T>[], state: ColumnState[]): boolean {
+  return state.some((s) => {
+    const def = cols.find((c) => c.key === s.key);
+    return !!def && s.visible && !def.iconOnly && s.width !== (def.width ?? DEFAULT_COLUMN_WIDTH);
+  });
+}
 
 /** Gespeicherte Konfiguration mit aktuellen Spalten zusammenführen (neue Spalten ergänzen, entfernte verwerfen). */
 export function mergeColumnState<T>(cols: ColumnDef<T>[], saved: ColumnState[] | undefined): ColumnState[] {
@@ -210,8 +228,46 @@ export function DataTable<T>({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dragCol, columnState]);
+  // Breite verstellen (27.12.2026): am rechten Rand des Spaltenkopfs ziehen, nur bei offenem Schloss. Beim ersten
+  // Ruck werden alle Spalten auf ihre angezeigte Breite gesetzt, damit sich nur die gezogene ändert.
+  const [resizing, setResizing] = useState<string | null>(null);
+  const [liveState, setLiveState] = useState<ColumnState[] | null>(null);
+  const resizeRef = useRef<{ key: string; x: number; width: number; state: ColumnState[] | null } | null>(null);
+  useEffect(() => {
+    if (!resizeRef.current) setLiveState(null); // gespeicherter Stand ist da
+  }, [columnState]);
+  const headWidth = (key: string) => cardRef.current?.querySelector(`th[data-col="${key}"]`)?.getBoundingClientRect().width;
+  const startResize = (e: ReactPointerEvent<HTMLElement>, key: string) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resizeRef.current = { key, x: e.clientX, width: headWidth(key) ?? MIN_COLUMN_WIDTH, state: null };
+    setResizing(key);
+  };
+  const moveResize = (e: ReactPointerEvent<HTMLElement>) => {
+    const r = resizeRef.current;
+    if (!r || (!r.state && Math.abs(e.clientX - r.x) < 3)) return;
+    const base = r.state ?? columnState.map((c) => (c.visible ? { ...c, width: clampWidth(headWidth(c.key) ?? c.width) } : c));
+    r.state = base.map((c) => (c.key === r.key ? { ...c, width: clampWidth(r.width + e.clientX - r.x) } : c));
+    setLiveState(r.state);
+  };
+  const endResize = (save: boolean) => {
+    const r = resizeRef.current;
+    if (!r) return;
+    resizeRef.current = null;
+    setResizing(null);
+    if (!r.state) return;
+    if (!save) return setLiveState(null);
+    onColumnStateChange?.(r.state);
+  };
   if (narrow) view = 'grid';
-  const visibleCols = columnState
+  const shownState = liveState ?? columnState;
+  const ownWidths = !!liveState || hasOwnWidths(columns, columnState);
+  /** Klassen bei selbst verstellten Breiten: abschneiden statt in die Nachbarspalte laufen; schmaler als im Standard = einzeilig */
+  const sizeClass = (def: ColumnDef<T>, width: number, cell = false) =>
+    ownWidths && !def.iconOnly ? cx('cmx-col-clip', cell && width < (def.width ?? DEFAULT_COLUMN_WIDTH) && 'whitespace-nowrap', width < SLIM_COLUMN_WIDTH && 'cmx-col-slim') : undefined;
+  const visibleCols = shownState
     .filter((s) => s.visible)
     .map((s) => ({ def: columns.find((c) => c.key === s.key)!, width: s.width }))
     .filter((c) => c.def)
@@ -255,7 +311,7 @@ export function DataTable<T>({
       ) : null}
       <div ref={cardRef} className="cmx-card overflow-hidden">
         <div className="cmx-table-scroll" hidden={narrow}>
-          <table className="cmx-table" style={{ minWidth: view === 'list' ? undefined : '100%' }} aria-label={caption} aria-rowcount={total}>
+          <table className={cx('cmx-table', ownWidths && 'table-fixed')} style={{ minWidth: view === 'list' ? undefined : '100%' }} aria-label={caption} aria-rowcount={total}>
             <thead>
               <tr>
                 {selectable ? (
@@ -272,7 +328,8 @@ export function DataTable<T>({
                 {visibleCols.map(({ def, width }) => (
                   <th
                     key={def.key}
-                    className={cx(def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col') || undefined}
+                    data-col={def.key}
+                    className={cx('relative', def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col', sizeClass(def, width))}
                     style={{
                       width,
                       minWidth: width,
@@ -306,8 +363,8 @@ export function DataTable<T>({
                   >
                     <span
                       draggable={canMoveCols}
-                      className={canMoveCols ? 'inline-block cursor-grab active:cursor-grabbing' : 'inline-block'}
-                      title={canMoveCols ? 'Spalte ziehen, um sie zu verschieben' : undefined}
+                      className={cx('cmx-col-label inline-block', canMoveCols && 'cursor-grab active:cursor-grabbing')}
+                      title={canMoveCols ? 'Spalte ziehen, um sie zu verschieben' : ownWidths ? def.label : undefined}
                       onDragStart={(e) => {
                         if (!canMoveCols) return e.preventDefault();
                         e.dataTransfer.effectAllowed = 'move';
@@ -322,7 +379,7 @@ export function DataTable<T>({
                     >
                       {def.sortable !== false ? (
                         <button type="button" className="inline-flex items-center gap-1 hover:text-[var(--accent)]" onClick={() => toggleSort(def.key)}>
-                          {def.label}
+                          <span>{def.label}</span>
                           {query.sort?.field === def.key ? query.sort.direction === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden /> : null}
                         </button>
                       ) : def.headerIcon ? (
@@ -375,8 +432,22 @@ export function DataTable<T>({
                     ) : (
                       <div className="h-9 mt-2" />
                     )}
+                    {(canMoveCols || resizing === def.key) && !def.iconOnly ? (
+                      <span
+                        aria-hidden
+                        className="cmx-col-resize"
+                        title="Ziehen, um die Breite zu ändern"
+                        data-active={resizing === def.key || undefined}
+                        onPointerDown={(e) => startResize(e, def.key)}
+                        onPointerMove={moveResize}
+                        onPointerUp={() => endResize(true)}
+                        onPointerCancel={() => endResize(false)}
+                        data-testid={`col-resize-${def.key}`}
+                      />
+                    ) : null}
                   </th>
                 ))}
+                {ownWidths ? <td aria-hidden className="cmx-col-fill" /> : null}
                 <th className="cmx-sticky-actions !align-bottom">
                   <span className="sr-only">Aktionen</span>
                   {/* Anzahl und Papierkorb erscheinen erst ab einem markierten Eintrag (G35) */}
@@ -418,8 +489,11 @@ export function DataTable<T>({
                           />
                         </td>
                       ) : null}
-                      {visibleCols.map(({ def }) => (
-                        <td key={def.key} className={cx(def.primary && 'cmx-primary-cell', def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col')}>
+                      {visibleCols.map(({ def, width }) => (
+                        <td
+                          key={def.key}
+                          className={cx(def.primary && 'cmx-primary-cell', def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col', sizeClass(def, width, true))}
+                        >
                           {def.primary && onOpen ? (
                             <a
                               href="#"
@@ -437,6 +511,7 @@ export function DataTable<T>({
                           )}
                         </td>
                       ))}
+                      {ownWidths ? <td aria-hidden className="cmx-col-fill" /> : null}
                       <td className="cmx-sticky-actions text-center" onClick={(e) => e.stopPropagation()}>
                         {rowActions ? <ActionMenu actions={rowActions(r)} label={`Aktionen für ${labelOf(r)}`} testId="row-menu" /> : null}
                       </td>
@@ -647,6 +722,9 @@ export function ColumnConfigDialog<T>({
 }) {
   const [draft, setDraft] = useState<ColumnState[]>(state);
   const [dragKey, setDragKey] = useState<string | null>(null);
+  // Breite während des Tippens frei („2“ auf dem Weg zu „240“), begrenzt wird beim Verlassen des Felds
+  const [widthDraft, setWidthDraft] = useState<{ key: string; text: string } | null>(null);
+  const selectOnUp = useRef(false);
   useEffect(() => {
     if (open) setDraft(state);
   }, [open, state]);
@@ -730,11 +808,29 @@ export function ColumnConfigDialog<T>({
                   Breite
                   <input
                     type="number"
-                    min={60}
-                    max={800}
+                    min={MIN_COLUMN_WIDTH}
+                    max={MAX_COLUMN_WIDTH}
                     className="cmx-field w-20 h-9 min-h-9"
-                    value={s.width}
-                    onChange={(e) => setDraft(draft.map((d) => (d.key === s.key ? { ...d, width: Math.max(60, Number(e.target.value) || 60) } : d)))}
+                    value={widthDraft?.key === s.key ? widthDraft.text : s.width}
+                    onPointerDown={(e) => {
+                      // erster Klick markiert die ganze Zahl; ein zweiter setzt den Cursor wie gewohnt (27.12.2026)
+                      if (document.activeElement !== e.currentTarget) selectOnUp.current = true;
+                    }}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onClick={(e) => {
+                      if (selectOnUp.current) e.currentTarget.select();
+                      selectOnUp.current = false;
+                    }}
+                    onChange={(e) => {
+                      const text = e.target.value;
+                      setWidthDraft({ key: s.key, text });
+                      const n = Number(text);
+                      if (n >= MIN_COLUMN_WIDTH && n <= MAX_COLUMN_WIDTH) setDraft(draft.map((d) => (d.key === s.key ? { ...d, width: clampWidth(n) } : d)));
+                    }}
+                    onBlur={() => {
+                      if (widthDraft?.key === s.key && widthDraft.text) setDraft(draft.map((d) => (d.key === s.key ? { ...d, width: clampWidth(Number(widthDraft.text)) } : d)));
+                      setWidthDraft(null);
+                    }}
                     aria-label={`Breite ${def.label}`}
                   />
                 </label>
@@ -779,8 +875,11 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
   const firstHit = (v: string) => (norm(v) && options.some((o) => hit(o, norm(v))) ? 1 : 0);
   useEffect(() => {
     if (!open) return;
+    const openedAt = performance.now();
     const close = (e: Event) => {
       if (listRef.current && e.target instanceof Node && listRef.current.contains(e.target)) return;
+      // Klick in ein halb verdecktes Filterfeld: Der Browser rollt es selbst ins Bild – Liste mitnehmen statt schliessen
+      if (e.type === 'scroll' && performance.now() - openedAt < 200) return setRect(ref.current?.getBoundingClientRect() ?? null);
       setOpen(false);
     };
     window.addEventListener('scroll', close, true);
