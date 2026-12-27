@@ -1,6 +1,7 @@
 import { Fragment, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, Plus, X } from './icons';
 import { StatusChip } from './feedback';
+import type { LucideIcon } from './icons';
 import { cx, newId } from './util';
 
 export interface CreatableOption {
@@ -10,6 +11,10 @@ export interface CreatableOption {
   group?: string;
   /** zweite Zeile in der Liste (z. B. IP-Adresse), wird mitdurchsucht */
   hint?: string;
+  /** wird mitdurchsucht, aber nicht angezeigt */
+  keywords?: string;
+  /** Symbol rechts in der Liste mit Beschriftung (z. B. Artikel mit Stückliste) */
+  icon?: { icon: LucideIcon; label: string };
   /** kleine Marke rechts, auch im Feld, wenn gewählt (z. B. „Extern“) */
   badge?: string;
   /** steht nicht in der Tabelle (früher eingetippter oder gerade getippter Wert): wählbar, zählt aber nicht als vorhanden */
@@ -123,7 +128,7 @@ export function CreatableSelect({
   const matching = (text: string) => {
     const t = norm(text);
     const key = normalize(text);
-    return all.filter((o) => (!t || norm(o.label).includes(t) || (!!key && normalize(o.label).startsWith(key)) || (!!o.hint && norm(o.hint).includes(t))) && (!multiple || !selectedIds.includes(o.id)));
+    return all.filter((o) => (!t || norm(o.label).includes(t) || (!!key && normalize(o.label).startsWith(key)) || (!!o.hint && norm(o.hint).includes(t)) || (!!o.keywords && norm(o.keywords).includes(t))) && (!multiple || !selectedIds.includes(o.id)));
   };
   const q = norm(query);
   const filtered = matching(query);
@@ -354,6 +359,11 @@ export function CreatableSelect({
                       {en.opt.label}
                       {en.opt.hint ? <span className="block text-xs text-[var(--muted)] break-words">{en.opt.hint}</span> : null}
                     </span>
+                    {en.opt.icon ? (
+                      <span role="img" aria-label={en.opt.icon.label} title={en.opt.icon.label} className="shrink-0 text-[var(--muted)]">
+                        <en.opt.icon.icon size={14} aria-hidden />
+                      </span>
+                    ) : null}
                     {en.opt.badge ? <StatusChip tone="warning">{en.opt.badge}</StatusChip> : null}
                     {isTempId(en.opt.id) ? <span className="text-xs text-[var(--muted)]">vorgemerkt</span> : null}
                     {selectedIds.includes(en.opt.id) ? <Check size={14} className="shrink-0" aria-hidden /> : null}
@@ -427,7 +437,7 @@ export function SearchSelect<V extends string>({
   label?: ReactNode;
   value: V | null;
   onChange: (v: V | null) => void;
-  options: { value: V; label: string; group?: string; description?: string; badge?: string; loose?: boolean }[];
+  options: ({ value: V; description?: string } & Pick<CreatableOption, 'label' | 'group' | 'keywords' | 'icon' | 'badge' | 'loose'>)[];
   placeholder?: string;
   displayLabel?: (label: string) => string;
   className?: string;
@@ -445,7 +455,7 @@ export function SearchSelect<V extends string>({
   'aria-label'?: string;
   'data-testid'?: string;
 }) {
-  const opts = useMemo(() => options.map((o) => ({ id: o.value, label: o.label, group: o.group, hint: o.description, badge: o.badge, loose: o.loose })), [options]);
+  const opts = useMemo(() => options.map((o) => ({ id: o.value, label: o.label, group: o.group, hint: o.description, keywords: o.keywords, icon: o.icon, badge: o.badge, loose: o.loose })), [options]);
   return (
     <CreatableSelect
       label={label}

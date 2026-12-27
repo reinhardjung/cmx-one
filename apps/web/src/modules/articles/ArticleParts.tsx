@@ -1,6 +1,6 @@
-import { defaultVariant, marginPercent, partAmount, partsSum, resolveParts, swissNumber, type Article, type ArticleInput, type ArticlePart, type Id, type PartsPrice } from '@cmx/contracts';
-import { IconButton, ListOrdered, newId, NumberField, RadioGroup, SectionCard, Trash2 } from '@cmx/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { marginPercent, partAmount, partPath, partsSum, pickVariant, resolveParts, swissNumber, type Article, type ArticlePart, type ArticleVariant, type Id, type PartsPrice } from '@cmx/contracts';
+import { ChevronDown, ChevronRight, IconButton, ListOrdered, newId, NumberField, Plus, RadioGroup, SectionCard, Trash2 } from '@cmx/core';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useApp, useLookupLabel } from '../../app/context';
 import { useReturnToTab } from '../../app/hooks';
 import { OrderHandle, OrderRow, usePositionOrder } from '../receipts/PositionCard';
@@ -36,37 +36,35 @@ export function usePartArticles(): PartArticles {
 
 const COLS = '22px minmax(0,1fr) 84px 84px 92px 92px 32px';
 
-/** Karte «Stückliste» (Regel 147): Teile mit Menge je Stück, EK und VK für diese Menge, Summe und Herkunft des Verkaufspreises */
-export function ArticleParts({ id, draft: d, articles, onParts, onPrice, removing, errors, ro }: { id: Id | null; draft: ArticleInput; articles: PartArticles; onParts: (parts: ArticlePart[]) => void; onPrice: (v: PartsPrice) => void; /** Teil, das hier entfernt werden soll, damit es sich löschen lässt */ removing?: { id: Id; href: string; saved: boolean }; errors: Record<string, string | undefined>; ro: boolean }) {
+/** Artikel, in dessen Stückliste der Artikel `id` stehen darf: gleiche Währung, kein Kreis */
+export const partChoices = (articles: PartArticles, id: Id | null, currency: string): Article[] => articles.items.filter((a) => a.id !== id && !a.archived && a.active && a.currency === currency && !(id && partPath(a.id, id, articles.byId)));
+
+/**
+ * Stückliste einer Variante (Regel 147): Komponenten mit Menge je Stück, EK und VK für diese Menge, Summe und Herkunft des
+ * Verkaufspreises. `card`: eigene Karte beim Artikel «Mit Stückliste», sonst ein aufklappbarer Bereich in der Variante.
+ */
+export function ArticleParts({ id, currency, variant: v, index, articles, onParts, onPrice, removing, errors, ro, card, children, after }: { id: Id | null; currency: string; variant: ArticleVariant; index: number; articles: PartArticles; onParts: (parts: ArticlePart[]) => void; onPrice: (v: PartsPrice) => void; /** Komponente, die hier entfernt werden soll, damit sie sich löschen lässt (Artikel oder Variante) */ removing?: Id | null; errors: Record<string, string | undefined>; ro: boolean; card?: boolean; /** in der Karte über und unter den Komponenten */ children?: ReactNode; after?: ReactNode }) {
   const lookupLabel = useLookupLabel();
   const addInTab = useAddInTab();
-  const parts = d.parts ?? [];
+  const [opened, setOpened] = useState(false);
+  const parts = v.parts ?? [];
+  const at = `variants.${index}.parts`;
   const order = usePositionOrder(parts, onParts);
   const setPart = (pid: Id, patch: Partial<ArticlePart>) => onParts(parts.map((p) => (p.id === pid ? { ...p, ...patch } : p)));
-  // nur eine Ebene: Artikel mit eigener Stückliste stehen nicht zur Wahl
-  const choices = articles.items.filter((a) => a.id !== id && !a.archived && a.active && !a.parts?.length && a.currency === d.currency);
+  const isRemoving = (p: ArticlePart) => !!removing && (p.articleId === removing || p.variantId === removing);
+  const choices = useMemo(() => partChoices(articles, id, currency), [articles, id, currency]);
   const resolved = resolveParts(parts, articles.byId);
   const sum = partsSum(resolved);
   // ohne einen einzigen EK wäre die Marge immer 100 %
-  const margin = resolved.some((x) => x.cost != null) ? marginPercent(sum.cost, d.partsPrice === 'fixed' ? (defaultVariant(d)?.salesPrice ?? null) : sum.salesPrice) : null;
-  const removingTitle = removing ? articles.byId(removing.id)?.title : undefined;
-  const note = useRef<HTMLParagraphElement>(null);
-  // einmal zur Karte rollen, sobald der Hinweis steht
-  useEffect(() => {
-    note.current?.scrollIntoView({ block: 'center' });
-  }, [removingTitle]);
-  return (
-    <SectionCard title="Stückliste" icon={ListOrdered} onAdd={ro ? undefined : () => onParts([...parts, { id: newId(), articleId: null, variantId: null, quantity: 1 }])} addLabel="Teil hinzufügen">
-      {removing && removingTitle ? (
-        <p ref={note} role="status" className="mb-3 text-sm" data-testid="part-removing">
-          {removing.saved ? `«${removingTitle}» ist hier entfernt. ` : `«${removingTitle}» lässt sich erst löschen, wenn der Artikel hier entfernt und gespeichert ist. `}
-          <a href={removing.href} className="text-[var(--accent)] hover:underline" data-testid="part-removing-back">
-            Zurück zu «{removingTitle}»
-          </a>
-        </p>
-      ) : null}
+  const margin = resolved.some((x) => x.cost != null) ? marginPercent(sum.cost, v.partsPrice === 'fixed' ? v.salesPrice : sum.salesPrice) : null;
+  const add = () => (setOpened(true), onParts([...parts, { id: newId(), articleId: null, variantId: null, quantity: 1 }]));
+  // ein Fehler oder die gesuchte Zeile soll nicht hinter der zugeklappten Liste verschwinden
+  const open = opened || parts.some(isRemoving) || Object.keys(errors).some((k) => errors[k] && k.startsWith(at));
+
+  const list = (
+    <>
       {!parts.length ? (
-        <p className="text-sm text-[var(--muted)]">Keine Teile.</p>
+        <p className="text-sm text-[var(--muted)]">Keine Komponenten.</p>
       ) : (
         <PartsTable testId="article-parts">
           <p className="sr-only" aria-live="polite">
@@ -80,24 +78,25 @@ export function ArticleParts({ id, draft: d, articles, onParts, onPrice, removin
               const cost = row ? partAmount(row, 'cost') : null;
               const price = row ? partAmount(row, 'salesPrice') : null;
               return (
-                <OrderRow key={p.id} order={order} index={i} className={`grid gap-3 items-center rounded-lg text-sm ${removing && p.articleId === removing.id ? 'bg-[var(--warning-soft)] ring-4 ring-[var(--warning-soft)]' : ''}`} style={{ gridTemplateColumns: COLS }} testId="article-part">
-                  <OrderHandle order={order} index={i} label={`Teil ${i + 1} verschieben`} ro={ro} testId="part-handle" />
+                <OrderRow key={p.id} order={order} index={i} className={`grid gap-3 items-center rounded-lg text-sm ${isRemoving(p) ? 'bg-[var(--warning-soft)] ring-4 ring-[var(--warning-soft)]' : ''}`} style={{ gridTemplateColumns: COLS }} testId="article-part">
+                  <OrderHandle order={order} index={i} label={`Komponente ${i + 1} verschieben`} ro={ro} testId="part-handle" />
                   <ArticleVariantSelect
                     inTable
-                    aria-label={`Teil ${i + 1} Artikel`}
+                    aria-label={`Komponente ${i + 1} Artikel`}
                     articles={chosen && !choices.includes(chosen) ? [...choices, chosen] : choices}
-                    value={row?.variantId ?? p.variantId}
+                    hideDiscontinued
+                    value={p.variantId ?? (chosen && pickVariant(chosen, null)?.id) ?? null}
                     onChange={(articleId, variantId) => setPart(p.id, { articleId, variantId })}
-                    error={errors[`parts.${i}.variantId`] ?? errors[`parts.${i}.articleId`]}
+                    error={errors[`${at}.${i}.variantId`] ?? errors[`${at}.${i}.articleId`]}
                     disabled={ro}
                     testId="part-article"
                     action={addInTab('article')}
                   />
-                  <NumberField aria-label={`Teil ${i + 1} Menge`} value={p.quantity} onChange={(quantity) => setPart(p.id, { quantity })} error={errors[`parts.${i}.quantity`]} disabled={ro} data-testid="part-quantity" />
+                  <NumberField aria-label={`Komponente ${i + 1} Menge`} value={p.quantity} onChange={(quantity) => setPart(p.id, { quantity })} error={errors[`${at}.${i}.quantity`]} disabled={ro} data-testid="part-quantity" />
                   <span className="truncate">{row ? lookupLabel(row.unitId) : ''}</span>
                   <span className={AMOUNT}>{cost == null ? '' : swissNumber(cost)}</span>
                   {row && price == null ? <span className="text-right text-[var(--muted)]">fehlt</span> : <span className={AMOUNT}>{price == null ? '' : swissNumber(price)}</span>}
-                  {!ro ? <IconButton icon={Trash2} size="sm" label={`Teil ${i + 1} entfernen`} onPress={() => order.remove(i)} tooltip={false} data-testid="part-remove" /> : <span />}
+                  {!ro ? <IconButton icon={Trash2} size="sm" label={`Komponente ${i + 1} entfernen`} onPress={() => order.remove(i)} tooltip={false} data-testid="part-remove" /> : <span />}
                 </OrderRow>
               );
             })}
@@ -113,13 +112,13 @@ export function ArticleParts({ id, draft: d, articles, onParts, onPrice, removin
           </div>
         </PartsTable>
       )}
-      {errors.parts ? <p role="alert" data-field-label="Stückliste" className="mt-2 text-xs text-[var(--danger)]">{errors.parts}</p> : null}
+      {errors[at] ? <p role="alert" data-field-label="Stückliste" className="mt-2 text-xs text-[var(--danger)]" data-testid="article-parts-error">{errors[at]}</p> : null}
       {parts.length ? (
         <div className="mt-4">
           <RadioGroup
             label="Verkaufspreis"
             inlineLabel
-            value={d.partsPrice ?? 'calculated'}
+            value={v.partsPrice ?? 'calculated'}
             onChange={onPrice}
             isDisabled={ro}
             options={[
@@ -129,6 +128,30 @@ export function ArticleParts({ id, draft: d, articles, onParts, onPrice, removin
           />
         </div>
       ) : null}
-    </SectionCard>
+    </>
+  );
+  if (card)
+    return (
+      <SectionCard title="Stückliste" icon={ListOrdered} onAdd={ro ? undefined : add} addLabel="Komponente hinzufügen">
+        {children}
+        {list}
+        {after}
+      </SectionCard>
+    );
+  const Chevron = open ? ChevronDown : ChevronRight;
+  return (
+    <div role="group" aria-label="Stückliste" className="mt-3 border-t border-[var(--separator)] pt-3" data-testid="variant-parts">
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" className="flex items-center gap-2 text-sm font-medium hover:text-[var(--accent)]" aria-expanded={open} onClick={() => setOpened(!open)} data-testid="variant-parts-toggle">
+          <Chevron size={16} aria-hidden />
+          Stückliste
+          <span className="font-normal text-[var(--muted)]">
+            {parts.length ? `${parts.length} ${parts.length === 1 ? 'Komponente' : 'Komponenten'}${sum.salesPrice == null ? '' : ` · ${currency} ${swissNumber(sum.salesPrice)}`}` : 'keine'}
+          </span>
+        </button>
+        {ro ? null : <IconButton icon={Plus} size="sm" label="Komponente hinzufügen" onPress={add} data-testid="variant-parts-add" />}
+      </div>
+      {open ? <div className="mt-3">{list}</div> : null}
+    </div>
   );
 }

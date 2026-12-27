@@ -157,6 +157,8 @@ export function ConfirmDialog({
 export interface MenuAction {
   key: string;
   label: string;
+  /** zweite Zeile, z. B. warum der Eintrag gesperrt ist */
+  hint?: string;
   icon?: LucideIcon;
   danger?: boolean;
   isDisabled?: boolean;
@@ -181,7 +183,14 @@ export function ActionMenu({ actions, label = 'Aktionen', trigger, testId, trigg
             <Dropdown.Item key={a.key} id={a.key} textValue={a.label} variant={a.danger ? 'danger' : undefined}>
               <span className={cx('flex items-center gap-2', a.danger && 'text-[var(--danger)]')}>
                 {a.icon ? <a.icon size={16} aria-hidden /> : null}
-                {a.label}
+                {a.hint ? (
+                  <span>
+                    {a.label}
+                    <span className="block text-xs text-[var(--muted)]">{a.hint}</span>
+                  </span>
+                ) : (
+                  a.label
+                )}
               </span>
             </Dropdown.Item>
           ))}

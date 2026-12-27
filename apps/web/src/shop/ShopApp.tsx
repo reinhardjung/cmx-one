@@ -18,6 +18,7 @@ import {
   type ShopPayment,
   type ShopQuote,
   type ShopRegisterInput,
+  variantLabel as labelOf,
 } from '@cmx/contracts';
 import { namePaste } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -147,7 +148,7 @@ function Media({ a, className = 'media' }: { a: Pick<ShopArticle, 'id' | 'title'
 }
 
 const fromPrice = (a: ShopArticle) => Math.min(...a.variants.map((v) => v.price));
-const variantLabel = (v: ShopArticle['variants'][number]) => v.name || [v.size, v.color].filter(Boolean).join(' · ') || v.number || 'Standard';
+const variantLabel = (v: ShopArticle['variants'][number]) => labelOf(v) || 'Standard';
 
 /* ------------------------------------------------------------------------------- Seiten */
 function Catalog({ info, articles, cart, money, toast }: { info: ShopInfo; articles: ShopArticle[] | null; cart: Cart; money: (n: number) => string; toast: (t: string) => void }) {

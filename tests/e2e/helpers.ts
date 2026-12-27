@@ -21,6 +21,15 @@ async function resetBackendDb() {
   await c.end();
 }
 
+/** Altbestand in der Arbeitsdatenbank herstellen, den die Oberfläche selbst nicht mehr erzeugt */
+export async function backendSql(sql: string, values: unknown[] = []) {
+  const base = (process.env.CMX_TEST_PG_URL ?? 'postgres://cmx@127.0.0.1:55432').replace(/\/$/, '');
+  const c = new pg.Client({ connectionString: `${base}/cmx_e2e` });
+  await c.connect();
+  await c.query(sql, values);
+  await c.end();
+}
+
 /** Startet mit frischen Daten (Mock: sessionStorage; Backend: neue DB + Anmeldung), fester Uhrzeit und optionaler Mock-Steuerung. */
 export async function boot(page: Page, hash: string, controls: Record<string, unknown> = {}) {
   await page.clock.setFixedTime(FIXED_NOW);

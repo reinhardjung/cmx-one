@@ -163,10 +163,21 @@ import {
   type CustomFieldValue,
   ticketTiming,
   withVariantCost,
-  variantsWithParts,
+  refreshedOwners,
   partInUseError,
+  variantInUseError,
+  VARIANT_IN_USE_HINT,
   partIssues,
-  positionParts,
+  partOrderOk,
+  partArticleIds,
+  completePositions,
+  completeArticle,
+  articleStructureIssues,
+  articleShape,
+  articleVariantTitle,
+  assignArticleNumbers,
+  articleNumberRows,
+  nextArticleNumber,
   hasParts,
   checkCountrySelection,
   COUNTRY_MODULES,
@@ -244,6 +255,7 @@ import {
   type FileRecord,
   type Article,
   type ArticleInput,
+  type ArticleVariant,
   type InventoryDevice,
   type InventoryDeviceInput,
   type InventoryHandover,
@@ -422,6 +434,13 @@ const norm = (s: unknown) => (typeof s === 'string' ? lightToPlain(s) : String(s
 
 type AnyRecord = RecordMeta & Record<string, unknown>;
 
+/** takeover: Import oder Duplikat, id: künftige ID des Datensatzes (wie Backend HookCtx) */
+interface SaveCtx {
+  id: Id;
+  takeover: boolean;
+}
+type MockService<T extends RecordMeta, I> = Omit<ResourceService<T, I>, 'save'> & { save(cmd: SaveCommand<I>, opts?: Partial<SaveCtx>): Promise<T> };
+
 interface ResourceOpts<T extends RecordMeta, I> {
   entity: string;
   coll: keyof Collections;
@@ -431,7 +450,9 @@ interface ResourceOpts<T extends RecordMeta, I> {
   searchKeys: string[];
   /** wie Backend: Filter mit Mehrfachauswahl („a,b“ = genau a oder b) */
   anyOfFilters?: string[];
-  validate?: (input: I, existing: T | null, db: DbState) => FieldError[];
+  /** Eingabe vor der Prüfung ergänzen (wie Backend complete); `input` ist eine Kopie */
+  complete?: (input: I, existing: T | null, db: DbState, ctx: SaveCtx) => void;
+  validate?: (input: I, existing: T | null, db: DbState, ctx: SaveCtx) => FieldError[];
   prepare?: (input: I, existing: T | null, db: DbState) => Partial<T>;
   /** Folgeänderungen innerhalb derselben Transaktion (z. B. Zuordnungen synchronisieren). */
   after?: (rec: T, db: DbState, existing: T | null) => void;
@@ -986,7 +1007,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems']);
   const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets']);
 
-  function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): ResourceService<T, I> {
+  function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): MockService<T, I> {
     const hasNotes = NOTE_COLLS.has(o.coll);
     const searchKeys = hasNotes ? [...o.searchKeys, 'internalNotes'] : o.searchKeys;
     const rows = () => db.state.collections[o.coll] as unknown as T[];
@@ -1012,7 +1033,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (!r) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
       return r;
     };
-    const svc: ResourceService<T, I> = {
+    const svc: MockService<T, I> = {
       async list(q: ListQuery): Promise<ListResult<T>> {
         await gate(`${o.module}.read`, 'read');
         if (db.controls.empty) return { items: [], total: 0, page: 1, pageSize: q.pageSize };
@@ -1049,15 +1070,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         requireAccess(r, 'read');
         return out(r);
       },
-      async save(cmd) {
+      async save(cmd, opts) {
         await gate(`${o.module}.write`, 'write');
         return db.transaction(() => {
           const existing = cmd.id ? find(cmd.id) : null;
+          const ctx: SaveCtx = { id: existing?.id ?? cmd.id ?? opts?.id ?? uuid(), takeover: !!opts?.takeover };
           if (existing && existing.deletedAt) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
           if (existing) requireAccess(existing, 'write');
           if (existing && cmd.expectedVersion !== undefined && existing.version !== cmd.expectedVersion)
             throw new ApiError('conflict', 'Der Datensatz wurde inzwischen von jemand anderem geändert. Bitte neu laden und Änderungen erneut anwenden.');
-          const pre = [...(o.validate?.(cmd.data, existing, db.state) ?? []), ...customIssues(o.module, cmd.data)];
+          if (o.complete) {
+            cmd = { ...cmd, data: structuredClone(cmd.data) };
+            o.complete(cmd.data, existing, db.state, ctx);
+          }
+          const pre = [...(o.validate?.(cmd.data, existing, db.state, ctx) ?? []), ...customIssues(o.module, cmd.data)];
           if (pre.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', pre);
           cmd = { ...cmd, data: withSecrets(o.module, cmd.data, existing) };
           if (hasNotes) {
@@ -1074,7 +1100,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             rows().splice(rows().indexOf(existing), 1, rec);
             audit(o.entity, rec.id, 'update', `${o.title(rec, db.state)} geändert`);
           } else {
-            rec = { ...data, ...extra, id: cmd.id ?? uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false } as unknown as T;
+            rec = { ...data, ...extra, id: ctx.id, version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false } as unknown as T;
             rows().push(rec);
             audit(o.entity, rec.id, 'create', `${o.title(rec, db.state)} angelegt`);
           }
@@ -1123,7 +1149,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const copy = structuredClone(src) as unknown as AnyRecord;
         for (const k of ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived']) delete copy[k];
         // Unterdatensätze neue IDs geben
-        const json = JSON.stringify(copy).replace(/"id":"[^"]+"/g, () => `"id":"${uuid()}"`);
+        const moved = new Map<string, string>();
+        const json = JSON.stringify(copy)
+          .replace(/"id":"([^"]+)"/g, (_, old: string) => (moved.set(old, uuid()), `"id":"${moved.get(old)}"`))
+          .replace(/"parentId":"([^"]+)"/g, (all, old: string) => (o.coll === 'receipts' ? `"parentId":"${moved.get(old) ?? old}"` : all));
         const data = JSON.parse(json) as AnyRecord;
         if ('isOwnCompany' in data) data.isOwnCompany = false;
         if ('isMe' in data) data.isMe = false;
@@ -1133,8 +1162,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if ('originalFileId' in data) data.originalFileId = null; // Originalbeleg gehört nur zum Ursprungsbeleg
         if (o.coll === 'receipts') Object.assign(data, { intake: null, filingYear: null });
         if (o.coll === 'receipts') data.positions = (data.positions as ReceiptPosition[]).map(withoutSource); // die Leistungen bleiben beim Ursprungsbeleg
+        if (o.coll === 'articles') {
+          // Nummern sind eindeutig: das Duplikat erhält eigene
+          data.number = '';
+          for (const v of data.variants as ArticleVariant[]) v.number = '';
+        }
         if (o.coll === 'transactions') Object.assign(data, { allocations: [], receiptId: null }); // Kopie = neue Zahlung ohne Zuordnung
-        const saved = await svc.save({ data: data as unknown as I });
+        const saved = await svc.save({ data: data as unknown as I }, { takeover: true });
         if (!hasNotes || NOTES_NOT_COPIED.has(o.coll)) return saved;
         // wie Backend: kopierte Notizen behalten Verfasser und Zeitpunkt
         const rec = find(saved.id) as { notes?: Note[] };
@@ -1322,25 +1356,28 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
 
   /* ------------------------------------------------------------------ übrige Ressourcen */
   const liveArticle = (st: DbState) => (id: Id) => st.collections.articles.find((x) => x.id === id && !x.deletedAt);
-  /** Artikel, in deren Stückliste dieser Artikel steht */
-  const partOwners = (st: DbState, id: Id) => st.collections.articles.filter((x) => !x.deletedAt && x.parts?.some((p) => p.articleId === id));
-  const articlePartIssues = (st: DbState, a: Pick<Article, 'currency' | 'parts'>, id: Id | null): FieldError[] => {
-    const owners = id ? partOwners(st, id) : [];
-    const other = owners.find((x) => x.currency !== a.currency);
-    return [
-      ...partIssues(a, id, liveArticle(st), owners.map((x) => x.title)),
-      ...(other ? [{ field: 'currency', message: `Dieser Artikel ist Teil der Stückliste von «${other.title}» in ${other.currency}.` }] : []),
-    ];
+  const partsOf = (a: Article) => a.variants.flatMap((v) => v.parts ?? []);
+  /** Artikel (nicht im Papierkorb), in deren Stückliste dieser Artikel steht */
+  const partOwners = (st: DbState, id: Id) => st.collections.articles.filter((x) => !x.deletedAt && partsOf(x).some((p) => p.articleId === id));
+  /** Verzeichnis der Artikelnummern samt den heutigen; einmal eingetragene bleiben */
+  const numberBook = (st: DbState) => {
+    const seen = new Map([...(st.articleNumbers ?? []), ...st.collections.articles.flatMap(articleNumberRows)].map((r) => [`${r.key}|${r.ownerId}`, r]));
+    return [...seen.values()].map((r) => ({ ...r, title: st.collections.articles.find((x) => x.id === r.articleId)?.title ?? null }));
   };
-  /** Positionen ohne Angabe zu den Teilen erhalten die Stückliste des Artikels (wie Backend fillPositionParts) */
-  const withPositionParts = (st: DbState, r: Pick<Receipt, 'area' | 'positions'>, existing: Receipt | null): ReceiptPosition[] =>
-    r.positions.map((p) => {
-      if (p.parts) return p;
-      const old = existing?.positions.find((x) => x.id === p.id && x.articleId === p.articleId);
-      const article = r.area !== 'purchase' && p.kind === 'article' && p.articleId ? liveArticle(st)(p.articleId) : undefined;
-      const { parts = [], showParts = false, partsCalculated = false } = old ?? positionParts(article, liveArticle(st), uuid) ?? {};
-      return { ...p, parts, showParts: p.showParts ?? showParts, partsCalculated: p.partsCalculated ?? partsCalculated };
-    });
+  const onReceipt = (st: DbState, id: Id) => st.collections.receipts.some((r) => r.positions.some((p) => p.articleId === id || p.parts?.some((x) => x.articleId === id)));
+  /** Eine verwendete Variante bleibt; die Meldung nennt die Fundstelle (wie Backend) */
+  const checkVariantUnused = (st: DbState, a: Article, id: Id) => {
+    const v = { id, title: articleVariantTitle(a, a.variants.find((x) => x.id === id)) };
+    const owners = st.collections.articles.filter((x) => partsOf(x).some((p) => p.variantId === id)).sort((x, y) => x.title.localeCompare(y.title));
+    const places = [
+      ...st.collections.receipts.filter((r) => r.positions.some((p) => p.variantId === id || p.parts?.some((x) => x.variantId === id))).map((r) => `Beleg ${r.number || r.subject || 'ohne Nummer'}${r.deletedAt ? ' im Papierkorb' : ''}`),
+      ...st.collections.workItems.filter((x) => x.variantId === id).map((x) => `erfasster Artikel «${x.title}»`),
+      ...owners.filter((o) => o.deletedAt).map((o) => `Stückliste von «${o.title}» im Papierkorb`),
+    ];
+    if (places.length) throw variantInUseError(v, [...owners.filter((o) => !o.deletedAt).map((o) => `Stückliste von «${o.title}»`), ...places]);
+    if (owners.length) throw partInUseError(v, owners, VARIANT_IN_USE_HINT);
+  };
+  let numberIssues: FieldError[] = [];
   const articles = resource<Article, ArticleInput>({
     entity: 'article',
     coll: 'articles',
@@ -1349,30 +1386,49 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (a) => `#/articles/${a.id}?module=business`,
     searchKeys: ['title', 'number', 'description'],
     text: (a, k, st) =>
-      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
-    validate: (a, existing, st) => [
+      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'structure' ? articleShape(a) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
+    decorate: (a, st) => ({ ...a, numberLocked: onReceipt(st, a.id) }),
+    complete: (a, existing, st, ctx) => {
+      completeArticle(a, existing, liveArticle(st), uuid);
+      const rows = numberBook(st);
+      const { issues, ...numbers } = assignArticleNumbers(a, existing, { id: ctx.id, rows, nextMain: nextArticleNumber((k) => rows.some((r) => r.key === k)), locked: !!existing && onReceipt(st, existing.id), takeover: ctx.takeover });
+      Object.assign(a, numbers);
+      numberIssues = issues;
+    },
+    validate: (a, existing, st, ctx) => [
       ...(a.title.trim() ? [] : [{ field: 'title', message: 'Titel ist erforderlich.' }]),
       ...(allowedOrUnchanged(a.currency, currenciesFor(selectedCountries(st.settings.moduleCountries, 'articles')), existing ? [existing.currency] : [])
         ? []
         : [{ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` }]),
       ...(sanitizeRichText(a.description).length > RICH_TEXT_MAX ? [{ field: 'description', message: 'Beschreibung ist zu lang.' }] : []),
       ...(a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100) ? [{ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' }] : []),
-      ...articlePartIssues(st, { ...a, parts: a.parts ?? existing?.parts }, existing?.id ?? null),
+      ...articleStructureIssues(a, existing, { id: ctx.id, byId: liveArticle(st), takeover: ctx.takeover }),
+      ...numberIssues,
+      ...partOwners(st, ctx.id).filter((x) => x.currency !== a.currency).slice(0, 1).map((x) => ({ field: 'currency', message: `Dieser Artikel ist Teil der Stückliste von «${x.title}» in ${x.currency}.` })),
       ...articleLinkIssues(a.links),
     ],
     prepare: (a, existing, st) => {
-      const parts = a.parts ?? existing?.parts ?? [];
-      const partsPrice = a.partsPrice || existing?.partsPrice || 'calculated';
-      return { publicFileIds: (a.publicFileIds ?? []).filter((f) => a.fileIds.includes(f)), number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', parts, partsPrice, variants: variantsWithParts({ variants: a.variants.map(withVariantCost), parts, partsPrice }, liveArticle(st)), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a) };
+      for (const v of existing?.variants ?? []) if (!a.variants.some((x) => x.id === v.id)) checkVariantUnused(st, existing!, v.id);
+      st.articleNumbers = numberBook(st).map(({ title: _t, ...r }) => r); // auch die bisherigen Nummern bleiben vergeben
+      delete (a as { parts?: unknown }).parts;
+      delete (a as { partsPrice?: unknown }).partsPrice;
+      return { publicFileIds: (a.publicFileIds ?? []).filter((f) => a.fileIds.includes(f)), variants: a.variants.map(withVariantCost), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a) };
     },
-    // Teil mit neuen Preisen: Artikel mit diesem Teil nachführen (wie Backend refreshPartOwners)
+    // neue Preise: alle Artikel darüber nachführen, über alle Stufen (wie Backend refreshPartOwners)
     after: (a, st) => {
-      for (const o of partOwners(st, a.id)) o.variants = variantsWithParts(o, liveArticle(st));
+      const up = new Set<Id>();
+      const visit = (id: Id) => {
+        for (const x of st.collections.articles) if (!up.has(x.id) && partArticleIds(x).includes(id)) (up.add(x.id), visit(x.id));
+      };
+      visit(a.id);
+      const byId = (id: Id) => st.collections.articles.find((x) => x.id === id);
+      for (const o of refreshedOwners([...up].map((id) => byId(id)!), byId)) byId(o.articleId)!.variants = o.variants;
     },
     afterTouch: (a, st) => {
       const owners = a.deletedAt ? partOwners(st, a.id).sort((x, y) => x.title.localeCompare(y.title)) : [];
       if (owners.length) throw partInUseError(a, owners);
-      const [issue] = !a.deletedAt && hasParts(a) ? articlePartIssues(st, a, a.id) : [];
+      if (a.deletedAt) st.articleNumbers = numberBook(st).map(({ title: _t, ...r }) => r);
+      const [issue] = !a.deletedAt && a.variants.some(hasParts) ? partIssues(a, a.id, liveArticle(st)) : [];
       if (issue) throw new ApiError('conflict', `Stückliste: ${issue.message}`);
     },
   });
@@ -1413,6 +1469,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     searchKeys: ['subject', 'number', 'customer'],
     text: (r, k, st) =>
       k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(`${RECEIPT_STATUS_TEXT[r.status]} ${r.status}`) : k === 'type' ? norm(`${RECEIPT_TYPE_TEXT[r.type]} ${r.type}`) : k === 'paymentStatus' ? norm(paymentText(withAssigned(st, r))) : k === 'origin' ? norm(`${RECEIPT_ORIGIN_TEXT[r.origin ?? 'created']} ${r.origin ?? 'created'}`) : norm((r as unknown as AnyRecord)[k]),
+    complete: (r, existing, st, { takeover }) => completePositions(r, existing, (id) => st.collections.articles.find((x) => x.id === id), uuid, takeover),
     validate: (r, existing, st) => {
       const errs: FieldError[] = [];
       if (r.originalFileId) {
@@ -1429,6 +1486,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       r.positions.forEach((p, i) => {
         if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
         p.parts?.forEach((x, k) => x.quantity! < 0 && errs.push({ field: `positions.${i}.parts.${k}.quantity`, message: 'Menge darf nicht negativ sein.' }));
+        if (p.parts && !partOrderOk(p.parts)) errs.push({ field: `positions.${i}.parts`, message: 'Ein Unterteil gehört zu keiner Komponente dieser Position.' });
       });
       // G03: manuell gewählter QR-Standard muss zu Bankverbindung und Währung passen (wie Server)
       if (r.qrStandard === 'swiss' || r.qrStandard === 'epc') {
@@ -1442,7 +1500,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return errs;
     },
     prepare: (r, existing, st) => {
-      const qr = { qrStandard: r.qrStandard || 'auto', positions: withPositionParts(st, r, existing) } as Partial<Receipt>; // ältere Sicherungen ohne Feld
+      const qr = { qrStandard: r.qrStandard || 'auto', positions: r.positions.map((p) => ({ ...p, articleNumber: p.articleNumber ?? '', parts: p.parts ?? [], showParts: p.showParts ?? false, partsCalculated: p.partsCalculated ?? false })) } as Partial<Receipt>; // ältere Sicherungen ohne Feld
       // Betreff leer → Belegnummer (wie Backend)
       const subj = (n: string) => (r.subject.trim() ? {} : { subject: n });
       if (existing?.number) {
@@ -4846,13 +4904,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!e) throw new ApiError('not_found', 'Unbekannte Ressource.');
         await gate(`${e.module}.import`, 'write');
         await gate(`${e.module}.write`, 'write');
-        const svc = (api as unknown as Record<string, ResourceService<AnyRecord & RecordMeta, unknown>>)[resource]!;
+        const svc = (api as unknown as Record<string, MockService<AnyRecord & RecordMeta, unknown>>)[resource]!;
         const rows = () => db.state.collections[e.coll] as unknown as AnyRecord[];
         const META = ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived', 'isMe'];
         const res = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
         let pending = records as AnyRecord[];
-        // Mehrere Durchgänge: Bezüge innerhalb derselben Sicherung (z. B. Person → Organisation) lösen sich auf
-        for (let pass = 0; pass < 3 && pending.length; pass++) {
+        // Durchgänge, solange etwas gelingt: Bezüge innerhalb derselben Sicherung (z. B. Person → Organisation) lösen sich auf
+        while (pending.length) {
           const failed: { rec: AnyRecord; msg: string }[] = [];
           for (const rec of pending) {
             const id = String(rec.id ?? '');
@@ -4868,10 +4926,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
               if (ex) {
                 if (ex.deletedAt) await svc.restore(id);
                 const cur = rows().find((r) => r.id === id)!;
-                await svc.save({ id, expectedVersion: cur.version as number, data });
+                await svc.save({ id, expectedVersion: cur.version as number, data }, { takeover: true });
                 res.updated++;
               } else {
-                const saved = await svc.save({ data });
+                const saved = await svc.save({ data }, { takeover: true, ...(/^[0-9a-f-]{36}$/i.test(id) ? { id } : {}) });
                 const row = rows().find((r) => r.id === saved.id)!;
                 if (/^[0-9a-f-]{36}$/i.test(id)) row.id = id;
                 res.created++;
@@ -4880,8 +4938,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
               failed.push({ rec, msg: `${String(rec.id)}: ${err instanceof Error ? err.message : String(err)}` });
             }
           }
+          if (failed.length === pending.length) {
+            res.errors.push(...failed.map((f) => f.msg));
+            break;
+          }
           pending = failed.map((f) => f.rec);
-          if (pass === 2 || !failed.length) res.errors.push(...failed.map((f) => f.msg));
         }
         db.persist();
         return res;

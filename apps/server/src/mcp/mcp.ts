@@ -108,6 +108,7 @@ export const TOOLS: Tool[] = [
         lists: (def.children ?? []).map(describeChild),
         sets: (def.sets ?? []).map((s) => ({ field: s.f, type: s.t === 'uuid' ? 'id[]' : 'text[]', ...(s.lookup ? { lookup: s.lookup } : {}) })),
         ...(r === 'receipts' ? { hint: 'Über MCP nur status „draft“ oder „review“. Nummer, QR-Teil und Versand erledigt CMX bzw. der Mensch in der Oberfläche.' } : {}),
+        ...(r === 'articles' ? { hint: 'Jeder Artikel hat mindestens eine Variante; Nummer, Einheit, Preise, Status und Stückliste (parts: articleId, variantId, quantity) gehören zur Variante. structure „parts“ = Artikel mit Stückliste, genau eine Variante. Leere Nummern vergibt CMX.' } : {}),
       };
     },
   },

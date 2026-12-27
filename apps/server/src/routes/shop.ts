@@ -48,6 +48,7 @@ import {
   joinLight,
   lightEmpty,
   lightToPlain,
+  variantName,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -178,7 +179,7 @@ async function catalog(q: Queryable, currency: string): Promise<CatalogEntry[]> 
         available: v.status !== 'unavailable',
         limited: v.status === 'limited',
       })),
-      variantRows: new Map(vs.map((v) => [v.id as string, { unitId: (v.unit_id as string | null) ?? null, title: [a.title, v.name || [v.size, v.color].filter(Boolean).join(' ')].filter(Boolean).join(' – ') }])),
+      variantRows: new Map(vs.map((v) => [v.id as string, { unitId: (v.unit_id as string | null) ?? null, title: [a.title, variantName(v)].filter(Boolean).join(' – ') }])),
     };
   });
 }

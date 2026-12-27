@@ -1293,7 +1293,7 @@ test('Altversion: Artikelpreise (SK = EK + Aufwand, DB, Marge) und „Beleg erst
   await page.getByTestId('row').first().click();
   await expect(page.getByTestId('editor-title')).toBeVisible();
   const title = (await page.getByTestId('editor-title').textContent())?.trim() ?? '';
-  const card = page.getByTestId('variant-card').first();
+  const card = page.getByTestId('variant-single');
   await card.getByTestId('variant-vk').fill('');
   await card.getByTestId('variant-ek').fill('100');
   await card.getByTestId('variant-effort').fill('20');
@@ -1336,20 +1336,19 @@ test('Altversion: Beleg-Dashboard – zuletzt bearbeitet, offene Rechnung vom Da
   await expect(dash.getByTestId('dash-recent-receipts')).toBeVisible();
 });
 
-test('Entscheid 07.12.2026: Artikel-Varianten wie Lieferanten – zu Beginn leer, jede Variante löschbar (auch die Standardvariante)', async ({ page }) => {
+test('Regel 147: neuer Artikel startet mit einer Variante; ab zwei Unterkarten, die letzte bleibt', async ({ page }) => {
   await boot(page, 'articles/new?module=business');
-  await expect(page.getByText('Keine Varianten.')).toBeVisible();
+  await expect(page.getByTestId('variant-single')).toBeVisible();
   await expect(page.getByTestId('variant-card')).toHaveCount(0);
-  await page.getByLabel('Variante hinzufügen').first().click();
-  await page.getByLabel('Variante hinzufügen').first().click();
+  await expect(page.getByTestId('variant-name')).toHaveCount(0);
+  await page.getByTestId('variant-add').click();
   await expect(page.getByTestId('variant-card')).toHaveCount(2);
-  // Standardvariante entfernen: die verbleibende wird Standard, auch sie ist löschbar
-  await page.getByTestId('variant-card').first().getByLabel('Entfernen', { exact: true }).last().click();
-  await expect(page.getByTestId('variant-card')).toHaveCount(1);
   await expect(page.getByTestId('variant-card').first()).toContainText('Standard');
-  await page.getByTestId('variant-card').first().getByLabel('Entfernen', { exact: true }).last().click();
+  // Standardvariante entfernen: die verbleibende steht direkt in der Karte und lässt sich nicht löschen
+  await page.getByTestId('variant-card').first().getByLabel('Variante entfernen', { exact: true }).last().click();
   await expect(page.getByTestId('variant-card')).toHaveCount(0);
-  await expect(page.getByText('Keine Varianten.')).toBeVisible();
+  await expect(page.getByTestId('variant-single')).toBeVisible();
+  await expect(page.getByLabel('Variante entfernen')).toHaveCount(0);
 });
 
 test('Altversion: Einstellungen · Artikel – Standardwährung aus der Länderauswahl für neue Artikel', async ({ page }) => {

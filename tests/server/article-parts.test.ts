@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readZip, recordsToTables, tablesToRecords, toCsv, type AgreementInput, type Article } from '@cmx/contracts';
+import { newArticleVariant, readZip, recordsToTables, tablesToRecords, toCsv, type AgreementInput, type Article, type ArticleVariant } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 import { Client, startServer } from './helpers';
 
@@ -13,10 +13,10 @@ async function setup() {
   await c.login('admin');
   const api = c.api();
   const { id: _i, version: _v, ...base } = await api.articles.get(SUPPORT);
-  const create = (title: string, over: Partial<Article>) => api.articles.save({ data: { ...base, title, number: '', variants: [{ ...base.variants[0]!, id: randomUUID(), number: '', salesPrice: 100 }], ...over } as never });
+  const create = (title: string, over: Partial<Article>, variant: Partial<ArticleVariant> = {}) => api.articles.save({ data: { ...base, title, number: '', structure: 'variants', variants: [newArticleVariant(randomUUID(), { salesPrice: 100, ...variant })], ...over } });
   const part = await create('Router', { kind: 'product', billing: 'once', billingUnit: null });
-  const set = await create('Netz-Abo', { billing: 'subscription', billingUnit: 'month', parts: [{ id: randomUUID(), articleId: part.id, variantId: null, quantity: 2 }] });
-  return { s, api, part, set };
+  const set = await create('Netz-Abo', { billing: 'subscription', billingUnit: 'month', structure: 'parts' }, { parts: [{ id: randomUUID(), articleId: part.id, variantId: part.variants[0]!.id, quantity: 2 }] });
+  return { s, api, part, set, create };
 }
 
 describe('Stücklisten auf dem Server', () => {
@@ -34,7 +34,7 @@ describe('Stücklisten auf dem Server', () => {
     await s.db.query('DELETE FROM article WHERE id = $1', [set.id]);
     await s.db.query('DELETE FROM article WHERE id = $1', [part.id]);
     expect(await api.portability.importRecords('articles', records as never, 'overwrite')).toMatchObject({ created: 2, errors: [] });
-    expect((await api.articles.get(set.id)).parts).toEqual(set.parts);
+    expect((await api.articles.get(set.id)).variants).toEqual(set.variants);
   });
 
   it('System → Daten «Ergänzen»: entfernte Teile bestehender Artikel und Belege tauchen nicht wieder auf', async () => {
@@ -54,5 +54,28 @@ describe('Stücklisten auf dem Server', () => {
     await s.db.query('DELETE FROM receipt_position WHERE receipt_id = $1', [id]);
     await api.systemData.importZip(new File([blob], 'daten.zip', { type: 'application/zip' }), 'merge');
     expect((await api.receipts.get(id)).positions.at(-1)!.parts).toMatchObject([{ title: 'Router', quantity: 2 }]);
+  });
+
+  it('Kreise auch bei gleichzeitigem Speichern: genau eine der beiden Stücklisten kommt durch, Nummern bleiben eindeutig', async () => {
+    const { api, create } = await setup();
+    const [a, b] = await Promise.all([create('A', {}), create('B', {})]);
+    expect(a!.number).not.toBe(b!.number);
+    const put = (x: Article, y: Article) => {
+      const { id, version, ...data } = x;
+      return api.articles.save({ id, expectedVersion: version, data: { ...data, variants: [{ ...x.variants[0]!, parts: [{ id: randomUUID(), articleId: y.id, variantId: y.variants[0]!.id, quantity: 1 }] }] } });
+    };
+    const results = await Promise.allSettled([put(a!, b!), put(b!, a!)]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect((results.find((r) => r.status === 'rejected') as PromiseRejectedResult).reason).toMatchObject({ code: 'validation' });
+  });
+
+  it('endgültig gelöscht: die Nummer bleibt vergeben', async () => {
+    const { s, api, create } = await setup();
+    const a = await create('Weg', {});
+    await api.articles.remove(a.id);
+    await s.db.query('DELETE FROM article WHERE id = $1', [a.id]);
+    const next = await create('Neu', {});
+    expect(Number(next.number)).toBe(Number(a.number) + 1);
+    await expect(create('Gleich', { number: a.number }, { number: a.number })).rejects.toMatchObject({ fieldErrors: [{ message: expect.stringContaining('war schon vergeben') }] });
   });
 });

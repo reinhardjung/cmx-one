@@ -3,7 +3,7 @@ import { payrexxAmount, payrexxVposUrl } from './payrexx';
 import type { ReceiptPdfData, ReceiptPdfLogo, ReceiptPdfRow } from './receipt-pdf';
 import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, pickReceiptAddress, positionHasAmount, positionTotal, receiptPrintFor, receiptTotals, swissNumber } from '../rules';
 import { escapeHtml } from '../light-text';
-import { receiptPartLines } from '../parts';
+import { pickVariant, positionNumber, receiptPartLines } from '../parts';
 import { servicePeriodText } from '../service-period';
 import { contactChannels, type Article, type BankAccount, type Contact, type Instance, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
 
@@ -129,7 +129,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     if (p.kind === 'text') return { kind: 'item', pos: null, sku: '', label: p.title, details: p.note.trim() ? [p.note] : [], quantity: '', unit: '', unitPrice: '', discount: '', total: '' };
     posNo++;
     const art = ctx.articles.find((a) => a.id === p.articleId);
-    const variant = art?.variants.find((v) => v.id === p.variantId) ?? (art ? art.variants.find((v) => v.isDefault) ?? art.variants[0] : undefined);
+    const variant = art && pickVariant(art, p.variantId);
     const srv = p.kind === 'server' ? ctx.servers.find((x) => x.id === p.serverId) : undefined;
     const inst = p.kind === 'instance' ? ctx.instances.find((x) => x.id === p.instanceId) : undefined;
     const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.kind === 'instance' ? `Instanz ${inst?.name ?? ''}`.trim() : p.title || art?.title || '';
@@ -142,7 +142,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     return {
       kind: 'item',
       pos: posNo,
-      sku: p.kind === 'article' ? variant?.number || art?.number || '' : '',
+      sku: p.kind === 'article' ? positionNumber(p, art) : '',
       label,
       details,
       quantity: p.quantity != null ? swissNumber(p.quantity) : '',

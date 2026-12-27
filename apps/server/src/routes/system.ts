@@ -776,8 +776,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     const save = (data: Record<string, unknown>, cmd: { id?: string }, opts: SaveOpts) =>
       withTx(db, async (tx) => saveRecordTx(tx, def as never, { ...cmd, data: await resolveImportedLookups(tx, actor, data, lookups), pendingLookups: [] } as never, actor, opts));
     let pending = (b.records as unknown[]).filter(isRecord);
-    // Mehrere Durchgänge: Bezüge innerhalb derselben Sicherung (z. B. Person → Organisation) lösen sich auf
-    for (let pass = 0; pass < 3 && pending.length; pass++) {
+    // Durchgänge, solange etwas gelingt: Bezüge innerhalb derselben Sicherung (z. B. Person → Organisation, verschachtelte Stücklisten) lösen sich auf
+    while (pending.length) {
       const failed: { rec: Record<string, unknown>; msg: string }[] = [];
       for (const rec of pending) {
         const id = typeof rec.id === 'string' && UUID_RE.test(rec.id) ? rec.id.toLowerCase() : null;
@@ -804,8 +804,11 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           failed.push({ rec, msg: `${String(rec.id ?? '?')}: ${e instanceof Error ? e.message : String(e)}${fe}` });
         }
       }
+      if (failed.length === pending.length) {
+        res.errors.push(...failed.map((f) => f.msg));
+        break;
+      }
       pending = failed.map((f) => f.rec);
-      if (pass === 2 || !failed.length) res.errors.push(...failed.map((f) => f.msg));
     }
     if (res.created) await advanceSequences(db, [def.table]);
     await audit(db, actor, def.entity, 'import', 'import', `Datensicherung importiert: ${res.created} neu, ${res.updated} überschrieben, ${res.skipped} übersprungen, ${res.errors.length} Fehler`);

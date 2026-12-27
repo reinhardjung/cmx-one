@@ -26,7 +26,8 @@ async function setup() {
   const manual = await api.files.upload(PDF('Handbuch.pdf'), {});
   const bill = await api.files.upload(PDF('Einkaufsrechnung.pdf'), {});
   const base = await api.articles.get(sid(6, 1)).catch(() => null);
-  const id = base?.id ?? (await api.articles.list({ page: 1, pageSize: 1 })).items[0]!.id;
+  // eigener Artikel: Auf einem Beleg wäre die Nummer gesperrt (Regel 147)
+  const id = (await api.articles.duplicate(base?.id ?? (await api.articles.list({ page: 1, pageSize: 1 })).items[0]!.id)).id;
   const a = await edit(api, id, {
     title: 'Router <Office>', number: 'A-210', description: '<p>Mit WLAN</p>',
     variants: [{ ...(await api.articles.get(id)).variants[0]!, isDefault: true, number: 'A-210', purchasePrice: 111.11, salesPrice: 333.33 }],
@@ -106,13 +107,23 @@ describe('Kundenseite', () => {
     for (const x of ['A-210', 'Neu-7-gruen']) expect((await open(s, `/artikel/${x}`)).status, x).toBe(200);
     const dup = await api.articles.duplicate(id);
     expect(dup.pageEnabled).toBe(false);
-    const other = await edit(api, dup.id, { pageEnabled: true, title: 'Anderer', variants: [{ ...dup.variants[0]!, number: 'a-210' }] });
+    const other = await edit(api, dup.id, { pageEnabled: true, title: 'Anderer' });
+    // gleiche Nummern gibt es nur noch aus der Zeit vor Regel 147
+    await s.db.query("UPDATE article_variant SET number = 'a-210' WHERE article_id = $1", [other.id]);
     const [b] = await api.articlePages.codes([other.id]);
     expect(b!.code).toBe('a-210-2');
     expect(await (await open(s, '/artikel/a-210')).text()).toContain('Router');
     expect(await (await open(s, '/artikel/a-210-2')).text()).toContain('Anderer');
     expect((await api.articlePages.codes([other.id]))[0]!.code).toBe('a-210-2');
-    await edit(api, other.id, { number: '', variants: [] });
+    // zweite Variante: Der gedruckte Code führt weiter zum selben Artikel
+    const [mine] = await api.articlePages.codes([id]);
+    const now = await api.articles.get(id);
+    await edit(api, id, { variants: [{ ...now.variants[0]!, name: 'A' }, { ...now.variants[0]!, id: crypto.randomUUID(), name: 'B', number: '', isDefault: false }] });
+    expect((await api.articles.get(id)).variants.map((v) => v.number)).toEqual(['Neu/7 grün-01', 'Neu/7 grün-02']);
+    expect(await api.articlePages.codes([id])).toEqual([mine]);
+    expect(await (await open(s, '/artikel/Neu-7-gruen')).text()).toContain('Router');
+    await s.db.query("UPDATE article SET number = '' WHERE id = $1", [other.id]);
+    await s.db.query("UPDATE article_variant SET number = '' WHERE article_id = $1", [other.id]);
     expect((await api.articlePages.codes([other.id]))[0]!.url).toBeNull();
     // ohne Anmeldung keine Codes
     expect((await open(s, '/api/v1/articles/page-codes', { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [id] }) })).status).toBe(401);
