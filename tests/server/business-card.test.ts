@@ -1,6 +1,6 @@
 import { emptyContactInput, randomCardSlug, type BusinessCard, type BusinessCardInput, type CmxApi, type Contact, type ContactInput } from '@cmx/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { resetCardThrottle } from '../../apps/server/src/routes/business-cards';
+import { cardHooks, MAX_CARD_MAILS, resetCardThrottle } from '../../apps/server/src/routes/business-cards';
 import { startServer, type TestServer } from './helpers';
 import { loginAs, oidcLogin, setupOidc } from './oidc-helpers';
 
@@ -44,7 +44,10 @@ async function team() {
   const on = (o: Partial<BusinessCardInput> = {}) => api.businessCard.save(c.id, input(card, { enabled: true, slug: 'lina-muster', ...o }), card.version);
   return { s, idp, admin, api, userId: id, c, card, on };
 }
-beforeEach(resetCardThrottle);
+beforeEach(() => {
+  resetCardThrottle();
+  cardHooks.transport = undefined;
+});
 
 describe('Visitenkarte', () => {
   it('kommt aus dem Kontakt und ist aus; öffentlich erst nach dem Einschalten, mit Foto und Kontaktdatei', async () => {
@@ -203,5 +206,99 @@ describe('Visitenkarte', () => {
   it('ohne Anmeldung ist nur die Karte erreichbar', async () => {
     const s = await startServer();
     expect((await fetch(`${s.url}/api/v1/contacts/${crypto.randomUUID()}/business-card`)).status).toBe(401);
+  });
+
+  /* ------------------------------------------------ /user/<Anzeigename> (27.12.2026) */
+  const user = (s: TestServer, path: string) => fetch(`${s.url}/user/${path}`);
+
+  it('steht unter /user/<Anzeigename>, mit Foto-, Logo- und Kontaktweg; aus oder unbekannt gibt dieselbe Seite', async () => {
+    const { s, api, c, card, on } = await team();
+    expect(card.url).toBe(`${s.config.publicOrigin}/user/lina-muster`);
+    const off = await user(s, 'lina-muster');
+    const none = await user(s, 'gibt-es-nicht');
+    expect([off.status, none.status]).toEqual([404, 404]);
+    expect(await off.text()).toBe(await none.text());
+    await on({ photo: null });
+    const page = await user(s, 'Lina-Muster');
+    expect(page.status).toBe(200);
+    expect(page.headers.get('x-robots-tag')).toContain('noindex');
+    const text = await page.text();
+    expect(text).toContain('lina-muster/kontakt.vcf');
+    expect(text).not.toContain('555 77 88');
+    const vcf = await user(s, 'lina-muster/kontakt.vcf');
+    expect(vcf.headers.get('content-type')).toBe('text/vcard; charset=utf-8');
+    expect(vcf.headers.get('content-disposition')).toMatch(/^inline/);
+    expect((await user(s, 'lina-muster/contacts')).status).toBe(404);
+    // die zweite Adresse (gedruckte QR-Codes) gilt weiter
+    expect(await status(s, 'lina-muster')).toBe(200);
+    await edit(api, c, { isMe: false });
+    expect((await user(s, 'lina-muster')).status).toBe(404);
+  });
+
+  it('nach einer Umbenennung gelten alter und neuer Name; gleiche Namen bekommen eine Zahl, nie die Karte einer anderen Person', async () => {
+    const { s, idp, api, c, on } = await team();
+    await on();
+    const neu = await edit(api, c, { displayName: 'Jürg Müller' });
+    const card = (await api.businessCard.get(neu.id))!;
+    expect(card.url).toMatch(/\/user\/juerg-mueller$/);
+    for (const n of ['lina-muster', 'juerg-mueller', encodeURIComponent('Jürg.Müller')]) expect((await user(s, n)).status, n).toBe(200);
+
+    const { api: max } = await loginAs(s, idp, 'sub-max', 'cmx_member', 'Max Test');
+    const m = await max.contacts.save({ data: lina({ displayName: 'Lina Muster' }) });
+    const second = (await max.businessCard.get(m.id))!;
+    expect(second.url).toMatch(/\/user\/lina-muster-2$/);
+    expect((await max.businessCard.get(m.id))!.url).toBe(second.url);
+    expect((await user(s, 'lina-muster-2')).status).toBe(404);
+    // wieder der alte Name: dieselbe Adresse wie früher
+    await edit(api, neu, { displayName: 'Lina Muster' });
+    expect((await api.businessCard.get(c.id))!.url).toMatch(/\/user\/lina-muster$/);
+  });
+
+  it('bremst das Durchprobieren von Namen nach 20 Fehlversuchen', async () => {
+    const { s, on } = await team();
+    await on();
+    for (let i = 0; i < 20; i++) expect((await user(s, `name-${i}`)).status).toBe(404);
+    expect((await user(s, 'lina-muster')).status).toBe(404);
+  });
+
+  /* ------------------------------------------------ Versand per E-Mail */
+  it('geht aus dem eigenen Postfach an genau eine Adresse, mit Link und Kontaktdatei; nur eingeschaltet, nur eigene, begrenzt', async () => {
+    const { s, idp, admin, api, c, card, on } = await team();
+    const mails: { cfg: { password: string }; msg: { to: string; from: { address: string }; subject: string; text: string; html?: string; attachments: { name: string; mime: string; content: Buffer }[] } }[] = [];
+    cardHooks.transport = async (cfg, msg) => (mails.push({ cfg, msg }), { messageId: 'x' });
+    expect(await code(api.businessCard.send(c.id, 'gast@example.ch'))).toBe('validation');
+    await on();
+    // kein Postfach eingetragen
+    await expect(api.businessCard.send(c.id, 'gast@example.ch')).rejects.toThrow(/E-Mail-Versand einrichten/);
+    const box = { smtpHost: 'smtp.example.ch', smtpPort: 465, smtpTls: 'smtps' as const, fromName: 'Lina Muster', smtpUser: 'lina', password: 'geheim', timezone: 'Europe/Zurich', expectedVersion: 0 };
+    await api.mail.saveSettings({ ...box, fromAddress: 'lina@example.ch' });
+    for (const bad of ['', 'gast', 'a@example.ch, b@example.ch', 'a@example.ch;b@example.ch', 'a@example.ch\r\nBcc: b@example.ch']) expect(await code(api.businessCard.send(c.id, bad)), bad).toBe('validation to');
+    expect(mails).toHaveLength(0);
+
+    await api.businessCard.send(c.id, ' gast@example.ch ');
+    expect(mails).toHaveLength(1);
+    const { cfg, msg } = mails[0]!;
+    expect(cfg.password).toBe('geheim');
+    expect(msg).toMatchObject({ to: 'gast@example.ch', from: { address: 'lina@example.ch' }, subject: 'Visitenkarte Lina Muster' });
+    for (const part of [msg.text, msg.html!]) {
+      expect(part).toContain(card.url);
+      expect(part).toContain('meine digitale Visitenkarte');
+      expect(part).not.toContain('555 77 88');
+    }
+    expect(msg.attachments).toMatchObject([{ name: 'Lina Muster.vcf', mime: 'text/vcard' }]);
+    expect(msg.attachments[0]!.content.toString()).toContain('FN:Lina Muster');
+
+    // die Administration sendet aus ihrem Postfach und nicht im Namen der Person
+    await admin.mail.saveSettings({ ...box, fromAddress: 'toni@example.ch', fromName: 'Toni Fischer' });
+    await admin.businessCard.send(c.id, 'gast@example.ch');
+    expect(mails[1]!.msg.from.address).toBe('toni@example.ch');
+    expect(mails[1]!.msg.text).toContain('Visitenkarte von Lina Muster');
+    const { api: other } = await loginAs(s, idp, 'sub-max', 'cmx_member', 'Max Test');
+    expect(await code(other.businessCard.send(c.id, 'gast@example.ch'))).toBe('forbidden');
+    expect((await fetch(`${s.url}/api/v1/contacts/${c.id}/business-card/send`, { method: 'POST' })).status).toBeGreaterThanOrEqual(401);
+
+    for (let i = 1; i < MAX_CARD_MAILS; i++) await api.businessCard.send(c.id, 'gast@example.ch');
+    await expect(api.businessCard.send(c.id, 'gast@example.ch')).rejects.toThrow(/pro Stunde/);
+    expect(mails).toHaveLength(MAX_CARD_MAILS + 1);
   });
 });

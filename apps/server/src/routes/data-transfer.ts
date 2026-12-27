@@ -45,6 +45,7 @@ const KEEP = new Set([
   'security_notice_check',
   // Visitenkarte gehört zum Benutzerkonto; gedruckte QR-Codes bleiben gültig
   'business_card',
+  'business_card_name',
   'oidc_login_state',
   'api_key',
   'app_password',

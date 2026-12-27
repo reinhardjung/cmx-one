@@ -74,13 +74,13 @@ const openMailSettings = () => {
 };
 export function MailSettingsLink({ children }: { children: string }) {
   return (
-    <button type="button" className="text-[var(--accent)] underline cursor-pointer" onClick={openMailSettings} data-testid="open-mail-settings">
+    <button type="button" className="text-start text-[var(--accent)] underline cursor-pointer" onClick={openMailSettings} data-testid="open-mail-settings">
       {children}
     </button>
   );
 }
 /** Hinweis, solange kein Postfach eingetragen ist (Reiny 27.12.2026) */
-export function MailSetupHint({ what }: { what: 'Belege' | 'Einladungen' }) {
+export function MailSetupHint({ what }: { what: 'Belege' | 'Einladungen' | 'Visitenkarten' }) {
   return (
     <p className="rounded-lg bg-[var(--surface-secondary)] p-3 text-sm mb-3" data-testid="send-not-configured">
       Damit CMX One {what} verschicken kann, braucht es einmalig dein Postfach. <MailSettingsLink>Trage es in den Einstellungen unter „Belege“ ein.</MailSettingsLink> Danach machst du hier weiter.

@@ -70,3 +70,18 @@ describe('Visitenkarten – karte.<Domain> öffnet nur die Karte', () => {
     expect(site).not.toMatch(/import|forward_auth/);
   });
 });
+
+describe('Visitenkarten – one.<Domain>/user/<Name> öffnet trotz NetBird-Sperre nur die Karte', () => {
+  const site = readFileSync('deploy/Caddyfile', 'utf8');
+  const block = site.match(/@karte \{[\s\S]*?handle \/user\/\* \{[\s\S]*?\n\t\}/)![0];
+  const re = new RegExp(block.match(/path_regexp karte (\S+)/)![1]!, 'u');
+  it('nur lesend, nur vier Wege; der Pfad wird neu gesetzt, alles andere 404', () => {
+    expect(site).toMatch(/import \/etc\/caddy\/vpn\/sperre\*\.caddy .* \/user\/\*\n/);
+    expect(block).toContain('method GET HEAD');
+    // ohne das ginge /api/…/..%2f..%2fuser/x an der Sperre vorbei zur App
+    expect(block).toContain('rewrite * /user/{re.karte.1}{re.karte.2}?{query}');
+    expect(block).toContain('respond 404');
+    for (const p of ['/user/reiny', '/user/Jürg.Müller', '/user/lina-muster-2/foto', '/user/reiny/logo', '/user/reiny/kontakt.vcf']) expect(re.test(p), p).toBe(true);
+    for (const p of ['/user', '/user/', '/user/reiny/', '/user/reiny/x', '/user/../api', '/user/a?b', '/user/a%2fb', '/user/a b', '/api/v1/contacts', '/user/a/foto/x']) expect(re.test(p), p).toBe(false);
+  });
+});

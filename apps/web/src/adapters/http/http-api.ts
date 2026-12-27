@@ -677,6 +677,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     businessCard: {
       get: async (contactId) => (await call<{ card: BusinessCard | null }>('GET', `/contacts/${encodeURIComponent(contactId)}/business-card`)).card,
       save: (contactId, input, version) => call('PUT', `/contacts/${encodeURIComponent(contactId)}/business-card`, { ...input, version }),
+      send: async (contactId, to) => void (await call('POST', `/contacts/${encodeURIComponent(contactId)}/business-card/send`, { to })),
     },
     displayTiles: {
       sources: () => call('GET', '/display-tiles/sources'),
