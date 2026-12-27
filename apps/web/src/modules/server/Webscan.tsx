@@ -225,7 +225,7 @@ export function WebscanPage() {
                     ) : (
                       <div className="font-medium">Nur Domain-Prüfung: {input.domains.join(', ')}</div>
                     )}
-                    <p className="text-[var(--muted)]">Der Scan stellt auch Testanfragen für bekannte Lücken. Sie verändern nichts, der Kunde muss aber damit einverstanden sein.</p>
+                    <p className="text-[var(--muted)]">Der Scan stellt auch Testanfragen für bekannte Lücken. Sie verändern nichts, der Kunde muss aber damit einverstanden sein. Für die Unteradressen wird der Domainname bei öffentlichen Verzeichnissen abgefragt.</p>
                   </div>
                 ) : null}
                 <div className="flex justify-end">
