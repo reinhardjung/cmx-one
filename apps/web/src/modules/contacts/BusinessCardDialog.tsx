@@ -6,9 +6,8 @@ import { cardMailIssues, contactChannels } from '@cmx/contracts';
 import { Button, Dialog, notify, SearchSelect, SwitchField } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
-import { errorMessage } from '../../app/hooks';
 import { useMailSettings } from '../receipts/Delivery';
-import { MailSetupHint } from '../shared/Mailbox';
+import { MailSetupHint, notifyMailError } from '../shared/Mailbox';
 import { activeContactOption, useContactOptions } from '../shared/fields';
 import { CardPreview, CardQr, type LoadedCard } from './BusinessCardCard';
 
@@ -69,7 +68,7 @@ function SendCard({ contactId }: { contactId: string }) {
       notify.success('Visitenkarte gesendet', `An ${to}`);
       setTo('');
     } catch (e) {
-      notify.error('Visitenkarte nicht gesendet', errorMessage(e));
+      notifyMailError('Visitenkarte nicht gesendet', e);
     } finally {
       setBusy(false);
     }
