@@ -62,6 +62,54 @@ linux('Pakete: überall dieselbe Liste', () => {
   });
 });
 
+/** Echte Auswahl im Pseudo-Terminal: Q (oder X) beendet und stellt den bisherigen Bildschirm wieder her */
+linux('Pakete: Beenden im Installer', () => {
+  const cut = (a: string, b: string) => install.slice(install.indexOf(a), install.indexOf(b, install.indexOf(a)));
+  const run = (keys: string, opts = '') => {
+    const file = join(mkdtempSync(join(tmpdir(), 'cmx-q-')), 'auswahl.sh');
+    writeFileSync(
+      file,
+      `set -Eeuo pipefail
+FANCY=1 YES=0 DISK_MIN=60 mem_mb=32000 disk_gb=300 cpus=8 DNS_DIENSTE='' DNS_WEITERE='' off='' bold='' green='' yellow='' red='' cyan='' violet='' grey='' ${opts}
+note() { echo "| $*"; }; ok() { echo "ok $*"; }; warn() { echo "warn $*"; }; die() { echo "die $*"; exit 1; }
+${cut('cursor_on() {', 'banner() {')}
+${cut('ask() {', 'public_ip() {')}
+${cut('P_KEY=(', '# Version dieser Installation')}
+stty cols 80 rows 40 </dev/tty; ask_pakete; echo WEITER
+`,
+    );
+    const r = spawnSync('script', ['-qec', `bash "${file}"`, '/dev/null'], { encoding: 'utf8', input: keys, timeout: 20_000, env: { ...process.env, TERM: 'xterm-256color', LC_ALL: 'C.UTF-8' } });
+    return { code: r.status, out: r.stdout };
+  };
+  const ende = (r: { code: number | null; out: string }) => {
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('nichts installiert und nichts gesperrt.');
+    expect(r.out).not.toContain('WEITER');
+  };
+  it.each(['q', 'Q', 'x'])('Taste %s in der Auswahl', (k) => {
+    const r = run(k);
+    ende(r);
+    expect(r.out).toContain('Q Beenden');
+    // Zweitbildschirm zu und Cursor an, bevor der Schlusssatz kommt
+    const after = r.out.slice(0, r.out.indexOf('nichts installiert'));
+    expect(after.lastIndexOf('\x1b[?1049l')).toBeGreaterThan(after.lastIndexOf('\x1b[?1049h'));
+    expect(after.lastIndexOf('\x1b[?25h')).toBeGreaterThan(after.lastIndexOf('\x1b[?25l'));
+  });
+  it('auch bei zu kleinem Server, beim Rechnungsversand und ohne farbiges Terminal', () => {
+    const klein = run('\rq', 'mem_mb=8000');
+    ende(klein);
+    expect(klein.out).toContain('Trotzdem weiter');
+    const versand = run('mg\rq');   // Alles ohne Mail und Guard: Business fragt nach dem Versand
+    ende(versand);
+    expect(versand.out).toContain('Womit verschickst du deine Rechnungen?');
+    ende(run('q\r', 'FANCY=0'));
+  });
+  it('ein schon angelegter Benutzer wird genannt; Enter geht weiter wie bisher', () => {
+    expect(run('q', 'made_user=max').out).toContain('Der Benutzer max bleibt angelegt.');
+    expect(run('\r').out).toContain('WEITER');
+  });
+});
+
 /** Auftrag aus der App: nur feste Wörter kommen durch (cmx.sh update-run läuft als root) */
 linux('Pakete: Auftrag prüfen', () => {
   const re = /"\$\{w1:-\}" == pakete && "\$\{w2:-\}" =~ (\S+) && "\$\{w3:-\}" =~ (\S+) /.exec(read('deploy/cmx.sh'))!;
