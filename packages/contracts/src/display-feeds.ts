@@ -5,6 +5,7 @@
  * grosse Zahl, kurze Angabe), höchstens eine Tabelle.
  */
 import type { IsoDateTime } from './common';
+import { cleanLight, lightTooLong } from './light-text';
 import type { Note } from './domain';
 import type { Weather } from './dashboard-info';
 import type { MonitorHealth, MonitorSourceKey } from './monitor';
@@ -195,7 +196,8 @@ export function displayDeviceIssues(v: unknown): { field: string; message: strin
     if (x !== undefined && (typeof x !== 'string' || x.length > max)) out.push({ field: `options.${k}`, message: `Höchstens ${max} Zeichen.` });
   };
   str('greeting', 80);
-  str('line', 160);
+  // Zeile darunter aus dem einfachen Editor (Regel 102): gezählt wird der lesbare Text
+  if (op.line !== undefined && (typeof op.line !== 'string' || lightTooLong(op.line, 160))) out.push({ field: 'options.line', message: 'Höchstens 160 Zeichen.' });
   str('wifiSsid', 32);
   str('wifiPassword', 63);
   if (op.ticketGroups !== undefined && (!Array.isArray(op.ticketGroups) || op.ticketGroups.length > 20 || op.ticketGroups.some((g) => typeof g !== 'string' || !UUID_RE.test(g))))
@@ -209,7 +211,7 @@ export function normalizeDisplayOptions(v: unknown): DisplayOptions {
   return {
     ticketGroups: Array.isArray(o.ticketGroups) ? [...new Set(o.ticketGroups.filter((g): g is string => typeof g === 'string' && UUID_RE.test(g)))] : [],
     greeting: s(o.greeting, DEFAULT_DISPLAY_OPTIONS.greeting),
-    line: s(o.line, ''),
+    line: cleanLight(s(o.line, '')),
     wifiSsid: s(o.wifiSsid, ''),
     wifiPassword: typeof o.wifiPassword === 'string' ? o.wifiPassword : '',
     wifiShowPassword: o.wifiShowPassword === true,

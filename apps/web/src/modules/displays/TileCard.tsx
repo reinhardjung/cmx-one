@@ -4,7 +4,7 @@
  * Bildschirm gibt `scale` eine gemeinsame Schriftgrösse für alle Kacheln vor. Farben: nur --t-* (tiles.css). Reines SVG
  * ohne Animation, damit auch ein Raspberry Pi nichts nachrechnen muss.
  */
-import { TEMPLATE_DESIGNS, tileSource, weatherKind, weatherText, type TileHealth, type TilePart, type TileView, type WeatherKind } from '@cmx/contracts';
+import { isLightHtml, lightToHtml, lightToPlain, TEMPLATE_DESIGNS, tileSource, weatherKind, weatherText, type TileHealth, type TilePart, type TileView, type WeatherKind } from '@cmx/contracts';
 import {
   Boxes,
   Box,
@@ -657,10 +657,13 @@ function Sky({ view, w, h, k }: Space) {
   );
 }
 function Words({ view, w, h, k }: Space) {
-  const lines = view.text.split('\n');
+  const html = isLightHtml(view.text) ? lightToHtml(view.text) : null;
+  const lines = lightToPlain(view.text, { links: false }).split('\n');
   // grösste Schrift, bei der alle Zeilen in Breite und Höhe passen
   let size = 150 * k;
   while (size > 18 * k && lines.reduce((a, l) => a + Math.max(1, Math.ceil((l.length * size * 0.56) / w)), 0) * size * 1.14 > h) size -= 2 * k;
+  // Formatierter Text (Regel 102): Fett hebt sich nur ab, wenn der übrige Text dünner ist
+  if (html) return <div className={`tile-words cmx-rich cmx-light${html.includes('<strong>') ? ' has-bold' : ''}`} style={{ fontSize: size }} dangerouslySetInnerHTML={{ __html: html }} />;
   return (
     <p className="tile-words" style={{ fontSize: size }}>
       {view.text}

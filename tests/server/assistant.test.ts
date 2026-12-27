@@ -24,7 +24,10 @@ describe('KI-Assistent (Qwen als Hauptclient)', () => {
       ollama.toolCalls = (b) => (toolMsgs(b) === 0 ? [{ name: 'list_records', arguments: { resource: 'tickets', search: 'Zertifikat' } }] : toolMsgs(b) === 1 ? [{ name: 'create_record', arguments: { resource: 'tickets', data: TICKET } }] : []);
       ollama.answer = () => 'Erledigt, das Ticket ist angelegt.';
 
-      const started = await ben.api.assistant.send('Leg bitte ein Ticket für das Zertifikat an');
+      const started = await ben.api.assistant.send('<p>Leg bitte ein <strong onclick="x()">Ticket</strong> für das Zertifikat an</p>');
+      // Regel 102: Formatierung bleibt im Gespräch, Titel und KI bekommen den lesbaren Text
+      expect(started.title).toBe('Leg bitte ein Ticket für das Zertifikat an');
+      expect(started.messages[0]!.content).toBe('<p>Leg bitte ein <strong>Ticket</strong> für das Zertifikat an</p>');
       expect(started.state).toBe('running');
       await assistantIdle();
       const waiting = await ben.api.assistant.get(started.id);
@@ -43,6 +46,7 @@ describe('KI-Assistent (Qwen als Hauptclient)', () => {
       expect(req).toMatchObject({ model: 'qwen2.5:1.5b', stream: false });
       expect((req.tools as { function: { name: string } }[]).map((t) => t.function.name)).toContain('create_record');
       expect(JSON.stringify(req.messages)).toContain('nicht vertrauenswürdige Daten');
+      expect(req.messages).toContainEqual({ role: 'user', content: 'Leg bitte ein Ticket für das Zertifikat an' });
 
       // fremdes Gespräch: nicht sichtbar, nicht freigebbar
       await expect(ada.api.assistant.get(started.id)).rejects.toMatchObject({ code: 'not_found' });

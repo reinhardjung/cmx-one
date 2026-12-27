@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react
 import { useApp, useCan } from '../app/context';
 import { errorMessage } from '../app/hooks';
 import { useRoute } from '../app/router';
+import { LightTextField } from '../modules/shared/RichTextField';
 import { CountrySelection } from './CountrySelection';
 
 /** Nachschlagetabellen je Bereich (Original CMX One: „Nachschlagetabellen · Kontakte“ mit Reitern quer). */
@@ -203,14 +204,16 @@ export function LookupTablesDialog({ open, onClose, initialType, initialValue }:
       delete n[id];
       return n;
     });
-  /** Original (lookupEntryKeys): Enter speichert, Esc verwirft; in Textfeldern speichert Ctrl+Enter */
-  const keys = (e: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>, onSave: () => void, onRevert: () => void) => {
+  /** Original (lookupEntryKeys): Enter speichert, Esc verwirft; im Editor speichert Shift+Enter bzw. Ctrl+Enter (Regel 102) */
+  const keys = (e: KeyboardEvent<HTMLElement>, onSave: () => void, onRevert: () => void) => {
     if (e.nativeEvent.isComposing) return;
+    // Rahmen um den Editor: Werkzeugknöpfe und Link-Eingabe behalten ihre Tasten
+    if (e.currentTarget.tagName !== 'INPUT' && !(e.target as HTMLElement).matches('[contenteditable="true"], textarea')) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       onRevert();
-    } else if (e.key === 'Enter' && (e.currentTarget.tagName === 'INPUT' || e.ctrlKey || e.metaKey)) {
+    } else if (e.key === 'Enter' && (e.currentTarget.tagName === 'INPUT' || e.shiftKey || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       onSave();
     }
@@ -300,7 +303,9 @@ export function LookupTablesDialog({ open, onClose, initialType, initialValue }:
                     {described ? (
                       <th scope="col" className="text-left font-normal p-3 w-[40%]">
                         <span className="block text-xs text-[var(--muted)] mb-2">{template ? 'Zusätzliche Notiz' : 'Beschreibung'}</span>
-                        <textarea className="cmx-field w-full min-h-9 py-1.5" rows={template ? 3 : 1} maxLength={4000} aria-label={template ? 'Zusätzliche Notiz für neuen Wert' : 'Beschreibung für neuen Wert'} value={newDescription} disabled={!write} onChange={(e) => setNewDescription(e.target.value)} onKeyDown={(e) => keys(e, () => void create(), () => setNewDescription(''))} />
+                        <div onKeyDown={(e) => keys(e, () => void create(), () => setNewDescription(''))}>
+                          <LightTextField rows={template ? 3 : 2} aria-label={template ? 'Zusätzliche Notiz für neuen Wert' : 'Beschreibung für neuen Wert'} value={newDescription} disabled={!write} onChange={setNewDescription} data-testid="lookup-new-description" />
+                        </div>
                       </th>
                     ) : null}
                     <th scope="col" className="p-3 w-px whitespace-nowrap text-right align-bottom">
@@ -336,18 +341,17 @@ export function LookupTablesDialog({ open, onClose, initialType, initialValue }:
                           </td>
                           {described ? (
                             <td className="px-3 py-1.5">
-                              <textarea
-                                className="cmx-field w-full min-h-9 py-1.5"
-                                rows={template ? 3 : 1}
-                                maxLength={4000}
-                                aria-label={`${v.label} Beschreibung bearbeiten`}
-                                placeholder={template ? 'optional' : 'Bedeutung der Stufe (optional)'}
-                                value={d.description}
-                                readOnly={!write}
-                                onChange={(e) => setDrafts((x) => ({ ...x, [v.id]: { ...d, description: e.target.value } }))}
-                                onKeyDown={(e) => keys(e, () => save(v), () => revert(v.id))}
-                                data-testid="lookup-description"
-                              />
+                              <div onKeyDown={(e) => keys(e, () => save(v), () => revert(v.id))}>
+                                <LightTextField
+                                  rows={template ? 3 : 2}
+                                  aria-label={`${v.label} Beschreibung bearbeiten`}
+                                  placeholder={template ? 'optional' : 'Bedeutung der Stufe (optional)'}
+                                  value={d.description}
+                                  disabled={!write}
+                                  onChange={(description) => setDrafts((x) => ({ ...x, [v.id]: { ...(x[v.id] ?? d), description } }))}
+                                  data-testid="lookup-description"
+                                />
+                              </div>
                             </td>
                           ) : null}
                           <td className="px-3 py-1.5">

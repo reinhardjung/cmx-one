@@ -1,4 +1,4 @@
-import { durationInput, HOURLY_RATE_RE, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput } from '@cmx/contracts';
+import { durationInput, HOURLY_RATE_RE, lightPreview, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput } from '@cmx/contracts';
 import { Checkbox, ChevronDown, DateField, EditorHeader, ErrorState, ForbiddenState, FormGrid, formatMoney, LoadingState, NumberField, notify, SectionCard, SelectField, TextField, Timer, todayIso, Users } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -203,7 +203,7 @@ function RateField({ value, onChange, error, hint, disabled }: { value: number |
       value={value}
       onChange={onChange}
       error={error}
-      hint={picked?.description ? `${picked.description}${hint ? ' · ' : ''}${typeof hint === 'string' ? hint : ''}` : hint}
+      hint={picked?.description ? `${lightPreview(picked.description)}${hint ? ' · ' : ''}${typeof hint === 'string' ? hint : ''}` : hint}
       disabled={disabled}
       data-testid="time-rate"
       endContent={
@@ -217,7 +217,7 @@ function RateField({ value, onChange, error, hint, disabled }: { value: number |
               {rates.map((r) => (
                 <option key={r.id} value={r.label}>
                   {r.label}
-                  {r.description ? ` – ${r.description}` : ''}
+                  {r.description ? ` – ${lightPreview(r.description)}` : ''}
                 </option>
               ))}
             </select>
