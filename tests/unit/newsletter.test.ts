@@ -1,3 +1,4 @@
+import { listmonkLink } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, loadServiceLinks } from '../../apps/server/src/config';
 import { planLists, sqlEmail } from '../../apps/server/src/newsletter/listmonk';
@@ -46,5 +47,12 @@ describe('Newsletter-Abgleich', () => {
     expect(wantsContact(s('enabled', ['confirmed']))).toBe(true);
     expect(wantsContact(s('enabled', ['unsubscribed']))).toBe(false);
     expect(wantsContact(s('blocklisted', ['confirmed']))).toBe(false);
+  });
+});
+
+describe('Links nach Listmonk (Kacheln und Zeilen der Newsletter-Seite)', () => {
+  it('führen in die Verwaltung; ohne Adresse gibt es keinen Link', () => {
+    expect(listmonkLink('https://news.example.ch', 'subscribers/lists/3')).toBe('https://news.example.ch/admin/subscribers/lists/3');
+    expect(listmonkLink('', 'lists')).toBe('');
   });
 });
