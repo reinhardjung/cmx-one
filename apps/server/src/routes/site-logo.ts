@@ -1,6 +1,7 @@
 /**
  * Logo der Hauptdomain (Regel 120), alles ohne Anmeldung und nur lesend:
  * - /api/v1/site-logo und /api/v1/help/logo: das Logo (?small=1: für schmale Stellen); 204, wenn keines bekannt ist
+ * - /api/v1/site-logo/website: Adresse der Hauptdomain für das Logo der Pocket-ID-Anmeldung; 204, wenn dort keine Website läuft
  * - /api/v1/help/preview.png: Vorschaubild für weitergeleitete Links
  * - /api/v1/help/page[/<ID>]: Grundseite von help.<Domain> mit Titel, Beschreibung und Vorschaubild, damit Dienste wie
  *   WhatsApp, Teams oder Mail die Angaben ohne Skripte lesen können (Caddy leitet / und /<ID> hierher).
@@ -10,7 +11,7 @@ import { helpEntryUrl, helpExcerpt, helpPageTitle } from '@cmx/contracts';
 import type { AppDeps } from '../app';
 import { UUID_RE } from '../engine/values';
 import { RawResponse, type Router } from '../http/http';
-import { loadSiteLogo, loadSmallLogo, type StoredLogo } from '../site-logo';
+import { loadSiteLogo, loadSmallLogo, mainSiteOnline, type StoredLogo } from '../site-logo';
 import { helpTitle, helpUrl } from './knowledge';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -54,6 +55,14 @@ export function registerSiteLogoRoutes(r: Router, { db, config }: AppDeps): void
         )
       : new RawResponse(204, { 'Cache-Control': 'public, max-age=60' }, null);
   for (const path of ['/api/v1/site-logo', '/api/v1/help/logo']) r.get(path, async (req) => image(req.query.get('small') ? await loadSmallLogo(db) : await loadSiteLogo(db, 'logo')), { public: true });
+  r.get(
+    '/api/v1/site-logo/website',
+    async () => {
+      const site = mainSiteOnline(db, config.publicOrigin);
+      return new RawResponse(site ? 200 : 204, { ...(site ? { 'Content-Type': 'text/plain; charset=utf-8' } : {}), 'Cache-Control': 'public, max-age=60' }, site);
+    },
+    { public: true },
+  );
   r.get('/api/v1/help/preview.png', async () => image(await loadSiteLogo(db, 'preview'), { 'Cross-Origin-Resource-Policy': 'cross-origin' }), { public: true });
 
   let shell: Promise<string> | null = null;

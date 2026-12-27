@@ -178,6 +178,7 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
    - **Reihenfolge:** Logo im Kopf der Website, dann das in den strukturierten Daten hinterlegte, sonst das Website-Symbol (Favicon ab 48 px oder SVG). In der schmalen Ecke von CMX One steht bei breiten Schriftzügen das Symbol.
    - **Ohne Fund** bleibt es beim CMX-Logo bzw. beim bisherigen Kopf der Hilfeseite. Ist die Website später nicht erreichbar, bleibt das zuletzt gefundene Logo.
    - **Lesbarkeit:** Hebt sich ein Logo im hellen oder dunklen Design nicht ab, liegt eine ruhige Fläche dahinter. Neben einem breiten Schriftzug steht auf der Hilfeseite kein Firmenname.
+   - **Anmeldung (Pocket ID), 27.12.2026, Reiny:** Das Logo auf `login.<Domain>` führt in allen Ansichten im gleichen Tab auf die Hauptdomain, ohne Anmeldung. Antwortet dort keine Website oder leitet sie nur auf CMX One weiter, ist das Logo kein Link.
    - **Adressen:** Jede Anleitung hat ihre eigene Adresse `help.<Domain>/<ID>`; frühere Links mit `#/` gelten weiter. Die Vorschau zeigt Titel, Anfang des Textes und Logo der Anleitung, bei nicht sichtbaren Einträgen nur die allgemeine Hilfeseite.
 
 121. **Mobiles Menü: zuerst die Module** (23.12.2026, Reiny): Tippt man in der Schublade auf einen Bereich, erscheinen rechts nur dessen Module. Die Seite wechselt und die Schublade schliesst erst, wenn ein Modul gewählt ist. Beim Öffnen steht immer der aktuelle Bereich. Am Desktop öffnet ein Klick auf den Bereich weiterhin direkt dessen erstes Modul.
