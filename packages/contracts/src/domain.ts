@@ -1128,8 +1128,12 @@ export interface Instance extends RecordMeta {
   /** Original 1.17.39: URL und Tags */
   url: string;
   tags: string[];
+  /** nur lesend: CMX hat die Website auf dem zugeordneten Server angelegt und dort nicht wieder entfernt; der Server ist dann fest (Regel 149) */
+  hosted?: boolean;
 }
-export type InstanceInput = OptionalKeys<Omit<Instance, keyof RecordMeta>, 'url' | 'tags'>;
+export type InstanceInput = OptionalKeys<Omit<Instance, keyof RecordMeta | 'hosted'>, 'url' | 'tags'>;
+/** Grund, warum sich der Server einer betriebenen Website nicht ändern lässt (Regel 149) */
+export const INSTANCE_HOSTED_TEXT = 'Die Website läuft auf ihrem Server und zieht durch eine andere Zuordnung nicht um. Zuerst in der Instanz „Vom Server entfernen“ wählen.';
 
 export type SnippetScope = 'general' | 'server' | 'instance';
 
