@@ -157,7 +157,7 @@ Nach der Hauptdomain prüft das Skript sofort **alle** Adressen und nennt genau,
 
 Das Skript legt einen eigenen Benutzer mit dem SSH-Schlüssel an und lässt die Anmeldung einmal testen. Das ist der letzte Handgriff vor der Installation und geht nur jetzt: Gleich zu Beginn der Installation werden root und die Passwort-Anmeldung gesperrt.
 
-1. Auf dem eigenen Rechner ein **zweites Terminal** öffnen und den angezeigten Anmeldebefehl **komplett** einfügen.
+1. Auf dem eigenen Rechner ein **zweites Terminal** öffnen und den angezeigten Anmeldebefehl **komplett** einfügen. Das Skript schickt ihn an die Zwischenablage; lässt das Terminal das nicht zu, die Zeile markieren und kopieren.
 2. Das Skript erkennt die Anmeldung und läuft im ersten Terminal von selbst weiter.
 3. Der zweite angezeigte Block ist freiwillig: Er trägt den Server in `~/.ssh/config` ein, danach reicht `ssh <hostname>` (z. B. `ssh beispiel`).
 

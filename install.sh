@@ -382,17 +382,30 @@ probe_login() {
     note "Letzter Handgriff vor der Installation: Wir prüfen, ob dein Schlüssel funktioniert. Das geht nur jetzt, denn gleich"
     note "zu Beginn der Installation werden root und Passwörter gesperrt. Sonst wärst du ausgesperrt."
     note "Öffne auf deinem Rechner ein ${bold}zweites Terminal${off} und melde dich an:"
+    # Befehl in die Zwischenablage auf dem Rechner des Partners legen: Das Skript läuft auf dem Server, darum über das
+    # Terminal (Steuerfolge OSC 52). Ob es geklappt hat, meldet kein Terminal zurück – darum steht der Befehl immer auch da.
+    clip_login() {  # clip_login <befehl>
+      [[ $FANCY == 1 ]] || return 0
+      case "${TERM:-}" in linux|screen*|tmux*) return 0 ;; esac  # Konsole des Anbieters, screen, tmux: kommt nicht an
+      printf '\e]52;c;%s\a' "$(printf '%s' "$1" | base64 | tr -d '\n')"
+      note "${bold}Der Befehl wurde an deine Zwischenablage geschickt:${off} im zweiten Terminal einfügen (Mac: Cmd+V) und Enter."
+      note "${grey}Erscheint dort etwas anderes, lässt dein Terminal das nicht zu: Dann die Zeile oben markieren und kopieren.${off}"
+    }
     show_login() {
-      local alias find='' idf="$key_file"
+      local alias find='' idf="$key_file" cmd
       alias="${new_host%%.*}"
       # Dateiname unbekannt: auf dem Rechner des Partners die .pub-Datei mit genau diesem Schlüssel suchen (bash und zsh)
       [[ -n "$key_file" || -z "$mark_key" ]] || find="grep -lF '$mark_key' ~/.ssh/*.pub | head -1 | sed 's/\\.pub\$//'"
       # Ohne Rahmen/Einrückung, damit Copy & Paste 1:1 funktioniert
       if [[ -n "$find" ]]; then
-        echo; echo "ssh -i \"\$($find)\" $boot_user@$ip"; echo
+        cmd="ssh -i \"\$($find)\" $boot_user@$ip"
+        echo; echo "$cmd"; echo
+        clip_login "$cmd"
         note "Kopiere die ganze Zeile, sie findet deinen Schlüssel selbst. ${grey}(Windows: ssh -i ~/.ssh/DATEINAME $boot_user@$ip)${off}"
       else
-        box "ssh ${key_file:+-i $key_file }$boot_user@$ip"
+        cmd="ssh ${key_file:+-i $key_file }$boot_user@$ip"
+        box "$cmd"
+        clip_login "$cmd"
       fi
       note "Fragt ssh nach einem Passwort, passt der Schlüssel nicht: dort mit Ctrl+C abbrechen und hier ${bold}n${off} drücken."
       note "${grey}Dauerhaft bequemer – diesen Block komplett kopieren und auf deinem Rechner ins Terminal einfügen,${off}"
