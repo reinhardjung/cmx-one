@@ -10,7 +10,7 @@
  *   shown steht.
  */
 import {
-  ApiError, businessCardIssues, CARD_PHOTO_MAX_BYTES, cardData, cardGoneHtml, cardMail, cardMailIssues, cardName, cardNameBase, CARD_NAME_RE, cardNameSlug, cardPageHtml, CARD_SLUG_RE, cardVCard, cardView, newBusinessCard,
+  ApiError, businessCardIssues, CARD_PHOTO_MAX_BYTES, cardData, cardGoneHtml, cardMail, cardMailIssues, cardName, cardNameBase, CARD_NAME_RE, cardNameSlug, cardPageHtml, CARD_SLUG_RE, cardVCard, cardView, newBusinessCard, NO_MAILBOX,
   type BusinessCard, type BusinessCardInput, type CardCenter, type CardData, type CardSource, type CardView,
 } from '@cmx/contracts';
 import { createReadStream } from 'node:fs';
@@ -174,7 +174,7 @@ export function registerBusinessCardRoutes(r: Router, { db, config }: AppDeps): 
     const row = (await db.query(`${LIVE} b.user_id = $1 AND b.contact_id = $2`, [owner, id])).rows[0] as Row | undefined;
     if (!row) throw new ApiError('validation', 'Die Visitenkarte ist nicht öffentlich.');
     const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [actor.user.id])).rows[0];
-    if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', 'Zuerst den persönlichen E-Mail-Versand einrichten (Einstellungen → Belege).');
+    if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', NO_MAILBOX);
     if (!actor.keys?.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
     const password = s.smtp_password ? decField(await actor.keys.userKey(db, actor.user.id), 'mail_settings', 'smtp_password', actor.user.id, s.smtp_password) : '';
     const { data } = await dataOf(db, owner, id);
