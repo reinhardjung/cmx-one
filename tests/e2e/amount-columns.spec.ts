@@ -100,3 +100,23 @@ test('Beträge stehen in den Listen rechtsbündig unter dem Dezimalzeichen', asy
   expect(filter.y).toBeGreaterThanOrEqual(label.y + label.height);
   expect(Math.abs(filter.x + filter.width - label.x - label.width)).toBeLessThan(2);
 });
+
+test('Belegliste: PDF und E-Mail nur so breit wie die Klickfläche, Symbol im Kopf über dem in der Zeile, auch bei gespeicherten Breiten', async ({ page }) => {
+  await page.setViewportSize({ width: 1664, height: 900 });
+  await boot(page, 'receipts?module=business');
+  const check = async () => {
+    await expect(page.getByTestId('row').first()).toBeVisible();
+    for (const [key, button] of [['pdf', 'row-pdf'], ['mail', 'row-mail']] as const) {
+      const th = page.locator('thead th').filter({ has: page.getByTestId(`col-drag-${key}`) });
+      expect((await th.boundingBox())!.width, key).toBeLessThanOrEqual(44);
+      const head = (await th.locator('svg').boundingBox())!;
+      const row = (await page.getByTestId(button).first().locator('svg').boundingBox())!;
+      expect(Math.abs(head.x + head.width / 2 - row.x - row.width / 2), key).toBeLessThan(1);
+    }
+  };
+  await check();
+  await page.getByTestId('tb-columns').click();
+  await expect(page.getByLabel('Breite PDF anzeigen')).toHaveCount(0);
+  await page.getByTestId('column-config-save').click();
+  await check();
+});
