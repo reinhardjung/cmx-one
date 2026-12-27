@@ -2,7 +2,7 @@
  * Vertragstests (Phase 4): identische Fälle gegen Mock-Adapter und HTTP-Adapter + Backend + PostgreSQL.
  * Grundlage sind die synthetischen Daten aus @cmx/fixtures.
  */
-import { type Note, type RecordMeta, type ResourceService, allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
+import { partInUse, type Article, type Note, type RecordMeta, type ResourceService, allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
 import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -54,6 +54,20 @@ export function contractSuite(make: () => Promise<Harness>) {
       const { id, version, ...rest } = c;
       const r = await code(api.contacts.save({ id, expectedVersion: version, data: { ...rest, firstName: '', lastName: '', displayName: '', categoryIds: ['tmp:z'] } as never, pendingLookups: [{ tempId: 'tmp:z', type: 'contact.category', label: 'Nie' }] }));
       expect(r).toBe('validation');
+      expect((await api.lookups.all()).length).toBe(before);
+    });
+    it('deaktivierter Wert wird wieder aktiviert statt doppelt angelegt (sofort und vorgemerkt)', async () => {
+      const v = await api.lookups.create('article.color', 'Türkis');
+      await api.lookups.update(v.id, { active: false });
+      const before = (await api.lookups.all()).length;
+      expect(await api.lookups.create('article.color', '  türkis ')).toMatchObject({ id: v.id, label: 'Türkis', active: true });
+      expect(await code(api.lookups.create('article.color', 'TÜRKIS'))).toBe('duplicate');
+      const cat = (await api.lookups.list('contact.category'))[0]!;
+      await api.lookups.update(cat.id, { active: false });
+      const { id, version, ...rest } = await api.contacts.get(sid(3, 1));
+      const saved = await api.contacts.save({ id, expectedVersion: version, data: { ...rest, categoryIds: ['tmp:r'] } as never, pendingLookups: [{ tempId: 'tmp:r', type: 'contact.category', label: cat.label.toUpperCase() }] });
+      expect(saved.categoryIds).toEqual([cat.id]);
+      expect((await api.lookups.list('contact.category')).some((l) => l.id === cat.id)).toBe(true);
       expect((await api.lookups.all()).length).toBe(before);
     });
     it('nicht verwendete Vormerkungen werden nicht angelegt', async () => {
@@ -158,6 +172,30 @@ export function contractSuite(make: () => Promise<Harness>) {
       const cur = await api.settings.update({ moduleCurrencies: { articles: 'EUR', receipts: 'CHF' } });
       expect(cur.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'CHF' });
       await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'CHF' } });
+    });
+    it('Land der Installation (Regel 140): Währung, Zeitzone und erste Stelle folgen, bestehende Belege bleiben', async () => {
+      const s0 = await api.settings.get();
+      expect([s0.defaultCountry, s0.timeZone, s0.defaultCurrency]).toEqual(['CH', 'Europe/Zurich', 'CHF']);
+      expect(await code(api.settings.update({ defaultCountry: 'XX' }))).toBe('validation');
+      const before = await api.receipts.get(sid(5, 2));
+      try {
+        const s1 = await api.settings.update({ defaultCountry: 'EE' });
+        expect([s1.defaultCountry, s1.timeZone, s1.defaultCurrency]).toEqual(['EE', 'Europe/Tallinn', 'EUR']);
+        expect(s1.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'EUR' });
+        expect(Object.values(s1.moduleCountries).map((x) => x[0])).toEqual(['EE', 'EE', 'EE']);
+        expect([...s1.moduleCountries.receipts].sort()).toEqual([...s0.moduleCountries.receipts].sort());
+        expect((await api.settings.get()).defaultCountry).toBe('EE');
+        expect(await api.receipts.get(sid(5, 2))).toEqual(before);
+        // Listen mit „heute“ in der neuen Zeitzone laufen weiter
+        await api.agreements.list({ page: 1, pageSize: 10, sort: { field: 'state', direction: 'asc' } });
+        // eigene Vorgabe je Bereich bleibt möglich und übersteht erneutes Speichern desselben Landes
+        await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'EUR' } });
+        expect((await api.settings.update({ defaultCountry: 'EE' })).moduleCurrencies.articles).toBe('CHF');
+      } finally {
+        await api.settings.update({ defaultCountry: 'CH' });
+      }
+      const s2 = await api.settings.get();
+      expect([s2.defaultCountry, s2.timeZone, s2.moduleCurrencies.receipts]).toEqual(['CH', 'Europe/Zurich', 'CHF']);
     });
     it('G40 Druckvorlage: Standardtexte des Originals, Briefprofil/Fusstext je Belegart speicherbar, ungültige Werte abgewiesen', async () => {
       const s0 = await api.settings.get();
@@ -325,6 +363,37 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(await code(api.lookups.update(rack.id, { parentId: rack.id }))).toBe('validation');
       expect(await code(api.lookups.update(server.id, { parentId: notebook.id }))).toBe('validation');
       expect(all.filter((l) => l.type === 'inventory.tag').map((l) => l.label)).toEqual(expect.arrayContaining(['Produktion', 'Test', 'Kritisch']));
+    });
+  });
+
+  describe('Spaltenfilter mit fester Auswahl (27.12.2026)', () => {
+    it('Zahlungsstatus wie angezeigt: „Bezahlt“ ohne „Teilweise bezahlt“, überfällig nach Fälligkeit; Bearbeitungsstatus als Text', async () => {
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = await api.receipts.get(sid(5, 2));
+      const make = async (subject: string, x: object) => (await api.receipts.save({ data: { ...data, number: '', subject, type: 'invoice', dueDate: null, partialPayments: [], ...x } as never })).id;
+      const paid = await make('F bezahlt', { paymentStatus: 'paid', paidOn: '2026-11-20' });
+      const partial = await make('F teilweise', { paymentStatus: 'partial' });
+      const open = await make('F offen', { paymentStatus: 'open', dueDate: '2099-01-01' });
+      const late = await make('F spät', { paymentStatus: 'open', dueDate: '2020-01-01' });
+      const by = async (filters: Record<string, string>) => {
+        const ids = (await api.receipts.list({ page: 1, pageSize: 200, filters })).items.map((x) => x.id);
+        return [paid, partial, open, late].filter((x) => ids.includes(x));
+      };
+      expect(await by({ paymentStatus: 'Bezahlt paid' })).toEqual([paid]);
+      expect(await by({ paymentStatus: 'bezahlt' })).toEqual([paid, partial]);
+      expect(await by({ paymentStatus: 'Offen open' })).toEqual([open]);
+      expect(await by({ paymentStatus: 'Überfällig overdue' })).toEqual([late]);
+      expect(await by({ type: 'Rechnung invoice', currency: data.currency })).toEqual([paid, partial, open, late]);
+      const all = (await api.receipts.list({ page: 1, pageSize: 200 })).items;
+      const drafts = (await api.receipts.list({ page: 1, pageSize: 200, filters: { status: 'Entwurf draft' } })).items;
+      expect(drafts.length).toBe(all.filter((x) => x.status === 'draft').length);
+    });
+
+    it('Verrechnung der Zeiterfassung: genau der angezeigte Zustand', async () => {
+      const all = (await api.timeEntries.list({ page: 1, pageSize: 500 })).items;
+      const state = (x: (typeof all)[number]) => (x.runningSince ? 'läuft' : x.receiptId ? 'verrechnet' : x.covered ? 'festpreis' : x.billable ? 'verrechenbar' : 'intern');
+      expect(all.length).toBeGreaterThan(0);
+      for (const s of ['läuft', 'verrechnet', 'festpreis', 'verrechenbar', 'intern'])
+        expect((await api.timeEntries.list({ page: 1, pageSize: 500, filters: { billable: `=${s}` } })).items.map((x) => x.id).sort()).toEqual(all.filter((x) => state(x) === s).map((x) => x.id).sort());
     });
   });
 
@@ -893,6 +962,17 @@ export function contractSuite(make: () => Promise<Harness>) {
       const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = t;
       return data;
     };
+    it('Kopie: Betreff aus der Nummer des Originals wird zur neuen Nummer, ein eigener Betreff bleibt', async () => {
+      const src = await api.receipts.get(sid(5, 2));
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = src;
+      const auto = await api.receipts.save({ data: { ...data, number: '', subject: '', fileIds: [], notes: [] } });
+      expect(auto.subject).toBe(auto.number);
+      const copy = await api.receipts.duplicate(auto.id);
+      expect(copy.number).not.toBe(auto.number);
+      expect(copy.subject).toBe(copy.number);
+      expect((await api.receipts.duplicate(src.id)).subject).toBe(src.subject);
+      expect((await api.receipts.get(auto.id)).subject).toBe(auto.number);
+    });
     it('verteilt eine Zahlung auf zwei Belege; Rest bleibt offen, Belegstatus folgt (auch Papierkorb)', async () => {
       const a = await api.receipts.get(sid(5, 2));
       const b = await api.receipts.duplicate(a.id);
@@ -1000,6 +1080,33 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Regel 146: E-Mail-Absender', () => {
+    const acc = { label: '', fromAddress: 'post@example.ch', fromName: 'Muster', smtpHost: 'smtp.example.ch', smtpPort: 587, smtpTls: 'starttls' as const, smtpUser: 'post', password: 'geheim' as string | undefined, expectedVersion: 0 };
+    it('erstes Konto = Standard, Pflichtfelder, Passwort bei neuem Server, Newsletter nur über Amazon SES, gewähltes Konto bleibt', async () => {
+      expect(await code(api.senders.save(null, { ...acc, fromAddress: 'post' }))).toBe('validation');
+      expect(await code(api.senders.save(null, { ...acc, password: undefined }))).toBe('validation');
+      const a = await api.senders.save(null, acc);
+      expect(a).toMatchObject({ label: 'post@example.ch', passwordConfigured: true, version: 1 });
+      expect(await code(api.senders.save(null, acc))).toBe('conflict');
+      expect(await code(api.senders.save(a.id, { ...acc, smtpHost: 'smtp.example.com', password: undefined, expectedVersion: 1 }))).toBe('validation');
+      const o = await api.senders.overview();
+      expect(JSON.stringify(o)).not.toContain('geheim');
+      expect(o).toMatchObject({ choice: { standard: a.id }, from: { reports: 'post@example.ch', alarms: 'post@example.ch' } });
+      expect(await code(api.senders.choose({ ...o.choice, newsletter: a.id, expectedVersion: o.version }))).toBe('validation');
+      expect(await code(api.senders.remove(a.id))).toBe('conflict');
+      const b = await api.senders.choose({ ...o.choice, standard: null, expectedVersion: o.version });
+      expect(b.from.reports).toBeNull();
+      expect(await code(api.senders.choose({ ...o.choice, expectedVersion: o.version }))).toBe('conflict');
+      await api.senders.remove(a.id);
+      expect((await api.senders.overview()).accounts).toEqual([]);
+    });
+    it('nur für die Administration', async () => {
+      await h().setRole('member');
+      expect(await code(api.senders.overview())).toBe('forbidden');
+      expect(await code(api.senders.save(null, acc))).toBe('forbidden');
+    });
+  });
+
   describe('Regel 133: Belegeingang, Lieferantenrechnungen im Bankabgleich, Unterlagen pro Jahr', () => {
     const inbox = { label: 'Belege', enabled: false, imapHost: 'imap.example.ch', imapPort: 993, imapTls: 'imaps' as const, imapFolder: 'INBOX', username: 'belege@example.ch', responsibleUserId: null as string | null, password: 'geheim', expectedVersion: 0 };
     it('Postfach: Pflichtfelder, Passwort bei neuem Server, keine Dublette, nie im Klartext', async () => {
@@ -1095,6 +1202,30 @@ export function contractSuite(make: () => Promise<Harness>) {
         const seen = JSON.stringify([await api.transactions.get(t.id), await api.audit('transaction', t.id).catch(() => null)]);
         expect(seen, role).not.toMatch(/budget|Miete Büro/i);
       }
+    });
+  });
+
+  describe('Regel 137: Belegpositionen', () => {
+    const blank = { title: '', articleId: null, variantId: null, serverId: null, instanceId: null, quantity: 1, unitPrice: 10, discountPercent: null, vatPercent: 8.1, note: '' };
+    it('Instanz speichern und kopieren; Artikel, Server und Instanz nur ausgewählt', async () => {
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      const instanceId = (await api.instances.list({ page: 1, pageSize: 5 })).items[0]!.id;
+      const add = (p: Record<string, unknown>) => ({ ...data, positions: [...data.positions, { ...blank, id: sid(99, 7), ...p }] }) as never;
+      for (const kind of ['article', 'server', 'instance']) expect(await code(api.receipts.save({ id, expectedVersion: version, data: add({ kind, title: 'Susi' }) })), kind).toBe('validation');
+      const saved = await api.receipts.save({ id, expectedVersion: version, data: add({ kind: 'instance', instanceId }) });
+      expect(saved.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId, title: '', vatPercent: 8.1 });
+      const copy = await api.receipts.duplicate(id);
+      expect(copy.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId });
+    });
+    it('Texte und Abschnitte sind Nachschlagewerte mit Notiz; der Beleg behält seine Kopie', async () => {
+      const v = await api.lookups.create('receipt.text', 'Zahlbar innert 10 Tagen');
+      expect(await api.lookups.update(v.id, { description: 'Ohne Abzug' })).toMatchObject({ description: 'Ohne Abzug' });
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      await api.receipts.save({ id, expectedVersion: version, data: { ...data, positions: [{ ...blank, id: sid(99, 8), kind: 'text', title: v.label, note: 'Ohne Abzug', quantity: null, unitPrice: null, vatPercent: null }] } as never });
+      await api.lookups.update(v.id, { label: 'Zahlbar innert 30 Tagen', description: 'Neu' });
+      expect((await api.receipts.get(id)).positions[0]).toMatchObject({ title: 'Zahlbar innert 10 Tagen', note: 'Ohne Abzug' });
+      await api.lookups.create('receipt.section', 'Einmalige Kosten');
+      await api.lookups.remove(v.id);
     });
   });
 
@@ -1318,6 +1449,81 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(byProject.items.map((x) => x.title)).toEqual(expect.arrayContaining(['Abnahme', 'Kick-off Kundenportal']));
     });
   });
+  describe('Regel 147: Stücklisten', () => {
+    const newArticle = async (title: string, prices: Record<string, unknown>, over: Record<string, unknown> = {}) => {
+      const { id: _i, version: _v, ...base } = await api.articles.get(sid(4, 2));
+      return api.articles.save({ data: { ...base, title, number: '', kind: 'product', billing: 'once', billingUnit: null, variants: [{ ...base.variants[0]!, id: crypto.randomUUID(), number: '', purchasePrice: null, effort: null, salesPrice: null, ...prices }], ...over } as never });
+    };
+    const part = (articleId: string, quantity: number) => ({ id: crypto.randomUUID(), articleId, variantId: null, quantity });
+    const setup = async () => {
+      const notebook = await newArticle('Notebook', { purchasePrice: 980, salesPrice: 1190 });
+      const work = await newArticle('Arbeitszeit', { effort: 65, salesPrice: 140 }, { kind: 'service', billing: 'effort' });
+      const set = await newArticle('Arbeitsplatz', { salesPrice: 1 }, { parts: [part(notebook.id, 1), part(work.id, 2)] });
+      return { notebook, work, set };
+    };
+    const change = async (id: string, patch: (a: Article) => Partial<Article>) => {
+      const { id: aid, version, ...data } = await api.articles.get(id);
+      return api.articles.save({ id: aid, expectedVersion: version, data: { ...data, ...patch({ id: aid, version, ...data } as Article) } as never });
+    };
+
+    it('Preise folgen den Teilen, auch nach einer Preisänderung am Teil; ein fester Preis bleibt', async () => {
+      const { notebook, set } = await setup();
+      expect(set).toMatchObject({ partsPrice: 'calculated', parts: [{ articleId: notebook.id, quantity: 1 }, { quantity: 2 }] });
+      expect(set.variants[0]).toMatchObject({ purchasePrice: 980, effort: 130, costPrice: 1110, salesPrice: 1470 });
+      await change(notebook.id, (a) => ({ variants: [{ ...a.variants[0]!, purchasePrice: 1000, salesPrice: 1200 }] }));
+      expect((await api.articles.get(set.id)).variants[0]).toMatchObject({ purchasePrice: 1000, salesPrice: 1480 });
+      await change(set.id, (a) => ({ partsPrice: 'fixed', variants: [{ ...a.variants[0]!, salesPrice: 1450 }] }));
+      await change(notebook.id, (a) => ({ variants: [{ ...a.variants[0]!, purchasePrice: 900, salesPrice: 1100 }] }));
+      expect((await api.articles.get(set.id)).variants[0]).toMatchObject({ purchasePrice: 900, salesPrice: 1450 });
+      // ältere Oberflächen kennen das Feld nicht: fehlt es, bleibt die Stückliste
+      expect((await change(set.id, () => ({ parts: undefined, partsPrice: undefined }))).parts).toHaveLength(2);
+      expect((await change(set.id, () => ({ parts: [] }))).parts).toEqual([]);
+    });
+
+    it('keine Kreise, keine zweite Ebene; ein gebrauchtes Teil lässt sich nicht löschen', async () => {
+      const { notebook, work, set } = await setup();
+      expect(await code(change(notebook.id, () => ({ parts: [part(notebook.id, 1)] })))).toBe('validation');
+      expect(await code(change(notebook.id, () => ({ parts: [part(set.id, 1)] })))).toBe('validation');
+      expect(await code(change(notebook.id, () => ({ parts: [part(work.id, 1)] })))).toBe('validation');
+      expect(await code(change(set.id, () => ({ parts: [part(notebook.id, 0)] })))).toBe('validation');
+      expect(await code(change(set.id, () => ({ parts: [{ ...part(notebook.id, 1), articleId: null }] })))).toBe('validation');
+      // die Ablehnung nennt Teil und Fundstelle, damit die Oberfläche dorthin führen kann
+      const refused = await api.articles.remove(notebook.id).catch((e: unknown) => e);
+      expect(await code(Promise.reject(refused))).toBe('conflict');
+      expect(partInUse(refused)).toEqual({ part: { id: notebook.id, title: notebook.title }, owners: [{ id: set.id, title: set.title }] });
+      expect((await api.articles.get(notebook.id)).deletedAt).toBeNull();
+      await api.articles.remove(set.id);
+      await api.articles.remove(notebook.id);
+      expect(await code(api.articles.restore(set.id))).toBe('conflict');
+      await api.articles.restore(notebook.id);
+      expect((await api.articles.restore(set.id)).id).toBe(set.id);
+    });
+
+    it('Beleg erhält eine Kopie der Teile; spätere Änderungen am Artikel wirken nicht, Duplikate nehmen sie mit', async () => {
+      const { notebook, work, set } = await setup();
+      const { id: _i, version: _v, ...base } = await api.receipts.get(sid(5, 1));
+      const position = { id: crypto.randomUUID(), kind: 'article', title: set.title, articleId: set.id, variantId: set.variants[0]!.id, serverId: null, instanceId: null, quantity: 3, unitPrice: 1470, discountPercent: null, vatPercent: 8.1, note: '' };
+      const create = (over: Record<string, unknown>, p: Record<string, unknown> = {}) => api.receipts.save({ data: { ...base, number: '', type: 'quote', partialPayments: [], positions: [{ ...position, id: crypto.randomUUID(), ...p }], ...over } as never });
+      const r = await create({});
+      const parts = r.positions[0]!.parts!;
+      expect(r.positions[0]).toMatchObject({ showParts: false, partsCalculated: true, unitPrice: 1470 });
+      expect(parts).toMatchObject([{ articleId: notebook.id, title: 'Notebook', quantity: 1, baseQuantity: 1, group: 'material', cost: 980, salesPrice: 1190 }, { articleId: work.id, quantity: 2, group: 'work', cost: 65, salesPrice: 140 }]);
+      const saved = await api.receipts.save({ id: r.id, expectedVersion: r.version, data: { ...r, positions: [{ ...r.positions[0]!, showParts: true, unitPrice: 1540, parts: [parts[0]!, { ...parts[1]!, quantity: 2.5 }] }] } as never });
+      await change(notebook.id, (a) => ({ title: 'Notebook neu', variants: [{ ...a.variants[0]!, purchasePrice: 1, salesPrice: 2 }] }));
+      await change(set.id, () => ({ parts: [part(work.id, 9)] }));
+      const again = await api.receipts.get(r.id);
+      expect(again.positions).toEqual(saved.positions);
+      expect(again.positions[0]!.parts).toMatchObject([{ title: 'Notebook', salesPrice: 1190 }, { quantity: 2.5, baseQuantity: 2 }]);
+      const copy = (await api.receipts.duplicate(r.id)).positions[0]!;
+      expect(copy).toMatchObject({ showParts: true, unitPrice: 1540, parts: [{ title: 'Notebook' }, { quantity: 2.5 }] });
+      expect(copy.parts![0]!.id).not.toBe(parts[0]!.id);
+      expect(await code(api.receipts.save({ id: r.id, expectedVersion: again.version, data: { ...again, positions: [{ ...again.positions[0]!, parts: [{ ...parts[0]!, quantity: -1 }] }] } as never }))).toBe('validation');
+      // Einkauf und bewusst leere Listen bleiben ohne Teile
+      expect((await create({ area: 'purchase' })).positions[0]!.parts).toEqual([]);
+      expect((await create({}, { parts: [] })).positions[0]!.parts).toEqual([]);
+    });
+  });
+
   describe('Welle 5: Papierkorb (G33) und Ticketverlauf (G28)', () => {
     it('Papierkorb nennt die 90-Tage-Frist; „leeren“ nur für Admins', async () => {
       await api.contacts.remove(sid(3, 2));

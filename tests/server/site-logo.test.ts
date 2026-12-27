@@ -55,6 +55,24 @@ describe('Logo der Hauptdomain', () => {
     expect(await (await get('site-logo')).text()).toBe(svg(20));
   });
 
+  it('Link der Pocket-ID-Anmeldung: nur solange auf der Hauptdomain eine Website antwortet, die nicht CMX One ist', async () => {
+    const s = await startServer({ publicOrigin: 'https://one.example.ch' });
+    const target = async () => {
+      const r = await fetch(`${s.url}/api/v1/site-logo/website`);
+      return r.status === 200 ? r.text() : r.status;
+    };
+    expect(await target()).toBe(204);
+    // auch ohne brauchbares Logo ist es eine Website
+    await refreshSiteLogo(s.db, SITE, site({ [SITE]: '<h1>Hallo</h1>' }));
+    expect(await target()).toBe(SITE);
+    await expect(refreshSiteLogo(s.db, SITE, site({ [SITE]: 503 }))).rejects.toThrow();
+    expect(await target()).toBe(204);
+    // Hauptdomain leitet nur auf CMX One weiter
+    const own = { ...site({}), get: async () => ({ url: 'https://one.example.ch/', status: 200, body: Buffer.from('<h1>CMX</h1>') }) };
+    await refreshSiteLogo(s.db, SITE, own);
+    expect(await target()).toBe(204);
+  });
+
   it('Linkvorschau: Start und Anleitung mit Titel und Logo, interne Einträge verraten nichts', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'cmx-shell-'));
     await writeFile(join(dir, 'index.html'), '<!doctype html><head><title>CMX One</title></head><body><script src="/assets/a.js"></script></body>');

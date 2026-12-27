@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CORE_NEED, inPackages, packageNeed, PACKAGES, PACKAGE_KEYS, parsePackages, ramFits, withRequired } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
-import { installedModules, MODULES, serviceInstalled, tileInstalled } from '../../apps/web/src/app/nav';
+import { installedModules, MODULES, serviceInstalled, settingsInstalled, tileInstalled } from '../../apps/web/src/app/nav';
 
 /** Pakete (Regel 136, Reiny 27.12.2026): dieselbe Liste im Installer, auf dem Server und in CMX One */
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -91,6 +91,13 @@ describe('Pakete: Bedarf und Menüs', () => {
     for (const id of ['start', 'start:general:metric-receipts', 'business:kpi-income', 'contacts:events']) expect(tileInstalled(id, ['business']), id).toBe(true);
     expect(serviceInstalled('uptime', ['business'])).toBe(false);
     expect(serviceInstalled('mail', ['mail'])).toBe(true);
+  });
+  it('1.0.73: Absender und Dateien gehören zum Kern, Einstellungen folgen den Paketen', () => {
+    for (const t of ['senders', 'receipts', 'contacts']) expect(settingsInstalled(t, ['mail']), t).toBe(true);
+    for (const t of ['shop', 'articles', 'banks', 'tickets', 'wordpress']) expect(settingsInstalled(t, ['mail']), t).toBe(false);
+    expect(settingsInstalled('shop', null)).toBe(true);
+    const team = installedModules(['team']);
+    for (const k of ['projects', 'tickets']) expect(team.find((m) => m.key === k)!.items.at(-1)!.key, k).toBe('files');
   });
   it('jeder Bereich, der bleibt, hat mindestens eine eigene Seite; mit allen Paketen fehlt nichts', () => {
     for (let n = 0; n < 128; n++) for (const m of installedModules(PACKAGE_KEYS.filter((_, i) => n & (1 << i)))) expect(m.items.length, m.key).toBeGreaterThan(0);

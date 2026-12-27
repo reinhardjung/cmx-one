@@ -1,10 +1,11 @@
-import { ASSISTANT_ACTION_TEXT, ASSISTANT_LIMITS, ASSISTANT_STATE_TEXT, type AiConfig, type AssistantChat, type AssistantChatSummary, type AssistantMessage } from '@cmx/contracts';
-import { Button, Check, cx, ErrorState, LoadingState, MessageSquare, Mic, MicOff, notify, PageHeader, SectionCard, Send, SimulatedBadge, Sparkles, StatusChip, SubCard, TextArea, useFormat, X } from '@cmx/core';
+import { ASSISTANT_ACTION_TEXT, ASSISTANT_STATE_TEXT, isLightHtml, joinLight, lightEmpty, lightFromPlain, type AiConfig, type AssistantChat, type AssistantChatSummary, type AssistantMessage } from '@cmx/contracts';
+import { Button, Check, cx, ErrorState, LoadingState, MessageSquare, Mic, MicOff, notify, PageHeader, SectionCard, Send, SimulatedBadge, Sparkles, StatusChip, SubCard, useFormat, X } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { useDictation } from '../../app/useDictation';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
+import { LightText, LightTextField } from '../shared/RichTextField';
 
 const POLL_MS = 1500;
 
@@ -38,7 +39,11 @@ export function MessageView({ m, busy, onApprove, onReject }: { m: AssistantMess
   if (m.role === 'user')
     return (
       <div className="flex justify-end" data-testid="assistant-msg-user">
-        <p className="max-w-[80%] rounded-2xl rounded-br-md bg-[var(--accent)] text-[var(--accent-foreground)] px-4 py-2 text-sm whitespace-pre-line">{m.content}</p>
+        {isLightHtml(m.content) ? (
+          <LightText value={m.content} className="cmx-on-accent max-w-[80%] rounded-2xl rounded-br-md bg-[var(--accent)] text-[var(--accent-foreground)] px-4 py-2" />
+        ) : (
+          <p className="max-w-[80%] rounded-2xl rounded-br-md bg-[var(--accent)] text-[var(--accent-foreground)] px-4 py-2 text-sm whitespace-pre-line">{m.content}</p>
+        )}
       </div>
     );
   if (m.role === 'assistant')
@@ -101,7 +106,17 @@ export function AssistantPage({ id }: { id?: string }) {
   const list = useLoad<AssistantChatSummary[]>(() => api.assistant.list(), [api]);
   const [chat, setChat] = useState<AssistantChat | null>(null);
   const [text, setText] = useState('');
-  const dict = useDictation({ onText: setText, onError: (m) => notify.error("Mikrofon", m) });
+  // Diktat hängt an den Text an, der beim Start im Feld steht; formatierter Text bekommt dafür eine neue Zeile
+  const spoken = useRef('');
+  const dictate = () => {
+    if (!dict.listening) spoken.current = text.trimEnd();
+    dict.toggle();
+  };
+  const addSpoken = (t: string) => {
+    const base = spoken.current;
+    setText(isLightHtml(base) ? (t ? joinLight([base, lightFromPlain(t)]) : base) : lightFromPlain([base, t].filter(Boolean).join(' ')));
+  };
+  const dict = useDictation({ onText: addSpoken, onError: (m) => notify.error("Mikrofon", m) });
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -160,7 +175,7 @@ export function AssistantPage({ id }: { id?: string }) {
   const send = () => {
     dict.stop();
     const t = text.trim();
-    if (!t || busy || chat?.state === 'running') return;
+    if (lightEmpty(t) || busy || chat?.state === 'running') return;
     void act(async () => {
       const c = await api.assistant.send(t, chat?.id ?? null);
       setText('');
@@ -182,7 +197,7 @@ export function AssistantPage({ id }: { id?: string }) {
           setChat(null);
           setText('');
           // Plus = neues Gespräch: Cursor direkt ins Eingabefeld (15.12.2026)
-          setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-testid="assistant-input"]')?.focus(), 0);
+          setTimeout(() => document.querySelector<HTMLElement>('[data-testid="assistant-input"]')?.focus(), 0);
         }}
         addLabel="Neues Gespräch"
         badge={cfg?.simulated ? <SimulatedBadge>Simulierte KI</SimulatedBadge> : undefined}
@@ -254,22 +269,22 @@ export function AssistantPage({ id }: { id?: string }) {
                 <div ref={endRef} />
               </div>
               <div className={`${chat ? 'mt-4' : 'mt-3'} flex items-end gap-2`}>
-                <div className="relative flex-1">
-                <TextArea
-                  aria-label="Nachricht an die KI"
-                  className="flex-1"
-                  fieldClassName="pr-12"
-                  rows={chat ? 2 : 9}
-                  value={text}
-                  maxLength={ASSISTANT_LIMITS.textMax}
-                  onChange={setText}
-                  hint="Shift+Enter sendet"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && e.shiftKey) {
+                <div
+                  className="relative flex-1 min-w-0"
+                  onKeyDownCapture={(e) => {
+                    if (e.key === 'Enter' && e.shiftKey && (e.target as HTMLElement).matches('[contenteditable="true"], textarea')) {
                       e.preventDefault();
                       send();
                     }
                   }}
+                >
+                <LightTextField
+                  aria-label="Nachricht an die KI"
+                  fieldClassName="pr-12"
+                  rows={chat ? 2 : 9}
+                  value={text}
+                  onChange={setText}
+                  hint="Shift+Enter sendet"
                   data-testid="assistant-input"
                 />
                 {/* Diktat (15.12.2026): Mikrofon im Textfeld – Klick startet, erneuter Klick beendet; Pausen beenden nicht */}
@@ -279,9 +294,9 @@ export function AssistantPage({ id }: { id?: string }) {
                     aria-label={dict.listening ? 'Diktat beenden' : 'Diktieren'}
                     aria-pressed={dict.listening}
                     title={dict.listening ? 'Diktat beenden' : 'Diktieren – erneut klicken zum Beenden'}
-                    onClick={() => dict.toggle(text)}
+                    onClick={dictate}
                     className={cx(
-                      'absolute right-3 top-3 grid size-9 place-items-center rounded-full transition-colors shadow-sm',
+                      'absolute right-3 top-12 grid size-9 place-items-center rounded-full transition-colors shadow-sm',
                       dict.listening ? 'bg-[var(--danger)] text-white animate-pulse' : 'bg-[var(--accent-soft,var(--default))] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white',
                     )}
                     data-testid="assistant-mic"
@@ -289,9 +304,9 @@ export function AssistantPage({ id }: { id?: string }) {
                     {dict.listening ? <MicOff size={18} aria-hidden /> : <Mic size={18} aria-hidden />}
                   </button>
                 ) : null}
-                {dict.listening ? <span className="absolute right-14 top-5 text-xs text-[var(--danger)]">Ich höre zu …</span> : null}
+                {dict.listening ? <span className="absolute right-14 top-14 text-xs text-[var(--danger)]">Ich höre zu …</span> : null}
                 </div>
-                <Button variant="primary" icon={Send} onPress={send} isPending={busy} isDisabled={!text.trim() || busy || chat?.state === 'running'} data-testid="assistant-send">
+                <Button variant="primary" icon={Send} onPress={send} isPending={busy} isDisabled={lightEmpty(text) || busy || chat?.state === 'running'} data-testid="assistant-send">
                   Senden
                 </Button>
               </div>

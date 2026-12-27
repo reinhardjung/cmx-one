@@ -1,4 +1,4 @@
-import { PROJECT_BILLING_TEXT, type ProjectBillingMode, type Priority, type Project, type ProjectInput, type ProjectStatus, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
+import { regionCurrency, PROJECT_BILLING_TEXT, type ProjectBillingMode, type Priority, type Project, type ProjectInput, type ProjectStatus, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
 import {
   DateField,
   PercentField,
@@ -27,7 +27,7 @@ import { type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactCard, LookupField, ParticipantsField, UserField } from '../shared/fields';
+import { ContactCard, LookupField, ParticipantsField, useAddLookupInTab, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
@@ -37,7 +37,7 @@ import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { BillServicesAction, WorkItemsCard } from './Services';
 import { TimeEntriesCard } from './TimeTracking';
-import { rankOf, PRIORITY, useWorkflow, StatusBadge } from './status';
+import { rankOf, PRIORITY, PRIORITY_TONE, useWorkflow, StatusBadge } from './status';
 import { LightTextField } from '../shared/RichTextField';
 
 export function ProjectEditor({ id }: { id: string }) {
@@ -46,6 +46,7 @@ export function ProjectEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'projects';
   const wf = useWorkflow('project.status');
+  const addStatus = useAddLookupInTab('project.status', 'Status');
   const initial = wf.pick(route.params.get('status')) ?? wf.pick('planned') ?? { status: 'planned', statusId: null };
   const ed = useEditor<Project, ProjectInput>(api.projects, id, () => ({ name: '', description: '', status: initial.status as ProjectStatus, statusId: initial.statusId, progress: 0, startDate: todayIso(), dueDate: null, contactId: null, groupId: null, responsibleUserId: session.user.id, fileIds: [], priority: 'normal', estimateMinutes: 0, participantIds: [], responsibleGroups: [], billingMode: 'effort', fixedPrice: null }), (rec, draft, pendingLookups) => (rankOf(rec.myAccess) === 2 ? api.notes.save('project', rec.id, draft.notes ?? [], { expectedVersion: rec.version, pendingLookups }) : null));
 
@@ -140,8 +141,8 @@ export function ProjectEditor({ id }: { id: string }) {
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts – mehr Platz in der Mitte (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
-              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
-              <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x] }))} isDisabled={ro} data-testid="field-priority" />
+              <SelectField searchable label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} action={ro ? undefined : addStatus} isDisabled={ro} data-testid="field-status" />
+              <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x], tone: PRIORITY_TONE[x] }))} isDisabled={ro} data-testid="field-priority" />
             </FormGrid>
           </SectionCard>
           <SectionCard title="Zuständig" icon={Users}>
@@ -234,7 +235,7 @@ function ProjectReceiptsCard({ projectId, contactId, canWrite }: { projectId: st
   const { api } = useApp();
   const { value } = useLoad(() => listAll<Receipt>(api.receipts, { projectId }), [api, projectId]);
   const invoices = (value ?? []).filter((r) => r.type === 'invoice' && r.area === 'sales' && r.status !== 'cancelled');
-  const currency = invoices[0]?.currency ?? value?.[0]?.currency ?? 'CHF';
+  const currency = invoices[0]?.currency ?? value?.[0]?.currency ?? regionCurrency();
   const sameCurrency = invoices.filter((r) => r.currency === currency);
   const gross = sameCurrency.reduce((s2, r) => s2 + receiptTotals(r).gross, 0);
   const openSum = sameCurrency.filter((r) => r.paymentStatus !== 'paid').reduce((s2, r) => s2 + receiptTotals(r).open, 0);

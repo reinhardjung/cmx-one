@@ -4,6 +4,8 @@
  * etwas, und was nicht sicher erkannt ist, landet in «Noch zu prüfen».
  */
 import {
+  moduleDefaultCurrency,
+  regionTimeZone,
   ApiError,
   allowedOrUnchanged,
   cleanIban,
@@ -32,7 +34,6 @@ import { userActor } from '../dav/calendar-sync';
 import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
 import { readReceiptPdf } from '../documents/receipt-reader';
 import { notifyText } from '../documents/worker';
-import { loadModuleCountries } from '../engine/countries';
 import { loadRecords, requirePerm, saveRecordTx } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
@@ -40,6 +41,7 @@ import { receipts } from '../entities';
 import type { Req, Router } from '../http/http';
 import { moveManaged, receiptFolder, reviewFolder } from '../receipt-filing';
 import { insertFile, objectPath, sanitizeFileName } from '../routes/files';
+import { loadSettings } from '../routes/system';
 import { ImapError, ImapSession, internalImapRoute, type ImapConfig } from './imap';
 import { parseMail, type ParsedMail } from './mime';
 import { loadMailProvision } from './provision';
@@ -157,13 +159,13 @@ async function readPdfs(db: Db, config: Pick<ServerConfig, 'storageDir' | 'ocr'>
   return out;
 }
 
-function dataOf(r: ReceiptReading, contactId: string | null, fileId: string, userId: string, today: string): ReceiptInput {
+function dataOf(r: ReceiptReading, contactId: string | null, fileId: string, userId: string, today: string, fallbackCurrency: string): ReceiptInput {
   const type = r.type!;
   const subject = [RECEIPT_TYPE_TEXT[type], r.number, contactId ? '' : r.supplier].filter(Boolean).join(' ');
   const base = {
     area: 'purchase', type, origin: 'received', originalFileId: fileId, filingYear: null, vatIncluded: true, manualAmount: r.gross, subject, number: '', introText: '', projectId: null, contactId, billingAddressId: null,
     postalAddress: [r.supplier, ...r.supplierAddress].filter(Boolean).join('\n'), positions: [] as ReceiptPosition[], receiptDate: r.date ?? today, dueDate: type === 'invoice' ? r.dueDate : null, validUntil: null, servicePeriod: '',
-    serviceFrom: r.serviceFrom, serviceTo: r.serviceTo, currency: r.currency || 'CHF', bankAccountId: null, qrStandard: 'none', paidOn: null, paymentStatus: type === 'invoice' ? 'open' : 'not_recorded', paymentMethod: '', paymentReason: '',
+    serviceFrom: r.serviceFrom, serviceTo: r.serviceTo, currency: r.currency || fallbackCurrency, bankAccountId: null, qrStandard: 'none', paidOn: null, paymentStatus: type === 'invoice' ? 'open' : 'not_recorded', paymentMethod: '', paymentReason: '',
     paymentTerms: '', status: 'draft', partialPayments: [], fileIds: [], notes: [], responsibleUserId: userId,
   } as unknown as ReceiptInput;
   if (r.vatPercent === null || r.gross === null) return base;
@@ -176,10 +178,12 @@ function dataOf(r: ReceiptReading, contactId: string | null, fileId: string, use
 async function storeMail(tx: Tx, storageDir: string, inbox: Row, mail: ParsedMail, pdfs: Pdf[], actor: Actor, written: string[]): Promise<IntakeResult> {
   const res: IntakeResult = { drafts: [], review: [] };
   const from = mail.from[0]?.address.toLowerCase() ?? '';
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: process.env.CMX_TIMEZONE || 'Europe/Zurich' }).format(new Date());
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone() }).format(new Date());
   const ownIbans = new Set((await tx.query('SELECT iban FROM bank_account WHERE deleted_at IS NULL')).rows.map((x) => cleanIban(x.iban)));
   const ownUid = digits((await tx.query('SELECT vat_number FROM contact WHERE is_own_company AND deleted_at IS NULL')).rows[0]?.vat_number ?? '');
-  const allowed = currenciesFor((await loadModuleCountries(tx)).receipts);
+  const settings = await loadSettings(tx);
+  const allowed = currenciesFor(settings.moduleCountries.receipts);
+  const currency = moduleDefaultCurrency(settings, 'receipts');
   // ohne QR-Code zählt eine IBAN nur, wenn genau eine fremde auf dem Beleg steht
   const ibanOf = (r: ReceiptReading) => {
     const foreign = r.ibans.filter((i) => !ownIbans.has(i));
@@ -256,7 +260,7 @@ async function storeMail(tx: Tx, storageDir: string, inbox: Row, mail: ParsedMai
     if (forged) hints.push({ tone: 'warn', text: `Der Absender ${from} konnte nicht bestätigt werden. Die Mail kann gefälscht sein.` });
     if (contactId && r.gross !== null) {
       const same = (
-        await tx.query("SELECT id FROM receipt WHERE deleted_at IS NULL AND area = 'purchase' AND status <> 'cancelled' AND contact_id = $1 AND type = $2 AND receipt_date = $3 AND currency = $4 LIMIT 20", [contactId, r.type, r.date ?? today, r.currency || 'CHF'])
+        await tx.query("SELECT id FROM receipt WHERE deleted_at IS NULL AND area = 'purchase' AND status <> 'cancelled' AND contact_id = $1 AND type = $2 AND receipt_date = $3 AND currency = $4 LIMIT 20", [contactId, r.type, r.date ?? today, r.currency || currency])
       ).rows;
       const twin = (await loadRecords<Receipt>(tx, receipts as never, same.map((s) => s.id as string), actor)).find((s) => receiptTotals(s).gross === r.gross);
       if (twin) hints.push({ tone: 'warn', text: `Möglicherweise doppelt: ${twin.number} hat denselben Lieferanten, dasselbe Datum und denselben Betrag.` });
@@ -264,14 +268,14 @@ async function storeMail(tx: Tx, storageDir: string, inbox: Row, mail: ParsedMai
     if (!contactId) hints.push({ tone: 'info', text: `Kein passender Kontakt gefunden${r.supplier ? ` für ${r.supplier}` : ''}. Bitte den Lieferanten wählen.` });
     if (!r.date) hints.push({ tone: 'warn', text: 'Kein Belegdatum gefunden, eingetragen ist das heutige.' });
     if (r.gross === null && ['invoice', 'credit_note', 'receipt'].includes(r.type)) hints.push({ tone: 'warn', text: 'Kein Betrag gefunden. Bitte ergänzen.' });
-    else if (r.gross !== null && !r.currency) hints.push({ tone: 'warn', text: 'Keine Währung gefunden, eingetragen ist CHF.' });
+    else if (r.gross !== null && !r.currency) hints.push({ tone: 'warn', text: `Keine Währung gefunden, eingetragen ist ${currency}.` });
 
     const day = r.date ? `${r.date} ` : '';
     const name = sanitizeFileName(`${day}${[r.supplier || (mail.from[0]?.name ?? ''), r.number || RECEIPT_TYPE_TEXT[r.type]].filter(Boolean).join(' ')}`.slice(0, 150) + '.pdf');
     const fileId = await store(p, name);
-    const data = dataOf(r, contactId, fileId, actor.user.id, today);
+    const data = dataOf(r, contactId, fileId, actor.user.id, today, currency);
     const foreign = !allowedOrUnchanged(data.currency, allowed, []) ? data.currency : null;
-    const saved = (await saveRecordTx(tx, receipts, { data: foreign ? { ...data, currency: 'CHF' } : data } as never, actor)) as Receipt;
+    const saved = (await saveRecordTx(tx, receipts, { data: foreign ? { ...data, currency } : data } as never, actor)) as Receipt;
     // Rechnungen kommen auch in Währungen, die für eigene Belege nicht eingeschaltet sind
     if (foreign) await tx.query('UPDATE receipt SET currency = $2 WHERE id = $1', [saved.id, foreign]);
     await log(p, 'draft', saved.id, fileId, hints);

@@ -8,6 +8,13 @@ import {
   parsePublicSshKey,
   permissionsForRole,
   pickBillingAddress,
+  pickReceiptAddress,
+  receiptRecipient,
+  recipientForNewKind,
+  emptyContactInput,
+  type Contact,
+  pickMainAddress,
+  normalizeDeliveryFlag,
   positionHasTitleField,
   positionHeading,
   quickDueDate,
@@ -16,7 +23,7 @@ import {
 } from '@cmx/contracts';
 import { formatBytes, formatDatePattern } from '@cmx/core';
 
-const addr = (p: Partial<Address>): Address => ({ id: 'a', kind: 'business', isDefault: false, isBilling: false, street: '', houseNumber: '', addition: '', poBox: '', postalCode: '', city: '', countryCode: 'CH', region: '', label: '', latitude: null, longitude: null, ...p });
+const addr = (p: Partial<Address>): Address => ({ id: 'a', kind: 'business', isDelivery: false, street: '', houseNumber: '', addition: '', poBox: '', postalCode: '', city: '', countryCode: 'CH', region: '', label: '', latitude: null, longitude: null, ...p });
 
 describe('R06 Positionen', () => {
   it('Titel beginnt mit Nummer', () => {
@@ -38,9 +45,51 @@ describe('R07 Anschrift', () => {
     const lines = formatPostalAddress(['Muster', 'Muster'], addr({ postalCode: '8000', city: 'Zürich' }));
     expect(lines).toEqual(['Muster', 'CH-8000 Zürich']);
   });
-  it('Rechnungsadresse hat Vorrang vor Standard', () => {
-    const a = pickBillingAddress([addr({ id: '1', isDefault: true }), addr({ id: '2', isBilling: true })]);
-    expect(a?.id).toBe('2');
+  it('Regel 141: Die Art bestimmt die Rechnungs- und die Hauptadresse, bei gleicher Art die oberste', () => {
+    const list = (...kinds: Address['kind'][]) => kinds.map((kind, i) => addr({ id: String(i + 1), kind }));
+    const pick = (...kinds: Address['kind'][]) => [pickBillingAddress(list(...kinds))?.id, pickMainAddress(list(...kinds))?.id];
+    expect(pick('private', 'business', 'billing', 'billing')).toEqual(['3', '2']);
+    expect(pick('delivery', 'business', 'business')).toEqual(['2', '2']);
+    expect(pick('private', 'delivery')).toEqual(['1', '1']);
+    expect(pick('private', 'billing')).toEqual(['2', '1']);
+    expect(pick()).toEqual([undefined, undefined]);
+  });
+  it('Regel 141: Der Lieferschein nimmt die Lieferadresse, alle anderen Belege die Rechnungsadresse', () => {
+    const a = [addr({ id: 'g', kind: 'business', isDelivery: true }), addr({ id: 'r', kind: 'billing' })];
+    const note = { area: 'sales', type: 'delivery_note' } as const;
+    expect(pickReceiptAddress(note, a)?.id).toBe('g');
+    expect(pickReceiptAddress(note, [...a, addr({ id: 'l', kind: 'delivery' })])?.id).toBe('l');
+    expect(pickReceiptAddress(note, [addr({ id: 'g', kind: 'business' }), a[1]!])?.id).toBe('r');
+    expect(pickReceiptAddress({ area: 'purchase', type: 'delivery_note' }, a)?.id).toBe('r');
+    for (const type of ['quote', 'order_confirmation', 'invoice', 'credit_note', 'receipt'] as const) expect(pickReceiptAddress({ area: 'sales', type }, a)?.id, type).toBe('r');
+  });
+  it('Regel 141: Beim Wechsel des Belegtyps wird die passende Anschrift eingesetzt, eine selbst gewählte Adresse bleibt', () => {
+    const label = () => '';
+    const org = { ...emptyContactInput(null, 'organization'), id: 'o', companyName: 'Muster AG', addresses: [addr({ id: 'r', kind: 'billing', street: 'Postgasse' }), addr({ id: 'l', kind: 'delivery', street: 'Rampe' }), addr({ id: 'x', kind: 'other', street: 'Lager' })] } as unknown as Contact;
+    const invoice = { area: 'sales', type: 'invoice' } as const;
+    const note = { area: 'sales', type: 'delivery_note' } as const;
+    const inv = { ...invoice, ...receiptRecipient(invoice, org, [org], label) };
+    const ls = { ...note, ...receiptRecipient(note, org, [org], label) };
+    expect([inv.billingAddressId, ls.billingAddressId]).toEqual(['r', 'l']);
+    expect(ls.postalAddress).toContain('Rampe');
+    expect(recipientForNewKind(inv, note, org, [org], label)).toEqual({ recipient: { billingAddressId: 'l', postalAddress: ls.postalAddress }, edited: false });
+    expect(recipientForNewKind(ls, invoice, org, [org], label)).toEqual({ recipient: { billingAddressId: 'r', postalAddress: inv.postalAddress }, edited: false });
+    expect(recipientForNewKind({ ...ls, postalAddress: 'z. H. Lager' }, invoice, org, [org], label)).toMatchObject({ recipient: { billingAddressId: 'r' }, edited: true });
+    // selbst gewählt, früherer Lieferschein mit Rechnungsadresse, Wechsel ohne Folgen: nichts ändern
+    expect(recipientForNewKind({ ...inv, billingAddressId: 'x' }, note, org, [org], label)).toBeNull();
+    expect(recipientForNewKind({ ...inv, ...note }, invoice, org, [org], label)).toBeNull();
+    expect(recipientForNewKind(inv, { area: 'sales', type: 'quote' }, org, [org], label)).toBeNull();
+    // Person ohne eigene Adresse: gleiche Regel mit den Adressen ihrer Organisation, von Hand Geschriebenes bleibt
+    const p = { ...emptyContactInput(null, 'person'), id: 'p', firstName: 'Lina', lastName: 'Muster', organizationId: 'o' } as unknown as Contact;
+    const pInv = { ...invoice, ...receiptRecipient(invoice, p, [p, org], label) };
+    expect(recipientForNewKind(pInv, note, p, [p, org], label)!.recipient).toMatchObject({ billingAddressId: null, postalAddress: expect.stringContaining('Rampe') });
+    expect(recipientForNewKind({ ...pInv, postalAddress: 'Handschrift' }, note, p, [p, org], label)).toBeNull();
+  });
+  it('Regel 141: „Auch Lieferadresse“ gilt höchstens einmal und nur ohne Adresse der Art „Lieferung“', () => {
+    const flags = (...xs: [Address['kind'], boolean][]) => normalizeDeliveryFlag(xs.map(([kind, isDelivery], i) => addr({ id: String(i), kind, isDelivery }))).map((a) => a.isDelivery);
+    expect(flags(['business', false], ['billing', true])).toEqual([false, true]);
+    expect(flags(['business', true], ['billing', true])).toEqual([true, false]);
+    expect(flags(['business', true], ['delivery', true])).toEqual([false, false]);
   });
 });
 

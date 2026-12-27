@@ -18,7 +18,7 @@ test('Tresor: Notiz ohne Passphrase anlegen und wieder öffnen', async ({ page }
   await expect(item).toBeVisible();
   await expect(item).toContainText('Notiz');
   await item.getByText('WLAN Büro', { exact: true }).click();
-  await expect(page.getByTestId('vault-note-text')).toHaveValue('Testnetz / nur-ein-beispiel');
+  await expect(page.getByTestId('vault-note-text')).toHaveText('Testnetz / nur-ein-beispiel');
 });
 
 test('Zugangsdaten: anlegen, Passwort nur auf Abruf anzeigen', async ({ page }) => {
@@ -126,7 +126,7 @@ test('Altversion 6.3: Tresor Ende-zu-Ende – einrichten, verschlüsselte Notiz,
   await panel.getByTestId('e2e-unlock').click();
   await expect(item).toContainText('Safe-Kombination');
   await item.getByText('Safe-Kombination', { exact: true }).click();
-  await expect(nd.getByTestId('vault-note-text')).toHaveValue('12-34-56');
+  await expect(nd.getByTestId('vault-note-text')).toHaveText('12-34-56');
   await expect(nd.getByTestId('vault-note-e2e')).toBeVisible();
   // direkt geöffnet und gesperrt: kein Klartext, erst nach der Passphrase lesbar
   await page.goto('/#/vault?module=files');
@@ -137,5 +137,5 @@ test('Altversion 6.3: Tresor Ende-zu-Ende – einrichten, verschlüsselte Notiz,
   await expect(page.getByTestId('vault-note-text')).toHaveCount(0);
   await locked.getByTestId('e2e-unlock-pass').fill('Mein Tresor bleibt geheim');
   await locked.getByTestId('e2e-unlock').click();
-  await expect(nd.getByTestId('vault-note-text')).toHaveValue('12-34-56');
+  await expect(nd.getByTestId('vault-note-text')).toHaveText('12-34-56');
 });

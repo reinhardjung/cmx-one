@@ -1,4 +1,5 @@
 import {
+  regionTimeZone,
   cleanLight,
   ApiError,
   DELIVERY_STATE_TEXT,
@@ -8,6 +9,7 @@ import {
   MAX_DELIVERY_ATTEMPTS,
   MAX_DELIVERY_PDF_BYTES,
   nextOccurrence,
+  NO_MAILBOX,
   ruleIssues,
   sendIssues,
   type DeliveryAttachment,
@@ -41,10 +43,9 @@ const MAX_BODY = Math.ceil((MAX_DELIVERY_PDF_BYTES + 8 * 1024 * 1024) * 1.4) + 1
 const PWD = (uid: string) => ['mail_settings', 'smtp_password', uid] as const;
 
 /* ------------------------------------------------------------------------------- Einstellungen */
-const DEFAULT_TZ = process.env.CMX_TIMEZONE || 'Europe/Zurich';
 
 function settingsDto(r: Record<string, unknown> | undefined): MailSettings {
-  if (!r) return { smtpHost: '', smtpPort: 587, smtpTls: 'starttls', fromAddress: '', fromName: '', smtpUser: '', passwordConfigured: false, timezone: DEFAULT_TZ, version: 0, configured: false };
+  if (!r) return { smtpHost: '', smtpPort: 587, smtpTls: 'starttls', fromAddress: '', fromName: '', smtpUser: '', passwordConfigured: false, timezone: regionTimeZone(), version: 0, configured: false };
   return {
     smtpHost: r.smtp_host as string,
     smtpPort: r.smtp_port as number,
@@ -150,7 +151,7 @@ async function insertAttachments(q: Queryable, col: 'delivery_id' | 'rule_id', i
 
 async function requireSettings(q: Queryable, userId: string) {
   const s = (await q.query('SELECT * FROM mail_settings WHERE user_id = $1', [userId])).rows[0];
-  if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', 'Zuerst den persönlichen E-Mail-Versand einrichten (Einstellungen → Belege).');
+  if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', NO_MAILBOX);
   return s as { version: number; timezone: string };
 }
 
@@ -429,15 +430,16 @@ export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date;
     };
     // Bindung erneut prüfen: Beleg, Einstellungen
     const rec = (await db.query('SELECT version, deleted_at, archived FROM receipt WHERE id = $1', [d.receipt_id])).rows[0];
-    const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [d.user_id])).rows[0];
-    const block = !rec || rec.deleted_at ? 'Beleg im Papierkorb' : rec.archived ? 'Beleg archiviert' : rec.version !== d.receipt_version ? 'Beleg wurde nach dem Auftrag geändert' : !s || s.version !== d.settings_version ? 'Versandeinstellungen wurden geändert' : '';
+    // Bestellungen des Online-Shops gehen vom Absender-Konto des Shops aus (Regel 146), alles andere vom persönlichen Postfach
+    const s = (d.sender_account_id ? await db.query('SELECT * FROM sender_account WHERE id = $1', [d.sender_account_id]) : await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [d.user_id])).rows[0];
+    const block = !rec || rec.deleted_at ? 'Beleg im Papierkorb' : rec.archived ? 'Beleg archiviert' : rec.version !== d.receipt_version ? 'Beleg wurde nach dem Auftrag geändert' : !s || (!d.sender_account_id && s.version !== d.settings_version) ? 'Versandeinstellungen wurden geändert' : '';
     if (block) {
       await finish('failed', block);
       continue;
     }
     let password = '';
     try {
-      if (s.smtp_password) password = decField(await keys.userKey(db, d.user_id), 'mail_settings', 'smtp_password', d.user_id, s.smtp_password);
+      if (s.smtp_password) password = d.sender_account_id ? decField(keys.sharedKey(), 'sender_account', 'smtp_password', s.id, s.smtp_password) : decField(await keys.userKey(db, d.user_id), 'mail_settings', 'smtp_password', d.user_id, s.smtp_password);
     } catch {
       await finish('failed', 'SMTP-Passwort nicht lesbar (Instanzschlüssel?)');
       continue;

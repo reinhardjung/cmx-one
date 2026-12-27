@@ -58,6 +58,7 @@ import { TransactionEditor } from './modules/payments/TransactionEditor';
 import { TimeEntryEditor } from './modules/projects/TimeEntryEditor';
 import { VaultNoteEditor } from './modules/files/VaultNoteEditor';
 import { AddressBookEditor } from './modules/contacts/AddressBookEditor';
+import { SenderEditor } from './modules/senders/SenderEditor';
 import { ReceiptInboxEditor } from './modules/receipts/ReceiptInboxEditor';
 import { TicketInboxEditor } from './modules/projects/TicketInboxEditor';
 import { InstanceEditor, InstancesList, ServerEditor, ServersList, SnippetsList, SshKeysPage } from './modules/server/Server';
@@ -119,6 +120,7 @@ const ROUTES: Record<string, RouteDef> = {
   // aus den Einstellungen geöffnet (Regel 111)
   'address-books': { perm: 'contacts', render: (id) => <AddressBookEditor id={id ?? 'new'} key={id} /> },
   'ticket-inboxes': { perm: 'tickets', adminOnly: true, render: (id) => <TicketInboxEditor id={id ?? 'new'} key={id} /> },
+  senders: { adminOnly: true, render: (id) => <SenderEditor id={id ?? 'new'} key={id} /> },
   'receipt-inboxes': { perm: 'receipts', adminOnly: true, render: (id) => <ReceiptInboxEditor id={id ?? 'new'} key={id} /> },
   backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },

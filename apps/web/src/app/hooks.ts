@@ -7,6 +7,27 @@ import { useDashboardConfig } from './dashboard-config';
 import { moduleOfRoute } from './nav';
 import { useRoute } from './router';
 
+/** Ruft `fn` auf, sobald man zu diesem Tab zurückkehrt (z. B. nachdem in einem anderen Tab etwas erfasst wurde). */
+export function useReturnToTab(fn: () => void) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  useEffect(() => {
+    let timer = 0;
+    const run = () => {
+      window.clearTimeout(timer);
+      // beim Tabwechsel melden sich „sichtbar“ und „Fokus“ kurz nacheinander: einmal genügt
+      if (document.visibilityState === 'visible') timer = window.setTimeout(() => ref.current(), 50);
+    };
+    document.addEventListener('visibilitychange', run);
+    window.addEventListener('focus', run);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', run);
+      window.removeEventListener('focus', run);
+    };
+  }, []);
+}
+
 export type LoadStatus = 'loading' | 'ready' | 'error' | 'forbidden';
 
 export function errorMessage(e: unknown): string {

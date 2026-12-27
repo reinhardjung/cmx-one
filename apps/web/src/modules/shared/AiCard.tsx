@@ -1,4 +1,4 @@
-import { AI_CATEGORY_TEXT, AI_TASK_LABEL, aiHealthOf, aiServerMetrics, PRIORITY_TEXT, type AiAnalysis, type AiConfig, type AiHealth, type AiTask } from '@cmx/contracts';
+import { regionNumber, AI_CATEGORY_TEXT, AI_TASK_LABEL, aiHealthOf, aiServerMetrics, PRIORITY_TEXT, type AiAnalysis, type AiConfig, type AiHealth, type AiTask } from '@cmx/contracts';
 import { Button, ChevronDown, ChevronRight, Copy, notify, SectionCard, SimulatedBadge, Sparkles, useFormat } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -174,7 +174,7 @@ export function AiCard({ task, targetId, module }: { task: AiTask; targetId: str
             </dl>
             <p className="text-xs text-[var(--muted)]">
               Vorschlag der KI · Modell {value!.model}
-              {value!.elapsedMs != null ? ` · ${(value!.elapsedMs / 1000).toLocaleString('de-CH', { maximumFractionDigits: 1 })} s` : ''} · {fmt.dateTime(value!.finishedAt ?? value!.createdAt)}
+              {value!.elapsedMs != null ? ` · ${regionNumber(value!.elapsedMs / 1000, { maximumFractionDigits: 1 })} s` : ''} · {fmt.dateTime(value!.finishedAt ?? value!.createdAt)}
             </p>
             <Button size="sm" variant="ghost" icon={Copy} onPress={() => void copy()} data-testid="ai-copy">
               Text kopieren

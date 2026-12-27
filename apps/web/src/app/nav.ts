@@ -1,4 +1,4 @@
-import { inPackages, mainDomain, type ModuleKey, type PackageKey } from '@cmx/contracts';
+import { inPackages, mainDomain, TICKET_PACKAGES, type ModuleKey, type PackageKey } from '@cmx/contracts';
 import {
   Activity,
   Cctv,
@@ -145,6 +145,8 @@ export const MODULES: ModuleDef[] = [
       calendar,
       { key: 'time', label: 'Zeiterfassung', icon: Timer, path: 'time', perm: 'tasks' },
       contacts,
+      // Dateien zuletzt, auch in Tickets (Reiny 27.12.2026, Regel 101), dieselbe Seite wie in Business
+      files,
     ],
   },
   // Bereich „Inventar“ (17.12.2026, vorher Reiter unter Business): Geräte, Sets, wer hat was, Übergaben, Scanner
@@ -182,9 +184,10 @@ export const MODULES: ModuleDef[] = [
       // Server und Instanzen direkt unter Alarme (Reiny 25.12.2026, Regel 101), dieselben Seiten wie im Bereich Server
       servers,
       instances,
+      files,
     ],
   },
-  // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien stehen in Business und Office, Tresor, Zugangsdaten und Newsletter in Office (22.12.2026)
+  // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien stehen in Business, Projekte, Tickets und Office, Tresor, Zugangsdaten und Newsletter in Office (22.12.2026)
   // „Office“ (15.12.2026): Mail, Meetings und die Kommunikation; Schlüssel bleibt „meeting“ (Lesezeichen, Dashboard-Einstellungen)
   {
     key: 'meeting',
@@ -258,11 +261,11 @@ export const MODULES: ModuleDef[] = [
  * Pakete (Regel 136): Welche Bereiche und Seiten nur mit einem der genannten Pakete erscheinen – im Menü, in den
  * Dashboards und in der Fusszeile. Was hier fehlt, gehört zum Kern und ist immer da.
  */
-const MODULE_NEED: Record<string, PackageKey[]> = { projects: ['team'], inventory: ['business', 'team', 'guard'], tickets: ['team', 'guard'], server: ['web', 'guard'], display: ['display'], shop: ['shop'], monitoring: ['guard'] };
+const MODULE_NEED: Record<string, PackageKey[]> = { projects: ['team'], inventory: ['business', 'team', 'guard'], tickets: TICKET_PACKAGES, server: ['web', 'guard'], display: ['display'], shop: ['shop'], monitoring: ['guard'] };
 const PAGE_NEED: Record<string, PackageKey[]> = {
   articles: ['business'], receipts: ['business'], agreements: ['business'], payments: ['business'], budget: ['business'],
   projects: ['team'], tasks: ['team'], time: ['team'], meetings: ['team'], 'remote-support': ['team'],
-  tickets: ['team', 'guard'], support: ['team', 'guard'], knowledge: ['team', 'guard'],
+  tickets: TICKET_PACKAGES, support: TICKET_PACKAGES, knowledge: TICKET_PACKAGES,
   servers: ['web', 'guard'], instances: ['web', 'guard'], keys: ['web', 'guard'], snippets: ['web', 'guard'],
   mail: ['mail'], newsletter: ['web'], video: ['display'], netscan: ['guard'], webscan: ['guard'], mailscan: ['guard'],
   monitoring: ['guard'], 'monitoring/mail': ['mail'], 'monitoring/meet': ['team'], 'monitoring/frigate': ['display'],
@@ -292,6 +295,9 @@ const SERVICE_NEED: Record<string, PackageKey[]> = {
   uptime: ['guard'], servers: ['guard'], patch: ['guard'], security: ['guard'], devices: ['guard'], terminal: ['web', 'guard'],
   meet: ['team'], video: ['display'], display: ['display'], mail: ['mail'], webmail: ['mail'], newsletter: ['web'],
 };
+/** Bereiche der Einstellungen; alle anderen gehören zum Kern (E-Mail-Absender: Alarme und Berichte; „Belege“ enthält das eigene Postfach) */
+const SETTINGS_NEED: Record<string, PackageKey[]> = { articles: PAGE_NEED.articles!, banks: PAGE_NEED.payments!, tickets: PAGE_NEED.tickets!, shop: ['shop'], wordpress: PAGE_NEED.instances! };
+export const settingsInstalled = (tab: string, packages: Packages) => inPackages(SETTINGS_NEED[tab], packages);
 export const serviceInstalled = (key: string, packages: Packages) => inPackages(SERVICE_NEED[key], packages);
 
 /** Frühere Modulschlüssel (Lesezeichen) auf aktuelle abbilden. */
@@ -314,6 +320,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   contacts: { title: 'Kontakte', subtitle: 'Menschen und Organisationen an einem Ort.' },
   'address-books': { title: 'Adressbücher', subtitle: 'Wer einen Kontakt sieht, und der Abgleich mit Stalwart.' },
   'ticket-inboxes': { title: 'E-Mail-Eingänge', subtitle: 'Support-Postfächer, aus denen Tickets entstehen.' },
+  senders: { title: 'E-Mail-Absender', subtitle: 'Konten, von denen CMX One Berichte, Alarme, Shop-Mails und den Newsletter verschickt.' },
   'receipt-inboxes': { title: 'Belegeingang', subtitle: 'Postfächer, aus denen Lieferantenbelege übernommen werden.' },
   articles: { title: 'Artikel', subtitle: 'Dein Artikelstamm, übersichtlich und schnell zur Hand.' },
   receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },

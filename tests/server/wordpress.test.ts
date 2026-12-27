@@ -1,3 +1,4 @@
+import { SENDER_PLACE } from '@cmx/contracts';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
@@ -215,7 +216,7 @@ describe('WordPress-Wartung', () => {
     await reportTick(s.db, s.config, next);
     const rep = (await s.db.query('SELECT * FROM wp_report WHERE instance_id = $1 AND month = $2', [inst.id, month])).rows[0];
     expect(rep).toMatchObject({ sent_to: 'info@kunde.ch', sent_at: null });
-    expect(rep.error).toContain('SMTP');
+    expect(rep.error).toContain(SENDER_PLACE);
     // pro Monat nur einmal
     await reportTick(s.db, s.config, next);
     expect((await s.db.query('SELECT count(*)::int AS n FROM wp_report WHERE instance_id = $1 AND month = $2', [inst.id, month])).rows[0].n).toBe(1);

@@ -4,6 +4,7 @@
  * prüft sie. Er hat keine eigenen Rechte, sondern arbeitet immer für eine Person mit deren Rechten. Beim Vorbereiten hat
  * die KI keine Werkzeuge und darf nur feste Felder ausfüllen. Reine Funktionen – gemeinsam für Server, Mock und Oberfläche.
  */
+import { regionNumber, regionTimeZone } from './region';
 import { AI_LIMITS, AI_PRIORITIES, aiForeignText, aiHasSecret, swissSpelling, type AiFact } from './ai';
 import { nextNoticeDeadline, agreementState, type Agreement } from './agreements';
 import type { Id, IsoDate, IsoDateTime } from './common';
@@ -110,15 +111,14 @@ export interface DayFacts {
   employeeName: string;
 }
 
-const ZONE = 'Europe/Zurich';
-/** Datum und Uhrzeit in der Schweiz */
+/** Datum und Uhrzeit am Ort der Installation */
 export function zurichParts(at: IsoDateTime): { date: IsoDate; time: string } {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: regionTimeZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(at)).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }
 const swissDate = (d: IsoDate) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 const daysBetween = (a: IsoDate, b: IsoDate) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
-const money = (currency: string, n: number) => `${currency} ${n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, '’')}`;
+const money = (currency: string, n: number) => `${currency} ${regionNumber(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const joined = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' · ');
 const moment = (at: IsoDateTime, today: IsoDate) => {
   const p = zurichParts(at);

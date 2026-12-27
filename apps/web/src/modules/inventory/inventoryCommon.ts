@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { useUserName } from '../../app/context';
 import { href, useRoute } from '../../app/router';
 import { useContactOptions } from '../shared/fields';
-import { type InventoryLabel } from './InventoryLabels';
+import { itemUrl, type InventoryLabel } from './InventoryLabels';
 
 export const PART_STATUS: Record<InventoryPartStatus, { label: string; tone: Tone }> = {
   stock: { label: 'Lager', tone: 'neutral' },
@@ -17,7 +17,7 @@ export const PART_STATUS: Record<InventoryPartStatus, { label: string; tone: Ton
   wiped: { label: 'Daten gelöscht', tone: 'neutral' },
   disposed: { label: 'Entsorgt', tone: 'neutral' },
 };
-export const PART_STATUS_OPTIONS = INVENTORY_PART_STATUSES.map((value) => ({ value, label: PART_STATUS[value].label }));
+export const PART_STATUS_OPTIONS = INVENTORY_PART_STATUSES.map((value) => ({ value, ...PART_STATUS[value] }));
 export const KIND_TONE: Record<HandoverKind, Tone> = { issue: 'accent', sale: 'success', return: 'neutral' };
 
 export const useMod = () => useRoute().params.get('module') ?? 'inventory';
@@ -32,6 +32,8 @@ export function useRegisterNew() {
 export const itemLabel = (i: InventoryItem, lookupLabel?: (id: string | null) => string): InventoryLabel => ({
   code: i.inventoryNumber,
   name: i.name,
+  url: itemUrl(i),
+  ...(i.articleId ? { serial: i.serialNumber } : {}),
   detail: [lookupLabel?.(i.manufacturerId), i.model, i.serialNumber ? `SN ${i.serialNumber}` : ''].filter(Boolean).join(' · '),
 });
 export const setLabel = (d: InventoryDevice): InventoryLabel => ({ code: d.setNumber, name: d.name, detail: `Set · ${d.componentIds.length} Geräte` });

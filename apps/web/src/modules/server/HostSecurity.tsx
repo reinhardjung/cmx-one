@@ -437,7 +437,6 @@ export function SiteSecurityCard({ instanceId, dirty: editorDirty }: { instanceI
         <FormGrid cols={2}>
           <SelectField label="GeoBlocking" value={draft.geoMode} onChange={(v) => v && setDraft({ ...draft, geoMode: v as GeoMode })} options={(Object.keys(GEO_MODE_TEXT) as GeoMode[]).map((k) => ({ value: k, label: GEO_MODE_TEXT[k] }))} isDisabled={!admin} data-testid="site-sec-geo" />
           <SelectField
-            searchable
             label="Land hinzufügen"
             value={null}
             onChange={(c) => c && !draft.geoCountries.includes(c) && setDraft({ ...draft, geoCountries: [...draft.geoCountries, c] })}

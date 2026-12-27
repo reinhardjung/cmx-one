@@ -28,7 +28,13 @@ test('Pakete: Guard und Mail ausschalten, Hinweise, danach sind ihre Menüs weg'
   await expect(page.getByTestId('rail-business')).toBeVisible();
   await expect(page.getByTestId('nav-webscan')).toHaveCount(0);
   await expect(page.getByTestId('footer-service-uptime')).toHaveCount(0);
+  // E-Mail-Absender bleibt (Kern), Einstellungen ausgeschalteter Pakete fehlen
   await page.goto('/#/dashboard?module=start');
+  await page.getByTestId('open-settings').click();
+  await expect(page.getByRole('tab', { name: 'E-Mail-Absender' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Online-Shop' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'WordPress-Vorlage' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('tile-contacts').first()).toBeVisible();
   await expect(page.getByTestId('tile-servers')).toHaveCount(0);
 });

@@ -12,6 +12,7 @@
  * Einstellungen (nur Administration) unter /api/v1/shop-settings – bewusst ausserhalb von /api/v1/shop/.
  */
 import {
+  regionInfo,
   ApiError,
   DEFAULT_VAT_PERCENT,
   moduleDefaultCurrency,
@@ -42,6 +43,11 @@ import {
   type ShopRegisterInput,
   type ShopSettings,
   type ShopSettingsInput,
+  cleanLight,
+  isLightHtml,
+  joinLight,
+  lightEmpty,
+  lightToPlain,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -60,7 +66,8 @@ import { RawResponse, type Req, type Router } from '../http/http';
 import { sendMail } from '../mail/smtp';
 import { createGateway, PayrexxError } from '../shop/payrexx';
 import { bookGateway, payrexxConfigOf, payrexxHooks, systemActor, userActor } from './payrexx';
-import { alarmHooks, smtpOf } from './alarms';
+import { shopAccount, shopMailbox } from '../mail/senders';
+import { alarmHooks } from './alarms';
 import { objectPath } from './files';
 import { loadSettings } from './system';
 
@@ -275,10 +282,10 @@ async function redeem(tx: Tx, token: unknown, purpose: 'verify' | 'login'): Prom
   return r.customer_id as string;
 }
 
-/** E-Mail des Shops (Bestätigung, Anmeldung) über das SMTP-Konto des Absenders; Fehler nur protokollieren */
+/** E-Mail des Shops (Bestätigung, Anmeldung) vom Absender-Konto des Shops; Fehler nur protokollieren */
 async function shopMail(db: Db, keys: KeyRing, s: SettingsRow, to: string, subject: string, text: string, log: (m: string) => void): Promise<void> {
-  const smtp = await smtpOf(db, keys, s.sender_user_id).catch(() => null);
-  if (!smtp) return void log('[shop] Kein E-Mail-Versand eingerichtet (Shop-Einstellungen → Absender).');
+  const smtp = await shopMailbox(db, keys, s.sender_user_id).catch(() => null);
+  if (!smtp) return void log('[shop] Kein E-Mail-Versand eingerichtet (Einstellungen → E-Mail-Absender).');
   try {
     await (alarmHooks.transport ?? sendMail)(smtp.cfg, { from: smtp.from, to, subject, text, attachments: [], headers: { 'Auto-Submitted': 'auto-generated' } });
   } catch (e) {
@@ -298,7 +305,7 @@ async function linkContacts(tx: Tx, c: CustomerRow, actor: Actor): Promise<{ con
   if (found.length === 1) return { contactId: found[0]!.id, organizationId: found[0]!.org ?? null };
   const today = new Date().toISOString().slice(0, 10);
   const note = (text: string) => [{ id: randomUUID(), subjectId: null, date: today, time: new Date().toISOString().slice(11, 16), text }];
-  const address = { id: randomUUID(), kind: 'business' as const, isDefault: true, isBilling: true, street: c.street, houseNumber: '', addition: '', poBox: '', postalCode: c.zip, city: c.city, countryCode: c.country, region: '', label: '', latitude: null, longitude: null };
+  const address = { id: randomUUID(), kind: 'business' as const, isDelivery: false, street: c.street, houseNumber: '', addition: '', poBox: '', postalCode: c.zip, city: c.city, countryCode: c.country, region: '', label: '', latitude: null, longitude: null };
   const org = emptyContactInput(actor.user.id, 'organization', DEFAULT_ADDRESS_BOOK_ID);
   org.companyName = c.company;
   org.vatNumber = c.vat_number;
@@ -322,6 +329,7 @@ async function linkContacts(tx: Tx, c: CustomerRow, actor: Actor): Promise<{ con
       role: '',
       greeting: '',
       birthday: null,
+      label: '',
       channels: [{ id: randomUUID(), type: 'email', value: c.email, isDefault: true }, ...(c.phone ? [{ id: randomUUID(), type: 'phone' as const, value: c.phone, isDefault: true }] : [])],
     },
   ];
@@ -375,6 +383,19 @@ async function orderSummary(q: Queryable, customerId: string, where = '', params
   });
 }
 
+const SHOP_NOTE_MAX = 2000;
+/**
+ * Bemerkung aus dem einfachen Editor (Regel 102), bereinigt. Der Text kommt von aussen: Links zeigen darum immer ihre
+ * wahre Adresse, statt sie hinter einem anderen Text zu verstecken.
+ */
+function shopNote(v: string): string {
+  const t = cleanLight(v);
+  if (!isLightHtml(t)) return t;
+  const shown = t.replace(/<a(?: href="([^"]*)")?[^>]*>([\s\S]*?)<\/a>/g, (_all, href: string | undefined, text: string) => (!href || text === href ? text : `${text} (${href})`));
+  const out = cleanLight(shown);
+  return lightEmpty(out) ? '' : out;
+}
+
 function orderInput(b: unknown): ShopOrderInput {
   if (!isRecord(b)) throw new ApiError('validation', 'Bestellung fehlt.');
   const err = shopCartIssues(b.items);
@@ -382,8 +403,9 @@ function orderInput(b: unknown): ShopOrderInput {
   if (b.payment !== 'invoice' && b.payment !== 'payrexx') throw new ApiError('validation', 'Bitte eine Zahlungsart wählen.');
   if (typeof b.requestId !== 'string' || !REQUEST_RE.test(b.requestId)) throw new ApiError('validation', 'Anfrageschlüssel fehlt.');
   const note = typeof b.note === 'string' ? b.note.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
-  if (note.length > 2000) throw new ApiError('validation', 'Die Bemerkung ist zu lang.');
-  return { items: (b.items as ShopCartItem[]).map((i) => ({ variantId: i.variantId, quantity: i.quantity })), payment: b.payment, note, requestId: b.requestId };
+  const clean = shopNote(note);
+  if (note.length > SHOP_NOTE_MAX * 5 || lightToPlain(clean).length > SHOP_NOTE_MAX) throw new ApiError('validation', 'Die Bemerkung ist zu lang.');
+  return { items: (b.items as ShopCartItem[]).map((i) => ({ variantId: i.variantId, quantity: i.quantity })), payment: b.payment, note: clean, requestId: b.requestId };
 }
 
 /* ------------------------------------------------------------------------------- Routen */
@@ -408,6 +430,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
         name: (own?.company_name || own?.display_name || 'Online-Shop') as string,
         hasLogo: !!(own?.logo_file_id ?? own?.photo_file_id),
         currency: moduleDefaultCurrency(settings, 'receipts'),
+        region: regionInfo(),
         payments,
         customer: c ? customerDto(c) : null,
       };
@@ -631,7 +654,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
         if (q.unavailable.length || !q.lines.length) throw new ApiError('conflict', 'Einige Artikel sind nicht mehr erhältlich. Bitte den Warenkorb prüfen.');
         const today = await zurichToday(tx);
         const rcpt = await recipient(tx, customer.contact_id!, actor);
-        const target = await agreementSendTarget(tx, customer.contact_id!, actor);
+        const target = await agreementSendTarget(tx, customer.contact_id!, actor, await shopAccount(tx, actor.user.id));
         const bank = (await tx.query('SELECT id::text FROM bank_account WHERE is_default AND active AND deleted_at IS NULL AND currency = $1 LIMIT 1', [currency])).rows[0]?.id ?? null;
         const dateText = today.split('-').reverse().join('.');
         const data: ReceiptInput = {
@@ -666,7 +689,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
           status: typeof target === 'string' ? 'draft' : 'sent',
           partialPayments: [],
           fileIds: [],
-          notes: input.note ? [{ id: randomUUID(), subjectId: null, date: today, time: '', text: `Bemerkung des Kunden: ${input.note}` }] : [],
+          notes: input.note ? [{ id: randomUUID(), subjectId: null, date: today, time: '', text: isLightHtml(input.note) ? joinLight(['Bemerkung des Kunden:', input.note]) : `Bemerkung des Kunden: ${input.note}` }] : [],
           responsibleUserId: actor.user.id,
         };
         const saved = await saveRecordTx(tx, receipts, { data }, actor);

@@ -4,7 +4,7 @@
  * Es wird nichts über die Installation oder ihre Kunden übertragen. Ist die Seite nicht erreichbar oder umgebaut, bleiben
  * die bisherigen Meldungen bis zu ihrem Ablauf stehen; danach verschwinden Kachel und Abschnitt von selbst.
  */
-import { SECURITY_NOTICE_PAGES, type SecurityNotice, type SecurityNoticeKind, type SecurityNotices } from '@cmx/contracts';
+import { regionTimeZone, SECURITY_NOTICE_PAGES, type SecurityNotice, type SecurityNoticeKind, type SecurityNotices } from '@cmx/contracts';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { fetchPublic, type FetchPublic } from '../site-logo/fetch';
 import { parseNotices } from './parse';
@@ -14,7 +14,7 @@ const TILE_ITEMS = 6;
 const MAX_PAGE = 3 * 1024 * 1024;
 const HOUR = 60 * 60_000;
 
-const ymd = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+const ymd = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: regionTimeZone() });
 
 /** Eine Liste abrufen und speichern; gibt die Zahl der Meldungen der letzten 90 Tage zurück */
 export async function refreshNotices(db: Db, kind: SecurityNoticeKind, get: FetchPublic = fetchPublic, now = new Date()): Promise<number> {

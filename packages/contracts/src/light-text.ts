@@ -13,7 +13,7 @@ const START = /^<(?:p|ul|ol|blockquote|pre)>/;
 export const LIGHT_HTML_SQL = '^<(p|ul|ol|blockquote|pre)>';
 const FORMATTED = /<(?:strong|em|ul|ol|li|a|blockquote|pre|code)\b/;
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
 const decode = (s: string) =>
   s.replace(/&(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]+);/gi, (all, e: string) => {
@@ -221,6 +221,9 @@ export function joinLight(parts: string[], gap = 0): string {
   if (!parts.some(isLightHtml)) return parts.join(sep);
   return parts.map(lightToHtml).join('<p><br></p>'.repeat(gap));
 }
+
+/** Zu lang? Gezählt wird der lesbare Text; samt Formatierung höchstens das Fünffache (Grenze der Datenbank). */
+export const lightTooLong = (v: string, max: number): boolean => v.length > max * 5 || cleanLight(v.trim()).length > max * 5 || lightToPlain(v).length > max;
 
 /** Auf eine Länge kürzen, ohne HTML zu zerschneiden (zu lang = nur noch Text). */
 export const clipLight = (v: string, max: number): string => (v.length <= max ? v : lightFromPlain(lightToPlain(v).slice(0, max)).slice(0, max));

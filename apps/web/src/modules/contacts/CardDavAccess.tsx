@@ -40,7 +40,7 @@ export function CardDavAccessDialog({ open, onClose }: { open: boolean; onClose:
           </p>
         ) : (
           <>
-            <SelectField label="Adressbuch" value={bookId} onChange={(v) => v && setBookId(v)} options={synced.map((b) => ({ value: b.id, label: bookLabel(b) }))} data-testid="carddav-book" />
+            <SelectField searchable label="Adressbuch" value={bookId} onChange={(v) => v && setBookId(v)} options={synced.map((b) => ({ value: b.id, label: bookLabel(b) }))} data-testid="carddav-book" />
             {book?.sync ? (
               <>
                 <CopyRow label="Server" value={hostOf(book.sync.url)} testId="carddav-server" />

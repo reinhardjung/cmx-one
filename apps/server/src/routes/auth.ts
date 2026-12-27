@@ -1,6 +1,7 @@
 import { ApiError, type Role, type Session } from '@cmx/contracts';
 import { audit } from '../audit';
 import { clearCookies, createSession, resolveSession, sessionCookies, SESSION_COOKIE } from '../auth/session';
+import { afterLogin, STAFF_PATH_RE } from './article-pages';
 import { oidcLogout, registerOidcRoutes } from './oidc';
 import type { AppDeps } from '../app';
 import { RawResponse, type Router } from '../http/http';
@@ -9,8 +10,9 @@ import { isRecord } from '../engine/values';
 /** Feste ID des Entwicklungsbenutzers (entspricht dem Mock-Seed „Testbenutzer“). */
 export const DEV_USER_ID = '00000000-0001-4000-8000-000000000001';
 
-/** Rücksprungziel nur als App-interner Hash-Pfad (kein Open Redirect). */
+/** Rücksprungziel nur als App-interner Hash-Pfad oder Adresse eines Aufklebers (kein Open Redirect). */
 export function safeReturnTo(v: string | null): string {
+  if (v && STAFF_PATH_RE.test(v)) return v;
   return v && /^#\/[A-Za-z0-9\-_/?=&.%]*$/.test(v) && v.length <= 300 ? `/${v}` : '/';
 }
 
@@ -70,7 +72,7 @@ export function registerAuthRoutes(r: Router, deps: AppDeps & { log: (m: string)
 
   if (oidc) return; // mit Pocket ID läuft /auth/login immer über OIDC; Entwicklungsanmeldung nur per API
   r.get('/auth/login', async (req) => {
-    const target = safeReturnTo(req.query.get('returnTo'));
+    const target = await afterLogin(db, safeReturnTo(req.query.get('returnTo')));
     if (req.cookies[SESSION_COOKIE] && req.user) return new RawResponse(302, { Location: target }, null);
     const { s } = await devLogin('admin', String(req.raw.headers['user-agent'] ?? ''), req.ip);
     return new RawResponse(302, { Location: target, 'Set-Cookie': sessionCookies(config, s) }, null);

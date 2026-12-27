@@ -1,4 +1,4 @@
-import { dataGroups, type SystemDataImportResult, type SystemDataSummary } from '@cmx/contracts';
+import { regionNumber, dataGroups, type SystemDataImportResult, type SystemDataSummary } from '@cmx/contracts';
 import { AlertTriangle, BarList, Button, cx, Dialog, Download, ErrorState, formatBytes, LoadingState, notify, PageHeader, SectionCard, TextField, TileCard, Trash2, Upload } from '@cmx/core';
 import { useRef, useState, type DragEvent } from 'react';
 import { useApp } from '../../app/context';
@@ -99,13 +99,13 @@ export function SystemDataPage() {
               key: 'rows',
               label: 'Datensätze',
               card: (
-                <TileCard title="Datensätze" hint={`${groups.reduce((n, g) => n + g.rows, 0).toLocaleString('de-CH')} insgesamt`} testId="sysdata-tile-rows">
-                  <BarList items={groups.map((g) => ({ key: g.name, name: g.name, value: g.rows, text: g.rows.toLocaleString('de-CH') }))} />
+                <TileCard title="Datensätze" hint={`${regionNumber(groups.reduce((n, g) => n + g.rows, 0))} insgesamt`} testId="sysdata-tile-rows">
+                  <BarList items={groups.map((g) => ({ key: g.name, name: g.name, value: g.rows, text: regionNumber(g.rows) }))} />
                 </TileCard>
               ),
             },
-            { key: 'files', label: 'Dateien', value: value.files.toLocaleString('de-CH'), hint: formatBytes(value.fileBytes), testId: 'sysdata-tile-files', onPress: () => navigate(href('files', 'business')) },
-            { key: 'contacts', label: 'Kontakte', value: (value.counts.contact ?? 0).toLocaleString('de-CH'), hint: 'im aktuellen Datenbestand', testId: 'sysdata-tile-contacts', onPress: () => navigate(href('contacts', 'start')) },
+            { key: 'files', label: 'Dateien', value: regionNumber(value.files), hint: formatBytes(value.fileBytes), testId: 'sysdata-tile-files', onPress: () => navigate(href('files', 'business')) },
+            { key: 'contacts', label: 'Kontakte', value: regionNumber(value.counts.contact ?? 0), hint: 'im aktuellen Datenbestand', testId: 'sysdata-tile-contacts', onPress: () => navigate(href('contacts', 'start')) },
           ]}
         />
       ) : null}

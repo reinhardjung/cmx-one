@@ -17,9 +17,14 @@ describe('Systemdokumente', () => {
     const after = (await s.db.query('SELECT revision FROM file WHERE id = $1', [f[0].id])).rows[0];
     expect(after.revision).toBe(2);
     expect((await s.db.query('SELECT count(*)::int AS n FROM file_revision WHERE file_id = $1', [f[0].id])).rows[0].n).toBe(1);
-    // gelöscht (Papierkorb) → wird neu angelegt
+    // gelöscht bleibt gelöscht (Regel 143), auch bei geänderten Regeln; aus dem Papierkorb geholt, wird es wieder gepflegt
     await s.db.query('UPDATE file SET deleted_at = now() WHERE id = $1', [f[0].id]);
-    expect(await syncSystemDocuments(s.db, s.config)).toEqual({ 'alert-rules': 'created' });
+    await s.db.query("UPDATE system_document SET content_hash = '\\x00'::bytea WHERE key = 'alert-rules'");
+    expect(await syncSystemDocuments(s.db, s.config)).toEqual({ 'alert-rules': 'deleted' });
+    await s.db.query('UPDATE file SET deleted_at = NULL WHERE id = $1', [f[0].id]);
+    expect(await syncSystemDocuments(s.db, s.config)).toEqual({ 'alert-rules': 'updated' });
+    await s.db.query('DELETE FROM file WHERE id = $1', [f[0].id]);
+    expect(await syncSystemDocuments(s.db, s.config)).toEqual({ 'alert-rules': 'deleted' });
     expect((await s.db.query("SELECT count(*)::int AS n FROM folder WHERE name = $1 AND area = 'files'", [SYSTEM_FOLDER])).rows[0].n).toBe(1);
   });
 });

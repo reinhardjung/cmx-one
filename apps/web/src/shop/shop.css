@@ -84,9 +84,14 @@
 .cmx-shop .btn.block { width: 100%; }
 .cmx-shop .link { color: var(--accent); font-weight: 600; }
 .cmx-shop label.f { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.cmx-shop label.f input, .cmx-shop label.f textarea, .cmx-shop label.f select { height: 48px; padding: 0 16px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); font-size: 15px; font-weight: 400; color: var(--text); outline: 0; transition: border-color .15s, box-shadow .15s; }
-.cmx-shop label.f textarea { height: auto; min-height: 96px; padding: 12px 16px; resize: vertical; }
-.cmx-shop label.f input:focus, .cmx-shop label.f textarea:focus, .cmx-shop label.f select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent); }
+.cmx-shop label.f input, .cmx-shop label.f select { height: 48px; padding: 0 16px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); font-size: 15px; font-weight: 400; color: var(--text); outline: 0; transition: border-color .15s, box-shadow .15s; }
+/* Bemerkung: einfacher Editor (Regel 102) in den Farben des Shops */
+.cmx-shop .note-field { --field-background: var(--surface); --field-foreground: var(--text); --field-border: var(--line); --field-border-hover: var(--dim); --field-radius: var(--radius-sm); --border: var(--line); --surface-secondary: var(--surface-2); --foreground: var(--text); --default: var(--surface-2); --default-foreground: var(--text); --accent-foreground: var(--accent-ink); color: var(--text); }
+.cmx-shop .note-field a { color: var(--accent); text-decoration: underline; }
+.cmx-shop .note-field button { border-radius: 10px; }
+.cmx-shop .note-field button:hover { background: var(--surface-2); }
+.cmx-shop .note-field button[data-variant='primary'] { background: var(--accent); color: var(--accent-ink); }
+.cmx-shop label.f input:focus, .cmx-shop label.f select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 15%, transparent); }
 .cmx-shop label.f.err input { border-color: var(--err); }
 .cmx-shop label.f em { font-style: normal; color: var(--err); font-weight: 500; }
 .cmx-shop .fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }

@@ -78,6 +78,8 @@ export interface HookCtx {
   recordId: string;
   /** Bestehender Stand wird übernommen (Duplikat, Import, Seed): Auswahlregeln für neue Eingaben gelten nicht */
   takeover: boolean;
+  /** Eingabe einer Person (Formular, Schnittstelle), nicht vom Server selbst erzeugt */
+  manual: boolean;
 }
 
 export type Row = Record<string, unknown>;
@@ -106,6 +108,8 @@ export interface EntityDef<T extends RecordMeta = RecordMeta, I = unknown> {
   /** Anlegen über die generische Schnittstelle erlaubt (Dateien nur per Upload). */
   creatable?: boolean;
   validate?: (input: I, existing: T | null, ctx: HookCtx) => Promise<FieldError[]> | FieldError[];
+  /** Fehlende Angaben aus anderen Datensätzen ergänzen, vor den Vorgabewerten; die Eingabe ist noch ungeprüft. */
+  complete?: (input: Partial<I>, existing: T | null, ctx: HookCtx) => Promise<void> | void;
   /** Eingabe vor der Typprüfung normalisieren (z. B. R06: Serverposition ohne Titel). */
   normalize?: (input: I) => void;
   /** Zusätzliche Spaltenwerte vor dem Schreiben (z. B. Nummernvergabe). Spaltenname → Wert. */

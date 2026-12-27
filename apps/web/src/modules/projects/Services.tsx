@@ -13,7 +13,6 @@ import {
   NumberField,
   Package,
   Receipt as ReceiptIcon,
-  SearchSelect,
   SectionCard,
   StatusChip,
   TextField,
@@ -26,6 +25,7 @@ import { useMemo, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { ArticleVariantSelect } from '../shared/ArticleVariantSelect';
 import { LookupField, LookupLabel } from '../shared/fields';
 import { LightTextField } from '../shared/RichTextField';
 import { listAll } from './boards';
@@ -34,6 +34,7 @@ import { listAll } from './boards';
  * Leistungen abrechnen (Reiny 22.12.2026, Regel 109): Artikel an Aufgabe, Ticket und Projekt erfassen, „Abrechnen“ in
  * deren Kopfzeile und „Leistungen“ unter Positionen im Beleg.
  */
+const NO_ARTICLES: Article[] = [];
 const quantityText = (n: number) => String(n).replace('.', ',');
 const itemAmount = (x: Pick<WorkItem, 'quantity' | 'unitPrice'>) => (x.unitPrice === null ? null : Math.round(x.quantity * x.unitPrice * 100) / 100);
 
@@ -108,10 +109,8 @@ function WorkItemDialog({ item, target, canWrite, onClose, onSaved }: { item: Wo
   const { value: articles } = useLoad(() => (can('articles.read') ? listAll<Article>(api.articles, {}) : Promise.resolve([])), [api]);
   const ro = !canWrite || !!item?.receiptId || !can('tasks.write');
   const set = (p: Partial<WorkItemInput>) => setD((x) => ({ ...x, ...p }));
-  // Artikelnummern wie bei den Belegpositionen
-  const options = (articles ?? []).flatMap((a) => a.variants.filter((v) => v.number.trim()).map((v) => ({ value: v.id, label: [v.number, a.title, v.name].filter(Boolean).join(' · ') })));
-  const pick = (vid: string | null) => {
-    const a = (articles ?? []).find((x) => x.variants.some((v) => v.id === vid));
+  const pick = (articleId: string | null, vid: string | null) => {
+    const a = articles?.find((x) => x.id === articleId);
     const v = a?.variants.find((x) => x.id === vid);
     set(a && v ? { articleId: a.id, variantId: v.id, title: a.title, unitPrice: v.salesPrice ?? d.unitPrice, unitId: v.unitId ?? d.unitId, note: v.receiptDescription || d.note } : { articleId: null, variantId: null });
   };
@@ -159,7 +158,7 @@ function WorkItemDialog({ item, target, canWrite, onClose, onSaved }: { item: Wo
     >
       <FormGrid cols={2}>
         <DateField label="Datum" required value={d.date} onChange={(v) => set({ date: v || todayIso() })} error={errors.date} disabled={ro} data-testid="work-item-date" />
-        <SearchSelect label="Artikelnummer" value={d.variantId} onChange={pick} options={options} displayLabel={(l) => l.split(' · ')[0] ?? l} error={errors.variantId ?? errors.articleId} isDisabled={ro} data-testid="work-item-article" />
+        <ArticleVariantSelect articles={articles ?? NO_ARTICLES} value={d.variantId} onChange={pick} error={errors.variantId ?? errors.articleId} disabled={ro} testId="work-item-article" />
         <TextField label="Bezeichnung" required className="sm:col-span-2" value={d.title} onChange={(v) => set({ title: v })} error={errors.title} disabled={ro} data-testid="work-item-title" />
         <NumberField label="Menge" required value={d.quantity} onChange={(v) => set({ quantity: v ?? 0 })} error={errors.quantity} disabled={ro} data-testid="work-item-quantity" />
         <LookupField label={<LookupLabel type="article.unit">Einheit</LookupLabel>} type="article.unit" value={d.unitId} onChange={(v) => set({ unitId: (v as string | null) ?? null })} pending={pending} setPending={setPending} error={errors.unitId} disabled={ro} testId="work-item-unit" />

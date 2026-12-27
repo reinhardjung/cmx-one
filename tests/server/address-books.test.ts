@@ -29,6 +29,7 @@ const person = (bookId: string, first: string, last: string, email = ''): Contac
       role: '',
       greeting: '',
       birthday: null,
+      label: 'Entscheiderin',
       channels: email ? [{ id: crypto.randomUUID(), type: 'email', value: email, isDefault: true, label: 'Geschäftlich' }] : [],
     },
   ],
@@ -244,6 +245,19 @@ describe('Adressbücher: Abgleich mit Stalwart (CardDAV)', () => {
     const b = await api.addressBooks.saveSync(bookId, { enabled: false, url: '', username: '', password: '' });
     expect(b.sync).toBeNull();
     expect((await api.contacts.get(ids.anna)).sync ?? null).toBeNull();
+    }
+    // ---- ohne Abgleich in CMX gelöscht, danach neu eingerichtet: die Karte in Stalwart bringt den Kontakt nicht zurück (Regel 143)
+    {
+    const anna = await api.contacts.get(ids.anna);
+    await api.contacts.remove(anna.id, anna.version);
+    await api.addressBooks.saveSync(bookId, { enabled: true, url: dav.url, username: 'anna@example.invalid', password: 'app-passwort' });
+    const mails = async () => (await srv.db.query("SELECT count(*)::int AS n FROM contact WHERE deleted_at IS NULL AND last_name = $1", [anna.lastName])).rows[0].n as number;
+    const n = await mails();
+    expect((await api.addressBooks.runSync(bookId)).sync).toMatchObject({ state: 'ok' });
+    expect(await mails()).toBe(n);
+    await srv.db.query('DELETE FROM contact WHERE id = $1', [ids.anna]); // Papierkorb geleert
+    await api.addressBooks.runSync(bookId);
+    expect(await mails()).toBe(n);
     }
     delete process.env.CMX_DAV_ALLOW_HTTP;
     await dav.close();

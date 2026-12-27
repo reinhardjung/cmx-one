@@ -31,7 +31,6 @@ import { DateField,
   SubCard,
   SwitchField,
   Tabs,
-  TextArea,
   TextField,
   Trash2,
   Users,
@@ -42,6 +41,7 @@ import { DateField,
 } from '@cmx/core';
 import { useState } from 'react';
 import { PAGE_TEXT } from '../../app/nav';
+import { LightTextField } from '../shared/RichTextField';
 
 interface Row {
   id: string;
@@ -57,6 +57,7 @@ const ROWS: Row[] = [
 /** CMX-Core-Katalog: zentrale Komponenten und Zustände (Phase 1, visuelle Prüfgrundlage). */
 export function Catalog() {
   const [text, setText] = useState('Beispiel');
+  const [long, setLong] = useState('');
   const [num, setNum] = useState<number | null>(12.5);
   const [sel, setSel] = useState<'a' | 'b' | null>('a');
   const [chk, setChk] = useState(true);
@@ -123,7 +124,7 @@ export function Catalog() {
           <CreatableSelect label="Creatable (mehrfach)" type="demo" options={opts} pending={pending} onPendingChange={setPending} multiple value={multi} onChange={(v) => setMulti((v as string[]) ?? [])} canCreate />
           <CreatableSelect label="Creatable (ohne Anlegerecht)" type="demo" options={opts} pending={pending} onPendingChange={setPending} value={single} onChange={(v) => setSingle(v as string | null)} canCreate={false} />
         </FormGrid>
-        <TextArea label="Mehrzeilig" className="mt-3" value="" onChange={() => undefined} />
+        <LightTextField label="Mehrzeilig" className="mt-3" value={long} onChange={setLong} />
         <div className="mt-4 flex flex-wrap gap-6 items-end">
           <Checkbox label="Checkbox" checked={chk} onChange={setChk} />
           <Checkbox label="Deaktiviert" checked={false} onChange={() => undefined} isDisabled />

@@ -3,6 +3,7 @@
  * dem eigenen S3-Speicher. Die App verwaltet Einstellungen und Aufträge; ein eigener Sicherungsdienst (Container
  * „backup“ mit Kopia und pg_dump) führt sie aus. Zugangsdaten nur serverseitig, verschlüsselt mit dem Instanzschlüssel.
  */
+import { regionTimeZone } from './region';
 import type { FieldError, Id, IsoDateTime } from './common';
 
 export type BackupRetention = 'keep_all' | 'standard';
@@ -28,7 +29,7 @@ export interface BackupSettings {
   /** Kopia-Repository-Passwort hinterlegt (ohne dieses Passwort sind Sicherungen nicht lesbar) */
   passwordConfigured: boolean;
   scheduleEnabled: boolean;
-  /** HH:MM, Europe/Zurich */
+  /** HH:MM, Ortszeit der Installation */
   scheduleTime: string;
   retention: BackupRetention;
   /** Repository wurde erfolgreich verbunden bzw. angelegt */
@@ -102,9 +103,9 @@ export function backupSettingsIssues(i: BackupSettingsInput, current: Pick<Backu
 export const backupReady = (s: Pick<BackupSettings, 'endpoint' | 'bucket' | 'accessKeyId' | 'secretKeyConfigured' | 'passwordConfigured'>) =>
   !!(s.endpoint && s.bucket && s.accessKeyId && s.secretKeyConfigured && s.passwordConfigured);
 
-/** Lokales Datum und Minuten seit Mitternacht in Europe/Zurich */
+/** Lokales Datum und Minuten seit Mitternacht in der Ortszeit der Installation */
 function zurich(d: Date): { day: string; minutes: number } {
-  const p = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+  const p = new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
   const [day, hm] = p.split(' ');
   const [h, m] = hm!.split(':').map(Number);
   return { day: day!, minutes: h! * 60 + m! };

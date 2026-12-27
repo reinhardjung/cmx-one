@@ -1,4 +1,4 @@
-import { allocationSummary, dueInvoices, openInvoices, isReceiptOverdue, receiptTotals, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type CamtPreview, type PaymentTransaction, type Receipt } from '@cmx/contracts';
+import { regionNumber, allocationSummary, dueInvoices, openInvoices, isReceiptOverdue, receiptTotals, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type CamtPreview, type PaymentTransaction, type Receipt } from '@cmx/contracts';
 import { Button, todayIso, Dialog, FileDrop, formatMoney, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, useFormat, type ColumnDef } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -6,6 +6,7 @@ import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { openTile, span, tileHere } from '../../app/tile-filters';
+import { useCurrencyFilterOptions } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { defaultOverviewTiles, OverviewCard, statTile, useModuleOverview, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { BankAccountsManager } from './BankAccounts';
@@ -331,14 +332,15 @@ function Transactions() {
   const TONE = { open: 'warning', partial: 'warning', assigned: 'success', reversal: 'danger' } as const;
   // Original CMX One 1.17.39 (business/payments PaymentsWorkspace): Buchungsdatum, Valutadatum, Zahlungspflichtiger / Empfänger, Verwendungszweck, Referenznummer, Betrag, Währung,
   // Zugeordneter Beleg, Zuordnungsstatus (Auswahlfilter statt Reiter), Bankkonto; Rest (Altversion Teilzuordnung) bleibt
+  const currencyOptions = useCurrencyFilterOptions('receipts');
   const columns: ColumnDef<PaymentTransaction>[] = [
     { key: 'bookingDate', label: 'Buchungsdatum', width: 150, primary: true, render: (t) => fmt.date(t.bookingDate) },
     { key: 'valueDate', label: 'Valutadatum', width: 150, filter: 'date', render: (t) => fmt.date(t.valueDate) },
     { key: 'counterparty', label: 'Zahlungspflichtiger / Empfänger', width: 230, render: (t) => t.counterparty },
     { key: 'purpose', label: 'Verwendungszweck', width: 260, render: (t) => <span className="line-clamp-1">{t.purpose}</span> },
     { key: 'reference', label: 'Referenznummer', width: 200, render: (t) => t.reference },
-    { key: 'amount', label: 'Betrag', width: 150, amount: true, render: (t) => <span className="tabular-nums">{new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(t.amount)}</span> },
-    { key: 'currency', label: 'Währung', width: 100, render: (t) => t.currency },
+    { key: 'amount', label: 'Betrag', width: 150, amount: true, render: (t) => <span className="tabular-nums">{regionNumber(t.amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> },
+    { key: 'currency', label: 'Währung', width: 100, filter: 'suggest', filterOptions: currencyOptions, render: (t) => t.currency },
     { key: 'receipt', label: 'Zugeordneter Beleg', width: 220, filter: 'none', sortable: false, render: (t) => { const r = refs?.receipts.find((x) => x.id === t.receiptId); return r ? [r.number, r.subject].filter(Boolean).join(' · ') : ''; } },
     { key: 'state', label: 'Zuordnungsstatus', width: 200, filter: 'select', filterOptions: (Object.keys(TRANSACTION_STATE_TEXT) as (keyof typeof TRANSACTION_STATE_TEXT)[]).map((x) => ({ value: TRANSACTION_STATE_TEXT[x], label: TRANSACTION_STATE_TEXT[x] })), render: (t) => <StatusChip tone={TONE[transactionState(t)]}>{TRANSACTION_STATE_TEXT[transactionState(t)]}</StatusChip> },
     // Regel 115: nur mit Recht „budget“; zugeordneter Posten oder Vorschlag

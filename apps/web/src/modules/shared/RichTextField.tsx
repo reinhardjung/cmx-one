@@ -33,6 +33,8 @@ interface EditorProps {
   hint?: ReactNode;
   error?: string | null;
   className?: string;
+  /** Zusatzklasse nur für das Schreibfeld */
+  fieldClassName?: string;
   'data-testid'?: string;
 }
 
@@ -51,7 +53,7 @@ export function LightText({ value, className }: { value: string; className?: str
 /** HTML-Ansicht: je Block eine Zeile */
 const sourceOf = (html: string) => html.replace(/(<\/(?:p|ul|ol|li|blockquote|pre)>|<(?:ul|ol)>)(?=<)/g, '$1\n');
 
-function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disabled, required, placeholder, hint, error, className, 'data-testid': testId, codec, rows }: EditorProps & { codec: Codec; rows?: number }) {
+function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disabled, required, placeholder, hint, error, className, fieldClassName = '', 'data-testid': testId, codec, rows }: EditorProps & { codec: Codec; rows?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const saved = useRef<Range | null>(null);
   const [link, setLink] = useState<string | null>(null);
@@ -205,7 +207,7 @@ function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disab
               aria-describedby={describedBy}
               contentEditable
               suppressContentEditableWarning
-              className={`cmx-field cmx-rich${light ? ' cmx-light' : ''}`}
+              className={`cmx-field cmx-rich${light ? ' cmx-light' : ''} ${fieldClassName}`}
               style={height}
               data-shift-enter-save={light || undefined}
               data-empty={lightEmpty(light ? value : norm) || undefined}
@@ -228,7 +230,7 @@ function Editor({ label, 'aria-label': ariaLabel, value, onChange, onBlur, disab
               aria-label={name}
               aria-invalid={invalid || undefined}
               aria-describedby={describedBy}
-              className="cmx-field font-mono"
+              className={`cmx-field font-mono ${fieldClassName}`}
               style={height ?? { minHeight: '8rem' }}
               spellCheck={false}
               value={source ?? ''}

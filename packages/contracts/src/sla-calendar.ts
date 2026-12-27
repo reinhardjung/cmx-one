@@ -1,11 +1,11 @@
 /**
  * Bürozeiten für die SLA-Uhr (Reiny 22.12.2026, „so wie es in der Schweiz üblich ist“): Die Uhr läuft nur an
- * Arbeitstagen innerhalb der Bürozeit (Vorgabe Montag bis Freitag, 8 bis 17 Uhr, Zeitzone Europe/Zurich) und steht an
+ * Arbeitstagen innerhalb der Bürozeit (Vorgabe Montag bis Freitag, 8 bis 17 Uhr, Ortszeit der Installation) und steht an
  * den gewählten Feiertagen. Ersetzt „rund um die Uhr“ vom 20.12.2026. Reine Funktionen – gemeinsam für Server und Mock.
  */
+import { perTimeZone } from './region';
 import type { IsoDateTime } from './common';
 
-export const SLA_TIME_ZONE = 'Europe/Zurich';
 
 /** Feiertage der Schweiz (Bund und häufige kantonale); die Auswahl gilt für die ganze Installation */
 export const SLA_HOLIDAYS = [
@@ -106,21 +106,21 @@ export function slaHolidayDates(year: number, keys: readonly SlaHolidayKey[]): S
   return new Set(keys.map((k) => all[k]));
 }
 
-const fmt = new Intl.DateTimeFormat('en-US', { timeZone: SLA_TIME_ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-/** Abstand Zürich – UTC in Minuten zum Zeitpunkt t */
+const zoneFmt = perTimeZone((timeZone) => new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+/** Abstand Ortszeit – UTC in Minuten zum Zeitpunkt t */
 function offsetMin(t: number): number {
-  const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(zoneFmt().formatToParts(new Date(t)).map((x) => [x.type, x.value]));
   const local = Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!, +p.second!);
   return Math.round((local - Math.floor(t / 1000) * 1000) / 60_000);
 }
-/** Zürcher Ortszeit (Datum, Minuten seit Mitternacht) → UTC-Millisekunden */
+/** Ortszeit (Datum, Minuten seit Mitternacht) → UTC-Millisekunden */
 function zurichToUtc(y: number, m: number, d: number, minutes: number): number {
   const guess = Date.UTC(y, m - 1, d) + minutes * 60_000;
   const t = guess - offsetMin(guess) * 60_000;
   return guess - offsetMin(t) * 60_000;
 }
 function zurichDate(t: number): { y: number; m: number; d: number } {
-  const p = Object.fromEntries(fmt.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(zoneFmt().formatToParts(new Date(t)).map((x) => [x.type, x.value]));
   return { y: +p.year!, m: +p.month!, d: +p.day! };
 }
 

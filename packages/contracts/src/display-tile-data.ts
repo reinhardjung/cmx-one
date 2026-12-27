@@ -3,6 +3,7 @@
  * gerechnet wird überall gleich. Beträge, offene Rechnungen und Verträge nutzen dieselben Regeln wie Belege, Dashboards
  * und Verträge, damit Bildschirm und CMX nie verschiedene Zahlen zeigen.
  */
+import { regionCurrency, regionNumber, perTimeZone } from './region';
 import type { IsoDate } from './common';
 import { addDays, monthRange, sumByCurrency, weekRange } from './dashboards';
 import type { Weather } from './dashboard-info';
@@ -97,11 +98,10 @@ export interface TileFacts {
 }
 
 /* ------------------------------------------------------------------------------- Zeit und Zahlen */
-const TZ = 'Europe/Zurich';
-const dayFmt = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
-const hourFmt = new Intl.DateTimeFormat('de-CH', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
-/** Kalendertag in der Schweiz zu einem Zeitpunkt */
-export const zurichDay = (iso: string | Date): IsoDate => dayFmt.format(typeof iso === 'string' ? new Date(iso) : iso);
+const dayFmt = perTimeZone((timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }));
+const hourFmt = perTimeZone((timeZone) => new Intl.DateTimeFormat('de-CH', { timeZone, hour: '2-digit', minute: '2-digit' }));
+/** Kalendertag am Ort der Installation zu einem Zeitpunkt */
+export const zurichDay = (iso: string | Date): IsoDate => dayFmt().format(typeof iso === 'string' ? new Date(iso) : iso);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
@@ -109,8 +109,7 @@ const dm = (d: IsoDate) => `${d.slice(8, 10)}.${d.slice(5, 7)}.`;
 const dmy = (d: IsoDate | null | undefined) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : '–');
 const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-const thousands = (s: string) => s.replace(/\B(?=(\d{3})+(?!\d))/g, '\u2019');
-const money = (n: number, c: string) => `${c} ${n < 0 ? '-' : ''}${thousands(Math.abs(n).toFixed(2).split('.')[0]!)}.${Math.abs(n).toFixed(2).split('.')[1]}`;
+const money = (n: number, c: string) => `${c} ${n < 0 ? '-' : ''}${regionNumber(Math.abs(n), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const daysBetween = (a: IsoDate, b: IsoDate) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
 interface Bucket {
@@ -230,7 +229,7 @@ function stock(r: Run, at: (day: IsoDate) => number): Part {
   return { value: r2(at(r.today)), compare: r2(at(backDay(r.period, r.today))), compareText: STOCK_BACK[r.period] ?? '', series: one([r.metric.label], bs.map((b) => ({ label: b.label, value: r2(at(b.to)) }))) };
 }
 const inPeriod = (r: Run, d: string | null | undefined) => !!d && d.slice(0, 10) >= tileBuckets(r.period, r.today)[0]!.from && d.slice(0, 10) <= r.today;
-const mainCurrency = (rows: { currency: string }[]) => by(rows, (x) => x.currency)[0]?.label ?? 'CHF';
+const mainCurrency = (rows: { currency: string }[]) => by(rows, (x) => x.currency)[0]?.label ?? regionCurrency();
 /** Beträge nur in der häufigsten Währung; andere nennt die Angabe darunter */
 function oneCurrency<T extends { currency: string }>(rows: T[]): { rows: T[]; currency: string; caption: string } {
   const currency = mainCurrency(rows);
@@ -448,7 +447,7 @@ function sampled(r: Run, rows: { id: string; name: string; v: number | null }[],
   const keyOf = (t: number) => (hours ? String(Math.floor(t / step)) : zurichDay(new Date(t)));
   const buckets = Array.from({ length: n }, (_, i) => {
     const t = end - (n - 1 - i) * step;
-    return { key: keyOf(t), label: hours ? hourFmt.format(new Date(Math.floor(t / step) * step)) : n <= 7 ? WEEKDAYS[(new Date(`${keyOf(t)}T12:00:00Z`).getUTCDay() + 6) % 7]! : `${Number(keyOf(t).slice(8, 10))}.` };
+    return { key: keyOf(t), label: hours ? hourFmt().format(new Date(Math.floor(t / step) * step)) : n <= 7 ? WEEKDAYS[(new Date(`${keyOf(t)}T12:00:00Z`).getUTCDay() + 6) % 7]! : `${Number(keyOf(t).slice(8, 10))}.` };
   });
   const cells = new Map<string, number[]>();
   for (const h of hist) {
@@ -567,7 +566,7 @@ function backups(r: Run): Part {
   if (r.metric.key === 'age') {
     if (!b.lastAt) return { value: null };
     const h = Math.max(0, (Date.parse(r.now) - Date.parse(b.lastAt)) / 3600_000);
-    return { value: h < 10 ? r1(h) : Math.round(h), caption: `${zurichDay(b.lastAt) === r.today ? 'heute' : dmy(zurichDay(b.lastAt))} ${hourFmt.format(new Date(b.lastAt))}`, health: h > 50 ? 'critical' : h > 26 ? 'warning' : 'ok' };
+    return { value: h < 10 ? r1(h) : Math.round(h), caption: `${zurichDay(b.lastAt) === r.today ? 'heute' : dmy(zurichDay(b.lastAt))} ${hourFmt().format(new Date(b.lastAt))}`, health: h > 50 ? 'critical' : h > 26 ? 'warning' : 'ok' };
   }
   if (r.metric.key === 'snapshots') return { value: b.snapshots.length, parts: by(b.snapshots, (x) => SNAPSHOT[x.source] ?? x.source) };
   const ok = b.websites.filter((x) => x.health === 'ok').length;
@@ -742,7 +741,7 @@ export function tileData(t: DisplayTileInput, facts: TileFacts, ctx: TileContext
   if (needs === 'camera') {
     const images = t.subjects.flatMap((c) => {
       const x = facts.cameras?.find((k) => k.id === c.id);
-      return x?.image ? [{ label: ctx.isPublic ? '' : facts.subjects.find((k) => k.id === c.id)!.name, src: x.image, time: hourFmt.format(new Date(x.at)) }] : [];
+      return x?.image ? [{ label: ctx.isPublic ? '' : facts.subjects.find((k) => k.id === c.id)!.name, src: x.image, time: hourFmt().format(new Date(x.at)) }] : [];
     });
     return images.length ? { ...base, images } : { ...base, state: 'nodata', message: 'Kein Kamerabild' };
   }

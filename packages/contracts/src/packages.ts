@@ -44,6 +44,9 @@ export const withRequired = (list: PackageKey[]): PackageKey[] => PACKAGE_KEYS.f
 /** Gehört etwas zur Installation? `need`: eines dieser Pakete genügt; ohne Angabe Teil des Kerns */
 export const inPackages = (need: PackageKey[] | undefined, packages: PackageKey[] | null | undefined): boolean => !need || !packages || need.some((k) => packages.includes(k));
 
+/** Tickets gibt es mit Team oder Guard */
+export const TICKET_PACKAGES: PackageKey[] = ['team', 'guard'];
+
 /** Bedarf einer Auswahl: Der höchste Wert gilt; `by` ist das Paket, das am meisten Arbeitsspeicher braucht */
 export function packageNeed(list: PackageKey[], ai: AiSize): { ram: number; cpu: number; disk: number; by: string; diskBy: string } {
   const need = { ram: CORE_NEED.ram[ai], cpu: CORE_NEED.cpu, disk: CORE_NEED.disk, by: 'Kern', diskBy: 'Kern' };

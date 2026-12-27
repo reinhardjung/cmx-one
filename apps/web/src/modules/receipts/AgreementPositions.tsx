@@ -1,14 +1,16 @@
 import { agreementPositionAmount, isAgreementArticle, type Agreement, type AgreementPosition, type Article } from '@cmx/contracts';
-import { NumberField, TextField } from '@cmx/core';
+import { IconButton, NumberField, Plus, TextField } from '@cmx/core';
 import { ArticleField, useArticles } from '../shared/fields';
 import { PositionCard, usePositionOrder } from './PositionCard';
 
 /** Artikel eines Vertrags (22.12.2026), Karten wie bei den Belegpositionen. Zur Auswahl stehen nur Abo-Artikel. */
-export function AgreementPositions({ agreement, ro, errors, onChange, onArticle }: {
+export function AgreementPositions({ agreement, ro, errors, onChange, onAddBelow, onArticle }: {
   agreement: Pick<Agreement, 'interval' | 'freeMonths' | 'discountPercent' | 'positions'>;
   ro: boolean;
   errors: Record<string, string | undefined>;
   onChange: (next: AgreementPosition[]) => void;
+  /** „+“ neben der Position: neuer Artikel direkt darunter */
+  onAddBelow: (id: string) => void;
   onArticle: (p: AgreementPosition, articleId: string | null, article: Article | null) => void;
 }) {
   const articles = useArticles();
@@ -26,7 +28,7 @@ export function AgreementPositions({ agreement, ro, errors, onChange, onArticle 
         {positions.map((p, i) => {
           const art = articles.find((a) => a.id === p.articleId);
           return (
-            <PositionCard key={p.id} order={order} index={i} label="Artikel" ro={ro} testId="agreement-position">
+            <PositionCard key={p.id} order={order} index={i} label="Artikel" ro={ro} testId="agreement-position" add={<IconButton icon={Plus} label={`Position unter Position ${i + 1} hinzufügen`} onPress={() => onAddBelow(p.id)} variant="outline" size="sm" data-testid="add-position-below" />}>
               <div className="grid gap-3 grid-cols-2 md:grid-cols-[minmax(0,2.2fr)_minmax(0,0.8fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.1fr)] items-start">
                 <ArticleField
                   label="Artikel (Abo)"

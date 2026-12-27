@@ -3,6 +3,7 @@
  * allem, was sie zählt, Zeilen und Diagrammteile nur zu diesem Teil. Auf Bildschirmen gibt es keine Klicks.
  */
 import {
+  regionCurrency,
   PART_STATUS_TEXT,
   PRIORITY_TEXT,
   PROJECT_STATUS_TEXT,
@@ -102,7 +103,7 @@ function target(t: DashboardTile, currency: string, x: Context, today: IsoDate):
         : { list: 'articles', tile: [`sold:${range}${t.metric === 'revenue' && currency ? `:${currency}` : ''}`, ...subjects('ids')], row: named };
     case 'contacts':
       return t.metric === 'top'
-        ? { list: 'contacts', tile: [`buyers:${currency || 'CHF'}:${range}`, ...subjects('book')] }
+        ? { list: 'contacts', tile: [`buyers:${currency || regionCurrency()}:${range}`, ...subjects('book')] }
         : { list: 'contacts', tile: [...(t.metric === 'new' ? [`created:${range}`] : []), ...subjects('book')], parts: { Personen: 'kind:person', Organisationen: 'kind:organization' } };
     case 'agreements':
       return { list: 'agreements', tile: ['active', ...(t.metric === 'ending' ? [`ending:${span(today, addDays(today, 90))}`] : []), ...subjects('contacts')], parts: { Jährlich: 'interval:year', Monatlich: 'interval:month' } };

@@ -172,6 +172,7 @@ export function WebscanPage() {
                 <div className="grid gap-3 md:grid-cols-2">
                   <div>
                     <SelectField
+                      searchable
                       label="Gescannt wird von"
                       value={from}
                       onChange={(v) => {

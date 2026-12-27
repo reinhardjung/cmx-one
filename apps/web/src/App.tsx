@@ -1,6 +1,7 @@
 import type { CmxApi, LookupValue, Session, SystemSettings, UserPreferences, UserSummary } from '@cmx/contracts';
 import { Button, ErrorState, FormatProvider, LogIn, ThemeProvider, ToastHost, SimulatedBadge, InlineSpinner } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { applyRegion } from './app/region';
 import { loadApi, ADAPTER_KIND } from './adapters';
 import { DashboardConfigProvider } from './app/dashboard-config';
 import { homepageUrl } from './app/nav';
@@ -85,6 +86,9 @@ export function App() {
       reloadSession: async () => setTick((t) => t + 1),
     };
   }, [boot, updatePrefs, updateSettings, refreshLookups]);
+
+  // vor dem Zeichnen, damit schon die erste Ansicht das richtige Zahlenformat hat
+  if (ctx) applyRegion(ctx.settings.defaultCountry, ctx.settings.timeZone);
 
   if (error)
     return (

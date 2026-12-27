@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { bytesToBase64, type SendReceiptCommand } from '@cmx/contracts';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -335,7 +336,14 @@ describe('Versandaufträge (API + Worker)', () => {
       const keys = new KeyRing(srv.config.instanceKey);
       const transport: Transport = (cfg, m) => sendMail({ ...cfg, ca: cert, timeoutMs: 3000 }, m);
       const tick = (now: Date) => runDeliveryTick(srv.db, keys, { now, transport, storageDir: srv.config.storageDir, config: srv.config });
-      const tpl = (await api.receipts.list({ page: 1, pageSize: 200 })).items.find((x) => x.area === 'sales' && x.type === 'invoice' && x.contactId)!;
+      let tpl = (await api.receipts.list({ page: 1, pageSize: 200 })).items.find((x) => x.area === 'sales' && x.type === 'invoice' && x.contactId)!;
+      // Regel 137: Server und Instanz stehen auch auf dem PDF, das der Server erstellt
+      const inst = (await srv.db.query("UPDATE instance SET name = 'Portal-Instanz' WHERE id = (SELECT id FROM instance ORDER BY id LIMIT 1) RETURNING id::text")).rows[0].id as string;
+      const { id: tid, version: tver, ...tdata } = tpl;
+      const line = { title: '', articleId: null, variantId: null, serverId: null, instanceId: null, quantity: 1, unitPrice: 10, discountPercent: null, vatPercent: 8.1, note: '' };
+      // Regel 147: die Teile der Vorlage gehen samt angepasster Menge mit
+      const set = { ...line, id: randomUUID(), kind: 'article' as const, title: 'Arbeitsplatz', articleId: '00000000-0004-4000-8000-000000000002', showParts: true, parts: [{ id: randomUUID(), articleId: null, variantId: null, title: 'Notebook', number: '', quantity: 2.5, baseQuantity: 2, unitId: null, group: 'material' as const, cost: 1, salesPrice: 4 }] };
+      tpl = await api.receipts.save({ id: tid, expectedVersion: tver, data: { ...tdata, positions: [...tdata.positions, set, { ...line, id: randomUUID(), kind: 'instance', instanceId: inst }] } });
       const base = { receiptVersion: tpl.version, startDate: '2026-01-05', endDate: null, sendTime: '09:00', timezone: 'Europe/Zurich', to: 'kunde@example.ch', subject: tpl.subject, body: 'Hallo', pdf: { name: 'Beleg.pdf', content: pdf }, attachments: [], confirmed: true, expectedVersion: 0 };
       const rule = await api.deliveries.saveRule(tpl.id, { ...base, frequency: 'every5min', mode: 'invoice' });
       expect(rule).toMatchObject({ mode: 'invoice', frequency: 'every5min', runs: 0, state: 'active' });
@@ -344,6 +352,8 @@ describe('Versandaufträge (API + Worker)', () => {
       await srv.db.query("UPDATE system_setting SET value = 'meinefirma' WHERE key = 'receipt_payrexx_instance'");
       const pay = (await (await c.req('GET', '/api/v1/payrexx-settings')).json()) as { version: number };
       expect((await c.req('PUT', '/api/v1/payrexx-settings', { secret: 'api-geheim', version: pay.version })).status).toBe(200);
+      // Vorlage ohne eigenen Betreff (= ihre Nummer): die neue Rechnung trägt ihre eigene Nummer als Betreff
+      await srv.db.query('UPDATE receipt SET subject = number WHERE id = $1', [tpl.id]);
       let at = new Date(rule.nextAt!);
       const r = await tick(at);
       expect([r.scheduled, r.accepted]).toEqual([1, 1]);
@@ -354,7 +364,10 @@ describe('Versandaufträge (API + Worker)', () => {
       const sent = (await srv.db.query('SELECT pdf_bytes FROM receipt_delivery WHERE receipt_id = $1', [made[0].id])).rows[0].pdf_bytes as Buffer;
       expect(sent.toString('latin1')).toContain(`/api/v1/pay/${made[0].id}/`);
       const got = await api.receipts.get(made[0].id);
+      expect(got.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId: inst });
+      expect(got.positions.at(-2)).toMatchObject({ showParts: true, parts: [{ title: 'Notebook', quantity: 2.5, baseQuantity: 2 }] });
       expect(got.templateReceiptId).toBe(tpl.id);
+      expect(got.subject).toBe(got.number);
       expect(smtp.received).toHaveLength(1);
       expect(smtp.received[0]!.data).toContain(made[0].number);
       // Testlauf endet nach 12 Versänden

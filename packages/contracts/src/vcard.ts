@@ -2,6 +2,7 @@
  * vCard 4.0 (RFC 6350) für Kontakte – Export je Kontakt und Import (Altversion: „Kontakt als vCard exportieren“,
  * „CSV oder vCard“ mit eingebetteten Bildern). Reine Funktionen, ohne Abhängigkeiten.
  */
+import { pickMainAddress } from './rules';
 import type { Address, AddressKind, ChannelType, CommunicationChannel, Contact } from './domain';
 
 export interface VCardOptions {
@@ -86,11 +87,11 @@ function channelLine(ch: CommunicationChannel): string | null {
   }
 }
 
-function adrLine(a: Address): string | null {
+function adrLine(a: Address, main: boolean): string | null {
   const street = [a.street, a.houseNumber].filter((x) => x.trim()).join(' ');
   if (!street && !a.city && !a.postalCode && !a.poBox) return null;
   const t = ADR_TYPE[a.kind];
-  const params = `${t ? `;TYPE=${t}` : ''}${a.isDefault ? ';PREF=1' : ''}${a.label ? `;LABEL=${JSON.stringify(a.label)}` : ''}`;
+  const params = `${t ? `;TYPE=${t}` : ''}${main ? ';PREF=1' : ''}${a.label ? `;LABEL=${JSON.stringify(a.label)}` : ''}`;
   // ADR: Postfach; erweiterte Adresse; Strasse; Ort; Region; PLZ; Land
   return `ADR${params}:${comp([a.poBox, a.addition, street, a.city, a.region, a.postalCode, a.countryCode])}`;
 }
@@ -117,13 +118,15 @@ export function contactToVCard(c: Contact, o: VCardOptions): string {
     if (l) lines.push(l);
   }
   if (c.website) lines.push(`URL:${esc(c.website)}`);
+  const main = pickMainAddress(c.addresses);
   for (const a of c.addresses) {
-    const l = adrLine(a);
+    const l = adrLine(a, a === main);
     if (l) lines.push(l);
   }
   const cats = c.categoryIds.map((id) => o.lookupLabel(id)).filter(Boolean);
   if (cats.length) lines.push(`CATEGORIES:${cats.map(esc).join(',')}`);
   if (!o.sync) {
+    if (p?.label) lines.push(`X-CMX-INFO:${esc(p.label)}`);
     if (c.customerNumber) lines.push(`X-CMX-CUSTOMER-NUMBER:${esc(c.customerNumber)}`);
     if (c.vatNumber) lines.push(`X-CMX-VAT-NUMBER:${esc(c.vatNumber)}`);
     if (o.photo) lines.push(`PHOTO:data:${o.photo.mime};base64,${o.photo.base64}`);
@@ -230,6 +233,8 @@ export interface ImportedVCardContact {
   department: string;
   role: string;
   birthday: string | null;
+  /** „Kurzinfo“ des Ansprechpartners, nur aus Dateien von CMX One */
+  info: string;
   channels: Array<Pick<CommunicationChannel, 'type' | 'value' | 'label'>>;
   addresses: Array<Pick<Address, 'kind' | 'street' | 'houseNumber' | 'addition' | 'poBox' | 'postalCode' | 'city' | 'region' | 'countryCode'>>;
   categories: string[];
@@ -307,6 +312,7 @@ export function vcardToContact(props: VCardProperty[]): ImportedVCardContact {
     department: isOrg ? org[1] ?? '' : org[1] ?? '',
     role: unescapeVCard(get('ROLE')?.value ?? ''),
     birthday: b ? `${b[1]}-${b[2]}-${b[3]}` : null,
+    info: unescapeVCard(get('X-CMX-INFO')?.value ?? ''),
     channels: channels.filter((c) => c.value.trim()),
     addresses,
     categories: get('CATEGORIES') ? get('CATEGORIES')!.value.split(/(?<!\\),/).map(unescapeVCard).map((x) => x.trim()).filter(Boolean) : [],

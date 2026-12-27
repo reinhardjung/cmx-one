@@ -1,4 +1,4 @@
-import { LIGHT_HTML_SQL, ApiError, can, customValueIssue, mergeSecretValues, SECRET_FIELD_PERMISSION, type CustomFieldType, type CustomFieldValue, type FieldError, type ListQuery, type ListResult, type LookupType, type RecordMeta, type SaveCommand } from '@cmx/contracts';
+import { regionTimeZone, LIGHT_HTML_SQL, ApiError, can, customValueIssue, mergeSecretValues, SECRET_FIELD_PERMISSION, type CustomFieldType, type CustomFieldValue, type FieldError, type ListQuery, type ListResult, type LookupType, type RecordMeta, type SaveCommand } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
 import { open, seal } from '../auth/seal';
@@ -432,6 +432,8 @@ export interface SaveOpts {
   createValues?: Record<string, unknown>;
   /** Duplikat/Import: siehe HookCtx.takeover (mit createId immer) */
   takeover?: boolean;
+  /** siehe HookCtx.manual */
+  manual?: boolean;
 }
 
 export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityDef<T, I>, cmd: SaveCommand<I>, actor: Actor, opts: SaveOpts = {}): Promise<T> {
@@ -450,6 +452,9 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   }
   const data = (await resolvePendingLookups(tx, actor, cmd.data, cmd.pendingLookups)) as unknown as Record<string, unknown>;
   const kept = new Set((def.children ?? []).filter((cd) => cd.keepIfMissing && (data[cd.f] === undefined || data[cd.f] === null)).map((cd) => cd.f));
+  const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
+  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId), manual: !!opts.manual };
+  await def.complete?.(data as Partial<I>, existing, ctx);
   fillDefaults(def.cols, def.children, def.sets, data);
   def.normalize?.(data as I);
 
@@ -460,8 +465,6 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   const setValues = (def.sets ?? []).map((sd) => [sd, convertSet(sd, data[sd.f], sd.f, errs, refs)] as const);
   if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true, actor);
   errs.push(...(await checkLookupTypes(tx, refs)));
-  const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
-  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId) };
   if (!errs.length && def.validate) errs.push(...(await def.validate(data as I, existing, ctx)));
   if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
 
@@ -517,7 +520,7 @@ export async function addSystemNote(qx: Queryable, ownerType: string, ownerId: s
     `INSERT INTO note (id, owner_type, owner_id, subject_id, noted_on, noted_at, text, position)
      VALUES ($1, $2, $3, NULL, (now() AT TIME ZONE $5)::date, date_trunc('minute', (now() AT TIME ZONE $5)::time), $4,
              (SELECT coalesce(min(position), 0) - 1 FROM note WHERE owner_type = $2 AND owner_id = $3))`,
-    [randomUUID(), ownerType, ownerId, text, process.env.CMX_TIMEZONE || 'Europe/Zurich'],
+    [randomUUID(), ownerType, ownerId, text, regionTimeZone()],
   );
 }
 
