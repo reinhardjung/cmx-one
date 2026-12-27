@@ -47,7 +47,8 @@ export function ArticleParts({ id, draft: d, articles, onParts, onPrice, errors,
   const choices = articles.items.filter((a) => a.id !== id && !a.archived && a.active && !a.parts?.length && a.currency === d.currency);
   const resolved = resolveParts(parts, articles.byId);
   const sum = partsSum(resolved);
-  const margin = marginPercent(sum.cost, d.partsPrice === 'fixed' ? (defaultVariant(d)?.salesPrice ?? null) : sum.salesPrice);
+  // ohne einen einzigen EK wäre die Marge immer 100 %
+  const margin = resolved.some((x) => x.cost != null) ? marginPercent(sum.cost, d.partsPrice === 'fixed' ? (defaultVariant(d)?.salesPrice ?? null) : sum.salesPrice) : null;
   return (
     <SectionCard title="Stückliste" icon={ListOrdered} onAdd={ro ? undefined : () => onParts([...parts, { id: newId(), articleId: null, variantId: null, quantity: 1 }])} addLabel="Teil hinzufügen">
       {!parts.length ? (

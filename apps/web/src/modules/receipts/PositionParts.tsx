@@ -16,7 +16,8 @@ export function PositionParts({ position: p, index, ro, errors, onChange }: { po
   const pieces = p.quantity ?? 0;
   const one = partsSum(parts);
   const cost = round2(one.cost * pieces);
-  const margin = marginPercent(cost, positionTotal(p));
+  // ohne einen einzigen EK wäre die Marge immer 100 %
+  const margin = parts.some((x) => x.cost != null) ? marginPercent(cost, positionTotal(p)) : null;
   const amount = (v: number | null) => (v == null ? '' : swissNumber(round2(v * pieces)));
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
