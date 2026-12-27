@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { boot } from './helpers';
+import { boot, FIXED_NOW } from './helpers';
 
 const addPart = async (page: Page, article: string, quantity: string) => {
   await page.locator('[data-section="Stückliste"]').getByRole('button', { name: 'Teil hinzufügen' }).first().click();
@@ -89,4 +89,80 @@ test('Stückliste: «Beleg erstellen» übernimmt die Teile; leere Zeile meldet 
   await page.getByTestId('article-create-receipt').click();
   await expect(page.getByTestId('position-parts-toggle')).toContainText('Stückliste · 1 Teil');
   await expect(page.getByTestId('position-price')).toHaveValue('140');
+});
+
+const SUPPORT = '00000000-0004-4000-8000-000000000002'; // A-100
+const HOSTING = '00000000-0004-4000-8000-000000000001'; // A-110
+const WARTUNG = '00000000-0004-4000-8000-000000000003'; // A-120
+
+/** Reiny 27.12.2026: Löschen führt zur Stückliste, in der der Artikel steckt, und danach zurück */
+test('Stückliste: Löschen eines verwendeten Artikels führt zur Fundstelle und zurück', async ({ page }) => {
+  await boot(page, `articles/${WARTUNG}?module=business`);
+  await addPart(page, 'A-100 · Support-Stunde', '1');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+
+  // eine Fundstelle: direkt dorthin
+  await page.goto(`/#/articles/${SUPPORT}?module=business`);
+  await page.getByTestId('article-trash').click();
+  await expect(page).toHaveURL(new RegExp(`articles/${WARTUNG}`));
+  const note = page.getByTestId('part-removing');
+  await expect(note).toBeInViewport();
+  await expect(note).toContainText('«Support-Stunde» lässt sich erst löschen');
+  // der Pfeil führt zum Artikel statt zur Liste
+  await page.getByRole('button', { name: 'Zurück zur Liste' }).click();
+  await expect(page).toHaveURL(new RegExp(`articles/${SUPPORT}`));
+
+  // zwei Fundstellen: Liste zum Anklicken
+  await page.goto(`/#/articles/${HOSTING}?module=business`);
+  await addPart(page, 'A-100 · Support-Stunde', '1');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.goto(`/#/articles/${SUPPORT}?module=business`);
+  await page.getByTestId('article-trash').click();
+  await expect(page.getByTestId('part-in-use-link')).toHaveText(['Managed Hosting', 'Wartung']);
+  await page.getByTestId('part-in-use-link').first().click();
+  await expect(note).toBeVisible();
+  await page.getByTestId('part-remove').click();
+  await page.getByTestId('editor-save').click();
+  await expect(note).toContainText('ist hier entfernt');
+  await page.getByTestId('part-removing-back').click();
+  await expect(page.getByTestId('field-title')).toHaveValue('Support-Stunde');
+
+  // noch eine Fundstelle; ungespeichert entfernt fragt der Rückweg nach (die Rückfrage ruht kurz nach dem Speichern, darum die Uhr weiterstellen)
+  await page.clock.setFixedTime(new Date(FIXED_NOW.getTime() + 60_000));
+  await page.getByTestId('article-trash').click();
+  await expect(page).toHaveURL(new RegExp(`articles/${WARTUNG}`));
+  await page.getByTestId('part-remove').click();
+  await page.getByTestId('part-removing-back').click();
+  await page.getByRole('button', { name: 'Speichern und verlassen' }).click();
+  await expect(page.getByTestId('field-title')).toHaveValue('Support-Stunde');
+  await page.getByTestId('article-trash').click();
+  await expect(page).toHaveURL(/articles\?/);
+  await expect(page.getByText('Managed Hosting').first()).toBeVisible();
+  await expect(page.getByText('Support-Stunde')).toHaveCount(0);
+});
+
+test('Stückliste: Löschen aus der Liste nennt die Fundstellen; mit dem Artikel zusammen geht es', async ({ page }) => {
+  await boot(page, `articles/${WARTUNG}?module=business`);
+  await addPart(page, 'A-100 · Support-Stunde', '1');
+  await addPart(page, 'A-110 · Managed Hosting', '1');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.goto('/#/articles?module=business');
+  const mark = async (name: string) => page.getByRole('row', { name: new RegExp(name) }).getByRole('checkbox').first().click({ force: true });
+  const removeMarked = async () => {
+    await page.getByTestId('delete-selected').click();
+    await page.getByTestId('confirm-ok').click();
+  };
+  await mark('Support-Stunde');
+  await mark('Managed Hosting');
+  await removeMarked();
+  await expect(page.getByTestId('part-in-use')).toContainText('«Managed Hosting» steckt in');
+  await expect(page.getByTestId('part-in-use-link')).toHaveText(['Wartung', 'Wartung']);
+  await page.keyboard.press('Escape');
+  await mark('Wartung');
+  await removeMarked();
+  await expect(page.getByText('3 Einträge in den Papierkorb verschoben')).toBeVisible();
+  await expect(page.getByTestId('part-in-use')).toHaveCount(0);
 });

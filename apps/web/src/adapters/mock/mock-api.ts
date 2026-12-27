@@ -160,6 +160,7 @@ import {
   ticketTiming,
   withVariantCost,
   variantsWithParts,
+  partInUseError,
   partIssues,
   positionParts,
   hasParts,
@@ -1349,8 +1350,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       for (const o of partOwners(st, a.id)) o.variants = variantsWithParts(o, liveArticle(st));
     },
     afterTouch: (a, st) => {
-      const [owner] = a.deletedAt ? partOwners(st, a.id) : [];
-      if (owner) throw new ApiError('conflict', `«${a.title}» ist Teil der Stückliste von «${owner.title}». Bitte zuerst dort entfernen.`);
+      const owners = a.deletedAt ? partOwners(st, a.id).sort((x, y) => x.title.localeCompare(y.title)) : [];
+      if (owners.length) throw partInUseError(a, owners);
       const [issue] = !a.deletedAt && hasParts(a) ? articlePartIssues(st, a, a.id) : [];
       if (issue) throw new ApiError('conflict', `Stückliste: ${issue.message}`);
     },

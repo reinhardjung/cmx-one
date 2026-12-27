@@ -1,6 +1,6 @@
 import { defaultVariant, marginPercent, partAmount, partsSum, resolveParts, swissNumber, type Article, type ArticleInput, type ArticlePart, type Id, type PartsPrice } from '@cmx/contracts';
 import { IconButton, ListOrdered, newId, NumberField, RadioGroup, SectionCard, Trash2 } from '@cmx/core';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useLookupLabel } from '../../app/context';
 import { useReturnToTab } from '../../app/hooks';
 import { OrderHandle, OrderRow, usePositionOrder } from '../receipts/PositionCard';
@@ -37,7 +37,7 @@ export function usePartArticles(): PartArticles {
 const COLS = '22px minmax(0,1fr) 84px 84px 92px 92px 32px';
 
 /** Karte «Stückliste» (Regel 147): Teile mit Menge je Stück, EK und VK für diese Menge, Summe und Herkunft des Verkaufspreises */
-export function ArticleParts({ id, draft: d, articles, onParts, onPrice, errors, ro }: { id: Id | null; draft: ArticleInput; articles: PartArticles; onParts: (parts: ArticlePart[]) => void; onPrice: (v: PartsPrice) => void; errors: Record<string, string | undefined>; ro: boolean }) {
+export function ArticleParts({ id, draft: d, articles, onParts, onPrice, removing, errors, ro }: { id: Id | null; draft: ArticleInput; articles: PartArticles; onParts: (parts: ArticlePart[]) => void; onPrice: (v: PartsPrice) => void; /** Teil, das hier entfernt werden soll, damit es sich löschen lässt */ removing?: { id: Id; href: string; saved: boolean }; errors: Record<string, string | undefined>; ro: boolean }) {
   const lookupLabel = useLookupLabel();
   const addInTab = useAddInTab();
   const parts = d.parts ?? [];
@@ -48,8 +48,22 @@ export function ArticleParts({ id, draft: d, articles, onParts, onPrice, errors,
   const resolved = resolveParts(parts, articles.byId);
   const sum = partsSum(resolved);
   const margin = marginPercent(sum.cost, d.partsPrice === 'fixed' ? (defaultVariant(d)?.salesPrice ?? null) : sum.salesPrice);
+  const removingTitle = removing ? articles.byId(removing.id)?.title : undefined;
+  const note = useRef<HTMLParagraphElement>(null);
+  // einmal zur Karte rollen, sobald der Hinweis steht
+  useEffect(() => {
+    note.current?.scrollIntoView({ block: 'center' });
+  }, [removingTitle]);
   return (
     <SectionCard title="Stückliste" icon={ListOrdered} onAdd={ro ? undefined : () => onParts([...parts, { id: newId(), articleId: null, variantId: null, quantity: 1 }])} addLabel="Teil hinzufügen">
+      {removing && removingTitle ? (
+        <p ref={note} role="status" className="mb-3 text-sm" data-testid="part-removing">
+          {removing.saved ? `«${removingTitle}» ist hier entfernt. ` : `«${removingTitle}» lässt sich erst löschen, wenn der Artikel hier entfernt und gespeichert ist. `}
+          <a href={removing.href} className="text-[var(--accent)] hover:underline" data-testid="part-removing-back">
+            Zurück zu «{removingTitle}»
+          </a>
+        </p>
+      ) : null}
       {!parts.length ? (
         <p className="text-sm text-[var(--muted)]">Keine Teile.</p>
       ) : (
@@ -65,7 +79,7 @@ export function ArticleParts({ id, draft: d, articles, onParts, onPrice, errors,
               const cost = row ? partAmount(row, 'cost') : null;
               const price = row ? partAmount(row, 'salesPrice') : null;
               return (
-                <OrderRow key={p.id} order={order} index={i} className="grid gap-3 items-center rounded-lg text-sm" style={{ gridTemplateColumns: COLS }} testId="article-part">
+                <OrderRow key={p.id} order={order} index={i} className={`grid gap-3 items-center rounded-lg text-sm ${removing && p.articleId === removing.id ? 'bg-[var(--warning-soft)] ring-4 ring-[var(--warning-soft)]' : ''}`} style={{ gridTemplateColumns: COLS }} testId="article-part">
                   <OrderHandle order={order} index={i} label={`Teil ${i + 1} verschieben`} ro={ro} testId="part-handle" />
                   <ArticleVariantSelect
                     inTable
