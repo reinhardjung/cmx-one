@@ -90,7 +90,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
 import { createHash, randomUUID } from 'node:crypto';
@@ -536,6 +536,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   searchKeys: ['subject', 'number', 'customer'],
   // Originalbeleg gehört nur zum Ursprungsbeleg
   duplicate: (d) => {
+    if (repeatsReceiptNumber(d as unknown as Receipt)) d.subject = ''; // Betreff = alte Nummer: prepare setzt die neue
     d.originalFileId = null;
     d.filingYear = null;
     // versendete PDFs ebenso

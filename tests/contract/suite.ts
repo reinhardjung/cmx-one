@@ -893,6 +893,17 @@ export function contractSuite(make: () => Promise<Harness>) {
       const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = t;
       return data;
     };
+    it('Kopie: Betreff aus der Nummer des Originals wird zur neuen Nummer, ein eigener Betreff bleibt', async () => {
+      const src = await api.receipts.get(sid(5, 2));
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = src;
+      const auto = await api.receipts.save({ data: { ...data, number: '', subject: '', fileIds: [], notes: [] } });
+      expect(auto.subject).toBe(auto.number);
+      const copy = await api.receipts.duplicate(auto.id);
+      expect(copy.number).not.toBe(auto.number);
+      expect(copy.subject).toBe(copy.number);
+      expect((await api.receipts.duplicate(src.id)).subject).toBe(src.subject);
+      expect((await api.receipts.get(auto.id)).subject).toBe(auto.number);
+    });
     it('verteilt eine Zahlung auf zwei Belege; Rest bleibt offen, Belegstatus folgt (auch Papierkorb)', async () => {
       const a = await api.receipts.get(sid(5, 2));
       const b = await api.receipts.duplicate(a.id);

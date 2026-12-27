@@ -344,6 +344,8 @@ describe('Versandaufträge (API + Worker)', () => {
       await srv.db.query("UPDATE system_setting SET value = 'meinefirma' WHERE key = 'receipt_payrexx_instance'");
       const pay = (await (await c.req('GET', '/api/v1/payrexx-settings')).json()) as { version: number };
       expect((await c.req('PUT', '/api/v1/payrexx-settings', { secret: 'api-geheim', version: pay.version })).status).toBe(200);
+      // Vorlage ohne eigenen Betreff (= ihre Nummer): die neue Rechnung trägt ihre eigene Nummer als Betreff
+      await srv.db.query('UPDATE receipt SET subject = number WHERE id = $1', [tpl.id]);
       let at = new Date(rule.nextAt!);
       const r = await tick(at);
       expect([r.scheduled, r.accepted]).toEqual([1, 1]);
@@ -355,6 +357,7 @@ describe('Versandaufträge (API + Worker)', () => {
       expect(sent.toString('latin1')).toContain(`/api/v1/pay/${made[0].id}/`);
       const got = await api.receipts.get(made[0].id);
       expect(got.templateReceiptId).toBe(tpl.id);
+      expect(got.subject).toBe(got.number);
       expect(smtp.received).toHaveLength(1);
       expect(smtp.received[0]!.data).toContain(made[0].number);
       // Testlauf endet nach 12 Versänden

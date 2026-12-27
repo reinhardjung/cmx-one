@@ -170,6 +170,7 @@ import {
   permissionsForRole,
   receiptNumberBase,
   retypeReceiptNumber,
+  repeatsReceiptNumber,
   RECEIPT_RENUMBER_STATUS,
   uniqueReceiptNumber,
   formatInventoryNumber,
@@ -1089,6 +1090,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if ('isOwnCompany' in data) data.isOwnCompany = false;
         if ('isMe' in data) data.isMe = false;
         if (NOTES_NOT_COPIED.has(o.coll)) data.notes = [];
+        if (o.coll === 'receipts' && repeatsReceiptNumber(data as unknown as Receipt)) data.subject = ''; // wie Backend: neue Nummer als Betreff
         if ('number' in data && o.coll === 'receipts') data.number = '';
         if ('originalFileId' in data) data.originalFileId = null; // Originalbeleg gehört nur zum Ursprungsbeleg
         if (o.coll === 'receipts') Object.assign(data, { intake: null, filingYear: null });
