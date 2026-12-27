@@ -1,5 +1,5 @@
 import { sourceHref } from './source-href';
-import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, hasParts, variantsWithParts, type PartsPrice, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
+import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, hasParts, ARTICLE_SHAPE_TEXT, articleShapeLabel, convertBlocked, newArticleVariant, variantLabel, NUMBER_LOCKED_TEXT, partInUse, type ArticleShape, type ArticleStructure, type Article, type ArticleInput, type ArticleSupplier, type VariantStatus, isApiError } from '@cmx/contracts';
 import {
   ActionMenu,
   EditorHeader,
@@ -19,23 +19,24 @@ import {
   TextField,
   Checkbox,
   Truck,
-  Package,
   Receipt,
   type ColumnDef,
-  Users, Database, FileText, Layers, Tags, Send, labelOptions, Button, Eye, QrCode,
+  ArrowLeftRight, ConfirmDialog, HoverHint, ListOrdered,
+  Users, Database, FileText, Tags, Send, labelOptions, Button, Eye, QrCode,
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, LookupLabelField, NumberLookupField, useArticles, useContactOptions, useCurrencyOptions, UserField, useCurrencyFilterOptions } from '../shared/fields';
+import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, NumberLookupField, useArticles, useContactOptions, useCurrencyOptions, UserField, useCurrencyFilterOptions } from '../shared/fields';
 import { LightTextField, RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
-import { ArticleParts, usePartArticles } from './ArticleParts';
+import { usePartArticles } from './ArticleParts';
+import { ArticleStructureCards, NUMBER_PLACEHOLDER, shownNumber, VARIANT_STATUS, withNumber } from './ArticleVariants';
 import { usePartInUse } from './PartInUse';
 import { ArticleImage } from './ArticleImage';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { DashboardMenu } from '../shared/DashboardMenu';
 import { ARTICLE_DASHBOARD_TILES, ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
@@ -43,13 +44,6 @@ import { EditorActions } from '../shared/EditorActions';
 import { ArticlePageCard, ArticleStickerDialog, customerView, useArticlePages } from './ArticlePage';
 import { listAll } from '../shared/DataBackup';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
-
-export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }[] = [
-  { value: 'available', label: 'Lieferbar', tone: 'success' },
-  { value: 'limited', label: 'Begrenzt lieferbar', tone: 'warning' },
-  { value: 'unavailable', label: 'Nicht lieferbar', tone: 'danger' },
-  { value: 'discontinued', label: 'Ausgelaufen', tone: 'neutral' },
-];
 
 export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const { api } = useApp();
@@ -62,13 +56,13 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const brandOptions = useLookups('article.brand').map((l) => ({ value: l.id, label: l.label }));
   const categoryOptions = useLookups('article.category').map((l) => ({ value: l.id, label: l.label }));
   const currencyOptions = useCurrencyFilterOptions('articles');
-  const skuOptions = [...new Set(useArticles().flatMap((a) => [a.number, ...a.variants.map((v) => v.number)]).filter(Boolean))]
+  const numberOptions = [...new Set(useArticles().flatMap((a) => [a.number, ...a.variants.map((v) => v.number)]).filter(Boolean))]
     .sort((x, y) => x.localeCompare(y, 'de-CH'))
     .map((n) => ({ value: n, label: n }));
   const contacts = useContactOptions((c) => c.kind === 'organization' || c.kind === 'person');
   const supplierNames = (a: Article) => a.suppliers.map((s) => contacts.find((c) => c.value === s.supplierContactId)?.label ?? '').filter(Boolean).join(', ');
   const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(Math.round(n * 100) / 100, 2));
-  // Standard (Regel 119, 22.12.2026): Titel, Varianten-SKU, Art, Marke, Kategorien, Status, EK, VK (kurz und schmal, 27.12.2026); weitere über die Spaltenauswahl
+  // Standard (Regel 119, 27.12.2026): Titel, Artikel-Nr., Aufbau, Art, Marke, Kategorien, Status, EK, VK (kurz und schmal, 27.12.2026); weitere über die Spaltenauswahl
   const [tick, setTick] = useState(0);
   const [stickers, setStickers] = useState<Article[] | null>(null);
   const inUse = usePartInUse(mod);
@@ -86,7 +80,24 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   };
   const columns: ColumnDef<Article>[] = [
     { key: 'title', label: 'Titel', width: 240, primary: true, render: (a) => a.title },
-    { key: 'number', label: 'Varianten-SKU', width: 170, filter: 'suggest', filterOptions: skuOptions, render: (a) => a.variants.map((v) => v.number).filter(Boolean).join(', ') || a.number },
+    { key: 'number', label: 'Artikel-Nr.', width: 130, filter: 'suggest', filterOptions: numberOptions, render: (a) => a.number },
+    {
+      key: 'structure',
+      label: 'Aufbau',
+      width: 130,
+      filter: 'suggest',
+      filterOptions: (Object.keys(ARTICLE_SHAPE_TEXT) as ArticleShape[]).map((k) => ({ value: k, label: ARTICLE_SHAPE_TEXT[k] })),
+      render: (a) => (
+        <span className="inline-flex items-center gap-1.5">
+          {articleShapeLabel(a)}
+          {a.structure !== 'parts' && a.variants.some(hasParts) ? (
+            <HoverHint label={a.variants.length > 1 ? `Mit Stückliste: ${a.variants.filter(hasParts).map((v) => variantLabel(v) || 'Variante').join(', ')}` : 'Mit Stückliste'} className="text-[var(--muted)]">
+              <ListOrdered size={14} aria-hidden />
+            </HoverHint>
+          ) : null}
+        </span>
+      ),
+    },
     { key: 'kind', label: 'Art', width: 130, filter: 'suggest', filterOptions: labelOptions(['Produkt', 'Dienstleistung']), render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
     { key: 'brand', label: 'Marke', width: 150, filter: 'suggest', filterOptions: brandOptions, render: (a) => lookupLabel(a.brandId) },
     { key: 'category', label: 'Kategorien', width: 190, filter: 'suggest', filterOptions: categoryOptions, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
@@ -166,23 +177,6 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   );
 }
 
-const newVariant = (isDefault: boolean, unitId: string | null = null): ArticleVariant => ({
-  id: newId(),
-  isDefault,
-  name: '',
-  number: '',
-  quantity: null,
-  size: '',
-  color: '',
-  unitId,
-  purchasePrice: null,
-  effort: null,
-  salesPrice: null,
-  costPrice: null,
-  status: 'available',
-  receiptDescription: '',
-  onlineShop: false,
-});
 const newSupplier = (): ArticleSupplier => ({ id: newId(), supplierContactId: null, supplierArticleNumber: '', supplierPrice: null, source: '', leadTimeDays: null, stock: null, note: '' });
 
 /** Beschriftung „Bezugsquelle /URL“; mit gespeicherter URL ein Link in einen neuen Tab */
@@ -198,13 +192,16 @@ function SourceLabel({ url }: { url?: string | null }) {
 
 export function ArticleEditor({ id }: { id: string }) {
   const { api, session, settings, lookups } = useApp();
-  const hasValues = (t: LookupType) => lookups.some((l) => l.type === t && l.active);
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const units = useLookups('article.unit');
   const partArticles = usePartArticles();
-  const ed = useEditor<Article, ArticleInput>(api.articles, id, () => ({
+  const inUse = usePartInUse(mod);
+  // eine gelöschte Variante wird noch gebraucht: Sie kommt zurück, bei einer Stückliste geht es zur Fundstelle
+  const onRejected = useRef<(e: unknown) => void>(() => undefined);
+  const service = useMemo(() => ({ get: (x: string) => api.articles.get(x), save: (cmd: Parameters<typeof api.articles.save>[0]) => api.articles.save(cmd).catch((e) => (onRejected.current(e), Promise.reject(e))) }), [api]);
+  const ed = useEditor<Article, ArticleInput>(service, id, () => ({
     // „Artikel hinzufügen“ aus dem Beleg bringt den eingetippten Namen mit
     title: route.params.get('name') ?? '',
     number: '',
@@ -223,10 +220,9 @@ export function ArticleEditor({ id }: { id: string }) {
     digital: false,
     shippingMethodId: null,
     shippingCost: null,
-    // Entscheid 07.12.2026: wie Kommunikation/Adressen zu Beginn leer, jede Variante löschbar
-    variants: [],
-    parts: [],
-    partsPrice: 'calculated',
+    // Regel 147: jeder Artikel hat mindestens eine Variante
+    structure: 'variants',
+    variants: [newArticleVariant(newId(), { unitId: units[0]?.id ?? null })],
     suppliers: [],
     fileIds: [],
     pageEnabled: false,
@@ -240,40 +236,35 @@ export function ArticleEditor({ id }: { id: string }) {
   const pageUrl = ed.record ? (codes?.find((c) => c.id === ed.record!.id)?.url ?? null) : null;
   const [stickers, setStickers] = useState(false);
   const ro = !can('articles.write');
-  // vom gesperrten Löschen her (?part=…): zurück geht es zu diesem Artikel
+  // vom gesperrten Löschen her (?part=… Artikel oder Variante): zurück geht es zu diesem Artikel
   const partId = route.params.get('part');
-  const partHref = partId ? href(`articles/${partId}`, mod) : null;
+  const partOwner = partId ? partArticles.items.find((a) => a.id === partId || a.variants.some((v) => v.id === partId)) : undefined;
+  const partHref = partId ? href(`articles/${partOwner?.id ?? partId}`, mod) : null;
   const back = () => navigate(partHref ?? href('articles', mod));
-  const inUse = usePartInUse(mod);
+  const [convert, setConvert] = useState<ArticleStructure | null>(null);
   if (ed.status === 'loading') return <LoadingState rows={8} />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Artikel" />;
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const d = ed.draft;
   const currencyOptions = useCurrencyOptions('articles', ed.record?.currency);
   const set = ed.update;
-  // „Ausgelaufen“ bei der Standardvariante deaktiviert den Artikel (kein zweiter Status in der Kopfzeile, 15.12.2026)
-  const setV = (vid: string, p: Partial<ArticleVariant>) => {
-    const variants = d.variants.map((v) => (v.id === vid ? { ...v, ...p } : v));
-    const def = variants.find((v) => v.isDefault);
-    set({ variants, ...(p.status && def?.id === vid ? { active: p.status !== 'discontinued' } : {}) });
+  onRejected.current = (e) => {
+    const blocked = isApiError(e) ? e.fieldErrors.find((f) => /^(variant|part)\./.test(f.field))?.field.replace(/^\w+\./, '') : undefined;
+    const old = ed.record;
+    if (!old?.variants.some((v) => v.id === blocked)) return;
+    set((x) => {
+      const kept = old.variants.filter((v) => v.id === blocked || x.variants.some((y) => y.id === v.id)).map((v) => x.variants.find((y) => y.id === v.id) ?? v);
+      const wasDefault = old.variants.some((v) => v.id === blocked && v.isDefault);
+      return { ...x, variants: [...kept, ...x.variants.filter((v) => !kept.includes(v))].map((v) => ({ ...v, isDefault: wasDefault ? v.id === blocked : v.isDefault })) };
+    });
+    // erst mit der wiederhergestellten Variante weg, sonst fragt der Editor nach ungespeicherten Änderungen
+    if (partInUse(e)) setTimeout(() => inUse.onRemoveFailed([e]));
   };
-  /** Altversion: VK wird mit EK + Aufwand vorbelegt, solange er nicht manuell abweicht. */
-  const setCost = (v: ArticleVariant, p: Partial<ArticleVariant>) => {
-    const before = variantPrices(v).cost;
-    const next = { ...v, ...p };
-    const cost = variantPrices(next).cost;
-    setV(v.id, { ...p, costPrice: cost, ...(v.salesPrice == null || v.salesPrice === before ? { salesPrice: cost } : {}) });
-  };
-  // Stückliste (Regel 147): EK, Aufwand und gerechneter VK folgen aus den Teilen
-  const composite = hasParts(d);
-  const priced = (p: Partial<Pick<ArticleInput, 'variants' | 'parts' | 'partsPrice'>>) => set({ ...p, variants: variantsWithParts({ ...d, ...p }, partArticles.byId) });
-  const setPartsPrice = (partsPrice: PartsPrice) => {
-    // zurück zum festen Preis: der gespeicherte von Hand erfasste Preis gilt wieder
-    const saved = ed.record && !(hasParts(ed.record) && ed.record.partsPrice !== 'fixed') ? ed.record.variants : [];
-    const variants = partsPrice === 'fixed' ? d.variants.map((v) => ({ ...v, salesPrice: saved.find((x) => x.id === v.id)?.salesPrice ?? v.salesPrice })) : d.variants;
-    priced({ partsPrice, variants });
-  };
-  const fmtPrice = (n: number | null) => (n == null ? '' : n.toFixed(2));
+  const single = d.variants.length === 1;
+  const locked = !!ed.record?.numberLocked && !!shownNumber(ed.record);
+  const other: ArticleStructure = d.structure === 'parts' ? 'variants' : 'parts';
+  const blocked = ed.record ? (ed.dirty ? 'Zuerst speichern.' : convertBlocked(ed.record, other)) : null;
+  const CONVERT = { variants: 'In Artikel mit Varianten umwandeln', parts: 'In Stückliste umwandeln' };
   // Feldfehler in Varianten, Lieferanten und Notizen (Pfad wie vom Server, z. B. variants.0.unitId; Regel 86)
   const fe = (path: string) => ed.fieldErrors[path];
   const setS = (sid: string, p: Partial<ArticleSupplier>) => set({ suppliers: d.suppliers.map((v) => (v.id === sid ? { ...v, ...p } : v)) });
@@ -283,6 +274,7 @@ export function ArticleEditor({ id }: { id: string }) {
       {inUse.dialog}
       <EditorHeader
         title={d.title || 'Neuer Artikel'}
+        badge={ed.record && articleShapeLabel(ed.record) ? <span data-testid="article-shape"><StatusChip tone="accent">{articleShapeLabel(ed.record)}</StatusChip></span> : undefined}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('articles/new', mod), { force: true })}
         addLabel="Artikel: neu anlegen"
         dirty={ed.dirty}
@@ -312,6 +304,15 @@ export function ArticleEditor({ id }: { id: string }) {
               {/* Regel 148: Seite, wie sie der Kunde sieht (gespeicherter Stand), und Aufkleber mit QR-Code */}
               <IconButton icon={Eye} label="Kundenansicht öffnen" isDisabled={ed.isNew} onPress={() => (pageUrl ? window.open(customerView(pageUrl), '_blank', 'noopener') : notify.info('Artikel-Nummer fehlt', 'Die Adresse der Kundenseite entsteht aus der Artikel-Nummer.'))} data-testid="article-customer-view" />
               <IconButton icon={QrCode} label="QR-Aufkleber drucken" isDisabled={ed.isNew} onPress={() => setStickers(true)} data-testid="article-print-sticker" />
+              {ed.record && !ro ? (
+                <ActionMenu
+                  label="Artikel umwandeln"
+                  testId="article-convert"
+                  triggerClassName="inline-flex size-10 items-center justify-center rounded-lg hover:bg-[var(--default)]"
+                  trigger={<ArrowLeftRight size={18} aria-hidden />}
+                  actions={[{ key: other, label: CONVERT[other], hint: blocked ?? undefined, isDisabled: !!blocked, onAction: () => setConvert(other) }]}
+                />
+              ) : null}
               </>
             }
             onDuplicate={(rid) => api.articles.duplicate(rid)}
@@ -324,6 +325,17 @@ export function ArticleEditor({ id }: { id: string }) {
           />
         }
       />
+      <ConfirmDialog
+        open={!!convert}
+        title={convert === 'parts' ? 'In Stückliste umwandeln?' : 'In Artikel mit Varianten umwandeln?'}
+        message={convert === 'parts' ? 'Der Artikel zeigt danach nur noch seine Stückliste. Nummer, Preis, Komponenten und Belege bleiben gleich.' : 'Danach lassen sich weitere Varianten hinzufügen. Nummer, Preis, Komponenten und Belege bleiben gleich.'}
+        confirmLabel="Umwandeln"
+        onClose={() => setConvert(null)}
+        onConfirm={() => {
+          setConvert(null);
+          void ed.save({ ...d, structure: convert! }).then((s) => s && invalidateArticleCache());
+        }}
+      />
       <ArticleStickerDialog articles={stickers && ed.record ? [ed.record] : null} onClose={() => setStickers(false)} />
       <div className="grid gap-4 xl:grid-cols-[1fr_440px] items-start">
         <div className="space-y-4 min-w-0">
@@ -331,60 +343,27 @@ export function ArticleEditor({ id }: { id: string }) {
             <div className="flex flex-col sm:flex-row gap-4">
               <ArticleImage fileId={d.imageFileId} onChange={(id) => set({ imageFileId: id })} disabled={ro} />
               <div className="flex-1 min-w-0">
-                <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="field-title" />
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px] items-start">
+                  <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="field-title" />
+                  <TextField
+                    label="Artikel-Nummer"
+                    aria-label={single ? 'Artikel-Nummer' : 'Hauptartikelnummer'}
+                    placeholder={NUMBER_PLACEHOLDER}
+                    value={shownNumber(d)}
+                    onChange={(v) => set(withNumber(d, v))}
+                    error={ed.fieldErrors.number ?? (single ? fe('variants.0.number') : undefined)}
+                    hint={locked ? NUMBER_LOCKED_TEXT : undefined}
+                    disabled={ro || locked}
+                    data-testid="field-article-number"
+                  />
+                </div>
                 <div className="mt-3">
                   <RichTextField label="Beschreibung" value={d.description} onChange={(v) => set({ description: v })} error={fe('description')} disabled={ro} testId="article-description" />
                 </div>
               </div>
             </div>
           </SectionCard>
-          <SectionCard title="Varianten" icon={Layers} onAdd={ro ? undefined : () => priced({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
-            {d.variants.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Varianten.</p> : null}
-            <div className="space-y-3">
-              {d.variants.map((v, vi) => (
-                <SubCard
-                  key={v.id}
-                  title={v.number || 'Variante'}
-                  icon={Package}
-                  isDefault={v.isDefault}
-                  // jede Variante löschbar; fällt die Standardvariante weg, wird die erste verbleibende Standard
-                  onRemove={ro ? undefined : () => set({ variants: d.variants.filter((x) => x.id !== v.id).map((x, i, rest) => ({ ...x, isDefault: v.isDefault ? i === 0 : x.isDefault && rest.length > 0 })) })}
-                  testId="variant-card"
-                >
-                  {/* Original CMX One (kompakte Varianten): Artikel-Nummer, Menge, Einheit, EK, Aufwand / VK, SK, DB, Marge, Status */}
-                  <FormGrid cols={5}>
-                    <TextField label="Artikel-Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} error={fe(`variants.${vi}.number`)} disabled={ro} data-testid="variant-number" />
-                    <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} error={fe(`variants.${vi}.quantity`)} disabled={ro} />
-                    <LookupField label="Einheit" type="article.unit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x as string | null })} error={fe(`variants.${vi}.unitId`)} disabled={ro} />
-                    <NumberField label="EK" aria-label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} error={fe(`variants.${vi}.purchasePrice`)} disabled={ro} readOnly={composite} data-testid="variant-ek" />
-                    <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} error={fe(`variants.${vi}.effort`)} disabled={ro} readOnly={composite} data-testid="variant-effort" />
-                    <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} error={fe(`variants.${vi}.salesPrice`)} disabled={ro} readOnly={composite && d.partsPrice !== 'fixed'} data-testid="variant-vk" />
-                    <TextField label="SK" aria-label="Selbstkosten (SK = EK + Aufwand)" value={fmtPrice(variantPrices(v).cost)} onChange={() => undefined} readOnly data-testid="variant-sk" />
-                    <TextField label="DB" aria-label="Deckungsbeitrag (DB = VK − SK)" value={fmtPrice(variantPrices(v).contribution)} onChange={() => undefined} readOnly data-testid="variant-db" />
-                    <TextField label="Marge" aria-label="Marge in % vom Verkaufspreis" value={variantPrices(v).margin == null ? '' : `${variantPrices(v).margin!.toFixed(1)} %`} onChange={() => undefined} readOnly data-testid="variant-margin" />
-                    <SelectField
-                      label="Status"
-                      required
-                      value={v.status}
-                      onChange={(x) => x && setV(v.id, { status: x })}
-                      options={VARIANT_STATUS}
-                      error={fe(`variants.${vi}.status`)}
-                      isDisabled={ro}
-                    />
-                    {/* Grösse/Farbe nur, wenn die Nachschlagetabellen genutzt werden (Original: nicht kompakte Varianten) */}
-                    {hasValues('article.size') || v.size ? <LookupLabelField label="Grösse" type="article.size" value={v.size} onChange={(x) => setV(v.id, { size: x })} error={fe(`variants.${vi}.size`)} disabled={ro} placeholder="" testId="variant-size" /> : null}
-                    {hasValues('article.color') || v.color ? <LookupLabelField label="Farbe" type="article.color" value={v.color} onChange={(x) => setV(v.id, { color: x })} error={fe(`variants.${vi}.color`)} disabled={ro} placeholder="" testId="variant-color" /> : null}
-                  </FormGrid>
-                  <LightTextField label="Variantenbezeichnung" className="mt-3" rows={3} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} error={fe(`variants.${vi}.receiptDescription`)} disabled={ro} data-testid="variant-description" />
-                  <div className="mt-3 flex gap-4">
-                    <Checkbox label="Online-Shop" checked={v.onlineShop} onChange={(x) => setV(v.id, { onlineShop: x })} isDisabled={ro} />
-                    {!v.isDefault && !ro ? <Checkbox label="Standardvariante" checked={false} onChange={() => set({ variants: d.variants.map((x) => ({ ...x, isDefault: x.id === v.id })) })} /> : null}
-                  </div>
-                </SubCard>
-              ))}
-            </div>
-          </SectionCard>
-          <ArticleParts id={ed.record?.id ?? null} draft={d} articles={partArticles} onParts={(parts) => priced({ parts })} onPrice={setPartsPrice} removing={partId && partHref ? { id: partId, href: partHref, saved: !!ed.record && !ed.record.parts?.some((p) => p.articleId === partId) } : undefined} errors={ed.fieldErrors} ro={ro} />
+          <ArticleStructureCards record={ed.record} draft={d} set={set} units={units} articles={partArticles} removing={partId && partOwner && partHref ? { id: partId, title: partOwner.title, href: partHref } : undefined} errors={ed.fieldErrors} ro={ro} />
           <SectionCard title="Lieferanten" icon={Truck} onAdd={ro ? undefined : () => set({ suppliers: [...d.suppliers, newSupplier()] })} addLabel="Lieferant hinzufügen">
             {d.suppliers.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Lieferanten.</p> : null}
             <div className="space-y-3">

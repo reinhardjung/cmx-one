@@ -47,6 +47,11 @@ import {
   type QrStandardChoice,
   type ReceiptPdfLogo,
   RECEIPT_STATUS_TEXT,
+  partArticleIds,
+  pickVariant,
+  positionTitle,
+  switchedVariant,
+  type ArticleVariant,
 } from '@cmx/contracts';
 import { DateField,
   Timer,
@@ -385,11 +390,17 @@ export function ReceiptEditor({ id }: { id: string }) {
     api.articles.get(articleParam).then(
       async (a) => {
         const v = defaultVariant(a);
-        const parts = new Map((await Promise.all((a.parts ?? []).map((p) => api.articles.get(p.articleId!)))).map((x) => [x.id, x]));
+        // Artikel der Stückliste samt allen Stufen darunter
+        const known = new Map([[a.id, a]]);
+        for (let open = partArticleIds(a); open.length; ) {
+          const found = await Promise.all(open.map((x) => api.articles.get(x)));
+          found.forEach((x) => known.set(x.id, x));
+          open = [...new Set(found.flatMap(partArticleIds))].filter((x) => !known.has(x));
+        }
         edUpdate({
           subject: route.params.get('subject') || a.title,
           currency: a.currency,
-          positions: [{ ...newPosition('article'), ...positionParts(a, (id) => parts.get(id), newId), title: a.title, articleId: a.id, variantId: v?.id ?? null, unitPrice: v?.salesPrice ?? null, vatPercent: a.vatPercent ?? DEFAULT_VAT_PERCENT, note: v?.receiptDescription ?? '' }],
+          positions: [{ ...newPosition('article'), ...positionParts(v, (id) => known.get(id), newId), title: positionTitle(a, v), articleId: a.id, variantId: v?.id ?? null, articleNumber: v?.number || a.number, unitId: v?.unitId ?? null, unitPrice: v?.salesPrice ?? null, vatPercent: a.vatPercent ?? DEFAULT_VAT_PERCENT, note: v?.receiptDescription ?? '' }],
         } as Partial<ReceiptInput>);
       },
     ).catch((e) => notify.error('Artikel nicht übernommen', errorMessage(e)));
@@ -483,10 +494,14 @@ export function ReceiptEditor({ id }: { id: string }) {
   const amountRates = Array.from(new Set(d.positions.filter((p) => positionHasAmount(p.kind)).map((p) => p.vatPercent ?? DEFAULT_VAT_PERCENT)));
   const currentRate = amountRates.length === 1 ? amountRates[0]! : amountRates.length === 0 ? DEFAULT_VAT_PERCENT : null;
   const rateOptions = Array.from(new Set([...vatRates.options.map((o) => o.value), DEFAULT_VAT_PERCENT, ...amountRates])).sort((a, b) => a - b);
-  /** Stückliste des Artikels für eine Position; kennt die Auswahl ein Teil nicht (archiviert), ergänzt sie der Server */
-  const partsOf = (articleId: string | null): Partial<ReceiptPosition> => {
+  /** Stückliste der Variante für eine Position; kennt die Auswahl ein Teil nicht (archiviert), ergänzt sie der Server */
+  const partsOf = (v: ArticleVariant | undefined): Partial<ReceiptPosition> => {
     const byId = (id: string) => articles.find((x) => x.id === id);
-    return positionParts(articleId && d.area !== 'purchase' ? byId(articleId) : undefined, byId, newId) ?? { parts: undefined, showParts: undefined, partsCalculated: undefined };
+    return positionParts(d.area !== 'purchase' ? v : undefined, byId, newId) ?? { parts: undefined, showParts: undefined, partsCalculated: undefined };
+  };
+  const variantOf = (p: ReceiptPosition) => {
+    const a = articles.find((x) => x.id === p.articleId);
+    return a && pickVariant(a, p.variantId);
   };
   const insert = (added: ReceiptPosition[], afterId?: string) => {
     set({ positions: insertPositions(d.positions, added, afterId) });
@@ -623,9 +638,10 @@ export function ReceiptEditor({ id }: { id: string }) {
                 const a = articles.find((x) => x.id === aid);
                 const v = a?.variants.find((x) => x.id === vid);
                 // G13: MWST-Satz des Artikels, danach änderbar
-                setP(p.id, { ...partsOf(aid), articleId: aid, variantId: vid, title: a?.title ?? '', unitPrice: v?.salesPrice ?? p.unitPrice, vatPercent: a?.vatPercent ?? p.vatPercent, note: v?.receiptDescription || p.note, unitId: v?.unitId ?? null });
+                setP(p.id, { ...partsOf(v), articleId: aid, variantId: vid, articleNumber: v ? v.number || a!.number : null, title: a ? positionTitle(a, v) : '', unitPrice: v?.salesPrice ?? p.unitPrice, vatPercent: a?.vatPercent ?? p.vatPercent, note: v?.receiptDescription || p.note, unitId: v?.unitId ?? null });
                 if (a && !d.currency) set({ currency: a.currency });
               }}
+              onSwitch={(p, a, v, keepPrice) => setP(p.id, switchedVariant(p, a, v, partsOf(v), keepPrice))}
             />
           </SectionCard>
           <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} disabled={ro} errors={ed.fieldErrors} origin={`Beleg „${d.subject}“`} contactId={d.contactId} />
@@ -866,7 +882,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </EditorAside>
       </div>
-      {servicesFor ? <ServicesDialog receipt={d} receiptId={ed.record?.id ?? null} onClose={() => setServicesFor(null)} onAdd={(positions) => (insert(positions.map((p) => ({ ...p, ...partsOf(p.articleId) })), servicesFor.afterId), setServicesFor(null))} /> : null}
+      {servicesFor ? <ServicesDialog receipt={d} receiptId={ed.record?.id ?? null} onClose={() => setServicesFor(null)} onAdd={(positions) => (insert(positions.map((p) => ({ ...p, ...partsOf(variantOf(p)) })), servicesFor.afterId), setServicesFor(null))} /> : null}
       {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}
     </div>
   );

@@ -47,6 +47,8 @@ export interface ChildDef {
   children?: ChildDef[];
   /** Fehlt die Liste beim Ändern, bleibt sie unverändert (sonst gälte „fehlt“ als „alles entfernt“) */
   keepIfMissing?: boolean;
+  /** Feld, das auf eine andere Zeile derselben Liste verweist (z. B. Unterteile); zieht mit, wenn Zeilen neue IDs erhalten */
+  self?: { f: string; c: string };
   /** Spalte created_by beim Einfügen mit aktuellem Benutzer füllen */
   stampCreatedBy?: string;
 }
@@ -125,6 +127,8 @@ export interface EntityDef<T extends RecordMeta = RecordMeta, I = unknown> {
    * null = keine Einschränkung. read: sichtbar (sonst 404); write: änderbar (sonst 403).
    */
   rowAccess?: (actor: Actor, mode: 'read' | 'write' | 'comment') => string | null;
+  /** Name einer Sperre: Änderungen dieser Datensätze laufen nacheinander (Prüfungen über mehrere Datensätze) */
+  serialize?: string;
   /** Anpassungen beim Duplizieren */
   duplicate?: (data: Row) => void;
 }

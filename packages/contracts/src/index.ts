@@ -43,6 +43,8 @@ export * from './regions';
 export * from './countries';
 export * from './pricing';
 export * from './parts';
+export * from './article-variants';
+export * from './article-numbers';
 export * from './pdf/material-list';
 export * from './custom-fields';
 export * from './rich-text';

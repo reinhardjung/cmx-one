@@ -76,6 +76,7 @@ export function PageHeader({
 /** Kopf einer Ganzseiten-Bearbeitung (Referenz Kontakteditor). */
 export function EditorHeader({
   title,
+  badge,
   subtitle,
   onBack,
   onCancel,
@@ -89,6 +90,8 @@ export function EditorHeader({
   dirty,
 }: {
   title: string;
+  /** Schild gleich nach dem Titel, z. B. «Stückliste» beim Artikel */
+  badge?: ReactNode;
   subtitle?: ReactNode;
   /** „+“ wie in der Liste: neuen Datensatz direkt aus dem Formular anlegen */
   onAdd?: () => void;
@@ -175,6 +178,7 @@ export function EditorHeader({
               {title}
             </button>
           </h1>
+          {badge}
           {onAdd ? <IconButton icon={Plus} label={addLabel ?? 'Neu anlegen'} onPress={() => (dirty ? setAsk(true) : onAdd())} className={cx(titleAddClass, titleAddSpace)} data-testid="editor-add" /> : null}
         </div>
         {subtitle ? <p className="mt-2 text-sm text-[var(--muted)] truncate">{subtitle}</p> : null}

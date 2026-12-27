@@ -568,20 +568,28 @@ export interface RadioGroupProps<V extends string> {
   isDisabled?: boolean;
   /** Beschriftung links auf derselben Zeile statt darüber (z. B. Art im Artikel, 15.12.2026) */
   inlineLabel?: boolean;
+  /** «tabs»: sieht aus wie Reiter, bleibt aber eine Auswahl (Aufbau im Artikel, 27.12.2026); die Beschriftung ist nur vorgelesen */
+  variant?: 'radio' | 'tabs';
+  'data-testid'?: string;
 }
 
-export function RadioGroup<V extends string>({ label, value, onChange, options, orientation = 'horizontal', className, isDisabled, inlineLabel }: RadioGroupProps<V>) {
+export function RadioGroup<V extends string>({ label, value, onChange, options, orientation = 'horizontal', className, isDisabled, inlineLabel, variant = 'radio', ...rest }: RadioGroupProps<V>) {
+  const tabs = variant === 'tabs';
   return (
-    <HRadioGroup value={value} onChange={(v) => onChange(v as V)} orientation={orientation} className={cx(inlineLabel ? 'flex flex-row flex-wrap items-center gap-x-6 gap-y-2' : 'flex flex-col gap-2', className)} isDisabled={isDisabled}>
-      <Label className="cmx-label mb-0">{label}</Label>
-      <div className={cx('flex gap-x-4 gap-y-2', orientation === 'horizontal' ? 'flex-row flex-wrap' : 'flex-col')}>
+    <HRadioGroup {...rest} value={value} onChange={(v) => onChange(v as V)} orientation={orientation} className={cx(inlineLabel ? 'flex flex-row flex-wrap items-center gap-x-6 gap-y-2' : 'flex flex-col gap-2', className)} isDisabled={isDisabled}>
+      <Label className={tabs ? 'sr-only' : 'cmx-label mb-0'}>{label}</Label>
+      <div className={cx('flex', tabs ? 'w-fit max-w-full flex-wrap gap-1 rounded-xl bg-[var(--default)] p-1' : 'gap-x-4 gap-y-2', orientation === 'horizontal' ? 'flex-row flex-wrap' : 'flex-col')}>
         {options.map((o) => (
-          <Radio key={o.value} value={o.value} className="inline-flex items-center gap-1.5">
+          <Radio
+            key={o.value}
+            value={o.value}
+            className={cx('inline-flex items-center gap-1.5', tabs && 'm-0 rounded-lg px-4 py-2 cursor-pointer data-[selected=true]:bg-[var(--surface)] data-[selected=true]:shadow-sm data-[focus-visible=true]:ring-2 data-[focus-visible=true]:ring-[var(--accent)]')}
+          >
             <Radio.Content>
               <Radio.Control>
                 <Radio.Indicator />
               </Radio.Control>
-              <Label className="text-sm font-normal cursor-pointer">{o.label}</Label>
+              <Label className={cx('text-sm cursor-pointer', tabs ? 'font-medium' : 'font-normal')}>{o.label}</Label>
             </Radio.Content>
           </Radio>
         ))}

@@ -1,4 +1,4 @@
-import { ApiError, billsServices, formatWorkMinutes, lightPreview, remainingServices, servicePositions, type Article, type OpenService, type ReceiptInput, type ReceiptPosition, type ServicePick, type TimeTarget, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+import { ApiError, billsServices, formatWorkMinutes, lightPreview, positionTitle, remainingServices, servicePositions, type Article, type OpenService, type ReceiptInput, type ReceiptPosition, type ServicePick, type TimeTarget, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import {
   Button,
   Checkbox,
@@ -112,7 +112,7 @@ function WorkItemDialog({ item, target, canWrite, onClose, onSaved }: { item: Wo
   const pick = (articleId: string | null, vid: string | null) => {
     const a = articles?.find((x) => x.id === articleId);
     const v = a?.variants.find((x) => x.id === vid);
-    set(a && v ? { articleId: a.id, variantId: v.id, title: a.title, unitPrice: v.salesPrice ?? d.unitPrice, unitId: v.unitId ?? d.unitId, note: v.receiptDescription || d.note } : { articleId: null, variantId: null });
+    set(a && v ? { articleId: a.id, variantId: v.id, title: positionTitle(a, v), unitPrice: v.salesPrice ?? d.unitPrice, unitId: v.unitId ?? d.unitId, note: v.receiptDescription || d.note } : { articleId: null, variantId: null });
   };
   const save = async () => {
     setSaving(true);

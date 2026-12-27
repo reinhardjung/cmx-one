@@ -5,6 +5,7 @@ import { loadModuleCountries } from './engine/countries';
 import {
   regionTimeZone,
   articleLinkIssues,
+  partOrderOk,
   cleanLight,
   addressPointIssues,
   allowedOrUnchanged,
@@ -34,6 +35,7 @@ import {
   TICKET_STATUS_TEXT,
   type Article,
   type ArticleInput,
+  type ArticleVariant,
   type BankAccount,
   type Credential,
   type CredentialInput,
@@ -94,7 +96,7 @@ import {
   type AppointmentInput,
   type TimeEntry,
   type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
-import { applyPartPrices, articlePartIssues, checkPartsOnTouch, fillPositionParts, refreshPartOwners } from './article-parts';
+import { articleInputIssues, checkPartsOnTouch, completeArticleInput, completeReceiptPositions, decorateNumberLock, refreshPartOwners, registerNumbers } from './article-parts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
 import { createHash, randomUUID } from 'node:crypto';
@@ -372,16 +374,16 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), bool('pageEnabled', 'page_enabled'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), oneOf('partsPrice', 'parts_price', ['calculated', 'fixed']), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), bool('pageEnabled', 'page_enabled'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), oneOf('structure', 'structure', ['variants', 'parts']), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
       table: 'article_variant',
       fk: 'article_id',
       position: 'position',
-      cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop')],
+      cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop'), oneOf('partsPrice', 'parts_price', ['calculated', 'fixed'])],
+      children: [{ f: 'parts', table: 'article_part', fk: 'variant_id', position: 'position', cols: [ID, ref('articleId', 'part_article_id'), ref('variantId', 'part_variant_id'), num('quantity', 'quantity')] }],
     },
-    { f: 'parts', table: 'article_part', fk: 'article_id', position: 'position', cols: [ID, ref('articleId', 'part_article_id'), ref('variantId', 'part_variant_id'), num('quantity', 'quantity')] },
     { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), light('note', 'note')] },
     { f: 'links', table: 'article_link', fk: 'article_id', position: 'position', keepIfMissing: true, cols: [ID, text('title', 'title'), text('url', 'url'), bool('public', 'public')] },
     noteChild('article'),
@@ -395,11 +397,12 @@ export const articles: EntityDef<Article, ArticleInput> = {
   customFieldsModule: 'articles',
   listExpr: {
     category: lookupSetLabels('article_category', 'article_id'),
-    // Varianten-SKU: Artikelnummer und die Nummern aller Varianten (Filter trifft jede Variante)
+    // Hauptnummer und die Nummern aller Varianten (Filter trifft jede Variante)
     number: `concat_ws(', ', nullif(t.number, ''), (SELECT string_agg(nullif(v.number, ''), ', ' ORDER BY v.position) FROM article_variant v WHERE v.article_id = t.id))`,
     notes: `regexp_replace(t.description, '<[^>]*>', ' ', 'g')`,
     description: `regexp_replace(t.description, '<[^>]*>', ' ', 'g')`,
     price: `(SELECT v.sales_price::text FROM article_variant v WHERE v.article_id = t.id ORDER BY v.is_default DESC, v.position LIMIT 1)`,
+    structure: `(CASE WHEN t.structure = 'parts' THEN 'parts' WHEN (SELECT count(*) FROM article_variant v WHERE v.article_id = t.id) > 1 THEN 'variants' ELSE 'single' END)`,
     kind: `(CASE t.kind WHEN 'product' THEN 'Produkt product' ELSE 'Dienstleistung service' END)`,
     brand: `(SELECT l.label FROM lookup_value l WHERE l.id = t.brand_id)`,
     supplier: `(SELECT string_agg(${contactNameSql('c2')}, ', ' ORDER BY s.position) FROM article_supplier s JOIN contact c2 ON c2.id = s.supplier_contact_id WHERE s.article_id = t.id)`,
@@ -409,14 +412,17 @@ export const articles: EntityDef<Article, ArticleInput> = {
   titleExpr: 't.title',
   title: (a) => a.title,
   href: (id) => `#/articles/${id}?module=business`,
-  complete: (a, existing, { tx, actor }) => applyPartPrices(tx, articles as never, a, existing, actor),
-  validate: async (a, existing, { tx, actor, recordId }) => {
+  // Nummern, Kreise und Preise hängen von anderen Artikeln ab
+  serialize: 'article',
+  decorate: (recs, { tx }) => decorateNumberLock(tx, recs),
+  complete: (a, existing, ctx) => completeArticleInput(articles as never, a, existing, ctx),
+  validate: async (a, existing, ctx) => {
+    const { tx } = ctx;
     const e = required(!!a.title.trim(), 'title', 'Titel ist erforderlich.');
-    e.push(...(await articlePartIssues(tx, articles as never, a, recordId, actor)));
+    e.push(...(await articleInputIssues(a, existing, ctx)));
     if (!/^[A-Z]{3}$/.test(a.currency)) e.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
     else if (!allowedOrUnchanged(a.currency, currenciesFor((await loadModuleCountries(tx)).articles), existing ? [existing.currency] : []))
       e.push({ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` });
-    if (a.variants.filter((v) => v.isDefault).length > 1) e.push({ field: 'variants', message: 'Nur eine Variante darf Standard sein.' });
     if (a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100)) e.push({ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' });
     if (a.description.length > RICH_TEXT_MAX) e.push({ field: 'description', message: 'Beschreibung ist zu lang.' });
     if (a.shippingCost != null && !(a.shippingCost >= 0 && a.shippingCost <= 1_000_000)) e.push({ field: 'shippingCost', message: 'Versandkosten müssen 0 oder mehr sein.' });
@@ -425,7 +431,6 @@ export const articles: EntityDef<Article, ArticleInput> = {
   },
   // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text
   normalize: (a) => {
-    a.partsPrice ||= 'calculated'; // ältere Clients/Sicherungen ohne Feld
     a.variants = a.variants.map(withVariantCost);
     Object.assign(a, normalizeArticleBilling(a));
     // Versand nur bei Produkten, die nicht digital sind (Online-Shop 20.12.2026)
@@ -441,9 +446,13 @@ export const articles: EntityDef<Article, ArticleInput> = {
   // ein Duplikat zeigt Kunden erst etwas, wenn man es einschaltet
   duplicate: (d) => {
     d.pageEnabled = false;
+    d.number = ''; // Nummern sind eindeutig: das Duplikat erhält eigene
+    for (const v of d.variants as ArticleVariant[]) v.number = '';
   },
-  prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
-  after: (rec, _input, _existing, { tx, actor }) => refreshPartOwners(tx, articles as never, rec.id, actor),
+  after: async (rec, _input, _existing, { tx, actor }) => {
+    await registerNumbers(tx, rec);
+    await refreshPartOwners(tx, articles as never, rec.id, actor);
+  },
   afterTouch: (rec, action, { tx, actor }) => checkPartsOnTouch(tx, articles as never, rec, action, actor),
 };
 
@@ -519,14 +528,15 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'instance', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), ref('instanceId', 'instance_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id'), bool('showParts', 'show_parts'), bool('partsCalculated', 'parts_calculated')],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'instance', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), { f: 'articleNumber', c: 'article_number', t: 'textnull' }, ref('serverId', 'server_id'), ref('instanceId', 'instance_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id'), bool('showParts', 'show_parts'), bool('partsCalculated', 'parts_calculated')],
       children: [
         {
           f: 'parts',
           table: 'receipt_position_part',
           fk: 'receipt_position_id',
           position: 'position',
-          cols: [ID, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), text('title', 'title'), text('number', 'number'), num('quantity', 'quantity', false), num('baseQuantity', 'base_quantity'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), oneOf('group', 'part_group', ['material', 'work', 'service']), num('cost', 'cost'), num('salesPrice', 'sales_price')],
+          self: { f: 'parentId', c: 'parent_id' },
+          cols: [ID, ref('parentId', 'parent_id'), ref('articleId', 'article_id'), ref('variantId', 'variant_id'), text('title', 'title'), text('number', 'number'), num('quantity', 'quantity', false), num('baseQuantity', 'base_quantity'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), oneOf('group', 'part_group', ['material', 'work', 'service']), num('cost', 'cost'), num('salesPrice', 'sales_price')],
         },
       ],
     },
@@ -582,7 +592,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
   href: (id) => `#/receipts/${id}?module=business`,
-  complete: (r, existing, { tx, actor, takeover }) => fillPositionParts(tx, articles as never, r, existing, actor, takeover),
+  complete: (r, existing, { tx, actor, takeover }) => completeReceiptPositions(tx, articles as never, r, existing, actor, takeover),
   async validate(r, existing, { tx, manual }) {
     // Betreff leer → Belegnummer (prepare, Entscheid 14.12.2026)
     const errs: FieldError[] = manual ? positionIssues(r.positions, existing?.positions) : [];
@@ -621,6 +631,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       if (p.discountPercent != null && (p.discountPercent < 0 || p.discountPercent > 100)) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt muss zwischen 0 und 100 % liegen.' });
       if (p.discountAmount != null && p.discountAmount < 0) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt darf nicht negativ sein.' });
       p.parts?.forEach((x, k) => x.quantity! < 0 && errs.push({ field: `positions.${i}.parts.${k}.quantity`, message: 'Menge darf nicht negativ sein.' }));
+      if (p.parts && !partOrderOk(p.parts)) errs.push({ field: `positions.${i}.parts`, message: 'Ein Unterteil gehört zu keiner Komponente dieser Position.' });
       if (p.discountAmount != null && p.discountPercent != null) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt entweder als Betrag oder in %, nicht beides.' });
     });
     return errs;

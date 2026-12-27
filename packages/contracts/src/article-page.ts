@@ -26,8 +26,8 @@ export function articleCode(number: string): string {
     .slice(0, 70)
     .replace(/[._-]+$/, '');
 }
-/** Nummer auf dem Aufkleber: Standardvariante, sonst der Artikel */
-export const articleLabelNumber = (a: Pick<Article, 'number' | 'variants'>): string => ((a.variants.find((v) => v.isDefault) ?? a.variants[0])?.number || a.number).trim();
+/** Nummer auf dem Aufkleber: Der Aufkleber gilt für den ganzen Artikel, darum die Hauptnummer; bei nur einer Variante deren Nummer */
+export const articleLabelNumber = (a: Pick<Article, 'number'> & { variants: { number: string }[] }): string => ((a.variants.length === 1 && a.variants[0]!.number.trim()) || a.number || a.variants[0]?.number || '').trim();
 
 /* ------------------------------------------------------------------------------------------ Geräte */
 export const DEVICE_PAGE_RE = /^(INV-\d{5,8})-([0-9a-f]{12})$/i;

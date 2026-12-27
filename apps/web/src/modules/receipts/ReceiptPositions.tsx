@@ -1,5 +1,5 @@
-import { isFreePosition, positionHasAmount, positionTotal, type Article, type Instance, type PositionKind, type ReceiptPosition, type Server } from '@cmx/contracts';
-import { NumberField, SearchSelect, TextField } from '@cmx/core';
+import { isFreePosition, pickVariant, positionEdited, positionHasAmount, positionTotal, variantLabel, type Article, type ArticleVariant, type Instance, type PositionKind, type ReceiptPosition, type Server } from '@cmx/contracts';
+import { Button, Dialog, NumberField, SearchSelect, SelectField, TextField } from '@cmx/core';
 import { ArticleVariantSelect } from '../shared/ArticleVariantSelect';
 import { useApp, useLookupLabel } from '../../app/context';
 import { LookupLabel, useAddInTab } from '../shared/fields';
@@ -40,6 +40,7 @@ export function ReceiptPositions({
   errors,
   onChange,
   onVariant,
+  onSwitch,
   addMenu,
 }: {
   positions: ReceiptPosition[];
@@ -55,6 +56,8 @@ export function ReceiptPositions({
   onChange: (next: ReceiptPosition[]) => void;
   /** Artikelnummer (Variante) gewählt: Bezeichnung, Preis, MWST und Belegtext aus Artikel/Variante übernehmen */
   onVariant: (p: ReceiptPosition, articleId: string | null, variantId: string | null) => void;
+  /** andere Variante desselben Artikels (Regel 147); `keepPrice`: von Hand geänderten Preis behalten */
+  onSwitch: (p: ReceiptPosition, a: Article, v: ArticleVariant, keepPrice: boolean) => void;
   /** dieselbe Auswahl wie das „+“ im Kartenkopf, fügt direkt unter der Position ein */
   addMenu: (after: { id: string; number: number }) => ReactNode;
 }) {
@@ -63,6 +66,17 @@ export function ReceiptPositions({
   const lookupLabel = useLookupLabel();
   // Rabatt-Eingabe während der Bearbeitung unverändert anzeigen („10%“, „12.5“), erst beim Verlassen formatiert
   const [discDraft, setDiscDraft] = useState<{ id: string; text: string } | null>(null);
+  const [asking, setAsking] = useState<{ p: ReceiptPosition; a: Article; v: ArticleVariant } | null>(null);
+  const switchTo = (p: ReceiptPosition, a: Article, variantId: string | null) => {
+    const v = a.variants.find((x) => x.id === variantId);
+    if (!v || v.id === p.variantId) return;
+    if (positionEdited(p, pickVariant(a, p.variantId))) setAsking({ p, a, v });
+    else onSwitch(p, a, v, false);
+  };
+  const answer = (keepPrice: boolean) => {
+    if (asking) onSwitch(asking.p, asking.a, asking.v, keepPrice);
+    setAsking(null);
+  };
   const setP = (id: string, patch: Partial<ReceiptPosition>) => onChange(positions.map((x) => (x.id === id ? { ...x, ...patch } : x)));
 
   if (!positions.length) return <p className="text-sm text-[var(--muted)]">Noch keine Positionen.</p>;
@@ -73,7 +87,7 @@ export function ReceiptPositions({
       </p>
       {positions.map((p, i) => {
         const art = articles.find((a) => a.id === p.articleId);
-        const variant = art?.variants.find((v) => v.id === p.variantId) ?? art?.variants.find((v) => v.isDefault) ?? art?.variants[0];
+        const variant = art && pickVariant(art, p.variantId);
         const label = POSITION_CARD_LABEL[p.kind];
         const total = positionHasAmount(p.kind) ? amountText(positionTotal(p)) : '';
         return (
@@ -91,7 +105,8 @@ export function ReceiptPositions({
                     className="col-span-2 md:col-span-1"
                     articles={articles}
                     value={p.variantId}
-                    onChange={(articleId, variantId) => onVariant(p, articleId, variantId)}
+                    shownNumber={p.articleNumber}
+                    onChange={(articleId, variantId) => (art && variantId && articleId === art.id ? switchTo(p, art, variantId) : onVariant(p, articleId, variantId))}
                     error={errors[`positions.${i}.variantId`] ?? errors[`positions.${i}.articleId`]}
                     disabled={ro}
                     testId="position-article-select"
@@ -143,6 +158,20 @@ export function ReceiptPositions({
                   data-testid="position-discount"
                 />
                 <TextField label="Gesamt" aria-label={`Position ${i + 1} Gesamt`} value={total} onChange={() => undefined} readOnly disabled={ro} data-testid="position-total" />
+                {p.kind === 'article' && art && art.variants.length > 1 ? (
+                  <SelectField
+                    searchable
+                    label="Variante"
+                    aria-label={`Position ${i + 1} Variante`}
+                    className="col-span-2 md:col-span-2"
+                    required
+                    value={variant?.id ?? null}
+                    onChange={(v) => switchTo(p, art, v)}
+                    options={art.variants.filter((v) => v.status !== 'discontinued' || v.id === variant?.id).map((v) => ({ value: v.id, label: variantLabel(v) || 'Variante' }))}
+                    isDisabled={ro}
+                    data-testid="position-variant"
+                  />
+                ) : null}
                 {/* Verrechnete Leistung oder früher gespeicherte freie Position: Bezeichnung von Hand */}
                 {p.kind === 'article' && !p.articleId && (!isFreePosition(p) || saved?.some((x) => x.id === p.id && isFreePosition(x))) ? (
                   <TextField label="Titel" aria-label={`Position ${i + 1} Titel`} className="col-span-2 md:col-span-6" value={p.title} onChange={(v) => setP(p.id, { title: v })} error={errors[`positions.${i}.title`]} disabled={ro} data-testid="position-title" />
@@ -156,6 +185,28 @@ export function ReceiptPositions({
           </PositionCard>
         );
       })}
+      <Dialog
+        open={!!asking}
+        onClose={() => setAsking(null)}
+        title="Preis der neuen Variante übernehmen?"
+        size="sm"
+        testId="variant-switch"
+        footer={
+          <>
+            <Button onPress={() => setAsking(null)}>Abbrechen</Button>
+            <Button onPress={() => answer(true)} data-testid="variant-switch-keep">
+              Behalten
+            </Button>
+            <Button variant="primary" onPress={() => answer(false)} data-testid="variant-switch-take">
+              Neu übernehmen
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm">
+          Preis oder Mengen dieser Position wurden von Hand geändert. «Behalten» lässt den Einzelpreis stehen. Die Stückliste kommt in beiden Fällen von der neuen Variante, geänderte Mengen gehen verloren.
+        </p>
+      </Dialog>
     </div>
   );
 }

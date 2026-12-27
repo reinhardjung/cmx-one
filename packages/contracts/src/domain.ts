@@ -302,6 +302,9 @@ export interface ArticleVariant {
   status: VariantStatus;
   receiptDescription: string;
   onlineShop: boolean;
+  /** Stückliste dieser Variante (Regel 147); EK, Aufwand und bei `calculated` auch der VK folgen aus den Komponenten */
+  parts?: ArticlePart[];
+  partsPrice?: PartsPrice;
 }
 
 export interface ArticleSupplier {
@@ -315,14 +318,16 @@ export interface ArticleSupplier {
   note: string;
 }
 
-/** Teil einer Stückliste (Regel 147): anderer Artikel mit Menge je Stück; ohne Variante gilt dessen Standardvariante */
+/** Aufbau eines Artikels (Regel 147): mit Varianten, oder mit Stückliste und genau einer, nicht sichtbaren Variante */
+export type ArticleStructure = 'variants' | 'parts';
+/** Komponente einer Stückliste (Regel 147): bestimmte Variante eines anderen Artikels mit Menge je Stück */
 export interface ArticlePart {
   id: Id;
   articleId: Id | null;
   variantId: Id | null;
   quantity: number | null;
 }
-/** Verkaufspreis eines Artikels mit Stückliste: Summe der Teile oder von Hand */
+/** Verkaufspreis einer Variante mit Stückliste: Summe der Komponenten oder von Hand */
 export type PartsPrice = 'calculated' | 'fixed';
 /** Link am Artikel (Handbuch, Video …); public = auf der Kundenseite sichtbar (Regel 148) */
 export interface ArticleLink {
@@ -334,7 +339,10 @@ export interface ArticleLink {
 
 export interface Article extends RecordMeta {
   title: string;
+  /** Hauptartikelnummer; bei genau einer Variante gleich deren Nummer. Leer = der Server vergibt sie (Regel 147) */
   number: string;
+  /** nur lesend: Eine Variante steht auf einem Beleg, die Nummern sind gesperrt */
+  numberLocked?: boolean;
   description: string;
   kind: ArticleKind;
   /** Abrechnung (16.12.2026, ersetzt die Typen in der Maske) */
@@ -355,10 +363,9 @@ export interface Article extends RecordMeta {
   shippingCost: number | null;
   /** SLAs (20.12.2026): Service-Level bei Abo-Artikeln (Nachschlagetabelle „Service-Level“, Tickets) */
   slaLevelId?: Id | null;
+  structure?: ArticleStructure;
+  /** immer mindestens eine */
   variants: ArticleVariant[];
-  /** Stückliste (Regel 147); EK, Aufwand und bei `calculated` auch der VK der Varianten folgen aus den Teilen */
-  parts?: ArticlePart[];
-  partsPrice?: PartsPrice;
   suppliers: ArticleSupplier[];
   fileIds: Id[];
   /** Kundenseite (Regel 148): eingeschaltet, dort sichtbare Dateien (Teil von fileIds) und Links */
@@ -384,14 +391,16 @@ export type PaymentStatus = 'not_recorded' | 'open' | 'partial' | 'paid' | 'over
 export type PositionKind = 'section' | 'article' | 'server' | 'instance' | 'text';
 
 export type PartGroup = 'material' | 'work' | 'service';
-/** Teil einer Belegposition (Regel 147): Kopie aus der Stückliste des Artikels, spätere Änderungen am Artikel wirken nicht */
+/** Teil einer Belegposition (Regel 147): Kopie aus der Stückliste der Variante, spätere Änderungen am Artikel wirken nicht */
 export interface ReceiptPart {
   id: Id;
+  /** Unterteil: gehört zu dieser Komponente derselben Position und steht in der Liste nach ihr; leer = direkte Komponente */
+  parentId?: Id | null;
   articleId: Id | null;
   variantId: Id | null;
   title: string;
   number: string;
-  /** Menge je Stück der Position, nur für diesen Beleg änderbar */
+  /** Menge je Stück der Position (Unterteil: je Stück der übergeordneten Komponente); bei direkten Komponenten für diesen Beleg änderbar */
   quantity: number | null;
   /** Menge laut Stückliste des Artikels beim Übernehmen */
   baseQuantity: number | null;
@@ -409,6 +418,8 @@ export interface ReceiptPosition {
   title: string;
   articleId: Id | null;
   variantId: Id | null;
+  /** Artikelnummer beim Übernehmen (Regel 147); bleibt, auch wenn der Artikel später eine andere hat */
+  articleNumber?: string | null;
   serverId: Id | null;
   /** Instanz der Position (27.12.2026), wie serverId */
   instanceId?: Id | null;
