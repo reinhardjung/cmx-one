@@ -1,0 +1,15 @@
+#!/bin/sh
+# Hinweis nach der Anmeldung, bis CMX One eingerichtet ist
+[ -s /opt/cmx-one/deploy/secrets/instance_key ] && exit 0
+cat <<'TXT'
+
+  CMX One ist bereit zur Einrichtung.  /  CMX One is ready to be set up.
+
+    sudo cmx-start
+
+  Vorher / before you start:
+    1. DNS: *.deine-domain.ch als A-Eintrag auf die IP-Adresse dieses Servers
+    2. Security Group: 22, 80, 443 (TCP) und 443, 3478 (UDP) offen
+    3. Mindestens 16 GB RAM und 150 GB Disk, empfohlen 32 GB und 250 GB
+
+TXT
