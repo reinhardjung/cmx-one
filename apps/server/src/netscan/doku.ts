@@ -13,6 +13,7 @@ import monow500 from './fonts/jetbrains-mono-latin-500-normal.woff2?inline';
 import groteskw500 from './fonts/space-grotesk-latin-500-normal.woff2?inline';
 import groteskw700 from './fonts/space-grotesk-latin-700-normal.woff2?inline';
 import { decode } from '../notices/parse';
+import type { Versionsvergleich } from './versionen';
 
 export const FIRMA = 'CLOUD Meister OÜ';
 
@@ -34,7 +35,10 @@ export type Geraet = {
   details?: Record<string, string>;
 };
 type Aussen = { oeffentliche_ip?: string; ports?: number[]; vulns?: string[]; upnp_lesbar?: boolean; upnp_weiterleitungen?: { extern?: unknown; ziel_ip: string; ziel_port?: unknown; protokoll?: string }[] };
-export type Inventur = { name?: string; erstellt: string; erstellt_von?: string; netz: { cidr: string; router?: string }; scanner?: { rechner?: string }; geraete: Geraet[]; aussen?: Aussen | null };
+/** Ergebnis des Schritts „Lücken“ (cmx-netscan ab 3.3): Testanfragen an die Weboberflächen */
+type WebFund = { ip?: string; seite?: string; titel?: string; stufe?: string; cve?: string[]; fundstelle?: string };
+type Luecken = { geprueft?: string[]; funde?: WebFund[]; fehler?: string; gesperrt?: string[]; firmware?: Record<string, { produkt?: string; version?: string }> };
+export type Inventur = { luecken?: Luecken | null; name?: string; erstellt: string; erstellt_von?: string; netz: { cidr: string; router?: string }; scanner?: { rechner?: string }; geraete: Geraet[]; aussen?: Aussen | null };
 
 /** wie html.escape in Python */
 const e = (s: unknown) =>
@@ -341,6 +345,63 @@ export function pruefe(geraete: Geraet[], namen: Record<string, string>, aussen?
   return [...F.filter((f) => f.titel === 'Fernzugriff von aussen offen'), ...F.filter((f) => f.titel !== 'Fernzugriff von aussen offen')];
 }
 
+const SCHWERE: Record<string, string> = { critical: 'kritisch', high: 'hoch', medium: 'mittel' };
+const schwere = (wert: number) => `${wert.toFixed(1)} · ${wert >= 9 ? 'kritisch' : wert >= 7 ? 'hoch' : 'mittel'}`;
+const webTitel = (f: WebFund) => decode(String(f.titel || 'Bekannte Lücke')).replace(/\s*-?\s*\b(Detect|Detection)$/i, '').slice(0, 90);
+const seiteIp = (s: string) => /^https?:\/\/([\d.]+)/.exec(s)?.[1] ?? '';
+const MAX_KARTEN = 6;
+
+/** Bekannte Lücken je Gerät (27.12.2026, Regel 124): aus der Versionsnummer und aus den Testanfragen an die Weboberfläche */
+export function lueckenFunde(daten: Inventur, namen: Record<string, string>, vergleich?: Versionsvergleich | null): { funde: Fund[]; zeilen: string[][] } {
+  const web = (daten.luecken?.funde ?? []).filter((f) => f.ip && namen[f.ip]);
+  const treffer = vergleich?.treffer ?? [];
+  const zeilen: string[][] = [];
+  const je: { rang: number; fund: Fund }[] = [];
+  for (const d of [...daten.geraete].sort(cmpIp)) {
+    const vs = treffer.filter((t) => t.ip === d.ip);
+    const ws = web.filter((f) => f.ip === d.ip);
+    if (!vs.length && !ws.length) continue;
+    const wo = `${namen[d.ip]} (${letzte(d.ip)})`;
+    const saetze: string[] = [];
+    let rang = 0;
+    for (const f of ws) {
+      rang = Math.max(rang, f.stufe === 'critical' ? 10 : f.stufe === 'high' ? 9 : 5);
+      zeilen.push([wo, `Weboberfläche ${f.fundstelle || f.seite || ''}`, [webTitel(f), ...(f.cve ?? [])].join(' · '), SCHWERE[f.stufe ?? ''] ?? '–']);
+    }
+    if (ws.length) saetze.push(`Test an der Weboberfläche: ${ws.slice(0, 2).map(webTitel).join('; ')}${ws.length > 2 ? ` und ${ws.length - 2} weitere` : ''}.`);
+    for (const t of vs) {
+      const top = t.luecken[0]!;
+      const max = Math.max(...t.luecken.map((l) => l.wert));
+      const benutzt = t.luecken.some((l) => l.ausgenutzt);
+      rang = Math.max(rang, benutzt ? 10 : max);
+      saetze.push(`${t.produkt} ${t.version}: ${t.luecken.length === 1 ? '1 bekannte Lücke' : `${t.luecken.length} bekannte Lücken`}, z. B. ${top.id}${benutzt ? '. Sie wird bereits für Angriffe benutzt' : ''}.`);
+      zeilen.push([wo, `${t.produkt} ${t.version}`, t.luecken.slice(0, 4).map((l) => l.id + (l.ausgenutzt ? ' (wird ausgenutzt)' : '')).join(', ') + (t.luecken.length > 4 ? ` und ${t.luecken.length - 4} weitere` : ''), schwere(max)]);
+    }
+    je.push({
+      rang,
+      fund: {
+        stufe: rang >= 9 ? 'EMPFOHLEN' : 'PRÜFEN',
+        titel: 'Bekannte Lücken',
+        text: `${wo} – ${saetze.slice(0, 2).join(' ')}${saetze.length > 2 ? ' Weitere in der Liste.' : ''}`,
+        tun: 'Gerät aktualisieren und erneut scannen. Gibt es kein Update mehr, Gerät ersetzen oder vom übrigen Netz trennen.',
+        schritt: 'Geräte mit bekannten Lücken aktualisieren',
+        ips: [d.ip],
+      },
+    });
+  }
+  je.sort((a, b) => b.rang - a.rang);
+  const funde = je.slice(0, MAX_KARTEN).map((x) => x.fund);
+  const rest = je.slice(MAX_KARTEN);
+  if (rest.length) {
+    funde.push({ ...rest[0]!.fund, titel: 'Weitere Geräte mit bekannten Lücken', text: `${rest.slice(0, 6).map((x) => `${namen[x.fund.ips[0]!]} (${letzte(x.fund.ips[0]!)})`).join(', ')}${rest.length > 6 ? ` und ${rest.length - 6} weitere` : ''}. Einzelheiten in der Liste.`, ips: rest.flatMap((x) => x.fund.ips) });
+  }
+  const still = [...new Set((daten.luecken?.gesperrt ?? []).map(seiteIp).filter((ip) => namen[ip]))];
+  if (still.length) {
+    funde.push({ stufe: 'PRÜFEN', titel: 'Gerät antwortet nicht mehr', text: `${still.map((ip) => `${namen[ip]} (${letzte(ip)})`).join(', ')}: Die Weboberfläche hat nach der Prüfung nicht mehr normal geantwortet. Das Ergebnis ist dort unvollständig.`, tun: 'Gerät kontrollieren und bei Bedarf neu starten.', schritt: 'Nicht mehr antwortende Geräte kontrollieren', ips: still });
+  }
+  return { funde, zeilen };
+}
+
 // ── HTML-Bausteine ───────────────────────────────────────────────────────────
 const FONTS: [string, number, string][] = [
   ['Space Grotesk', 500, groteskw500],
@@ -399,6 +460,9 @@ h1.klein{font-size:32px;line-height:40px;margin-top:4px}
 .karte .kk{font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.06em;color:#1D4ED8;text-transform:uppercase}
 .karte h2{margin:0;font-family:'Space Grotesk',Inter,sans-serif;font-size:17px;line-height:22px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .karte p{margin:0 0 2px;font-size:11.5px;line-height:15px;color:#55657E;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eng{gap:10px;margin-top:14px}
+.eng .karte{padding:7px 15px;gap:2px}
+.eng .karte .chip{margin-top:2px}
 .zeile{display:flex;gap:10px;font-size:11px;line-height:15px}
 .zeile span:first-child{flex:none;width:62px;color:#55657E}
 .zeile span:last-child{min-width:0;overflow-wrap:anywhere}
@@ -419,6 +483,10 @@ h1.klein{font-size:32px;line-height:40px;margin-top:4px}
 .seitenbox h3{font-family:'Space Grotesk',Inter,sans-serif;font-size:17px;margin:0 0 8px}
 .seitenbox ol{margin:0;padding-left:18px}
 .ok{grid-column:1 / 3;background:#fff;border:1px solid #D6DFEC;border-radius:12px;padding:9px 14px;font-size:12px;display:flex;gap:10px;align-items:center}
+.liste{width:100%;margin-top:16px;border-collapse:collapse;background:#fff;border:1px solid #D6DFEC;font-size:11px;line-height:15px;table-layout:fixed}
+.liste th{text-align:left;font-family:'JetBrains Mono',monospace;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:#1D4ED8;padding:6px 10px;border-bottom:1px solid #D6DFEC}
+.liste td{padding:5px 10px;border-bottom:1px solid #E7EDF6;vertical-align:top;overflow-wrap:anywhere;max-height:30px}
+.liste td div{max-height:30px;overflow:hidden}
 .ok span{border:1px solid #55657E;border-radius:999px;padding:1px 9px;font-family:'JetBrains Mono',monospace;font-size:10px;color:#55657E}
 `;
 
@@ -458,7 +526,7 @@ export interface Doku {
 }
 
 /** Hauptfunktion: HTML aller Seiten */
-export function baueDoku(daten: Inventur, fallbackName = 'Netz'): Doku {
+export function baueDoku(daten: Inventur, fallbackName = 'Netz', vergleich?: Versionsvergleich | null): Doku {
   const name = daten.name || fallbackName || 'Netz';
   const stand = standVon(daten.erstellt);
   const netz = daten.netz.cidr;
@@ -468,7 +536,12 @@ export function baueDoku(daten: Inventur, fallbackName = 'Netz'): Doku {
   const namen: Record<string, string> = {};
   for (const d of geraete) namen[d.ip] = nameVon(d, scanner);
   const router = geraete.find((d) => d.ist_router) ?? null;
-  const funde = pruefe(geraete, namen, daten.aussen);
+  const luecken = lueckenFunde(daten, namen, vergleich);
+  // nennt der Vergleich dasselbe Samba schon mit seinen Lücken, braucht es die allgemeine Karte nicht
+  const samba = new Set((vergleich?.treffer ?? []).filter((t) => t.produkt === 'Samba').map((t) => t.ip));
+  const regeln = pruefe(geraete, namen, daten.aussen).filter((f) => f.titel !== 'Veraltetes Samba' || !f.ips.every((ip) => samba.has(ip)));
+  const vorne = regeln.filter((f) => f.titel === 'Fernzugriff von aussen offen');
+  const funde = [...vorne, ...luecken.funde, ...regeln.filter((f) => !vorne.includes(f))];
   const hinweisIps = new Set(funde.filter((f) => f.stufe === 'EMPFOHLEN').flatMap((f) => f.ips));
 
   // Router-Bezeichnung
@@ -497,8 +570,13 @@ export function baueDoku(daten: Inventur, fallbackName = 'Netz'): Doku {
     for (let j = 0; j < karten.length; j += 9) zseiten.push([i + 1, t, karten.slice(j, j + 9), Math.floor(j / 9) + 1, Math.floor((karten.length + 8) / 9)]);
   });
   const fseiten: Fund[][] = [];
-  for (let i = 0; i < Math.max(funde.length, 1); i += 8) fseiten.push(funde.slice(i, i + 8));
-  const gesamt = 1 + zseiten.length + fseiten.length;
+  // die Karten zu bekannten Lücken haben mehr Text
+  const jeSeite = luecken.funde.length ? 6 : 8;
+  for (let i = 0; i < Math.max(funde.length, 1); i += jeSeite) fseiten.push(funde.slice(i, i + jeSeite));
+  const JE_LISTE = 15;
+  const lseiten: string[][][] = [];
+  for (let i = 0; i < luecken.zeilen.length; i += JE_LISTE) lseiten.push(luecken.zeilen.slice(i, i + JE_LISTE));
+  const gesamt = 1 + zseiten.length + fseiten.length + lseiten.length;
   const fuss = `Netzwerkdokumentation ${e(name)} · Stand ${stand}`;
   const out: string[] = [];
 
@@ -565,7 +643,7 @@ export function baueDoku(daten: Inventur, fallbackName = 'Netz'): Doku {
   for (const [znr, t, teil, tnr, tges] of zseiten) {
     const titel = znr === 1 && tnr === 1 && router ? 'Router & ' + t : t;
     const info = `${zonen.get(zliste[znr - 1]![0])?.length ?? 0} Geräte` + (tges > 1 ? ` · Teil ${tnr} von ${tges}` : '');
-    const s = `<div class="kopf"><div><div class="kicker">Zone ${znr}</div><h1 class="klein">${e(titel)}</h1></div><div class="kopf-r">${info}</div></div><div class="karten">${teil.map((d) => karte(d, znr)).join('')}</div>`;
+    const s = `<div class="kopf"><div><div class="kicker">Zone ${znr}</div><h1 class="klein">${e(titel)}</h1></div><div class="kopf-r">${info}</div></div><div class="karten${teil.length > 6 ? ' eng' : ''}">${teil.map((d) => karte(d, znr)).join('')}</div>`;
     out.push(seite(s, nr, gesamt, fuss));
     nr++;
   }
@@ -578,6 +656,10 @@ export function baueDoku(daten: Inventur, fallbackName = 'Netz'): Doku {
   const au = daten.aussen ?? null;
   const aussenOk = au?.oeffentliche_ip && !au.ports?.length ? ' Von aussen sind keine offenen Ports bekannt.' : '';
   const aussenInfo = au && Object.keys(au).length ? '<br>Aussenansicht: Shodan InternetDB' + (au.upnp_lesbar ? ', UPnP-Weiterleitungen gelesen' : '') : '';
+  const web = daten.luecken;
+  const lueckenInfo =
+    (web ? `<br>Weboberflächen auf Lücken getestet: ${web.geprueft?.length ?? 0}${web.fehler ? ' (unvollständig)' : ''}` : '') +
+    (vergleich ? `<br>Versionen mit der Lücken-Datenbank NVD verglichen: ${vergleich.geprueft}${vergleich.offen ? `, ${vergleich.offen} ohne Antwort` : ''}. Der Bericht nutzt Daten der NVD-Schnittstelle, ist aber nicht von der NVD geprüft oder bestätigt.` : '');
   fseiten.forEach((teil, i) => {
     let fh = teil.map((f) => `<div class="fund ${f.stufe === 'EMPFOHLEN' ? 'emp' : 'pr'}"><span class="st">${f.stufe}</span><h3>${e(f.titel)}</h3><p>${e(f.text)}</p><p class="tun"><b>Was tun:</b> ${e(f.tun)}</p></div>`).join('');
     if (!funde.length) fh = '<div class="fund pr" style="grid-column:1/3"><span class="st">OK</span><h3>Keine auffälligen Punkte</h3><p>Der Scan hat keine der geprüften Schwachstellen gefunden.</p></div>';
@@ -586,9 +668,17 @@ export function baueDoku(daten: Inventur, fallbackName = 'Netz'): Doku {
     const rechts =
       i === 0
         ? `<div><div class="seitenbox"><h3>Nächste Schritte</h3><ol>${schritte.map((s) => `<li>${e(s)}</li>`).join('')}</ol></div>
-<div class="seitenbox hell"><h3>Über diesen Scan</h3>Werkzeug: ${e((daten.erstellt_von ?? 'cmx-netscan').split(' · ')[0])} (nmap, arp-scan)<br>Netz: ${e(name)}, ${e(netz)}<br>Zeitpunkt: ${stand}<br>Geprüft: rund 65 wichtige Ports pro Gerät, Bonjour, UPnP, SNMP<br>Erfasst: nur eingeschaltete Geräte${aussenInfo}</div></div>`
+<div class="seitenbox hell"><h3>Über diesen Scan</h3>Werkzeug: ${e((daten.erstellt_von ?? 'cmx-netscan').split(' · ')[0])} (nmap, arp-scan)<br>Netz: ${e(name)}, ${e(netz)}<br>Zeitpunkt: ${stand}<br>Geprüft: rund 65 wichtige Ports pro Gerät, Bonjour, UPnP, SNMP<br>Erfasst: nur eingeschaltete Geräte${aussenInfo}${lueckenInfo}</div></div>`
         : '<div></div>';
     const s = `<div class="kopf"><div><h1>Sicherheits-Check</h1></div><div class="kopf-r">${funde.length} Hinweise · ${anzEmp} empfohlen, ${anzPr} prüfen</div></div><div class="sgrid">${links}${rechts}</div>`;
+    out.push(seite(s, nr, gesamt, fuss));
+    nr++;
+  });
+
+  lseiten.forEach((teil, i) => {
+    const zeilen = teil.map((z) => `<tr>${z.map((x) => `<td><div>${e(x)}</div></td>`).join('')}</tr>`).join('');
+    const s = `<div class="kopf"><div><h1>Gefundene Lücken</h1></div><div class="kopf-r">${lseiten.length > 1 ? `Teil ${i + 1} von ${lseiten.length}` : ''}</div></div><table class="liste"><colgroup><col style="width:21%"><col style="width:29%"><col style="width:38%"><col style="width:12%"></colgroup><tr><th>Gerät</th><th>Software</th><th>Lücken</th><th>Schweregrad</th></tr>${zeilen}</table>
+<p style="font-size:11px;color:#55657E;margin:10px 0 0">Automatisch erkannt, vor grösseren Eingriffen nachprüfen. Bei einer Versionsnummer kann der Hersteller eine Lücke schon geschlossen haben, ohne die Nummer zu ändern.</p>`;
     out.push(seite(s, nr, gesamt, fuss));
     nr++;
   });

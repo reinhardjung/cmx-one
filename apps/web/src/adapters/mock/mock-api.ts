@@ -2911,6 +2911,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         return { networks: [], older: [] };
       },
+      async script() {
+        await gate('files.write', 'write');
+        throw new ApiError('unavailable', 'Das Skript gibt es nur mit dem echten Server.');
+      },
       async check() {
         await gate('files.write', 'write');
         throw new ApiError('unavailable', 'Die Netzwerkdokumentation entsteht nur mit dem echten Server.');

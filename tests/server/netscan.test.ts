@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { netscanHooks } from '../../apps/server/src/netscan/create';
+import { versionenHooks } from '../../apps/server/src/netscan/versionen';
 import { chromiumPath } from '../../apps/server/src/wordpress/visual';
 import { Client, startServer } from './helpers';
 
@@ -36,6 +37,7 @@ const err = async (p: Promise<unknown>) => {
 
 afterEach(() => {
   netscanHooks.pdf = undefined;
+  versionenHooks.lade = undefined;
 });
 
 describe('Netzwerkdokumentation aus cmx-netscan', () => {
@@ -126,6 +128,24 @@ describe('Netzwerkdokumentation aus cmx-netscan', () => {
     const m = new Client(s.url);
     await m.login('member');
     for (const p of [() => m.api().netscan.overview(), () => m.api().netscan.check(file()), () => m.api().netscan.create(file(), free('x'))]) expect((await err(p())).code).toBe('forbidden');
+  });
+
+  it('Skript nur für die Administration; Versionen werden mit der Lücken-Datenbank verglichen', async () => {
+    let html = '';
+    netscanHooks.pdf = async (h) => {
+      html = h;
+      return Buffer.from('%PDF');
+    };
+    versionenHooks.lade = async () => [
+      { id: 'CVE-2017-7494', cisaExploitAdd: '2023-03-30', metrics: { cvssMetricV31: [{ cvssData: { baseScore: 9.8, attackVector: 'NETWORK' } }] }, configurations: [{ nodes: [{ cpeMatch: [{ vulnerable: true, criteria: 'cpe:2.3:a:samba:samba:*:*:*:*:*:*:*:*', versionStartIncluding: '3.5.0', versionEndExcluding: '4.4.0' }] }] }] },
+    ];
+    const { s, api, contact } = await setup();
+    expect((await api.netscan.script()).content).toMatch(/^#!\/usr\/bin\/env bash/);
+    const member = new Client(s.url);
+    await member.login('member');
+    expect((await err(member.api().netscan.script())).code).toBe('forbidden');
+    await api.contacts.netscan(contact.id, new File([INVENTUR], 'inventur.json', { type: 'application/json' }));
+    expect(html).toContain('Samba 3.6.25: 1 bekannte Lücke, z. B. CVE-2017-7494');
   });
 
   it('Nur-Lesen darf keine Dokumentation erstellen', async () => {

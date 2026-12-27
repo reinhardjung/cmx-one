@@ -1,4 +1,4 @@
-import { NETSCAN_COMMAND, NETSCAN_URL, NETSCAN_VERSION, type NetscanCheck, type NetscanNetwork, type NetscanOverview, type NetscanOwner } from '@cmx/contracts';
+import { NETSCAN_COMMAND, NETSCAN_FILE, NETSCAN_VERSION, type NetscanCheck, type NetscanNetwork, type NetscanOverview, type NetscanOwner } from '@cmx/contracts';
 import { Button, ChevronDown, cx, Download, EmptyState, ErrorState, FileDrop, FileText, IconButton, LoadingState, Network, notify, PageHeader, SectionCard, SelectField, Terminal, Upload, useFormat } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -25,6 +25,13 @@ export function NetscanPage() {
   const download = async (f: { id: string; name: string }) => {
     try {
       saveBlob(await api.files.content(f.id), f.name);
+    } catch (e) {
+      notify.error('Download fehlgeschlagen', errorMessage(e));
+    }
+  };
+  const script = async () => {
+    try {
+      saveBlob(new Blob([(await api.netscan.script()).content], { type: 'text/x-shellscript' }), NETSCAN_FILE);
     } catch (e) {
       notify.error('Download fehlgeschlagen', errorMessage(e));
     }
@@ -61,11 +68,12 @@ export function NetscanPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard title="1. Im Netz des Kunden scannen" icon={Terminal}>
           <div className="space-y-3">
-            <p className="text-sm text-[var(--muted)]">Auf dem Mac das Programm Terminal öffnen und diese Zeile einfügen. Sie lädt das Skript (Version {NETSCAN_VERSION}) und startet es. Nach etwa drei Minuten liegt eine ZIP-Datei auf dem Schreibtisch.</p>
+            <p className="text-sm text-[var(--muted)]">Skript (Version {NETSCAN_VERSION}) herunterladen, auf dem Mac das Programm Terminal öffnen und diese Zeile einfügen. Der Scan dauert meist 10 bis 20 Minuten, danach liegt eine ZIP-Datei neben dem Skript.</p>
+            <Button icon={Download} variant="secondary" isDisabled={!can('files.write')} onPress={() => void script()} data-testid="netscan-download">
+              Skript herunterladen
+            </Button>
             <CopyRow label="Mac (auch Linux)" value={NETSCAN_COMMAND} testId="netscan-command" />
-            <a className="inline-flex items-center gap-1.5 text-sm text-[var(--accent)] hover:underline" href={NETSCAN_URL} data-testid="netscan-download">
-              <Download size={16} aria-hidden /> Nur das Skript herunterladen
-            </a>
+            <p className="text-sm text-[var(--muted)]">Der Scan testet alle Geräte auch auf bekannte Lücken. Er verändert nichts, der Kunde muss aber damit einverstanden sein. Alte Drucker oder Kameras können dabei hängen bleiben und brauchen dann einen Neustart.</p>
           </div>
         </SectionCard>
         <SectionCard title="2. Ergebnis hochladen" icon={Upload}>

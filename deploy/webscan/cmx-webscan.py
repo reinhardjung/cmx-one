@@ -33,12 +33,14 @@ DKIM_SELEKTOREN = ["default", "dkim", "mail", "google", "selector1", "selector2"
                    "key1", "key2", "smtp", "mx", "sig1", "fm1", "fm2", "fm3", "protonmail", "zoho", "mailjet",
                    "brevo", "hosttech", "ed25519", "rsa"]
 # Unteradressen (subfinder) und bekannte Lücken (nuclei), beide MIT-Lizenz: festgelegte Version mit Prüfsumme je Prozessor.
-# Beim Anheben Version und beide Prüfsummen aus <name>_<version>_checksums.txt des Releases übernehmen.
+# Beim Anheben Version und alle Prüfsummen aus <name>_<version>_checksums.txt des Releases übernehmen.
 WERKZEUGE = {
-    "nuclei": ("3.11.1", {"amd64": "ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6",
-                          "arm64": "8044e3d9768ba0a744b2872c1a87e813006f013da97ca9f50f7661a4203bec07"}),
-    "subfinder": ("2.17.0", {"amd64": "a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37",
-                             "arm64": "24913d49dddc1d3a5e99a4a7580da5be980959b9415b96f52c4f7f4124392190"}),
+    "nuclei": ("3.11.1", {"linux_amd64": "ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6",
+                          "linux_arm64": "8044e3d9768ba0a744b2872c1a87e813006f013da97ca9f50f7661a4203bec07",
+                          "macOS_amd64": "75c47ce11e9dbd4288a1c895ed85e3c4df9f4acb8237d6d178da6dccd1628f2a",
+                          "macOS_arm64": "7d7e291addd1fc29a9bf8d089afe878a9799b20229cbea2fb1693fc40fd4c5f0"}),
+    "subfinder": ("2.17.0", {"linux_amd64": "a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37",
+                             "linux_arm64": "24913d49dddc1d3a5e99a4a7580da5be980959b9415b96f52c4f7f4124392190"}),
 }
 QUELLE = "https://github.com/projectdiscovery/"
 MAX_UNTERADRESSEN, MAX_SEITEN = 200, 10
@@ -425,17 +427,17 @@ def werkzeug(name, ordner):
     """Pfad zum Programm. Es wird einmal geladen, bleibt als ZIP liegen und wird vor jedem Lauf gegen die Prüfsumme gehalten."""
     if OPT.werkzeuge: return os.path.join(OPT.werkzeuge, name)
     version, summen = WERKZEUGE[name]
-    prozessor = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
-    if platform.system() != "Linux" or not prozessor: raise WerkzeugFehlt("%s gibt es für diesen Rechner nicht" % name)
-    datei = "%s_%s_linux_%s.zip" % (name, version, prozessor)
+    rechner = "%s_%s" % ({"Linux": "linux", "Darwin": "macOS"}.get(platform.system()), {"x86_64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine()))
+    if rechner not in summen: raise WerkzeugFehlt("%s gibt es für diesen Rechner nicht" % name)
+    datei = "%s_%s_%s.zip" % (name, version, rechner)
     ablage = "/var/cache/cmx-webscan" if os.geteuid() == 0 else os.path.join(tempfile.gettempdir(), "cmx-webscan-werkzeuge-%d" % os.geteuid())
     os.makedirs(ablage, mode=0o700, exist_ok=True)
     gemerkt, inhalt = os.path.join(ablage, datei), b""
     if os.path.exists(gemerkt):
         with open(gemerkt, "rb") as f: inhalt = f.read()
-    if hashlib.sha256(inhalt).hexdigest() != summen[prozessor]:
+    if hashlib.sha256(inhalt).hexdigest() != summen[rechner]:
         inhalt = lade_datei("%s%s/releases/download/v%s/%s" % (QUELLE, name, version, datei), 100_000_000)
-        if hashlib.sha256(inhalt).hexdigest() != summen[prozessor]: raise WerkzeugFehlt("Prüfsumme von %s stimmt nicht" % name)
+        if hashlib.sha256(inhalt).hexdigest() != summen[rechner]: raise WerkzeugFehlt("Prüfsumme von %s stimmt nicht" % name)
         for alt in os.listdir(ablage):
             if alt.startswith(name + "_"): os.unlink(os.path.join(ablage, alt))
         with open(gemerkt, "wb") as f: f.write(inhalt)
@@ -547,18 +549,19 @@ def regeln(ordner):
 
 ARTEN = {"cves": "luecke", "cnvd": "luecke", "vulnerabilities": "luecke", "exposures": "daten", "exposed-panels": "daten", "misconfiguration": "einstellung", "takeovers": "uebernahme"}
 
-def luecken_pruefen(seiten, ordner):
-    r = {"geprueft": [], "weitere": max(0, len(seiten) - MAX_SEITEN), "funde": [], "fehler": "", "gesperrt": []}
+def luecken_pruefen(seiten, ordner, hoechstens=MAX_SEITEN, tempo=LUECKEN_TEMPO, gleichzeitig=5):
+    """hoechstens = Webseiten, tempo = Anfragen pro Sekunde über alle, gleichzeitig = Webseiten nebeneinander (cmx-netscan prüft mehr Geräte)"""
+    r = {"geprueft": [], "weitere": max(0, len(seiten) - hoechstens), "funde": [], "fehler": "", "gesperrt": []}
     if not seiten: return r
-    auswahl = dict(list(seiten.items())[:MAX_SEITEN])
+    auswahl = dict(list(seiten.items())[:hoechstens])
     try:
         programm, liste = werkzeug("nuclei", ordner), regeln(ordner)
         dateien = {n: os.path.join(ordner, n) for n in ("seiten.txt", "regeln.txt", "funde.jsonl")}
         with open(dateien["seiten.txt"], "w") as f: f.write("\n".join(auswahl) + "\n")
         with open(dateien["regeln.txt"], "w") as f: f.write("\n".join(liste) + "\n")
-        sag("  %d Webseite(n) auf bekannte Lücken prüfen, rund %d Minuten …" % (len(auswahl), len(auswahl) * 3))
+        sag("  %d Webseite(n) auf bekannte Lücken prüfen, rund %d Minuten …" % (len(auswahl), max(3, len(auswahl) * 90 // tempo)))
         befehl = [programm, "-l", dateien["seiten.txt"], "-t", dateien["regeln.txt"], "-jsonl", "-silent", "-nc", "-duc", "-ni", "-dut", "-or", "-ot",
-                  "-rl", str(LUECKEN_TEMPO), "-c", "10", "-bs", "5", "-timeout", "8", "-retries", "0", "-H", "User-Agent: " + AGENT] + ([] if OPT.test else ["-lna"])
+                  "-rl", str(tempo), "-c", "10", "-bs", str(gleichzeitig), "-timeout", "8", "-retries", "0", "-H", "User-Agent: " + AGENT] + ([] if OPT.test else ["-lna"])
         with open(dateien["funde.jsonl"], "wb") as aus:
             try:
                 p = subprocess.run(befehl, stdout=aus, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=LUECKEN_ZEIT, env=umgebung(ordner))
