@@ -773,6 +773,11 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
     if (!open) return;
     const close = (e: Event) => {
       if (listRef.current && e.target instanceof Node && listRef.current.contains(e.target)) return;
+      // Beim Hineinspringen rollt der Browser ein angeschnittenes Feld selbst ins Bild: Die Liste folgt dem Feld
+      // und schliesst erst, wenn es aus dem sichtbaren Bereich gerollt ist (27.12.2026)
+      const field = ref.current?.getBoundingClientRect();
+      const area = e.type === 'scroll' && e.target instanceof Element && e.target.contains(ref.current) ? e.target.getBoundingClientRect() : new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+      if (e.type === 'scroll' && field && field.right > area.left && field.left < area.right && field.bottom > area.top && field.top < area.bottom) return setRect(field);
       setOpen(false);
     };
     window.addEventListener('scroll', close, true);
