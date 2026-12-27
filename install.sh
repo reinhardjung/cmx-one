@@ -680,6 +680,14 @@ taste() {  # → K: hoch, runter, enter, leer, esc oder der Buchstabe (gross)
     *) K="${K^^}" ;;
   esac
 }
+# Beenden mit Q (still auch X): Bis hier ist nichts installiert und nichts gesperrt. Nur nach «Angaben ändern» gibt es
+# den neuen Benutzer schon.
+beenden() {
+  bild_aus; echo
+  note "Beendet. Auf diesem Server wurde nichts installiert und nichts gesperrt.${made_user:+ Der Benutzer $made_user bleibt angelegt.}"
+  note "Starte das Skript einfach nochmals, wenn du so weit bist."
+  exit 0
+}
 paket_schalten() {  # paket_schalten <nummer>
   P_AN[$1]=$((1 - P_AN[$1]))
   if (($1 == 2 && P_AN[2])); then P_AN[0]=1; fi
@@ -725,8 +733,8 @@ pakete_bild() {  # pakete_bild <zeile> <0 = Auswahl | 1 = Server zu klein> <gew�
       [[ "${ANTWORT[i]}" != Trotzdem* ]] || t+="            ${grey}KI kann langsam sein, Dienste können abstürzen${off}"
       z_wahl $((i == $3)) "$t"
     done
-  elif ((${b:-80} >= 94)); then z "      ${grey}Buchstabe oder Leertaste  an/aus     K  KI wechseln     ↑ ↓  bewegen     Enter  weiter${off}"
-  else z "  ${grey}Buchstabe oder Leertaste an/aus · K KI wechseln · ↑ ↓ bewegen · Enter weiter${off}"; fi
+  elif ((${b:-80} >= 104)); then z "      ${grey}Buchstabe oder Leertaste  an/aus    K  KI wechseln    ↑ ↓  bewegen    Enter  weiter    Q  Beenden${off}"
+  else z "  ${grey}Buchstabe/Leertaste an/aus · K KI · ↑ ↓ bewegen · Enter weiter · Q Beenden${off}"; fi
   bild
 }
 zu_klein() {  # → 0 = trotzdem weiter bzw. passt jetzt, 1 = zurück zur Auswahl
@@ -736,7 +744,7 @@ zu_klein() {  # → 0 = trotzdem weiter bzw. passt jetzt, 1 = zurück zur Auswah
   while :; do
     pakete_bild "$zeile" 1 "$cur"; taste
     case "$K" in
-      hoch) cur=$(((cur + ${#ANTWORT[@]} - 1) % ${#ANTWORT[@]})) ;; runter) cur=$(((cur + 1) % ${#ANTWORT[@]})) ;; esc) return 1 ;;
+      hoch) cur=$(((cur + ${#ANTWORT[@]} - 1) % ${#ANTWORT[@]})) ;; runter) cur=$(((cur + 1) % ${#ANTWORT[@]})) ;; esc) return 1 ;; Q|X) beenden ;;
       enter)
         case "${ANTWORT[cur]}" in
           Kleine*) ki=klein; if server_passt; then return 0; fi; return 1 ;;   # Platz fehlt vielleicht trotzdem noch
@@ -752,7 +760,7 @@ pakete_auswahl() {
     pakete_bild "$zeile" 0 0; hinweis=''; taste
     case "$K" in
       hoch) zeile=$(((zeile + 8) % 9)) ;; runter) zeile=$(((zeile + 1) % 9)) ;;
-      A) zeile=0; alles_schalten ;; K) zeile=1; ki_schalten ;;
+      A) zeile=0; alles_schalten ;; K) zeile=1; ki_schalten ;; Q|X) beenden ;;
       leer) case "$zeile" in 0) alles_schalten ;; 1) ki_schalten ;; *) paket_schalten $((zeile - 2)) ;; esac ;;
       enter) if server_passt || [[ "$trotzdem" == "${P_AN[*]} $ki" ]] || zu_klein; then return 0; fi ;;
       *) for i in "${!P_TASTE[@]}"; do if [[ "$K" == "${P_TASTE[i]}" ]]; then zeile=$((i + 2)); paket_schalten "$i"; fi; done ;;
@@ -768,8 +776,8 @@ frage_versand() {  # → versand; 1 = zurück zur Auswahl
       if ((i == 0)); then z_wahl $((cur == 0)) "$p Bestehendes Postfach     ${grey}bei deinem heutigen Anbieter${off}"
       else z_wahl $((cur == 1)) "$p Eigener Mailserver       ${grey}nimmt das Paket Mail dazu${off}"; fi
     done
-    z; z "      ${grey}↑ ↓  bewegen     Enter  weiter     Esc  zurück${off}"; bild; taste
-    case "$K" in hoch|runter|leer) cur=$((1 - cur)) ;; esc) return 1 ;; enter) if ((cur)); then versand=eigener; else versand=postfach; fi; return 0 ;; esac
+    z; z "      ${grey}↑ ↓  bewegen     Enter  weiter     Esc  zurück     Q  Beenden${off}"; bild; taste
+    case "$K" in hoch|runter|leer) cur=$((1 - cur)) ;; esc) return 1 ;; Q|X) beenden ;; enter) if ((cur)); then versand=eigener; else versand=postfach; fi; return 0 ;; esac
   done
 }
 ask_pakete() {
@@ -787,9 +795,10 @@ ask_pakete() {
     bild_aus
   else
     note "${bold}Was soll auf diesen Server?${off} Später jederzeit änderbar. Der Kern ist immer dabei."
-    note "A = Alles"; for i in "${!P_KEY[@]}"; do note "${P_TASTE[i]} = ${P_NAME[i]}: ${P_TEXT[i]}"; done
+    note "A = Alles, Q = Beenden"; for i in "${!P_KEY[@]}"; do note "${P_TASTE[i]} = ${P_NAME[i]}: ${P_TEXT[i]}"; done
     while :; do
       ask "Pakete (Buchstaben, z. B. BS; - = nur Kern)" A; a=" "
+      [[ "$REPLY" != [qQxX] ]] || beenden
       for i in "${!P_KEY[@]}"; do [[ "${REPLY^^}" != *"${P_TASTE[i]}"* ]] || a+="${P_KEY[i]} "; done
       if [[ "${REPLY^^}" == A ]]; then a=alles; elif [[ "${REPLY^^}" == *[^BMSWTDG\ ,]* && "$REPLY" != - ]]; then warn "Nur die Buchstaben oben."; continue; fi
       [[ "$a" != " " ]] || a=kern
