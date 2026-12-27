@@ -314,6 +314,8 @@ fi
 for sv in $SERVICES; do
   has "$sv" || continue
   for unit in $(units "$sv"); do
+    # Der Beszel-Agent startet ohne Schlüssel ständig neu; den Schlüssel schreibt erst services/beszel/setup.sh
+    [[ "$unit" == beszel-agent && ! -s secrets/beszel-agent.env ]] && continue
     st="$(container_state "$unit")"
     case "$st" in running*) ;; *) wait_report "$unit" "nicht gestartet"; DOWN+=" $sv"; FAILED+=" $sv"; break ;; esac
   done

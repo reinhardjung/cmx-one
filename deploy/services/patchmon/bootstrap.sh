@@ -5,7 +5,7 @@ set -uo pipefail
 . ./.env
 . services/lib.sh
 H="https://${CMX_PATCHMON_HOST}"; I="http://patchmon:3000"
-# PatchMon prüft den Host gegen CORS_ORIGIN – interne Aufrufe tragen deshalb den öffentlichen Host.
+# PatchMon prüft den Host gegen CORS_ORIGIN (auch bei /health) – interne Aufrufe tragen deshalb immer den öffentlichen Host.
 icp() { docker run --rm -i --network cmx-one_internal curlimages/curl:8.11.1 --connect-timeout 5 --max-time "${CMX_CURL_TIMEOUT:-10}" -H "Host: ${CMX_PATCHMON_HOST}" -H "Origin: https://${CMX_PATCHMON_HOST}" -H "X-Forwarded-Proto: https" "$@" </dev/null; }
 js() { python3 -c "
 import json,sys
@@ -15,7 +15,7 @@ except Exception:
     print('')"; }
 [[ -s secrets/patchmon_service_password ]] || printf 'Cmx-%s!9a' "$(openssl rand -hex 20)" > secrets/patchmon_service_password
 P="$(cat secrets/patchmon_service_password)"; U=cmx-dienst; E="cmx-dienst@${CMX_BASE_DOMAIN}"
-wait_for patchmon "$WAIT" ic -fsS -o /dev/null "$I/health" || exit 1
+wait_for patchmon "$WAIT" icp -fsS -o /dev/null "$I/health" || exit 1
 body="{\"username\":\"$U\",\"email\":\"$E\",\"password\":\"$P\",\"firstName\":\"CMX\",\"lastName\":\"Dienst\"}"
 for ep in /api/v1/auth/setup-admin /api/v1/auth/setup /api/v1/setup/admin; do
   out=$(icp -s -w '\n%{http_code}' -X POST "$I$ep" -H 'Content-Type: application/json' -d "$body"); code="${out##*$'\n'}"
@@ -42,7 +42,7 @@ cur=$(docker exec cmx-one-patchmon-db-1 psql -U patchmon -d patchmon -tAc "SELEC
 if [[ -n "$cur" && "$cur" != "$H" ]]; then
   docker exec cmx-one-patchmon-db-1 psql -U patchmon -d patchmon -qc "UPDATE settings SET server_url='$H', server_protocol='https', server_host='${CMX_PATCHMON_HOST}', server_port=443, updated_at=now()" </dev/null
   docker restart cmx-one-patchmon-1 >/dev/null
-  wait_for patchmon "$WAIT" ic -fsS -o /dev/null "$I/health" || exit 1
+  wait_for patchmon "$WAIT" icp -fsS -o /dev/null "$I/health" || exit 1
   echo "✓ PatchMon: Server-Adresse auf $H gesetzt"
 fi
 # Zugangsdaten des eigenen Servers werden aufbewahrt, damit eine Wiederholung keinen zweiten Host anlegt.

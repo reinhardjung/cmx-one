@@ -7,6 +7,11 @@
 	import /etc/caddy/vpn/sperre*.caddy /api/* /device/*
 	encode zstd gzip
 	header -Server
+	# Ersteinrichtung des Administrators nur von CMX selbst (bootstrap.sh im internen Netz), nie von aussen
+	@setup path /api/v1/setup /api/v1/setup/* /api/setup /api/setup/*
+	handle @setup {
+		respond 404
+	}
 	@oauth path /oauth2/*
 	handle @oauth {
 		reverse_proxy gate:4180

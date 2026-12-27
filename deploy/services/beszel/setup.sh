@@ -23,7 +23,9 @@ RID=$(ic -fsS "$B/api/collections/users/records?filter=(email='$RO')" -H "Author
 [[ -n "$RID" ]] || RID=$(ic -fsS -X POST "$B/api/collections/users/records" -H "Authorization: $ST" -H 'Content-Type: application/json' \
   -d "{\"email\":\"$RO\",\"password\":\"$RP\",\"passwordConfirm\":\"$RP\",\"role\":\"readonly\",\"verified\":true}" | js 'd["id"]')
 KEY=$(ic -fsS "$B/api/beszel/getkey" -H "Authorization: $UT" | js 'd["key"]')
-if [[ -n "$KEY" ]]; then printf 'KEY="%s"\n' "$KEY" > secrets/beszel-agent.env; ./cmx.sh compose up -d --force-recreate beszel-agent >/dev/null; fi
+[[ -n "$KEY" ]] || { echo "✗ Beszel: kein Schlüssel vom Hub erhalten, der Agent kann nicht starten"; exit 1; }
+printf 'KEY="%s"\n' "$KEY" > secrets/beszel-agent.env
+./cmx.sh compose up -d --force-recreate beszel-agent >/dev/null
 # Name nach dem Schema „Domain · Typ“ (eigener Server = ONE); frühere Installationen hiessen wie der Hostname
 SN="$BASE · ONE"; q() { python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 N=$(ic -fsS "$B/api/collections/systems/records?filter=$(q "(name='$SN')")" -H "Authorization: $ST" | js 'd["totalItems"]')
