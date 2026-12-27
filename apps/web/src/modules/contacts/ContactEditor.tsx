@@ -36,6 +36,7 @@ import { DateField,
   LoadingState,
   Mail,
   MapPin,
+  namePaste,
   newId,
   notify,
   NumberField,
@@ -458,8 +459,8 @@ export function ContactEditor({ id }: { id: string }) {
               />
               {d.kind === 'person' ? (
                 <>
-                  <TextField label="Vorname" value={d.firstName} onChange={(v) => set({ firstName: v })} disabled={ro} data-testid="field-firstName" />
-                  <TextField label="Nachname" value={d.lastName} onChange={(v) => set({ lastName: v })} disabled={ro} data-testid="field-lastName" />
+                  <TextField label="Vorname" value={d.firstName} onChange={(v) => set({ firstName: v })} disabled={ro} {...namePaste('first')} data-testid="field-firstName" />
+                  <TextField label="Nachname" value={d.lastName} onChange={(v) => set({ lastName: v })} disabled={ro} {...namePaste('last')} data-testid="field-lastName" />
                 </>
               ) : (
                 <>
@@ -536,8 +537,8 @@ export function ContactEditor({ id }: { id: string }) {
                 >
                   <FormGrid cols={3}>
                     <LookupField label="Anrede" type="contact.salutation" value={p.salutationId} onChange={(v) => up({ salutationId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
-                    <TextField label="Vorname" value={p.firstName} onChange={(v) => up({ firstName: v })} disabled={ro} />
-                    <TextField label="Nachname" value={p.lastName} onChange={(v) => up({ lastName: v })} disabled={ro} />
+                    <TextField label="Vorname" value={p.firstName} onChange={(v) => up({ firstName: v })} disabled={ro} {...namePaste('first')} />
+                    <TextField label="Nachname" value={p.lastName} onChange={(v) => up({ lastName: v })} disabled={ro} {...namePaste('last')} />
                     <TextField label="Berufsbezeichnung" value={p.jobTitle} onChange={(v) => up({ jobTitle: v })} disabled={ro} />
                     <TextField label="Abteilung" value={p.department} onChange={(v) => up({ department: v })} disabled={ro} />
                     <TextField label="Funktion" value={p.role} onChange={(v) => up({ role: v })} disabled={ro} />

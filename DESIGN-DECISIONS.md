@@ -274,3 +274,9 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - **Lange Listen** (ab 7 Werten) haben oben ein Suchfeld, das beim Rollen stehen bleibt. Enter wählt und speichert nicht den Datensatz; am Handy öffnet sich die Tastatur erst beim Tippen ins Suchfeld.
     - **Ausgenommen:** Filter über Listen (Regel 52), Prozentfelder mit freier Eingabe, Auswahlknöpfe nebeneinander und der Online-Shop für Kunden.
     - **Neue Felder** ordnet `tests/unit/select-look.test.tsx` zu; er schlägt fehl, wenn ein Feld die falsche Optik hat.
+
+143. **Eingefügte Namen aufteilen** (27.12.2026, Reiny: „Wenn ich in einem Feld 2 Worte rein copy & paste, soll es geteilt werden“): Wer einen ganzen Namen in „Vorname“ oder „Nachname“ einsetzt, füllt beide Felder. Das gilt überall, wo die beiden Felder nebeneinander stehen (Kontakt, Ansprechpartner, Registrierung im Online-Shop), nur beim Einsetzen, nie beim Tippen.
+    - **Aufteilung:** Das letzte Wort ist der Nachname („Anna Maria Müller“). Zusätze wie „von“, „de“, „van der“, „Di“ gehören zum Nachnamen, „Mayer, Christoph“ wird als Nachname, Vorname gelesen. Überzählige Leerzeichen, Tabulatoren und Umbrüche fallen weg, Wörter nie.
+    - **Normal eingefügt** wird, wenn im anderen Feld schon ein anderer Name steht, das eigene Feld Text enthält, der nicht ganz markiert ist, oder der Text Ziffern oder „@“ enthält.
+    - **Rückgängig** (Cmd+Z) nimmt das Einsetzen zurück, je Feld ein Schritt.
+    - **Neue Namensfelder** erhalten `{...namePaste('first')}` bzw. `{...namePaste('last')}`; `tests/unit/name-paste.test.tsx` prüft das.
