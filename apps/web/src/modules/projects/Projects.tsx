@@ -88,7 +88,7 @@ export function ProjectsList() {
         <span className="flex flex-wrap items-center gap-3">
           <OnlyMine value={mine} onChange={setMine} />
           {groups.length ? (
-            <SelectField searchable
+            <SelectField
               aria-label="Gruppe"
               value={group || 'all'}
               onChange={(v) => setGroup(!v || v === 'all' ? '' : v)}

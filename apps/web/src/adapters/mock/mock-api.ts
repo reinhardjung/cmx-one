@@ -213,6 +213,9 @@ import {
   HANDOVER_KIND_TEXT,
   INVENTORY_STICKY_STATUSES,
   PART_STATUS_TEXT,
+  SET_STATE_TEXT,
+  VARIANT_STATUS_TEXT,
+  defaultVariant,
   HEALTH_TEXT,
   PROJECT_STATUS_TEXT,
   PRIORITY_TEXT,
@@ -389,6 +392,17 @@ import {
   agreementDueDate,
   siteBackupState,
   yearArchive,
+  accountingBankRows,
+  accountingFileName,
+  accountingIssues,
+  accountingItems,
+  accountingReady,
+  abacusArchive,
+  bananaArchive,
+  EMPTY_ACCOUNTING,
+  type AccountingArchiveSource,
+  type AccountingScope,
+  type AccountingSettings,
   yearArchiveName,
   exemptPayments,
   cleanIban,
@@ -914,6 +928,40 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   const alarmState = () => (db.state.alarms ??= { settings: { email: '', phone: '', mailSenderName: null, version: 0 }, keys: [] });
   const shopState = () => (db.state.shop ??= { settings: { enabled: false, url: `${location.origin}/shop`, senderUserId: null, paymentDays: 30, payrexxConfigured: false, payrexxInstance: '', payrexxWebhookUrl: `${location.origin}/api/v1/payrexx/webhook`, version: 1 } });
+  const accountingState = () => (db.state.accounting ??= { settings: { ...structuredClone(EMPTY_ACCOUNTING), bexio: { clientId: '', secretConfigured: false, company: null, redirectUrl: `${location.origin}/auth/bexio` }, version: 0 }, done: [] });
+  const accountingDto = (): AccountingSettings => {
+    const s = accountingState().settings;
+    return { ...structuredClone(s), banks: accountingBankRows(db.state.collections.bankAccounts, s.banks) };
+  };
+  /** Regel 135: dieselbe Auswahl und dieselbe Datei wie das Backend */
+  const accountingSource = (year: number, scope: AccountingScope): AccountingArchiveSource => {
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new ApiError('validation', 'Bitte ein Jahr wählen.');
+    const st = db.state;
+    const { settings, done } = accountingState();
+    const mine = done.filter((d) => d.program === settings.program);
+    return {
+      year, scope, settings, currency: st.settings.defaultCurrency,
+      receipts: st.collections.receipts.map((r) => withAssigned(st, r)),
+      transactions: st.collections.transactions,
+      contactName: (id) => contactName(st, id),
+      done: new Map(mine.filter((d) => d.kind === 'receipt').map((d) => [d.id, d])),
+      donePayments: new Set(mine.filter((d) => d.kind === 'payment').map((d) => d.id)),
+      ...receiptSource(st),
+    };
+  };
+  /** PDFs eines Belegs; Dateiinhalte gibt es hier nur für Dateien dieser Sitzung */
+  const receiptSource = (st: typeof db.state): Pick<AccountingArchiveSource, 'readFile' | 'render'> => ({
+    readFile: async (id) => {
+      const f = st.collections.files.find((x) => x.id === id && !x.deletedAt);
+      const blob = mockFileContent.get(id);
+      return f && blob ? { name: f.name, data: new Uint8Array(await blob.arrayBuffer()) } : null;
+    },
+    render: async (r) => {
+      const date = (v: string | null | undefined) => (v ? v.slice(0, 10).split('-').reverse().join('.') : '');
+      const pdf = buildReceiptPdf(r, { contacts: st.collections.contacts, banks: st.collections.bankAccounts, servers: st.collections.servers, instances: st.collections.instances, articles: st.collections.articles, lookupLabel: (id) => (id ? lookupLabel(st, id) : ''), date, print: st.settings.receiptPrint, logo: null });
+      return pdf.missingIssuer ? null : { name: pdf.fileName, data: renderReceiptPdf(pdf.data) };
+    },
+  });
   const claudeState = () => (db.state.claude ??= { enabled: false, apiKeyConfigured: false, model: 'claude-opus-5-6', runLimitUsd: 5, monthLimitUsd: 50, termsAccepted: null, version: 0 });
   const claudeGate = async (kind: 'read' | 'write') => {
     await gate(null, kind);
@@ -1378,6 +1426,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (owners.length) throw partInUseError(v, owners, VARIANT_IN_USE_HINT);
   };
   let numberIssues: FieldError[] = [];
+  const articleStatusText = (a: Article) => {
+    const v = defaultVariant(a);
+    const s = v && (a.active ? v.status : 'discontinued');
+    return s ? norm(`${VARIANT_STATUS_TEXT[s]} ${s}`) : '';
+  };
   const articles = resource<Article, ArticleInput>({
     entity: 'article',
     coll: 'articles',
@@ -1386,7 +1439,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (a) => `#/articles/${a.id}?module=business`,
     searchKeys: ['title', 'number', 'description'],
     text: (a, k, st) =>
-      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'structure' ? articleShape(a) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
+      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'structure' ? articleShape(a) : k === 'status' ? articleStatusText(a) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
     decorate: (a, st) => ({ ...a, numberLocked: onReceipt(st, a.id) }),
     complete: (a, existing, st, ctx) => {
       completeArticle(a, existing, liveArticle(st), uuid);
@@ -1697,6 +1750,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (d) => `${d.setNumber} ${d.name}`,
     href: (d) => `#/inventory-sets/${d.id}?module=inventory`,
     searchKeys: ['setNumber', 'name'],
+    text: (d, k, st) => {
+      if (k !== 'state') return norm((d as unknown as AnyRecord)[k]);
+      const states = [...new Set(st.collections.inventory.filter((i) => i.deviceId === d.id && !i.deletedAt && !i.archived).map((i) => i.partStatus))];
+      const s = !states.length ? 'empty' : states.length === 1 ? states[0]! : 'mixed';
+      return norm(`${SET_STATE_TEXT[s]} ${s}`);
+    },
     validate: (d, existing, st) => {
       const e: FieldError[] = d.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
       const taken = st.collections.inventory.filter((i) => d.componentIds.includes(i.id) && i.deviceId && i.deviceId !== existing?.id);
@@ -2891,7 +2950,6 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const recs = st.collections.receipts.filter((r) => !r.deletedAt).map((r) => withAssigned(st, r));
         const accounts = st.collections.bankAccounts;
         const budget = user().permissions.includes('budget.read') ? budgetContext(st) : null;
-        const date = (v: string | null | undefined) => (v ? v.slice(0, 10).split('-').reverse().join('.') : '');
         const { entries } = await yearArchive({
           year,
           receipts: recs,
@@ -2899,18 +2957,56 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           accounts,
           contactName: (id) => contactName(st, id),
           proof: { receipts: new Map(recs.map((r) => [r.id, r])), ownIbans: new Set(accounts.map((a) => cleanIban(a.iban)).filter(Boolean)), exempt: budget ? exemptPayments(budget.transactions, budget.items) : new Set() },
-          readFile: async (id) => {
-            const f = st.collections.files.find((x) => x.id === id && !x.deletedAt);
-            const blob = mockFileContent.get(id);
-            return f && blob ? { name: f.name, data: new Uint8Array(await blob.arrayBuffer()) } : null;
-          },
-          render: async (r) => {
-            const pdf = buildReceiptPdf(r, { contacts: st.collections.contacts, banks: accounts, servers: st.collections.servers, instances: st.collections.instances, articles: st.collections.articles, lookupLabel: (id) => (id ? lookupLabel(st, id) : ''), date, print: st.settings.receiptPrint, logo: null });
-            return pdf.missingIssuer ? null : { name: pdf.fileName, data: renderReceiptPdf(pdf.data) };
-          },
+          ...receiptSource(st),
         });
         return { fileName: yearArchiveName(year), blob: new Blob([(await writeZip(entries)) as BlobPart], { type: 'application/zip' }) };
       },
+      async settings() {
+        await claudeGate('read');
+        return accountingDto();
+      },
+      async saveSettings(input) {
+        await claudeGate('write');
+        const cur = accountingState().settings;
+        if (cur.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        const errs = accountingIssues(input, cur.bexio.secretConfigured);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const { bexioClientId, bexioClientSecret, expectedVersion, ...rest } = structuredClone(input);
+        db.state.accounting!.settings = { ...rest, bexio: { ...cur.bexio, clientId: bexioClientId, secretConfigured: cur.bexio.secretConfigured || !!bexioClientSecret }, version: expectedVersion + 1 };
+        audit('settings', '00000000-0000-0000-0000-000000000005', 'update', 'Buchhaltung geändert');
+        db.persist();
+        return accountingDto();
+      },
+      async status(year) {
+        for (const p of ['payments.read', 'receipts.read'] as const) await gate(p, 'read');
+        const x = accountingSource(year, 'new');
+        const { items, notes } = accountingItems(x);
+        const s = accountingState().settings;
+        return { program: s.program, ready: accountingReady(s), open: items.length, done: accountingState().done.filter((d) => d.kind === 'receipt' && d.program === s.program && Number(d.bookedOn.slice(0, 4)) === year).length, notes };
+      },
+      async exportFile(year, scope) {
+        for (const p of ['payments.read', 'receipts.read', 'files.read'] as const) await gate(p, 'read');
+        await gate('receipts.write', 'write');
+        const x = accountingSource(year, scope);
+        const program = accountingState().settings.program;
+        if (!program || program === 'bexio' || !accountingReady(accountingState().settings)) throw new ApiError('validation', 'Zuerst unter Einstellungen → Buchhaltung die Konten eintragen.');
+        const numbered = accountingState().done.filter((d) => d.program === 'abacus');
+        const abacus = program === 'abacus' ? await abacusArchive({ ...x, contacts: new Map(db.state.collections.contacts.map((c) => [c.id, c])), knownPartners: new Map(Object.entries(accountingState().partners ?? {})), knownNumbers: new Map(numbered.flatMap((d) => (d.number ? [[d.id, d.number] as const] : []))) }) : null;
+        const { entries, items, payments } = abacus ? { ...abacus, payments: [] } : await bananaArchive(x);
+        if (!entries.length) throw new ApiError('validation', 'Für dieses Jahr gibt es nichts Neues zu übergeben.');
+        const at = now();
+        const st = accountingState();
+        const add = (kind: 'receipt' | 'payment', id: string, gross: number, bookedOn: string) => (st.done = [...st.done.filter((d) => d.id !== id || d.program !== program), { program, kind, id, gross, bookedOn, at, number: abacus?.numbers.get(id) }]);
+        if (abacus) st.partners = { ...st.partners, ...Object.fromEntries(abacus.partners) };
+        for (const i of items) add('receipt', i.receipt.id, receiptTotals(i.receipt).gross, i.bookedOn);
+        for (const p of payments) add('payment', p.transaction.id, p.transaction.amount, p.transaction.bookingDate);
+        db.persist();
+        return { fileName: accountingFileName(program, year, at.slice(0, 10)), blob: new Blob([(await writeZip(entries)) as BlobPart], { type: 'application/zip' }) };
+      },
+      /* nie eine echte Verbindung */
+      bexioConnect: () => Promise.reject(new ApiError('unavailable', 'In der Vorschau gibt es keine Verbindung zu bexio.')),
+      bexioDisconnect: async () => (await claudeGate('write'), accountingDto()),
+      bexioTransfer: () => Promise.reject(new ApiError('unavailable', 'In der Vorschau gibt es keine Verbindung zu bexio.')),
     },
     /* Belegeingang (Frontend Edition): Verwaltung echt, Abruf simuliert – nie eine echte Verbindung */
     senders: {

@@ -60,6 +60,27 @@ test('Andere Listen: feste Werte sind ebenfalls auswählbar', async ({ page }) =
   await expect(page.getByTestId('row').filter({ hasText: 'Produkt' })).toHaveCount(0);
 });
 
+test('Artikelliste: Status ist eine Auswahl und trifft genau den angezeigten Status', async ({ page }) => {
+  await boot(page, 'articles?module=business');
+  await waitList(page);
+  const status = page.getByTestId('filter-status');
+  const options = page.getByTestId('filter-status-options').getByRole('option');
+  await status.click();
+  await expect(options).toHaveText(['Lieferbar', 'Begrenzt lieferbar', 'Nicht lieferbar', 'Ausgelaufen']);
+  // letzte Spalten: die Liste bleibt ganz im Fenster
+  const box = (await page.getByTestId('filter-status-options').boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(1440);
+  await status.pressSequentially('nicht');
+  await status.press('Enter');
+  await expect(status).toHaveValue('Nicht lieferbar');
+  await status.fill('');
+  await status.click();
+  await options.getByText('Lieferbar', { exact: true }).click();
+  await expect(status).toHaveValue('Lieferbar');
+  await expect(page.getByTestId('row').first()).toBeVisible();
+  await expect(page.getByTestId('row').filter({ hasText: /Nicht lieferbar|Begrenzt lieferbar|Ausgelaufen/ })).toHaveCount(0);
+});
+
 test('Angeschnittenes Filterfeld: Hineinspringen rollt es ins Bild und die Liste bleibt offen', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 800 });
   await boot(page, 'receipts?module=business');

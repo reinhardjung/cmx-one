@@ -85,6 +85,7 @@ import { DateField,
   Package,
   type ColumnDef,
   type Tone, StatusChip, AlertTriangle, ArrowUpRight, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
+  exactOptions,
 } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
@@ -109,7 +110,6 @@ import { ReceiptPositions } from './ReceiptPositions';
 import { ServicePeriodField } from './ServicePeriodField';
 import { ServicesDialog } from '../projects/Services';
 import { LightTextField } from '../shared/RichTextField';
-import { PAYMENT_TONE } from '../shared/status-tones';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -132,11 +132,11 @@ const AREAS = [
   { value: 'other' as const, label: 'Sonstiges' },
 ];
 const PAYMENT_STATUS = [
-  { value: 'not_recorded' as const, label: 'Nicht erfasst', tone: PAYMENT_TONE.not_recorded },
-  { value: 'open' as const, label: 'Offen', tone: PAYMENT_TONE.open },
-  { value: 'partial' as const, label: 'Teilweise bezahlt', tone: PAYMENT_TONE.partial },
-  { value: 'paid' as const, label: 'Bezahlt', tone: PAYMENT_TONE.paid },
-  { value: 'overdue' as const, label: 'Überfällig', tone: PAYMENT_TONE.overdue },
+  { value: 'not_recorded' as const, label: 'Nicht erfasst' },
+  { value: 'open' as const, label: 'Offen' },
+  { value: 'partial' as const, label: 'Teilweise bezahlt' },
+  { value: 'paid' as const, label: 'Bezahlt' },
+  { value: 'overdue' as const, label: 'Überfällig' },
 ];
 
 /**
@@ -206,7 +206,6 @@ export function ReceiptsList() {
   const amount = (n: number) => regionNumber(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const { users } = useApp();
   // Auswahl in den Spaltenfiltern mit festen Werten (27.12.2026, wie Marke und Kategorien bei den Artikeln)
-  const valueOptions = (texts: Record<string, string>) => Object.entries(texts).map(([value, label]) => ({ value, label, match: `${label} ${value}` }));
   const currencyOptions = useCurrencyFilterOptions('receipts');
   const columns: ColumnDef<Receipt>[] = [
     {
@@ -226,7 +225,7 @@ export function ReceiptsList() {
         ),
     },
     { key: 'number', label: 'Belegnummer', width: 170, render: (r) => r.number || '–' },
-    { key: 'type', label: 'Belegart', width: 140, filter: 'suggest', filterOptions: valueOptions(RECEIPT_TYPE_TEXT), render: (r) => RECEIPT_TYPE_TEXT[r.type] },
+    { key: 'type', label: 'Belegart', width: 140, filter: 'suggest', filterOptions: exactOptions(RECEIPT_TYPE_TEXT), render: (r) => RECEIPT_TYPE_TEXT[r.type] },
     { key: 'customer', label: 'Kontakt', width: 200, render: (r) => name(r.contactId) },
     { key: 'total', label: 'Gesamt', width: 130, amount: true, filter: 'none', sortable: false, render: (r) => <span className="tabular-nums">{amount(receiptTotals(r).gross)}</span> },
     { key: 'currency', label: 'Währung', width: 100, filter: 'suggest', filterOptions: currencyOptions, render: (r) => r.currency },
@@ -235,7 +234,7 @@ export function ReceiptsList() {
       label: 'Zahlungsstatus',
       width: 150,
       filter: 'suggest',
-      filterOptions: valueOptions(PAYMENT_STATUS_TEXT),
+      filterOptions: exactOptions(PAYMENT_STATUS_TEXT),
       render: (r) => {
         const st = isReceiptOverdue(r, today) ? 'overdue' : r.paymentStatus;
         return <span className={st === 'overdue' ? 'text-[var(--danger)] font-medium' : undefined}>{PAYMENT_STATUS_TEXT[st]}</span>;
@@ -248,14 +247,14 @@ export function ReceiptsList() {
       render: (r) => (isReceiptOverdue(r, today) ? <span className="text-[var(--danger)] font-medium" title="Überfällig" data-testid="receipt-overdue">{fmt.date(r.dueDate)}</span> : fmt.date(r.dueDate)),
     },
     { key: 'area', label: 'Einnahme / Ausgabe', width: 170, defaultVisible: false, filter: 'suggest', filterOptions: [{ value: 'sales', label: 'Einnahme', match: 'sales' }, { value: 'purchase', label: 'Ausgabe', match: 'purchase' }], render: (r) => (r.area === 'purchase' ? 'Ausgabe' : r.area === 'sales' ? 'Einnahme' : '–') },
-    { key: 'status', label: 'Bearbeitungsstatus', width: 170, defaultVisible: false, filter: 'suggest', filterOptions: valueOptions(RECEIPT_STATUS_TEXT), render: (r) => RECEIPT_STATUS[r.status].label },
+    { key: 'status', label: 'Bearbeitungsstatus', width: 170, defaultVisible: false, filter: 'suggest', filterOptions: exactOptions(RECEIPT_STATUS_TEXT), render: (r) => RECEIPT_STATUS[r.status].label },
     { key: 'paid', label: 'Anzahlungen', width: 130, amount: true, defaultVisible: false, filter: 'none', sortable: false, render: (r) => <span className="tabular-nums">{amount(receiptTotals(r).paid)}</span> },
     { key: 'open', label: 'Offen', width: 120, amount: true, defaultVisible: false, filter: 'none', sortable: false, render: (r) => { const o = receiptTotals(r).open; return <span className={`tabular-nums ${isReceiptOverdue(r, today) ? 'text-[var(--danger)] font-medium' : ''}`}>{o > 0.004 ? amount(o) : '–'}</span>; } },
     { key: 'receiptDate', label: 'Belegdatum', width: 130, defaultVisible: false, render: (r) => fmt.date(r.receiptDate) },
     { key: 'responsible', label: 'Zuständig', width: 170, defaultVisible: false, filter: 'none', render: (r) => users.find((u) => u.id === r.responsibleUserId)?.displayName ?? '' },
     { key: 'createdAt', label: 'Erstellt', width: 160, defaultVisible: false, filter: 'none', render: (r) => fmt.dateTime(r.createdAt) },
     { key: 'updatedAt', label: 'Geändert', width: 160, defaultVisible: false, filter: 'none', render: (r) => fmt.dateTime(r.updatedAt) },
-    { key: 'origin', label: 'Belegherkunft', width: 130, defaultVisible: false, filter: 'suggest', filterOptions: valueOptions(RECEIPT_ORIGIN_TEXT), render: (r) => RECEIPT_ORIGIN_TEXT[r.origin ?? 'created'] },
+    { key: 'origin', label: 'Belegherkunft', width: 130, defaultVisible: false, filter: 'suggest', filterOptions: exactOptions(RECEIPT_ORIGIN_TEXT), render: (r) => RECEIPT_ORIGIN_TEXT[r.origin ?? 'created'] },
     { key: 'serviceFrom', label: 'Leistung von', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceFrom) },
     { key: 'serviceTo', label: 'Leistung bis', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceTo) },
     // Aktionen als Symbole (ohne Filter/Sortierung): PDF anzeigen, per E-Mail senden – Empfänger im Tooltip
@@ -298,6 +297,7 @@ export function ReceiptsList() {
       perm="receipts"
       entity="receipt"
       backup="receipts"
+      stockColumnHidden
       service={api.receipts}
       columns={columns}
       rowLabel={(r) => r.subject}
@@ -657,7 +657,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               <div className="space-y-3">
                 {/* Projekt gewählt, noch kein Kontakt: Kontakt des Projekts übernehmen (14.12.2026) */}
                 <ProjectField value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} />
-                <SelectField searchable
+                <SelectField
                   label={<ContactListLabel />}
                   aria-label="Kontakt"
                   value={d.contactId}
@@ -677,7 +677,6 @@ export function ReceiptEditor({ id }: { id: string }) {
               </div>
               {contact && contact.addresses.length > 1 ? (
                 <SelectField
-                  searchable
                   label={usesDeliveryAddress(d) ? 'Lieferadresse' : 'Rechnungsadresse'}
                   error={ed.fieldErrors.billingAddressId}
                   className="mt-3"
@@ -760,7 +759,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               />
               <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} error={ed.fieldErrors.currency} isDisabled={ro} data-testid="field-currency" />
               <div>
-                <SelectField searchable label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} error={ed.fieldErrors.bankAccountId} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} data-testid="field-bank" />
+                <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} error={ed.fieldErrors.bankAccountId} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} data-testid="field-bank" />
                 {selectedBank ? (
                   <p className="mt-1 text-xs text-[var(--muted)] break-all">
                     {selectedBank.holder ? <span className="block">{selectedBank.holder}</span> : null}
@@ -833,7 +832,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               {!ro && (lookups.some((l) => l.type === 'receipt.paymentTerms' && l.active) || can('lookups.write')) ? (
                 <LookupLabelField type="receipt.paymentTerms" aria-label="Vorlage für Zahlungsbedingungen übernehmen" placeholder="Vorlage übernehmen …" value="" onChange={(v) => v && set({ paymentTerms: v })} testId="payment-terms-template" />
               ) : null}
-              <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} error={ed.fieldErrors.status} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label, tone: s.tone }))} isDisabled={ro} data-testid="field-receipt-status" />
+              <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} error={ed.fieldErrors.status} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label }))} isDisabled={ro} data-testid="field-receipt-status" />
             </div>
           </SectionCard>
           <SectionCard title="Teilzahlungen" icon={CreditCard} onAdd={ro ? undefined : () => set({ partialPayments: [...d.partialPayments, { id: newId(), date: todayIso(), amount: 0, note: '' }] })} addLabel="Teilzahlung hinzufügen">

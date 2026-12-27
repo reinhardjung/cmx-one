@@ -568,7 +568,7 @@ export function InstanceEditor({ id }: { id: string }) {
                 <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name ?? siteErrors.name} disabled={ro} data-testid="field-name" />
                 <FormGrid cols={3} className="mt-3">
                   <div className="min-w-0">
-                    <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro || hosted} error={ed.fieldErrors.serverId} data-testid="field-server" />
+                    <SelectField label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro || hosted} error={ed.fieldErrors.serverId} data-testid="field-server" />
                     {hosted ? <p className="mt-1 text-xs text-[var(--muted)]" data-testid="server-fixed">{INSTANCE_HOSTED_TEXT}</p> : null}
                   </div>
                   {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}

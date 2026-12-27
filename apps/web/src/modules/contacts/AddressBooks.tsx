@@ -88,7 +88,7 @@ export function AddressBookCard({ value, onChange, disabled, sync, error }: { va
   if (value && !options.some((o) => o.value === value)) options.push({ value, label: 'Adressbuch' });
   return (
     <SectionCard title="Adressbuch" icon={BookUser}>
-      <SelectField searchable label={undefined} aria-label="Adressbuch" required value={value} onChange={(v) => v && onChange(v)} options={options} isDisabled={disabled} error={error} data-testid="field-address-book" />
+      <SelectField label={undefined} aria-label="Adressbuch" required value={value} onChange={(v) => v && onChange(v)} options={options} isDisabled={disabled} error={error} data-testid="field-address-book" />
       {current ? <p className="mt-2 text-xs text-[var(--muted)]">{ADDRESS_BOOK_KIND_HINT[current.kind]}</p> : null}
       {sync ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="contact-sync-state">
@@ -185,7 +185,6 @@ export function AddressBookFilter({ value, onChange }: { value: string; onChange
   if (!books || books.length < 1) return null;
   return (
     <SelectField
-      searchable
       label="Adressbuch"
       value={value || 'all'}
       onChange={(v) => onChange(!v || v === 'all' ? '' : v)}
@@ -326,7 +325,7 @@ export function RemoveBookDialog({ book, books, onClose, onRemoved }: { book: Ad
           {book?.contactCount ?? 0} Kontakt{book?.contactCount === 1 ? '' : 'e'} werden in das gewählte Adressbuch verschoben und sind danach für dessen Leserkreis sichtbar. Ein eingerichteter Abgleich wird
           entfernt; die Karten in Stalwart bleiben bestehen.
         </p>
-        <SelectField searchable label="Kontakte verschieben nach" required value={target} onChange={setTarget} options={targets.map((b) => ({ value: b.id, label: bookLabel(b) }))} data-testid="book-remove-target" />
+        <SelectField label="Kontakte verschieben nach" required value={target} onChange={setTarget} options={targets.map((b) => ({ value: b.id, label: bookLabel(b) }))} data-testid="book-remove-target" />
       </div>
       }
     />

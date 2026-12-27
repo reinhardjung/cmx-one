@@ -241,7 +241,7 @@ export function useTicketMail(ticketId: string | undefined, canWrite: boolean, v
     compose: !canWrite ? null : targets.length ? (
       <div className="flex flex-wrap items-center gap-2" data-testid="comment-mail">
         <Checkbox label="Per E-Mail senden an" checked={send} onChange={setSend} data-testid="comment-mail-send" />
-        <SelectField searchable aria-label="Empfänger" required value={target} onChange={setTarget} options={targets} isDisabled={!send} className="min-w-64" data-testid="comment-mail-to" />
+        <SelectField aria-label="Empfänger" required value={target} onChange={setTarget} options={targets} isDisabled={!send} className="min-w-64" data-testid="comment-mail-to" />
       </div>
     ) : (
       <span className="text-xs text-[var(--muted)]">Keine E-Mail-Konversation – die Antwort bleibt im Ticket.</span>

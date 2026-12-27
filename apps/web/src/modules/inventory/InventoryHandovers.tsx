@@ -198,7 +198,6 @@ export function HandoverEditor({ id }: { id: string }) {
             />
             <FormGrid cols={3} className="mt-3">
               <SelectField
-                searchable
                 label="Set"
                 value={d.deviceId}
                 onChange={(v) => set({ deviceId: v, itemIds: v ? [...new Set([...d.itemIds, ...(devices.find((x) => x.id === v)?.componentIds ?? [])])] : d.itemIds })}

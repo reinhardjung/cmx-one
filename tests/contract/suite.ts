@@ -388,6 +388,47 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(drafts.length).toBe(all.filter((x) => x.status === 'draft').length);
     });
 
+    it('Artikelstatus wie angezeigt: Standardvariante, inaktive „Ausgelaufen“, „Lieferbar“ ohne „Nicht lieferbar“', async () => {
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...base } = (await api.articles.list({ page: 1, pageSize: 1 })).items[0]!;
+      const make = async (title: string, status: ArticleVariant['status'], over: Partial<Article> = {}) => (await api.articles.save({ data: { ...base, title, number: '', structure: 'variants', variants: [newArticleVariant(crypto.randomUUID(), { status, isDefault: true })], active: true, ...over } })).id;
+      const available = await make('F lieferbar', 'available');
+      const limited = await make('F begrenzt', 'limited');
+      const unavailable = await make('F nicht', 'unavailable');
+      const gone = await make('F ausgelaufen', 'discontinued');
+      const inactive = await make('F inaktiv', 'available', { active: false });
+      // die zweite Variante ist Standard: ihr Status zählt
+      const second = await make('F zweite', 'available', { variants: [newArticleVariant(crypto.randomUUID(), { name: 'A', status: 'available', isDefault: false }), newArticleVariant(crypto.randomUUID(), { name: 'B', status: 'limited', isDefault: true })] });
+      const by = async (status: string) => {
+        const ids = (await api.articles.list({ page: 1, pageSize: 200, filters: { status } })).items.map((x) => x.id);
+        return [available, limited, unavailable, gone, inactive, second].filter((x) => ids.includes(x));
+      };
+      expect(await by('Lieferbar available')).toEqual([available]);
+      expect(await by('Begrenzt lieferbar limited')).toEqual([limited, second]);
+      expect(await by('Nicht lieferbar unavailable')).toEqual([unavailable]);
+      expect(await by('Ausgelaufen discontinued')).toEqual([gone, inactive]);
+    });
+
+    it('Status von Kontakten und Sets wie angezeigt: „Aktiv“ ohne „Inaktiv“, Sets nach ihren Geräten', async () => {
+      const contacts = (await api.contacts.list({ page: 1, pageSize: 200, filters: { status: 'Aktiv active' } })).items;
+      const everyone = (await api.contacts.list({ page: 1, pageSize: 200 })).items;
+      expect(contacts.map((x) => x.id).sort()).toEqual(everyone.filter((x) => x.status === 'active').map((x) => x.id).sort());
+
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...base } = (await api.inventory.list({ page: 1, pageSize: 1 })).items[0]!;
+      const item = async (partStatus: typeof base.partStatus) => (await api.inventory.save({ data: { ...base, name: `F ${partStatus}`, partStatus, deviceId: null } as never })).id;
+      const set = async (name: string, componentIds: string[]) => (await api.devices.save({ data: { name, description: '', componentIds } as never })).id;
+      const empty = await set('F leer', []);
+      const stock = await set('F lager', [await item('stock'), await item('stock')]);
+      const mixed = await set('F gemischt', [await item('stock'), await item('repair')]);
+      const by = async (state: string) => {
+        const ids = (await api.devices.list({ page: 1, pageSize: 200, filters: { state } })).items.map((x) => x.id);
+        return [empty, stock, mixed].filter((x) => ids.includes(x));
+      };
+      expect(await by('Leer empty')).toEqual([empty]);
+      expect(await by('Lager stock')).toEqual([stock]);
+      expect(await by('Gemischt mixed')).toEqual([mixed]);
+      expect(await by('In Reparatur repair')).toEqual([]);
+    });
+
     it('Verrechnung der Zeiterfassung: genau der angezeigte Zustand', async () => {
       const all = (await api.timeEntries.list({ page: 1, pageSize: 500 })).items;
       const state = (x: (typeof all)[number]) => (x.runningSince ? 'läuft' : x.receiptId ? 'verrechnet' : x.covered ? 'festpreis' : x.billable ? 'verrechenbar' : 'intern');
@@ -1144,6 +1185,21 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(new TextDecoder().decode((await z.blob.arrayBuffer()).slice(0, 2))).toBe('PK');
       await h().signOut();
       expect(await code(api.bookkeeping.yearZip(2026))).not.toBe('ok');
+    });
+    it('Regel 135: Übergabe erst mit gewähltem Programm, Einstellungen mit Version und nur für die Administration', async () => {
+      const s = await api.bookkeeping.settings();
+      expect(s).toMatchObject({ program: null, version: 0, bexio: { company: null, secretConfigured: false } });
+      expect(await api.bookkeeping.status(2026)).toMatchObject({ program: null, ready: false });
+      expect(await code(api.bookkeeping.exportFile(2026, 'new'))).toBe('validation');
+      const { bexio: _b, version: _v, ...rest } = s;
+      const input = { ...rest, program: 'abacus' as const, revenue: '3400', expense: '4400', bexioClientId: '', expectedVersion: 0 };
+      expect(await code(api.bookkeeping.saveSettings({ ...input, revenue: 'Ertrag' }))).toBe('validation');
+      expect(await api.bookkeeping.saveSettings(input)).toMatchObject({ program: 'abacus', revenue: '3400', version: 1 });
+      expect(await code(api.bookkeeping.saveSettings(input))).toBe('conflict');
+      expect(await api.bookkeeping.status(2026)).toMatchObject({ program: 'abacus', ready: true });
+      await h().setRole('readonly');
+      expect(await code(api.bookkeeping.settings())).toBe('forbidden');
+      expect(await code(api.bookkeeping.exportFile(2026, 'new'))).toBe('forbidden');
     });
   });
 

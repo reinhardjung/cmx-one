@@ -37,7 +37,7 @@ import { listAll } from './boards';
 import { GrantsCard } from './GrantsCard';
 import { BillServicesAction, WorkItemsCard } from './Services';
 import { TimeEntriesCard } from './TimeTracking';
-import { rankOf, PRIORITY, PRIORITY_TONE, useWorkflow, StatusBadge } from './status';
+import { rankOf, PRIORITY, useWorkflow, StatusBadge } from './status';
 import { LightTextField } from '../shared/RichTextField';
 
 export function ProjectEditor({ id }: { id: string }) {
@@ -141,8 +141,8 @@ export function ProjectEditor({ id }: { id: string }) {
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts – mehr Platz in der Mitte (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
-              <SelectField searchable label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} action={ro ? undefined : addStatus} isDisabled={ro} data-testid="field-status" />
-              <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x], tone: PRIORITY_TONE[x] }))} isDisabled={ro} data-testid="field-priority" />
+              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as ProjectStatus, statusId: n.statusId, progress: n.status === 'done' ? 100 : d.progress }); }} options={wf.options(d.statusId)} action={ro ? undefined : addStatus} isDisabled={ro} data-testid="field-status" />
+              <SelectField label="Priorität" value={d.priority ?? 'normal'} onChange={(v) => set({ priority: (v || 'normal') as Priority })} allowEmpty={false} options={(Object.keys(PRIORITY) as Priority[]).map((x) => ({ value: x, label: PRIORITY[x] }))} isDisabled={ro} data-testid="field-priority" />
             </FormGrid>
           </SectionCard>
           <SectionCard title="Zuständig" icon={Users}>

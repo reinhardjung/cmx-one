@@ -1,4 +1,4 @@
-import { Fragment, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, Plus, X } from './icons';
 import { StatusChip } from './feedback';
 import type { LucideIcon } from './icons';
@@ -232,10 +232,48 @@ export function CreatableSelect({
     }
   };
 
+  // Beim Öffnen steht die Liste auf dem gewählten Wert: Enter ändert so nichts aus Versehen
+  const selectedIndex = multiple || q ? -1 : entries.findIndex((en) => en.kind === 'opt' && en.opt.id === selectedIds[0]);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open && !wasOpen.current && selectedIndex >= 0) setActive(selectedIndex);
+    wasOpen.current = open;
+  }, [open, selectedIndex]);
+  // Pfeiltasten: die gewählte Zeile bleibt in langen Listen sichtbar
+  // (nur die Liste rollt, nicht die Seite; mit der Maus rollt nichts)
+  const listRef = useRef<HTMLUListElement>(null);
+  const byMouse = useRef(false);
+  // Unten kein Platz (Rand der Seite oder des Dialogs): die Liste öffnet sich nach oben
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [above, setAbove] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const field = inputRef.current?.parentElement?.getBoundingClientRect();
+    const height = listRef.current?.offsetHeight;
+    if (!open || !field || !height) return setAbove(null);
+    let top = 0;
+    let bottom = window.innerHeight;
+    for (let el = rootRef.current?.parentElement; el; el = el.parentElement) {
+      if (!/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY)) continue;
+      const box = el.getBoundingClientRect();
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+    const room = height + 8;
+    setAbove(bottom - field.bottom < room && field.top - top >= room ? rootRef.current!.getBoundingClientRect().bottom - field.top + 4 : null);
+  }, [open]);
+  useEffect(() => {
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>('[data-active]');
+    if (byMouse.current || !open || !list || !row) return void (byMouse.current = false);
+    const foot = row.matches('[data-foot]') ? 0 : (list.querySelector<HTMLElement>('[data-foot]')?.offsetHeight ?? 0);
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop - 4;
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight - foot) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight + foot + 4;
+  }, [open, active]);
+
   const activeId = open && entries[active] ? `${id}-opt-${active}` : undefined;
 
   return (
-    <div className={cx('min-w-0 relative', className)} data-testid={rest['data-testid']}>
+    <div ref={rootRef} className={cx('min-w-0 relative', className)} data-testid={rest['data-testid']}>
       {label !== undefined ? (
         <label htmlFor={`${id}-input`} className="cmx-label">
           {label}
@@ -262,7 +300,7 @@ export function CreatableSelect({
           ) : null,
         )}
         {!multiple && selected[0] && !query ? (
-          <span className="absolute left-3 right-8 truncate text-sm pointer-events-none" data-testid="creatable-value">
+          <span id={`${id}-value`} className={cx('absolute left-3 truncate text-sm pointer-events-none', isRequired || isDisabled ? 'right-3' : 'right-8')} data-testid="creatable-value">
             {displayLabel ? displayLabel(selected[0]) : selected[0].label}
             {isTempId(selected[0].id) ? <span className="text-[var(--muted)]"> (neu)</span> : null}
             {selected[0].badge ? <span className="ms-2"><StatusChip tone="warning">{selected[0].badge}</StatusChip></span> : null}
@@ -277,6 +315,8 @@ export function CreatableSelect({
           aria-autocomplete="list"
           aria-label={rest['aria-label']}
           aria-activedescendant={activeId}
+          // Der gewählte Wert steht neben dem leeren Eingabefeld: so liest ihn die Sprachausgabe vor
+          aria-describedby={!multiple && selected[0] && !query ? `${id}-value` : undefined}
           disabled={isDisabled}
           className={cx('flex-1 bg-transparent outline-none text-sm h-7', multiple ? 'min-w-16' : 'min-w-0')}
           placeholder={!multiple && selected[0] ? '' : selected.length ? '' : placeholder}
@@ -325,10 +365,12 @@ export function CreatableSelect({
       </div>
       {open && !isDisabled ? (
         <ul
+          ref={listRef}
           id={listId}
           role="listbox"
           aria-multiselectable={multiple || undefined}
-          className="absolute z-50 mt-1 w-full min-w-44 max-h-60 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 shadow-lg"
+          style={above === null ? undefined : { bottom: above }}
+          className="absolute z-50 mt-1 w-full min-w-44 max-h-60 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 text-[var(--foreground)] shadow-lg"
         >
           {entries.length === 0 ? (
             showHint ? null : <li className="px-3 py-2 text-sm text-[var(--muted)]">Keine Treffer</li>
@@ -347,10 +389,12 @@ export function CreatableSelect({
               <li
                 id={`${id}-opt-${i}`}
                 role="option"
+                data-active={i === active || undefined}
+                data-foot={en.kind === 'action' || undefined}
                 aria-selected={en.kind === 'opt' && selectedIds.includes(en.opt.id)}
                 className={cx('flex items-center gap-2 rounded-lg px-3 py-2 text-sm cursor-pointer', i === active && 'bg-[var(--default)]', en.kind === 'action' && 'sticky -bottom-1 border-t border-[var(--separator)] bg-[var(--overlay)]')}
                 onMouseDown={(e) => e.preventDefault()}
-                onMouseEnter={() => setActive(i)}
+                onMouseEnter={() => ((byMouse.current = i !== active), setActive(i))}
                 onClick={() => (en.kind === 'opt' ? choose(en.opt.id) : en.kind === 'create' ? create(en.label) : runAction())}
               >
                 {en.kind === 'opt' ? (
@@ -395,7 +439,7 @@ export function CreatableSelect({
             })
           )}
           {showHint ? (
-            <li role="presentation" className={cx('px-3 py-2 text-xs text-[var(--muted)]', entries.length > 0 && 'sticky -bottom-1 border-t border-[var(--separator)] bg-[var(--overlay)]')} data-testid="creatable-hint">
+            <li role="presentation" data-foot className={cx('px-3 py-2 text-xs text-[var(--muted)]', entries.length > 0 && 'sticky -bottom-1 border-t border-[var(--separator)] bg-[var(--overlay)]')} data-testid="creatable-hint">
               Eintippen zum Hinzufügen
             </li>
           ) : null}

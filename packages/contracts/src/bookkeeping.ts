@@ -71,7 +71,7 @@ export function yearFilePath(r: Receipt, fileName: string, used: Set<string>): s
 const dmy = (d: string | null | undefined) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : '');
 const money = (n: number) => n.toFixed(2);
 /** Texte von aussen dürfen in Excel keine Formel werden */
-const plain = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/\s+/g, ' ');
+export const csvText = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replace(/\s+/g, ' ');
 
 export interface YearOverviewInput {
   year: number;
@@ -93,18 +93,18 @@ export function yearOverviews(x: YearOverviewInput): { name: string; csv: string
     .filter((t) => !t.deletedAt && Number(t.bookingDate.slice(0, 4)) === x.year)
     .sort((a, b) => a.bookingDate.localeCompare(b.bookingDate) || a.id.localeCompare(b.id))
     .flatMap((t) => {
-      const start = [dmy(t.bookingDate), x.accounts.find((a) => a.id === t.bankAccountId)?.label ?? '', plain(t.counterparty), plain(t.purpose || t.reference), money(t.amount), t.currency];
+      const start = [dmy(t.bookingDate), x.accounts.find((a) => a.id === t.bankAccountId)?.label ?? '', csvText(t.counterparty), csvText(t.purpose || t.reference), money(t.amount), t.currency];
       const linked = t.allocations.flatMap((a) => (byId.get(a.receiptId) ? [{ a, r: byId.get(a.receiptId)! }] : []));
       const state = PAYMENT_PROOF_TEXT[paymentProof(t, x.proof)];
       if (!linked.length) return [[...start, '', '', '', '', state, '']];
-      return linked.map(({ a, r }) => [...start, r.number, plain(r.intake?.externalNumber ?? ''), plain(who(r)), money(a.amount), state, (x.files.get(r.id) ?? []).join(', ')]);
+      return linked.map(({ a, r }) => [...start, r.number, csvText(r.intake?.externalNumber ?? ''), csvText(who(r)), money(a.amount), state, (x.files.get(r.id) ?? []).join(', ')]);
     });
   const receipts = yearReceipts(x.receipts, x.transactions, x.year)
     .sort((a, b) => a.area.localeCompare(b.area) || a.receiptDate.localeCompare(b.receiptDate) || a.number.localeCompare(b.number))
     .map((r) => {
       const t = receiptTotals(r);
       return [
-        String(filingYear(r)), receiptFolderPath(r)[1], RECEIPT_TYPE_TEXT[r.type], r.number, plain(r.intake?.externalNumber ?? ''), dmy(r.receiptDate), plain(who(r)), plain(r.subject),
+        String(filingYear(r)), receiptFolderPath(r)[1], RECEIPT_TYPE_TEXT[r.type], r.number, csvText(r.intake?.externalNumber ?? ''), dmy(r.receiptDate), csvText(who(r)), csvText(r.subject),
         money(t.net), money(t.vat), money(t.gross), r.currency, RECEIPT_STATUS_TEXT[r.status], PAYMENT_STATUS_TEXT[r.paymentStatus], dmy(r.paidOn), (x.files.get(r.id) ?? []).join(', '), x.notes?.get(r.id) ?? '',
       ];
     });
@@ -114,15 +114,15 @@ export function yearOverviews(x: YearOverviewInput): { name: string; csv: string
   ];
 }
 
-export interface YearArchiveSource extends Omit<YearOverviewInput, 'files' | 'notes'> {
+export interface ReceiptFileSource {
   /** Name und Inhalt einer Datei; null, wenn sie gelöscht oder nicht lesbar ist */
   readFile: (id: Id) => Promise<{ name: string; data: Uint8Array } | null>;
   /** PDF eines eigenen Belegs, der nie per E-Mail versendet wurde; null, wenn keines möglich ist */
   render: (r: Receipt) => Promise<{ name: string; data: Uint8Array } | null>;
 }
-/** Inhalt der ZIP-Datei eines Jahres: zwei Übersichten und alle Belege, gegliedert wie die Ordner in den Dateien */
-export async function yearArchive(x: YearArchiveSource): Promise<{ entries: ZipEntry[]; receipts: number }> {
-  const list = yearReceipts(x.receipts, x.transactions, x.year);
+export interface YearArchiveSource extends Omit<YearOverviewInput, 'files' | 'notes'>, ReceiptFileSource {}
+/** Alle Dateien der Belege für eine ZIP-Datei, dazu je Beleg die Pfade und ein Hinweis, wenn etwas fehlt */
+export async function receiptFiles(list: Receipt[], x: ReceiptFileSource): Promise<{ entries: ZipEntry[]; files: Map<Id, string[]>; notes: Map<Id, string> }> {
   const files = new Map<Id, string[]>();
   const notes = new Map<Id, string>();
   const used = new Set<string>();
@@ -149,6 +149,12 @@ export async function yearArchive(x: YearArchiveSource): Promise<{ entries: ZipE
     else if (!paths.length) notes.set(r.id, 'PDF fehlt');
     files.set(r.id, paths);
   }
+  return { entries, files, notes };
+}
+/** Inhalt der ZIP-Datei eines Jahres: zwei Übersichten und alle Belege, gegliedert wie die Ordner in den Dateien */
+export async function yearArchive(x: YearArchiveSource): Promise<{ entries: ZipEntry[]; receipts: number }> {
+  const list = yearReceipts(x.receipts, x.transactions, x.year);
+  const { entries, files, notes } = await receiptFiles(list, x);
   const enc = new TextEncoder();
   return { entries: [...yearOverviews({ ...x, files, notes }).map((o) => ({ name: o.name, data: enc.encode(o.csv) })), ...entries], receipts: list.length };
 }

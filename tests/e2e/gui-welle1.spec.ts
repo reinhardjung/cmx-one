@@ -244,7 +244,8 @@ test('G37/G38 Datensicherung: ZIP exportieren, ändern, ZIP im Seitenbereich imp
   await page.getByRole('link', { name: 'Wartung' }).click();
   await page.getByRole('textbox', { name: 'Titel', exact: true }).fill('Wartung GEÄNDERT');
   await page.getByTestId('editor-save').click();
-  await expect(page.getByTestId('editor-title')).toHaveText('Wartung GEÄNDERT');
+  // der Titel folgt schon der Eingabe; erst nach dem Speichern zur Liste, sonst fragt CMX One nach ungespeicherten Änderungen
+  await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible();
   await page.goto('/#/articles?module=start');
   await waitList(page);
   // Import-Bereich erscheint in der Seite, kein Dialog
@@ -261,6 +262,22 @@ test('G37/G38 Datensicherung: ZIP exportieren, ändern, ZIP im Seitenbereich imp
   await expect(page.getByText('Import abgeschlossen')).toBeVisible();
   await expect(page.getByTestId('import-panel')).toHaveCount(0); // nach dem Import wieder ausgeblendet
   await expect(page.getByRole('row', { name: /Wartung/ })).not.toContainText('GEÄNDERT');
+});
+
+test('Speichern läuft noch und jemand wählt „Speichern und verlassen“: ein Datensatz, kein falscher Konflikt', async ({ page }) => {
+  await boot(page, 'articles/new?module=start', { latency: 1200 });
+  await page.getByRole('textbox', { name: 'Titel', exact: true }).fill('Nur einmal');
+  // mit echtem Backend verzögert der Test die Antwort selbst
+  await page.route('**/api/v1/articles', async (route) => {
+    if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
+  await page.getByTestId('editor-save').click();
+  await page.goto('/#/articles?module=start');
+  await page.getByTestId('leave-save').click();
+  await expect(page).toHaveURL(/#\/articles\?/);
+  await expect(page.getByRole('link', { name: 'Nur einmal', exact: true })).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.getByText('Speichern fehlgeschlagen')).toHaveCount(0);
 });
 
 test('G22 Dateien: Knopf „Hochladen“ statt Ablagefläche (G38 abgelöst)', async ({ page }) => {
@@ -317,14 +334,14 @@ test('G03 QR-Standard: Vorschlag automatisch, bei CH-IBAN in EUR Swiss QR oder E
   await expect(field).toContainText('Automatisch – Swiss QR-Rechnung');
   await expect(page.getByTestId('qr-standard-hint')).toContainText('CH-IBAN in CHF');
   // CHF: EPC nicht angeboten
-  await field.getByRole('button').click();
+  await field.getByRole('combobox').click();
   await expect(page.getByRole('option')).toHaveText(['Automatisch – Swiss QR-Rechnung', 'Swiss QR-Rechnung', 'Ohne QR-Code (Bankverbindung)']);
   await page.keyboard.press('Escape');
   // EUR auf SEPA-fähiger CH-IBAN: beide Standards wählbar
   // Altversion: Währung aus der Beleg-Länderauswahl
   await selectOption(page, 'field-currency', 'EUR – Euro');
   await expect(page.getByTestId('qr-standard-hint')).toContainText('EPC-QR ebenfalls möglich');
-  await field.getByRole('button').click();
+  await field.getByRole('combobox').click();
   await page.getByRole('option', { name: 'EPC-QR (SEPA/GiroCode)' }).click();
   await expect(field).toContainText('EPC-QR (SEPA/GiroCode)');
   // zurück auf CHF: Wahl wird als nicht möglich gemeldet, nicht stillschweigend ersetzt
@@ -340,7 +357,7 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   const box = page.getByTestId('receipt-print-settings');
   await expect(box.getByTestId('print-footer-invoice')).toHaveText('**Vielen Dank für den Auftrag und das Vertrauen in meine Dienstleistungen**');
   await box.getByTestId('print-footer-invoice').fill('**Merci vielmal**');
-  await box.getByTestId('print-profile-invoice').getByRole('button').click();
+  await box.getByTestId('print-profile-invoice').getByRole('combobox').click();
   await page.getByRole('option', { name: 'DL, Fenster rechts' }).click();
   await box.getByTestId('print-save').click();
   await expect(page.getByText('Druckvorlage gespeichert')).toBeVisible();
@@ -1694,7 +1711,7 @@ test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-S
   await expect(page.getByText('„Review“ angelegt')).toBeVisible();
   await expect(dlg.getByTestId('lookup-category')).toHaveCount(4);
   // verwendete Status: Grundbedeutung gesperrt
-  await expect(dlg.getByTestId('lookup-category').first().getByRole('button')).toBeDisabled();
+  await expect(dlg.getByTestId('lookup-category').first().getByRole('combobox')).toBeDisabled();
   await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
   await expect(page.getByTestId('filter-status').locator('option', { hasText: 'Review' })).toHaveCount(1);
   // Aufgabe auf „Review“ setzen

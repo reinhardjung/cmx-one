@@ -33,7 +33,7 @@ export function TaskFilterBar({ projects, filters, setFilters }: { projects: Pro
     // im Seitenkopf links neben dem Schloss (16.12.2026), keine eigene Zeile
     <div className="flex flex-wrap items-center gap-3" role="group" aria-label="Filter">
       <OnlyMine value={filters.user === session.user.id} onChange={(v) => setFilters({ ...filters, user: v ? session.user.id : '' })} />
-      <SelectField searchable aria-label="Projekt" className="w-52" placeholder="Alle Projekte" value={filters.project || null} onChange={(v) => setFilters({ ...filters, project: v ?? '' })} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+      <SelectField aria-label="Projekt" className="w-52" placeholder="Alle Projekte" value={filters.project || null} onChange={(v) => setFilters({ ...filters, project: v ?? '' })} options={projects.map((p) => ({ value: p.id, label: p.name }))} />
     </div>
   );
 }

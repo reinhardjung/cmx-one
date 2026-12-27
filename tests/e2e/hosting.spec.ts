@@ -45,7 +45,7 @@ test('Server: Server vorbereiten – Eingaben, Fingerabdruck, Live-Fortschritt b
   await expect(card).toContainText('Bereit');
   await expect(card.getByTestId('hosting-step-network')).toHaveAttribute('data-state', 'ok');
   // fertig eingerichtet: Status des Servers geht von selbst auf „Aktiv“, ohne neu zu laden
-  await expect(page.getByLabel('Status', { exact: true })).toContainText('Aktiv');
+  await expect(page.getByLabel('Status', { exact: true })).toHaveAccessibleDescription('Aktiv');
   // Kennwort taucht nirgends auf
   await expect(page.locator('body')).not.toContainText('Erst-Kennwort-123');
   // Erneut vorbereiten: Root- und Kennwort-Login sind jetzt aus – kein Benutzer, kein Kennwort, keine Schlüssel, Anmeldung mit dem CMX-Schlüssel

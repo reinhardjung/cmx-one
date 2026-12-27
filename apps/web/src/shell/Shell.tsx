@@ -1,7 +1,7 @@
 import { LeaveConfirmHost } from './LeaveConfirmHost';
 import { isoWeek, LOOKUP_TYPES, type LookupType } from '@cmx/contracts';
 import { Popover } from '@heroui/react';
-import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
+import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, notify, Settings, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp, useCan } from '../app/context';
@@ -529,6 +529,16 @@ export function Shell({ children }: { children: ReactNode }) {
     };
     window.addEventListener('cmx:open-settings', open);
     return () => window.removeEventListener('cmx:open-settings', open);
+  }, []);
+  // Rückkehr von der Anmeldung bei bexio (Regel 135)
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get('bexio');
+    if (!result) return;
+    window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    if (result === 'ok') notify.success('Mit bexio verbunden');
+    else notify.error(result === 'cancelled' ? 'Verbindung mit bexio abgebrochen' : 'Verbindung mit bexio nicht möglich', result === 'cancelled' ? undefined : 'Bitte Client-ID, Client-Secret und Rücksprungadresse prüfen.');
+    setSettingsTab('accounting');
+    setDialog('settings');
   }, []);
   // Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld
   const [lookupType, setLookupType] = useState<LookupType | undefined>();

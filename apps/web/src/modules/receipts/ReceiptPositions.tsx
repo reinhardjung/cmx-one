@@ -160,7 +160,6 @@ export function ReceiptPositions({
                 <TextField label="Gesamt" aria-label={`Position ${i + 1} Gesamt`} value={total} onChange={() => undefined} readOnly disabled={ro} data-testid="position-total" />
                 {p.kind === 'article' && art && art.variants.length > 1 ? (
                   <SelectField
-                    searchable
                     label="Variante"
                     aria-label={`Position ${i + 1} Variante`}
                     className="col-span-2 md:col-span-2"

@@ -153,7 +153,6 @@ export function BudgetBookingCard({ budget, amount, currency, receipts }: { budg
           <p className="text-sm text-[var(--muted)]">Das Budget ist in {main}, Buchungen in {currency} zählen nicht mit.</p>
         ) : (
           <SelectField
-            searchable
             label={shares.length ? 'Weiteren Budgetposten zuordnen' : 'Budgetposten zuordnen'}
             placeholder={shares.length && !rest ? 'Vollständig zugeordnet' : 'Budgetposten wählen'}
             value={null}

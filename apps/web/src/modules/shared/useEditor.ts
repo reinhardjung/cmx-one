@@ -74,13 +74,14 @@ export function useEditor<T extends RecordMeta, I>(
   const dirty = useMemo(() => initial !== '' && (JSON.stringify(draft) !== initial || pending.length > 0), [draft, initial, pending]);
   // „Speichern und verlassen“: speichert über saveRef (save ist erst weiter unten definiert)
   const saveRef = useRef<() => Promise<unknown>>(async () => null);
+  const running = useRef<Promise<T | null> | null>(null);
   useUnsavedGuard(dirty, () => saveRef.current());
 
   const update = useCallback((patch: Partial<I> | ((d: I) => I)) => {
     setDraft((d) => (typeof patch === 'function' ? (patch as (d: I) => I)(d) : { ...d, ...patch }));
   }, []);
 
-  const save = useCallback(
+  const saveNow = useCallback(
     async (override?: I): Promise<T | null> => {
       setSaving(true);
       setFieldErrors({});
@@ -111,7 +112,18 @@ export function useEditor<T extends RecordMeta, I>(
     },
     [svc, record, draft, pending, refreshLookups, saveOther],
   );
-  saveRef.current = () => save();
+  const save = useCallback(
+    (override?: I): Promise<T | null> => {
+      const job = saveNow(override).finally(() => {
+        if (running.current === job) running.current = null;
+      });
+      running.current = job;
+      return job;
+    },
+    [saveNow],
+  );
+  // Läuft das Speichern noch, darauf warten: ein zweites Mal gäbe einen doppelten neuen Datensatz oder einen falschen Konflikt
+  saveRef.current = () => running.current ?? save();
 
   /** Nachgeladene Vorgaben für neue Datensätze (z. B. Standardbank): ändern Entwurf und Ausgangsstand, gelten also nicht als ungespeicherte Änderung. */
   const applyDefaults = useCallback(

@@ -73,10 +73,10 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
   }
 
   /** ZIP-Datei laden; der Dateiname kommt vom Server */
-  async function zipDownload(path: string, fallback: string): Promise<{ fileName: string; blob: Blob }> {
+  async function zipDownload(path: string, fallback: string, body?: unknown): Promise<{ fileName: string; blob: Blob }> {
     let res: Response;
     try {
-      res = await doFetch(`${BASE}${path}`, { credentials: 'same-origin' });
+      res = await doFetch(`${BASE}${path}`, body === undefined ? { credentials: 'same-origin' } : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() }, body: JSON.stringify(body) });
     } catch {
       throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
     }
@@ -212,7 +212,16 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     slaCalendar: { get: () => call('GET', '/sla-calendar'), save: (c) => call('PUT', '/sla-calendar', c) },
     bankAccounts: resource('bank-accounts'),
     transactions: { ...resource('transactions'), imports: () => call('GET', '/transactions/imports'), importCamt: async (file) => call('POST', '/transactions/imports', { fileName: file.name, content: await file.text() }), previewCamt: async (file) => call('POST', '/transactions/imports/preview', { fileName: file.name, content: await file.text() }) },
-    bookkeeping: { yearZip: (year) => zipDownload(`/bookkeeping/${year}`, `Buchhaltung ${year}.zip`) },
+    bookkeeping: {
+      yearZip: (year) => zipDownload(`/bookkeeping/${year}`, `Buchhaltung ${year}.zip`),
+      settings: () => call('GET', '/accounting/settings'),
+      saveSettings: (input) => call('PUT', '/accounting/settings', input),
+      status: (year) => call('GET', `/accounting/status/${year}`),
+      exportFile: (year, scope) => zipDownload(`/accounting/export/${year}`, `Buchhaltung ${year}.zip`, { scope }),
+      bexioConnect: () => call('POST', '/accounting/bexio/connect', {}),
+      bexioDisconnect: () => call('POST', '/accounting/bexio/disconnect', {}),
+      bexioTransfer: (year) => call('POST', `/accounting/bexio/transfer/${year}`, {}),
+    },
     receiptInboxes: {
       list: () => call('GET', '/receipt-inboxes'),
       defaults: () => call('GET', '/receipt-inboxes/defaults'),

@@ -294,7 +294,7 @@ export function FolderTree({ area, current, onOpen, folders, onChanged, onFilesM
           </>
         }
       >
-        <SelectField searchable label="Ziel" required value={moving?.target ?? 'root'} onChange={(v) => moving && v && setMoving({ ...moving, target: v })} options={moveOptions} data-testid="folder-move-parent" />
+        <SelectField label="Ziel" required value={moving?.target ?? 'root'} onChange={(v) => moving && v && setMoving({ ...moving, target: v })} options={moveOptions} data-testid="folder-move-parent" />
       </Dialog>
       <ConfirmDialog
         open={!!confirm}
@@ -354,7 +354,7 @@ export function FolderPath({ current, onOpen, folders, selected, onMoved }: { cu
       {selected.length && can('files.write') ? (
         <span className="ml-auto inline-flex items-center gap-2 text-sm" data-testid="folder-move">
           <span className="text-[var(--muted)]">{selected.length} markiert – verschieben nach</span>
-          <SelectField searchable className="w-56" aria-label="Zielordner" placeholder="Ordner wählen …" value={null} onChange={(v) => v && void move(v === 'root' ? null : v)} options={[{ value: 'root', label: 'Oberste Ebene' }, ...targets.map((f) => ({ value: f.id, label: f.label }))]} data-testid="folder-move-target" />
+          <SelectField className="w-56" aria-label="Zielordner" placeholder="Ordner wählen …" value={null} onChange={(v) => v && void move(v === 'root' ? null : v)} options={[{ value: 'root', label: 'Oberste Ebene' }, ...targets.map((f) => ({ value: f.id, label: f.label }))]} data-testid="folder-move-target" />
         </span>
       ) : null}
     </div>

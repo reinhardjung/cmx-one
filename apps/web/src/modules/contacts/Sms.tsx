@@ -107,7 +107,7 @@ export function SmsDialog({ open, onClose, contactId, channels, onSent }: { open
           </p>
         ) : null}
         {numbers.length > 1 ? (
-          <SelectField searchable label="Nummer aus dem Kontakt" value={normalized && numbers.some((n) => n.normalized === normalized) ? normalized : ''} onChange={(v) => v && setRecipient(v)} options={numbers.map((n) => ({ value: n.normalized, label: `${n.raw}${n.mobile ? ' (Mobil)' : ''}` }))} data-testid="sms-number-pick" />
+          <SelectField label="Nummer aus dem Kontakt" value={normalized && numbers.some((n) => n.normalized === normalized) ? normalized : ''} onChange={(v) => v && setRecipient(v)} options={numbers.map((n) => ({ value: n.normalized, label: `${n.raw}${n.mobile ? ' (Mobil)' : ''}` }))} data-testid="sms-number-pick" />
         ) : null}
         <TextField label="Empfänger (Mobilnummer)" value={recipient} onChange={setRecipient} required disabled={!!result} placeholder="+41791234567" error={fieldError(err, 'recipient') ?? (recipient && !normalized ? 'Mobiltelefonnummer im internationalen Format eingeben, z. B. +41791234567.' : undefined)} data-testid="sms-recipient" />
         <TextArea label="Nachricht" value={message} onChange={setMessage} rows={5} required disabled={!!result} maxLength={SMS_MAX_LENGTH} error={fieldError(err, 'message')} data-testid="sms-message" />

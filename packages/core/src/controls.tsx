@@ -1,22 +1,16 @@
 import { parseNumberInput } from './format';
 import {
-  Autocomplete as HAutocomplete,
   Button as HButton,
   Checkbox as HCheckbox,
   Label,
-  ListBox,
   Radio,
   RadioGroup as HRadioGroup,
-  SearchField as HSearchField,
-  Select as HSelect,
   Switch as HSwitch,
   Tooltip,
-  useFilter,
 } from '@heroui/react';
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
-import { ChevronDown, Eye, EyeOff, X } from './icons';
+import { ChevronDown, Eye, EyeOff } from './icons';
 import { SearchSelect } from './creatable-select';
-import { StatusChip, type Tone } from './feedback';
 import type { LucideIcon } from './icons';
 import { cx } from './util';
 
@@ -345,11 +339,9 @@ export interface Option<V extends string = string> {
   value: V;
   label: string;
   description?: string;
-  /** Farbe der Marke im Feld bei festen Werten (Regel 142) – dieselbe wie in den Listen; ohne Angabe neutral */
-  tone?: Tone;
-  /** Zwischenüberschrift (nur durchsuchbare Auswahl) */
+  /** Zwischenüberschrift */
   group?: string;
-  /** kleine Marke rechts (nur durchsuchbare Auswahl) */
+  /** kleine Marke rechts */
   badge?: string;
 }
 
@@ -366,163 +358,47 @@ export interface SelectFieldProps<V extends string> {
   allowEmpty?: boolean;
   'aria-label'?: string;
   'data-testid'?: string;
-  /** niedrig, für Tabellen- und Werkzeugzeilen (nur feste Auswahl) */
-  compact?: boolean;
   /** Aktion rechts neben der Beschriftung (z. B. „öffnen“) */
   labelAction?: ReactNode;
-  /** Suchfeld-Optik – Pflicht für alles, was aus Nachschlagetabellen oder Datensätzen stammt (Kontakte, Projekte, Server …), Regel 142 */
-  searchable?: boolean;
   /** Neuen Wert direkt in der Nachschlagetabelle anlegen („„X“ hinzufügen“ bei fehlendem Treffer); liefert den neuen Wert */
   onCreate?: (label: string) => Promise<V | null>;
-  /** freier Text statt eines Eintrags (macht die Auswahl durchsuchbar) */
+  /** freier Text statt eines Eintrags */
   onFreeText?: (text: string) => void;
-  /** Zeile am Ende der Liste (macht die Auswahl durchsuchbar) */
+  /** Zeile am Ende der Liste */
   action?: { label: string; onAction: (query: string) => void };
 }
 
-/** Ab so vielen Einträgen hat die Liste einer festen Auswahl oben ein Suchfeld (Entscheid 14.12.2026: lange Listen durchsuchbar) */
-export const SEARCHABLE_SELECT_MIN = 7;
-
-/** Am Handy das Suchfeld nicht von selbst anspringen, sonst verdeckt die Tastatur die Liste */
-const touchOnly = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
-
 /**
- * Auswahl, deren Optik zeigt, woher die Werte kommen (27.12.2026, Regel 142):
- * - feste Werte (Status, Währung, Verschlüsselung …): Marke mit Punkt und Pfeil, darunter die Liste mit Häkchen
- * - Nachschlagetabellen und Datensätze (`searchable`, `onCreate`, `onFreeText`, `action`): Suchfeld, tippen sucht, × leert
+ * Auswahlfeld für alle Module (27.12.2026, Regel 142): immer das Suchfeld wie bei „Einheit“, egal ob die Werte fest sind,
+ * aus einer Nachschlagetabelle oder von Datensätzen stammen. Tippen sucht, × leert; Pflichtfelder lassen sich nicht leeren.
  */
-export function SelectField<V extends string>(props: SelectFieldProps<V>) {
-  if (props.searchable || props.onCreate || props.onFreeText || props.action) {
-    const { label, value, onChange, options, placeholder, error, required, isDisabled, className, allowEmpty = true, labelAction, compact: _c, searchable: _s, onCreate, onFreeText, action, ...rest } = props;
-    return (
-      <SearchSelect
-        label={
-          label !== undefined && (labelAction || required) ? (
-            <span className="flex items-end justify-between gap-2">
-              <span>
-                {label}
-                {required ? <span aria-hidden className="ms-0.5 text-[var(--danger)]">*</span> : null}
-              </span>
-              {labelAction}
-            </span>
-          ) : (
-            label
-          )
-        }
-        value={value}
-        onChange={(v) => (v === null && (required || !allowEmpty) ? undefined : onChange(v))}
-        options={options}
-        placeholder={placeholder && placeholder !== 'Bitte wählen' ? placeholder : 'Suchen oder wählen …'}
-        className={className}
-        isDisabled={isDisabled}
-        error={error}
-        onCreate={onCreate}
-        onFreeText={onFreeText}
-        action={action}
-        isRequired={required || !allowEmpty}
-        aria-label={rest['aria-label'] ?? (typeof label === 'string' ? label : undefined)}
-        data-testid={rest['data-testid']}
-      />
-    );
-  }
-  return <DropdownField {...props} />;
-}
-
-function DropdownField<V extends string>({ label, value, onChange, options, placeholder = 'Bitte wählen', error, required, isDisabled, className, allowEmpty = true, compact, labelAction, ...rest }: SelectFieldProps<V>) {
-  const { contains } = useFilter({ sensitivity: 'base' });
-  const items: Option<V>[] = allowEmpty && !required ? [{ value: '__none__' as V, label: '— keine Auswahl —' }, ...options] : options;
-  const selected = options.find((o) => o.value === value);
-  const list = (
-    <ListBox className="min-h-0 overflow-y-auto" renderEmptyState={() => <p className="px-3 py-2 text-sm text-[var(--muted)]">Keine Treffer</p>}>
-      {items.map((o) => (
-        <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
-          {o.label}
-          <ListBox.ItemIndicator />
-        </ListBox.Item>
-      ))}
-    </ListBox>
-  );
+export function SelectField<V extends string>({ label, value, onChange, options, placeholder, required, allowEmpty = true, labelAction, onFreeText, ...rest }: SelectFieldProps<V>) {
+  const isRequired = required || !allowEmpty;
   return (
-    <div className={cx('min-w-0', className)} data-select="fixed">
-      <HSelect
-        className="w-full gap-0"
-        placeholder={placeholder}
-        selectedKey={value ?? null}
-        onSelectionChange={(k) => onChange(k == null || k === '__none__' ? null : (String(k) as V))}
-        isDisabled={isDisabled}
-        isRequired={required}
-        isInvalid={!!error}
-        aria-label={rest['aria-label'] ?? (typeof label === 'string' ? label : undefined)}
-        data-testid={rest['data-testid']}
-      >
-        {label !== undefined ? (
-          labelAction ? (
-            <div className="flex items-end justify-between gap-2">
-              <Label className="cmx-label">{label}</Label>
-              {labelAction}
-            </div>
-          ) : (
-            <Label className="cmx-label">{label}</Label>
-          )
-        ) : null}
-        <HSelect.Trigger className={cx('cmx-field flex items-center justify-between gap-1 pr-2 text-left', compact && 'h-8 min-h-8 py-0')}>
-          <HSelect.Value className="flex-1 min-w-0 flex">
-            {({ isPlaceholder }) =>
-              selected && !isPlaceholder ? (
-                <StatusChip tone={selected.tone} dot truncate>
-                  {selected.label}
-                </StatusChip>
-              ) : (
-                <span className="truncate text-[var(--muted)]">{placeholder}</span>
-              )
-            }
-          </HSelect.Value>
-          {value && allowEmpty && !required && !isDisabled ? (
-            // × leert die Auswahl (wie bei den durchsuchbaren Feldern, 15.12.2026)
-            <span
-              role="button"
-              tabIndex={-1}
-              aria-label="Auswahl leeren"
-              title="Auswahl leeren"
-              className="shrink-0 text-[var(--muted)] hover:text-[var(--foreground)]"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onChange(null);
-              }}
-              data-testid="field-clear"
-            >
-              <X size={14} aria-hidden />
+    <SearchSelect
+      label={
+        label !== undefined && (labelAction || required) ? (
+          <span className="flex items-end justify-between gap-2">
+            <span>
+              {label}
+              {required ? <span aria-hidden className="ms-0.5 text-[var(--danger)]">*</span> : null}
             </span>
-          ) : null}
-          <HSelect.Indicator className="shrink-0" />
-        </HSelect.Trigger>
-        {/* Suchfeld bleibt oben stehen, nur die Liste scrollt */}
-        <HSelect.Popover className="flex flex-col overflow-hidden">
-          {options.length >= SEARCHABLE_SELECT_MIN ? (
-            <HAutocomplete.Filter filter={contains}>
-              {/* Enter wählt den Eintrag und speichert nicht den Datensatz (Regel 13) */}
-              <div className="shrink-0 p-1.5 pb-1" data-no-enter-save>
-                <HSearchField aria-label="Liste durchsuchen" autoFocus={!touchOnly()} fullWidth data-testid="select-search">
-                  <HSearchField.Group>
-                    <HSearchField.SearchIcon />
-                    <HSearchField.Input placeholder="Suchen …" />
-                  </HSearchField.Group>
-                </HSearchField>
-              </div>
-              {list}
-            </HAutocomplete.Filter>
-          ) : (
-            list
-          )}
-        </HSelect.Popover>
-      </HSelect>
-      {error ? (
-        <p role="alert" className="mt-1 text-xs text-[var(--danger)]">
-          {error}
-        </p>
-      ) : null}
-    </div>
+            {labelAction}
+          </span>
+        ) : (
+          label
+        )
+      }
+      value={value}
+      onChange={(v) => (v === null && isRequired ? undefined : onChange(v))}
+      options={options}
+      placeholder={placeholder && placeholder !== 'Bitte wählen' ? placeholder : undefined}
+      onFreeText={onFreeText}
+      strict={!onFreeText}
+      isRequired={isRequired}
+      {...rest}
+      aria-label={rest['aria-label'] ?? (typeof label === 'string' ? label : undefined)}
+    />
   );
 }
 

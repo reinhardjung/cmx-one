@@ -119,7 +119,6 @@ export function TimeEntryEditor({ id }: { id: string }) {
             <FormGrid cols={2}>
               {ed.isNew ? (
                 <SelectField
-                  searchable
                   label="Bezug"
                   required
                   className="sm:col-span-2"

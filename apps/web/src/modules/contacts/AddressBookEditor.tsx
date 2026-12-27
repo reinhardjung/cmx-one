@@ -163,7 +163,7 @@ export function AddressBookEditor({ id }: { id: string }) {
                 data-testid="book-kind"
               />
               {d.kind === 'team' ? (
-                <SelectField searchable label="Gruppe" required value={d.groupId} onChange={(v) => set({ groupId: v })} options={groups.map((g) => ({ value: g.id, label: g.label }))} action={ro ? undefined : addGroup} isDisabled={ro} error={ed.fieldErrors.groupId} data-testid="book-group" />
+                <SelectField label="Gruppe" required value={d.groupId} onChange={(v) => set({ groupId: v })} options={groups.map((g) => ({ value: g.id, label: g.label }))} action={ro ? undefined : addGroup} isDisabled={ro} error={ed.fieldErrors.groupId} data-testid="book-group" />
               ) : null}
               <p className="text-sm text-[var(--muted)]">{ADDRESS_BOOK_KIND_HINT[d.kind]}</p>
             </div>

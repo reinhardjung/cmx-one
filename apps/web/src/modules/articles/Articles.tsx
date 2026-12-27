@@ -1,5 +1,5 @@
 import { sourceHref } from './source-href';
-import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, hasParts, ARTICLE_SHAPE_TEXT, articleShapeLabel, convertBlocked, newArticleVariant, variantLabel, NUMBER_LOCKED_TEXT, partInUse, type ArticleShape, type ArticleStructure, type Article, type ArticleInput, type ArticleSupplier, type VariantStatus, isApiError } from '@cmx/contracts';
+import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, hasParts, ARTICLE_SHAPE_TEXT, articleShapeLabel, convertBlocked, newArticleVariant, variantLabel, NUMBER_LOCKED_TEXT, partInUse, type ArticleShape, type ArticleStructure, type Article, type ArticleInput, type ArticleSupplier, type VariantStatus, VARIANT_STATUS_TEXT, isApiError } from '@cmx/contracts';
 import {
   ActionMenu,
   EditorHeader,
@@ -22,7 +22,7 @@ import {
   Receipt,
   type ColumnDef,
   ArrowLeftRight, ConfirmDialog, HoverHint, ListOrdered,
-  Users, Database, FileText, Tags, Send, labelOptions, Button, Eye, QrCode,
+  Users, Database, FileText, Tags, Send, labelOptions, exactOptions, Button, Eye, QrCode,
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
@@ -105,7 +105,8 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       key: 'status',
       label: 'Status',
       width: 170,
-      filter: 'none',
+      filter: 'suggest',
+      filterOptions: exactOptions(VARIANT_STATUS_TEXT),
       sortable: false,
       // ein Status je Artikel (Lieferstatus der Standardvariante), direkt in der Liste änderbar (15.12.2026)
       render: (a) => {

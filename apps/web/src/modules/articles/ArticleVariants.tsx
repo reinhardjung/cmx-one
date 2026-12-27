@@ -1,4 +1,4 @@
-import { duplicateVariant, hasParts, newArticleVariant, NUMBER_LOCKED_TEXT, partArticleIds, variantLabel, variantName, variantPrices, variantWithParts, type Article, type ArticleInput, type ArticleStructure, type ArticleVariant, type Id, type LookupType, type PartsPrice, type VariantStatus } from '@cmx/contracts';
+import { duplicateVariant, hasParts, newArticleVariant, NUMBER_LOCKED_TEXT, partArticleIds, variantLabel, variantName, variantPrices, variantWithParts, type Article, type ArticleInput, type ArticleStructure, type ArticleVariant, type Id, type LookupType, type PartsPrice, type VariantStatus, VARIANT_STATUS_TEXT } from '@cmx/contracts';
 import { Button, Checkbox, ConfirmDialog, Copy, FormGrid, IconButton, Layers, newId, NumberField, Package, Plus, RadioGroup, SectionCard, SelectField, SubCard, TextField } from '@cmx/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
@@ -7,10 +7,10 @@ import { LightTextField } from '../shared/RichTextField';
 import { ArticleParts, type PartArticles } from './ArticleParts';
 
 export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }[] = [
-  { value: 'available', label: 'Lieferbar', tone: 'success' },
-  { value: 'limited', label: 'Begrenzt lieferbar', tone: 'warning' },
-  { value: 'unavailable', label: 'Nicht lieferbar', tone: 'danger' },
-  { value: 'discontinued', label: 'Ausgelaufen', tone: 'neutral' },
+  { value: 'available', label: VARIANT_STATUS_TEXT.available, tone: 'success' },
+  { value: 'limited', label: VARIANT_STATUS_TEXT.limited, tone: 'warning' },
+  { value: 'unavailable', label: VARIANT_STATUS_TEXT.unavailable, tone: 'danger' },
+  { value: 'discontinued', label: VARIANT_STATUS_TEXT.discontinued, tone: 'neutral' },
 ];
 export const NUMBER_PLACEHOLDER = 'wird automatisch vergeben';
 

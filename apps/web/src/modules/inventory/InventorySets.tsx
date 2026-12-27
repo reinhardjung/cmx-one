@@ -1,4 +1,4 @@
-import { lightPreview, type InventoryDevice, type InventoryDeviceInput, type InventoryItem } from '@cmx/contracts';
+import { lightPreview, SET_STATE_TEXT, type InventoryDevice, type InventoryDeviceInput, type InventoryItem } from '@cmx/contracts';
 import {
   ArrowLeftRight,
   Button,
@@ -20,6 +20,7 @@ import {
   TextField,
   type ColumnDef,
   type Tone,
+  exactOptions,
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -62,7 +63,7 @@ export function InventorySetsPage() {
     { key: 'setNumber', label: 'Set-Nr.', width: 140, primary: true, render: (d) => d.setNumber },
     { key: 'name', label: 'Set', width: 220, render: (d) => d.name },
     { key: 'components', label: 'Geräte', width: 100, filter: 'none', sortable: false, render: (d) => d.componentIds.length },
-    { key: 'state', label: 'Status', width: 140, filter: 'none', sortable: false, render: (d) => { const s = setState(parts(d)); return <StatusChip tone={s.tone}>{s.label}</StatusChip>; } },
+    { key: 'state', label: 'Status', width: 140, filter: 'suggest', filterOptions: exactOptions(SET_STATE_TEXT), sortable: false, render: (d) => { const s = setState(parts(d)); return <StatusChip tone={s.tone}>{s.label}</StatusChip>; } },
     { key: 'holder', label: 'Bei', width: 200, filter: 'none', sortable: false, render: (d) => [...new Set(parts(d).map(holder).filter(Boolean))].join(', ') },
     { key: 'description', label: 'Beschreibung', width: 260, render: (d) => lightPreview(d.description) },
   ];

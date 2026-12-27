@@ -166,6 +166,8 @@ test('Regel 141: Kopfkarte einer Organisation in zwei Zeilen, „Unsere Firma“
   expect(status.height).toBeLessThan(30);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // der Inhaltsbereich versteckt, was übersteht: dort darf nichts abgeschnitten sein
+  await expect.poll(() => page.locator('main').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('R14: neuer Datensatz hat angemeldeten Benutzer als Verantwortlichen', async ({ page }) => {
