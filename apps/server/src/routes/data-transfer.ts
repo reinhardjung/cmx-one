@@ -50,6 +50,8 @@ const KEEP = new Set([
   'app_password',
   'system_setting',
   'mail_settings',
+  'sender_account',
+  'sender_choice',
   'sms_settings',
   'backup_settings',
   'backup_job',

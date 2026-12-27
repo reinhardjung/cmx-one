@@ -8,7 +8,8 @@ wiederholbar. Spricht nur mit http://127.0.0.1:<CMX_LISTMONK_LOCAL_PORT> (nicht 
 2. Einstellungen: Adresse (news.<Domain>), Versand nur über Amazon SES (Reiny 20.12.2026: nie über Stalwart), sobald
    CMX_NEWSLETTER_SMTP_HOST gesetzt ist (services/newsletter/ses.py; Passwort in secrets/newsletter_smtp_password,
    Absender CMX_NEWSLETTER_FROM, Bounces über SNS). Vorher zeigt der einzige eingeschaltete SMTP-Block auf eine nie
-   auflösbare Adresse (Listmonk verlangt einen eingeschalteten Block), es wird also nichts versendet,
+   auflösbare Adresse (Listmonk verlangt einen eingeschalteten Block), es wird also nichts versendet. Ein in CMX One
+   gewähltes Konto (Einstellungen → E-Mail-Absender) hat Vorrang und bleibt stehen,
    Anmeldung über Pocket ID (OIDC, neue Konten als Super Admin – nur cmx_admin kommt durch Pocket ID),
    List-Unsubscribe-Kopfzeile.
 Gibt nie Passwörter oder Tokens aus.
@@ -83,6 +84,20 @@ def api(method, path, body=None):
         return json.loads(r.read() or b'null').get('data')
 
 
+def unmask(v):
+    """Listmonk liefert Passwörter als „••••“ und speichert genau das, wenn man es zurückschickt; leer = unverändert."""
+    if isinstance(v, dict):
+        return {k: unmask(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [unmask(x) for x in v]
+    return '' if isinstance(v, str) and v and not v.strip('•') else v
+
+
+def chosen_in_cmx(s):
+    """In CMX One ist ein Absender-Konto für den Newsletter gewählt (Einstellungen → E-Mail-Absender, Regel 146)."""
+    return any(x.get('enabled') and x.get('name') == 'email-cmx-absender' for x in s.get('smtp') or [])
+
+
 def token_from_logs():
     """Token des API-Benutzers aus dem Protokoll des ersten Starts (export LISTMONK_ADMIN_API_TOKEN="…")."""
     try:
@@ -117,14 +132,18 @@ def main():
 
     errors = 0
     try:
-        s = api('GET', '/settings')
+        s = unmask(api('GET', '/settings'))
+        cmx = chosen_in_cmx(s)
         s['app.root_url'] = f'https://news.{BASE}'
-        s['app.from_email'] = f'Newsletter <newsletter@{BASE}>'
+        if not cmx:
+            s['app.from_email'] = f'Newsletter <newsletter@{BASE}>'
         s['privacy.unsubscribe_header'] = True
         relay = E.get('CMX_NEWSLETTER_SMTP_HOST', '').strip()
         relay_pw = read('newsletter_smtp_password')
         ready = bool(relay and E.get('CMX_NEWSLETTER_SMTP_USER') and relay_pw)
-        if ready:
+        if cmx:
+            pass  # Versandweg und Absender aus CMX One stehen lassen
+        elif ready:
             # Amazon SES im eigenen AWS-Konto des Kunden (eingerichtet von services/newsletter/ses.py)
             sender = E.get('CMX_NEWSLETTER_FROM', '').strip() or f'newsletter@{BASE}'
             s['app.from_email'] = sender if '<' in sender else f'Newsletter <{sender}>'
@@ -166,7 +185,7 @@ def main():
                                   'provider_name': 'CMX One', 'client_id': 'cmx-newsletter', 'client_secret': sec,
                                   'auto_create_users': True, 'default_user_role_id': admin.get('id') if admin else None}
         api('PUT', '/settings', s)
-        via = f'über {relay}' if ready else '(Versand aus)'
+        via = 'über das Konto aus CMX One' if cmx else f'über {relay}' if ready else '(Versand aus)'
         ok(f'Listmonk: https://news.{BASE}, Absender {s["app.from_email"]} {via}, Anmeldung über Pocket ID')
     except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as e:
         fail(f'Listmonk-Einstellungen nicht gesetzt: {e}'); errors += 1

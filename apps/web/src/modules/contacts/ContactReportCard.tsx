@@ -32,7 +32,7 @@ export function ContactReportCard({ contactId, ro }: { contactId: string; ro: bo
       const r = await api.contacts.sendReport(contactId);
       notify.success('Kundenbericht gesendet', `An ${r.sentTo}; liegt auch in Dateien → Kundenberichte. Der Bericht am 25. kommt trotzdem.`);
     } catch (e) {
-      notifyMailError('Kundenbericht nicht gesendet', e, true);
+      notifyMailError('Kundenbericht nicht gesendet', e);
     } finally {
       setSending(false);
     }

@@ -27,6 +27,7 @@ import { registerTicketMailRoutes } from './mail/ticket-mail';
 import { registerDashboardInfoRoutes } from './routes/dashboard-info';
 import { registerMailDashboardRoutes } from './routes/mail-dashboard';
 import { registerReceiptInboxRoutes } from './mail/receipt-inbox';
+import { registerSenderRoutes } from './mail/senders';
 import { registerSpamRoutes } from './routes/spam';
 import { registerNewsletterRoutes } from './routes/newsletter';
 import { registerDataTransferRoutes } from './routes/data-transfer';
@@ -104,6 +105,7 @@ export function createApp(deps: AppDeps) {
   registerMailDashboardRoutes(router, deps);
   registerSpamRoutes(router, deps);
   registerReceiptInboxRoutes(router, deps);
+  registerSenderRoutes(router, deps);
   registerNewsletterRoutes(router, deps);
   registerDataTransferRoutes(router, deps);
   registerSystemUpdateRoutes(router, deps);

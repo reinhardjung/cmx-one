@@ -85,6 +85,7 @@ export interface DbState {
     messages: (import('@cmx/contracts').TicketMailMessage & { ticketId: string })[];
   };
   /** Belegeingang (Mock): ohne Passwort; Abruf simuliert */
+  senders?: { accounts: import('@cmx/contracts').SenderAccount[]; choice: import('@cmx/contracts').SenderChoice; version: number };
   receiptInboxes?: import('@cmx/contracts').ReceiptInbox[];
   /** 8.3 Wetter (Mock): Ort und Anzeige; Vorhersage wird simuliert */
   weather?: import('@cmx/contracts').WeatherSettings;

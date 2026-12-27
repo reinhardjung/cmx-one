@@ -3,7 +3,7 @@ import { Button, ConfirmDialog, FormGrid, notify, SelectField, Siren, StatusChip
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
-import { MailSetupHint, notifyMailError } from '../shared/Mailbox';
+import { notifyMailError, SendersLink, SenderSetupHint } from '../shared/Mailbox';
 import { CopyRow } from '../files/WebDavAccess';
 
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
@@ -55,7 +55,7 @@ export function AlarmSettingsPanel() {
     try {
       const r = await api.alarms.test(channel);
       if (r.state === 'accepted') notify.success(`Test-${channel === 'email' ? 'E-Mail' : 'SMS'} übergeben`, 'Die Übergabe ist kein Zustellnachweis.');
-      else notifyMailError(`Test-${channel === 'email' ? 'E-Mail' : 'SMS'}: ${ALARM_DELIVERY_TEXT[r.state]}`, r.error ?? '', true);
+      else notifyMailError(`Test-${channel === 'email' ? 'E-Mail' : 'SMS'}: ${ALARM_DELIVERY_TEXT[r.state]}`, r.error ?? '');
     } catch (e) {
       notify.error('Test nicht möglich', errorMessage(e));
     }
@@ -68,9 +68,9 @@ export function AlarmSettingsPanel() {
           <Siren size={18} className="text-[var(--accent)]" aria-hidden /> Alarmierung
         </h3>
         <p className="text-sm text-[var(--muted)]">
-          Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden zu Tickets „[System]“ – ein Ticket je aktivem Vorfall, Entstörungen als interner Kommentar. Die Alarmempfänger erhalten bei jedem neuen Vorfall und jeder Entstörung eine E-Mail bzw. SMS. E-Mails gehen vom Postfach der Administration aus{saved.mailSenderName ? ` (derzeit ${saved.mailSenderName})` : ''}, SMS über SMSly.
+          Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden zu Tickets „[System]“ – ein Ticket je aktivem Vorfall, Entstörungen als interner Kommentar. Die Alarmempfänger erhalten bei jedem neuen Vorfall und jeder Entstörung eine E-Mail bzw. SMS. SMS gehen über SMSly{saved.mailSenderName ? <>, E-Mails über „{saved.mailSenderName}“ (<SendersLink>E-Mail-Absender ändern</SendersLink>)</> : null}.
         </p>
-        {saved.mailSenderName ? null : <MailSetupHint what="Berichte und Alarme" />}
+        {saved.mailSenderName ? null : <SenderSetupHint what="Berichte und Alarme" />}
         <FormGrid cols={2}>
           <TextField label="Alarmempfänger E-Mail" type="email" value={email} onChange={setEmail} error={fieldError(err, 'email')} hint="An diese Adresse gehen die Alarme." data-testid="alarm-email" />
           <TextField label="Alarmempfänger Mobilnummer" value={phone} onChange={setPhone} error={fieldError(err, 'phone')} placeholder="+41791234567" hint="Für Alarme per SMS, mit Landesvorwahl." data-testid="alarm-phone" />
