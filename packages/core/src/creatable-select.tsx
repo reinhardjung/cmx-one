@@ -283,7 +283,8 @@ export function CreatableSelect({
             // verzögertes Schliessen vom vorherigen Verlassen abbrechen, sonst klappt die Liste beim schnellen Zurückkehren wieder zu
             if (blurTimer.current) clearTimeout(blurTimer.current);
             // Sprung zum Fehler nach dem Speichern: die Liste würde den Grund darunter verdecken; Klick und Tippen öffnen sie
-            if (!(strict && error)) setOpen(true);
+            // (auch schliessen: beim schnellen Zurückspringen wäre sie sonst noch vom letzten Mal offen)
+            setOpen(!(strict && error));
           }}
           onBlur={() => {
             if (onFreeText && query.trim()) create(query.trim().replace(/\s+/g, ' '));

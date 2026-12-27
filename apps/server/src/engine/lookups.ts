@@ -1,4 +1,4 @@
-import { ApiError, can, HOURLY_RATE_RE, isKindLookup, isStatusLookup, LOOKUP_DESCRIBED, LOOKUP_KIND_TEXT, LOOKUP_TYPES, normalizeLookupLabel, SLA_DEFAULT_TIMES, SLA_PRIORITIES, slaTimesIssues, STATUS_CATEGORY_TEXT, type LookupType, type LookupValue, type PendingLookup, type SlaTime } from '@cmx/contracts';
+import { ApiError, can, cleanLight, clipLight, HOURLY_RATE_RE, isKindLookup, isStatusLookup, LOOKUP_DESCRIBED, LOOKUP_KIND_TEXT, LOOKUP_TYPES, normalizeLookupLabel, SLA_DEFAULT_TIMES, SLA_PRIORITIES, slaTimesIssues, STATUS_CATEGORY_TEXT, type LookupType, type LookupValue, type PendingLookup, type SlaTime } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
 import type { Queryable, Tx } from '../db/pool';
@@ -85,7 +85,7 @@ export async function resolveImportedLookups<I>(tx: Tx, actor: Actor, data: I, l
       const category = kinds && typeof l.category === 'string' && l.category in kinds ? l.category : null;
       if ((isStatusLookup(type) && !category) || (type === 'time.hourlyRate' && !HOURLY_RATE_RE.test(label))) return null;
       target = (await upsertLookup(tx, actor, type, label, category)).value.id;
-      if (LOOKUP_DESCRIBED.includes(type) && typeof l.description === 'string' && l.description.trim()) await tx.query('UPDATE lookup_value SET description = $2 WHERE id = $1', [target, l.description.trim().slice(0, 4000)]);
+      if (LOOKUP_DESCRIBED.includes(type) && typeof l.description === 'string' && l.description.trim()) await tx.query('UPDATE lookup_value SET description = $2 WHERE id = $1', [target, clipLight(cleanLight(l.description.trim()), 4000)]);
       if (type === 'inventory.subcategory' && typeof l.parentId === 'string') {
         const parent = await resolve(l.parentId.toLowerCase());
         if (parent) await tx.query("UPDATE lookup_value SET parent_id = $2 WHERE id = $1 AND EXISTS (SELECT 1 FROM lookup_value WHERE id = $2 AND type = 'inventory.category')", [target, parent]);

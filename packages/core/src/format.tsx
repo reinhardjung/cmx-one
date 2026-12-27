@@ -53,7 +53,7 @@ export function formatBytes(bytes: number | null | undefined): string {
 
 type NumberFormatter = (n: number, options?: Intl.NumberFormatOptions) => string;
 let numbers: { format: NumberFormatter; currency: string } = { format: (n, options) => new Intl.NumberFormat('de-CH', options).format(n), currency: 'CHF' };
-/** Zahlenformat und Währung des Landes; setzt die App beim Laden der Einstellungen (Regel 137) */
+/** Zahlenformat und Währung des Landes; setzt die App beim Laden der Einstellungen (Regel 140) */
 export const setNumberFormat = (next: typeof numbers): void => {
   numbers = next;
 };

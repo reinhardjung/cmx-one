@@ -4,7 +4,7 @@ import { RECEIPT_TYPE_LABEL, renderReceiptPdf, type ReceiptType } from '@cmx/con
 import { buildReceiptPdf } from '../../apps/web/src/modules/receipts/receiptPdf';
 
 const inv = fx.receipts.find((r) => r.type === 'invoice' && r.area !== 'purchase' && r.number)!;
-const ctx = { contacts: fx.contacts, banks: fx.bankAccounts, servers: fx.servers, instances: fx.instances, articles: fx.articles, lookupLabel: () => '', date: (v: string | null | undefined) => v ?? '', print: undefined, logo: null };
+const ctx = { contacts: fx.contacts, banks: fx.bankAccounts, servers: fx.servers, instances: [], articles: fx.articles, lookupLabel: () => '', date: (v: string | null | undefined) => v ?? '', print: undefined, logo: null };
 const printed = (subject: string, extra: Partial<typeof inv> = {}) => buildReceiptPdf({ ...inv, number: 'RE-261227-080000', subject, ...extra }, ctx).data;
 
 /** Reiny 27.12.2026: Betreff nur drucken, wenn er nicht bloss die Belegnummer wiederholt (steht schon im Titel). */

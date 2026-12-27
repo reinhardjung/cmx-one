@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SelectField } from '@cmx/core';
 
 /**
- * Regel 140 (Reiny 27.12.2026): Feste Werte zeigen eine Marke mit Punkt und Pfeil, Werte aus Nachschlagetabellen und
+ * Regel 142 (Reiny 27.12.2026): Feste Werte zeigen eine Marke mit Punkt und Pfeil, Werte aus Nachschlagetabellen und
  * Datensätzen ein Suchfeld. Woher die Werte kommen, sagt `searchable` (oder `onCreate`/`onFreeText`/`action`).
  */
 const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith('.tsx') ? [join(dir, e.name)] : []));

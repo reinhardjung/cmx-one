@@ -395,7 +395,7 @@ export const toneClass: Record<Tone, string> = {
   danger: 'bg-[var(--danger-soft)] text-[var(--danger-soft-foreground)]',
 };
 
-/** `truncate`: kürzt langen Text im Feld einer Auswahl (Regel 140), sonst bleibt die Marke immer ganz lesbar */
+/** `truncate`: kürzt langen Text im Feld einer Auswahl (Regel 142), sonst bleibt die Marke immer ganz lesbar */
 export function StatusChip({ tone = 'neutral', children, dot, truncate }: { tone?: Tone; children: ReactNode; dot?: boolean; truncate?: boolean }) {
   return (
     <span className={cx('inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap', truncate && 'min-w-0 max-w-full', toneClass[tone])}>

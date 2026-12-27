@@ -1,4 +1,4 @@
-import { isFreePosition, lightFromPlain, positionHasAmount, positionTotal, type Article, type Instance, type PositionKind, type ReceiptPosition, type Server } from '@cmx/contracts';
+import { isFreePosition, positionHasAmount, positionTotal, type Article, type Instance, type PositionKind, type ReceiptPosition, type Server } from '@cmx/contracts';
 import { NumberField, SearchSelect, TextField } from '@cmx/core';
 import { ArticleVariantSelect } from '../shared/ArticleVariantSelect';
 import { useApp, useLookupLabel } from '../../app/context';
@@ -168,7 +168,7 @@ function TemplateSelect({ kind, index, title, note, onChange, action, disabled }
   const label = POSITION_CARD_LABEL[kind];
   const templates = lookups.filter((l) => l.type === type && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'));
   const current = templates.find((l) => l.label === title.trim());
-  const noteOf = (l: (typeof templates)[number] | undefined) => lightFromPlain(l?.description ?? '');
+  const noteOf = (l: (typeof templates)[number] | undefined) => l?.description ?? '';
   return (
     <SearchSelect
       label={<LookupLabel type={type}>{label}</LookupLabel>}

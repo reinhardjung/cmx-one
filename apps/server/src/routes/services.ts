@@ -2,7 +2,7 @@
  * Leistungen abrechnen (22.12.2026): offene Leistungen eines Tickets, einer Aufgabe, eines Projekts oder eines Kunden
  * auflisten und als Rechnungsentwurf übernehmen. Verbucht werden sie beim Speichern des Belegs (service-claims.ts).
  */
-import { regionTimeZone, ApiError, can, DEFAULT_VAT_PERCENT, moduleDefaultCurrency, NO_SERVICE_PERIOD, openServices, servicePickIssues, servicePositions, wholeMonths, type Id, type IsoDate, type OpenServices, type OpenServicesQuery, type Receipt, type ReceiptInput, type ReceiptPosition, type ServicePick, type ServiceProject, type TimeEntry, type WorkItem } from '@cmx/contracts';
+import { ApiError, can, DEFAULT_VAT_PERCENT, moduleDefaultCurrency, NO_SERVICE_PERIOD, openServices, servicePickIssues, servicePositions, wholeMonths, type Id, type IsoDate, type OpenServices, type OpenServicesQuery, type Receipt, type ReceiptInput, type ReceiptPosition, type ServicePick, type ServiceProject, type TimeEntry, type WorkItem, regionTimeZone } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { recipient } from '../agreements';
 import { actorOf, type AppDeps } from '../app';

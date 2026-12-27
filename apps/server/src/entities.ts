@@ -529,7 +529,10 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     // G16: Typ und Zahlungsstatus als Text (Filter, Sortierung)
     type: labelExpr('t.type', RECEIPT_TYPE_TEXT),
     // wie in der Liste angezeigt: eine unbezahlte Rechnung nach ihrer Fälligkeit ist überfällig (isReceiptOverdue)
-    paymentStatus: `(CASE WHEN t.type = 'invoice' AND t.status <> 'cancelled' AND t.payment_status <> 'paid' AND t.due_date < (now() AT TIME ZONE 'Europe/Zurich')::date THEN ${sqlLit(`${PAYMENT_STATUS_TEXT.overdue} overdue`)} ELSE ${labelExpr('t.payment_status', PAYMENT_STATUS_TEXT)} END)`,
+    // erst beim Abfragen: „heute“ richtet sich nach der Zeitzone des Landes
+    get paymentStatus() {
+      return `(CASE WHEN t.type = 'invoice' AND t.status <> 'cancelled' AND t.payment_status <> 'paid' AND t.due_date < (now() AT TIME ZONE '${regionTimeZone()}')::date THEN ${sqlLit(`${PAYMENT_STATUS_TEXT.overdue} overdue`)} ELSE ${labelExpr('t.payment_status', PAYMENT_STATUS_TEXT)} END)`;
+    },
     origin: labelExpr('t.origin', RECEIPT_ORIGIN_TEXT),
     receiptDate: 't.receipt_date::text',
     dueDate: 't.due_date::text',

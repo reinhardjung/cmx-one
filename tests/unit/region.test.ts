@@ -20,7 +20,7 @@ import { applyRegion } from '../../apps/web/src/app/region';
 const two = { minimumFractionDigits: 2 };
 afterEach(() => applyRegion('CH', 'Europe/Zurich'));
 
-describe('Land der Installation (Regel 137)', () => {
+describe('Land der Installation (Regel 140)', () => {
   it('Schweiz bleibt wie bisher', () => {
     expect(regionNumber(-1234567.5, two)).toBe(new Intl.NumberFormat('de-CH', two).format(-1234567.5));
     expect(swissNumber(1949.75)).toBe("1'949.75");

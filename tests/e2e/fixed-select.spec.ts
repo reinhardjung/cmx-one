@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { boot } from './helpers';
 
-/** Feste Auswahl (Regel 140): Farbmarke im Feld, lange Listen mit Suchfeld, vollständig mit der Tastatur bedienbar. */
+/** Feste Auswahl (Regel 142): Farbmarke im Feld, lange Listen mit Suchfeld, vollständig mit der Tastatur bedienbar. */
 test('Kontakt: Status als Farbmarke, Kanton per Tastatur suchen und wählen ohne zu speichern', async ({ page }) => {
   await boot(page, 'contacts/00000000-0003-4000-8000-000000000066?module=start');
   await expect(page.getByTestId('editor-title')).toBeVisible();

@@ -42,6 +42,9 @@ export interface NewsletterConfig {
   url: string;
 }
 
+/** Seite in der Verwaltung von Listmonk (v6); ohne Adresse '' = kein Link */
+export const listmonkLink = (base: string, path: string) => (base ? `${base.replace(/\/$/, '')}/admin/${path}` : '');
+
 export interface NewsletterOverview extends NewsletterConfig {
   lists: NewsletterList[];
   campaigns: NewsletterCampaign[];

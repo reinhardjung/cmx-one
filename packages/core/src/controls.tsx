@@ -345,7 +345,7 @@ export interface Option<V extends string = string> {
   value: V;
   label: string;
   description?: string;
-  /** Farbe der Marke im Feld bei festen Werten (Regel 140) – dieselbe wie in den Listen; ohne Angabe neutral */
+  /** Farbe der Marke im Feld bei festen Werten (Regel 142) – dieselbe wie in den Listen; ohne Angabe neutral */
   tone?: Tone;
   /** Zwischenüberschrift (nur durchsuchbare Auswahl) */
   group?: string;
@@ -370,7 +370,7 @@ export interface SelectFieldProps<V extends string> {
   compact?: boolean;
   /** Aktion rechts neben der Beschriftung (z. B. „öffnen“) */
   labelAction?: ReactNode;
-  /** Suchfeld-Optik – Pflicht für alles, was aus Nachschlagetabellen oder Datensätzen stammt (Kontakte, Projekte, Server …), Regel 140 */
+  /** Suchfeld-Optik – Pflicht für alles, was aus Nachschlagetabellen oder Datensätzen stammt (Kontakte, Projekte, Server …), Regel 142 */
   searchable?: boolean;
   /** Neuen Wert direkt in der Nachschlagetabelle anlegen („„X“ hinzufügen“ bei fehlendem Treffer); liefert den neuen Wert */
   onCreate?: (label: string) => Promise<V | null>;
@@ -387,7 +387,7 @@ export const SEARCHABLE_SELECT_MIN = 7;
 const touchOnly = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 /**
- * Auswahl, deren Optik zeigt, woher die Werte kommen (27.12.2026, Regel 140):
+ * Auswahl, deren Optik zeigt, woher die Werte kommen (27.12.2026, Regel 142):
  * - feste Werte (Status, Währung, Verschlüsselung …): Marke mit Punkt und Pfeil, darunter die Liste mit Häkchen
  * - Nachschlagetabellen und Datensätze (`searchable`, `onCreate`, `onFreeText`, `action`): Suchfeld, tippen sucht, × leert
  */

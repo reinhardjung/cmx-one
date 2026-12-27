@@ -1075,11 +1075,11 @@ test('Altversion: Kontaktstufen mit Beschreibung – gepflegt im Dialog, sichtba
   const dlg = page.getByTestId('lookup-dialog');
   await dlg.getByTestId('lookup-type-contact.level').click();
   const row = dlg.getByTestId('lookup-row').filter({ has: page.getByRole('textbox', { name: 'A bearbeiten', exact: true }) });
-  await expect(row.getByTestId('lookup-description')).toHaveValue(/Sehr guter Kunde/);
+  await expect(row.getByTestId('lookup-description')).toHaveText(/Sehr guter Kunde/);
   await row.getByTestId('lookup-description').fill('Top-Kunden mit monatlichem Kontakt');
   await row.getByTestId('lookup-save').click();
   await expect(page.getByText('Nachschlagewert gespeichert').first()).toBeVisible();
-  await expect(row.getByTestId('lookup-description')).toHaveValue('Top-Kunden mit monatlichem Kontakt');
+  await expect(row.getByTestId('lookup-description')).toHaveText('Top-Kunden mit monatlichem Kontakt');
   // Esc im Feld verwirft nur die Eingabe (Original); Dialog über „Schliessen“
   await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
   // Seed: Atelier Nord hat Stufe A (Zeile über ihr Auswahlkästchen eindeutig)
@@ -1209,7 +1209,7 @@ test('Altversion: Einstellungen · Artikel – Standardwährung aus der Ländera
   await expect(page.getByText('EUR – Euro').first()).toBeVisible();
 });
 
-test('Land der Installation (Regel 137): Währung, Zahlenformat und Vorgabe neuer Belege folgen dem Land', async ({ page }) => {
+test('Land der Installation (Regel 140): Währung, Zahlenformat und Vorgabe neuer Belege folgen dem Land', async ({ page }) => {
   await boot(page, 'receipts?module=business');
   await waitList(page);
   await expect(page.locator('td.cmx-amount').filter({ hasText: /\.\d\d$/ }).first()).toBeVisible();

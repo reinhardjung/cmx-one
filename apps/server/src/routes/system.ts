@@ -213,6 +213,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     if (b.parentId !== undefined && b.parentId !== null && (typeof b.parentId !== 'string' || !UUID_RE.test(b.parentId))) throw new ApiError('validation', 'Ungültige Kategorie.');
     if (b.label === undefined && b.active === undefined && b.sortOrder === undefined && b.description === undefined && b.parentId === undefined && b.category === undefined) throw new ApiError('validation', 'Keine Änderung angegeben.');
     const label = typeof b.label === 'string' ? cleanLabel(b.label) : null;
+    // Beschreibung aus dem einfachen Editor (Regel 102)
+    const description = typeof b.description === 'string' ? cleanLight(b.description.trim()) : null;
     return withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT * FROM lookup_value WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!cur) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
@@ -237,9 +239,9 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       }
       const res = await tx.query(
         'UPDATE lookup_value SET label = coalesce($2, label), normalized = coalesce($3, normalized), active = coalesce($4, active), sort_order = coalesce($5, sort_order), description = coalesce($6, description) WHERE id = $1 RETURNING *',
-        [id, label, label !== null ? normalizeLookupLabel(label) : null, typeof b.active === 'boolean' ? b.active : null, typeof b.sortOrder === 'number' ? b.sortOrder : null, typeof b.description === 'string' ? b.description.trim() : null],
+        [id, label, label !== null ? normalizeLookupLabel(label) : null, typeof b.active === 'boolean' ? b.active : null, typeof b.sortOrder === 'number' ? b.sortOrder : null, description],
       );
-      const what = [label !== null && label !== cur.label ? `umbenannt in „${label}“` : '', typeof b.active === 'boolean' && b.active !== cur.active ? (b.active ? 'aktiviert' : 'deaktiviert') : '', typeof b.sortOrder === 'number' && b.sortOrder !== cur.sort_order ? 'Reihenfolge geändert' : '', typeof b.description === 'string' && b.description.trim() !== cur.description ? 'Beschreibung geändert' : '', b.parentId !== undefined && b.parentId !== cur.parent_id ? 'Kategorie geändert' : '', b.category !== undefined && b.category !== cur.category ? 'Grundbedeutung geändert' : ''].filter(Boolean);
+      const what = [label !== null && label !== cur.label ? `umbenannt in „${label}“` : '', typeof b.active === 'boolean' && b.active !== cur.active ? (b.active ? 'aktiviert' : 'deaktiviert') : '', typeof b.sortOrder === 'number' && b.sortOrder !== cur.sort_order ? 'Reihenfolge geändert' : '', description !== null && description !== cur.description ? 'Beschreibung geändert' : '', b.parentId !== undefined && b.parentId !== cur.parent_id ? 'Kategorie geändert' : '', b.category !== undefined && b.category !== cur.category ? 'Grundbedeutung geändert' : ''].filter(Boolean);
       if (what.length) await audit(tx, actor, 'lookup', id, 'update', `Auswahlwert „${res.rows[0].label}“ ${what.join(', ')}`);
       return rowToLookup(res.rows[0]);
     });

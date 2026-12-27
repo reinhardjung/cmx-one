@@ -87,7 +87,7 @@ import { MeetingInviteDialog } from '../misc/MeetingInviteDialog';
 export { emptyContact } from './contactModel';
 import { emptyContact } from './contactModel';
 import { downloadContactVCard } from './vcardExport';
-import { LightTextField } from '../shared/RichTextField';
+import { LightText, LightTextField } from '../shared/RichTextField';
 
 const newPerson = (isDefault: boolean): ContactPerson => ({
   id: newId(),
@@ -637,9 +637,9 @@ export function ContactEditor({ id }: { id: string }) {
             <SectionCard title="Stufe" icon={Tags} warm>
               <LookupField label={undefined} type="contact.level" value={d.levelId} onChange={(v) => set({ levelId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
               {levelText ? (
-                <p className="mt-2 text-xs text-[var(--muted)] whitespace-pre-line" data-testid="level-description">
-                  {levelText}
-                </p>
+                <div className="mt-2 text-[var(--muted)]" data-testid="level-description">
+                  <LightText value={levelText} className="text-xs" />
+                </div>
               ) : null}
             </SectionCard>
           </div>

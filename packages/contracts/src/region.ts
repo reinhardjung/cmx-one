@@ -1,5 +1,5 @@
 /**
- * Land der Installation (Regel 137): Aus dem Land folgen Währung, Zahlenformat und Zeitzone.
+ * Land der Installation (Regel 140): Aus dem Land folgen Währung, Zahlenformat und Zeitzone.
  * Einziger Ort dafür: Anzeige, PDF und Server fragen hier nach, statt „de-CH“, „CHF“ oder „Europe/Zurich“ einzutragen.
  * Die Texte und das Datumsformat bleiben davon unberührt.
  */

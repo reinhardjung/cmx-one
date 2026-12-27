@@ -41,7 +41,6 @@ import {
   SelectField,
   SwitchField,
   Tabs,
-  TextArea,
   TextField,
   type ColumnDef, labelOptions,
 } from '@cmx/core';
@@ -55,6 +54,7 @@ import { localListService } from '../shared/localList';
 import { NotesCard } from '../shared/NotesCard';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { designClass, TileCard } from './TileCard';
+import { LightTextField } from '../shared/RichTextField';
 
 type Row = DisplayTile & RecordMeta;
 const toRow = (t: DisplayTile): Row => ({ ...t, createdBy: null, updatedBy: null, deletedAt: null, archived: false });
@@ -351,7 +351,7 @@ export function TileEditor({ id, embedded }: { id: string; embedded?: { onDone: 
                   )
                 : null}
               {metricOptions.length > 1 ? field(<SelectField label="Was anzeigen" required allowEmpty={false} value={d.metric} onChange={(v) => v && v !== d.metric && refit({ metric: v })} options={metricOptions} error={fieldError(err, 'metric')} data-testid="tile-metric" />) : null}
-              {d.type === 'text' ? field(<TextArea label="Text" required rows={4} value={d.text} onChange={(v) => set({ text: v })} maxLength={TILE_LIMITS.text} error={fieldError(err, 'text')} data-testid="tile-text" />) : null}
+              {d.type === 'text' ? field(<LightTextField label="Text" required rows={4} value={d.text} onChange={(v) => set({ text: v })} error={fieldError(err, 'text')} data-testid="tile-text" />) : null}
               {periods.length ? field(<SelectField<TilePeriod> label="Zeitraum" required allowEmpty={false} value={d.period} onChange={(v) => v && set({ period: v })} options={periods.map((p) => ({ value: p, label: TILE_PERIODS.find((x) => x.key === p)!.label }))} error={fieldError(err, 'period')} data-testid="tile-period" />) : null}
               {d.type !== 'text' && d.type !== 'clock' ? field(<TextField label="Überschrift" value={d.title} onChange={(v) => set({ title: v })} placeholder={metric.label} error={fieldError(err, 'title')} maxLength={TILE_LIMITS.title} data-testid="tile-title" />) : null}
               {d.type === 'number' && metric.kind !== 'now' ? field(<SwitchField label="Mit dem Zeitraum davor vergleichen" checked={d.compare} onChange={(v) => set({ compare: v })} />) : null}

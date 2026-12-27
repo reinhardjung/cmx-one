@@ -173,7 +173,7 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(cur.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'CHF' });
       await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'CHF' } });
     });
-    it('Land der Installation (Regel 137): Währung, Zeitzone und erste Stelle folgen, bestehende Belege bleiben', async () => {
+    it('Land der Installation (Regel 140): Währung, Zeitzone und erste Stelle folgen, bestehende Belege bleiben', async () => {
       const s0 = await api.settings.get();
       expect([s0.defaultCountry, s0.timeZone, s0.defaultCurrency]).toEqual(['CH', 'Europe/Zurich', 'CHF']);
       expect(await code(api.settings.update({ defaultCountry: 'XX' }))).toBe('validation');

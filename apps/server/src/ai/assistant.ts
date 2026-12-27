@@ -9,7 +9,7 @@
  * - Inhalte aus Werkzeug-Ergebnissen (Tickets, E-Mails, Notizen) gelten als nicht vertrauenswürdige Daten.
  * Installationsweit läuft genau eine Inferenz zugleich (gemeinsame Warteschlange mit den Auswertungen 1.14).
  */
-import { ApiError, ASSISTANT_LIMITS, type AssistantChat, type AssistantChatSummary, type AssistantMessage, type SessionUser } from '@cmx/contracts';
+import { ApiError, ASSISTANT_LIMITS, assistantText, lightPreview, lightToPlain, type AssistantChat, type AssistantChatSummary, type AssistantMessage, type SessionUser } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -126,7 +126,7 @@ function historyForModel(rows: Record<string, unknown>[]): OllamaChatMessage[] {
   const out: OllamaChatMessage[] = [{ role: 'system', content: systemPrompt() }];
   for (const r of rows.slice(-assistantLimits.history)) {
     const content = r.content as string;
-    if (r.role === 'user') out.push({ role: 'user', content });
+    if (r.role === 'user') out.push({ role: 'user', content: lightToPlain(content) });
     else if (r.role === 'assistant') out.push({ role: 'assistant', content });
     else {
       let args: Record<string, unknown> = {};
@@ -255,8 +255,8 @@ export function registerAssistantRoutes(r: Router, { db, config, log }: AppDeps)
   r.post('/api/v1/ai/chats', async (req) => {
     const actor = actorOf(req);
     const b = await req.body();
-    const text = isRecord(b) && typeof b.text === 'string' ? b.text.trim() : '';
-    if (!text || text.length > ASSISTANT_LIMITS.textMax) throw new ApiError('validation', `Bitte eine Nachricht mit höchstens ${ASSISTANT_LIMITS.textMax} Zeichen eingeben.`);
+    const text = isRecord(b) ? assistantText(b.text) : null;
+    if (text === null) throw new ApiError('validation', `Bitte eine Nachricht mit höchstens ${ASSISTANT_LIMITS.textMax} Zeichen eingeben.`);
     const cfg = needAi();
     if (aiQueue.size() >= assistantLimits.queue) throw new ApiError('unavailable', 'Die KI ist ausgelastet. Bitte später erneut versuchen.');
     const chatId = isRecord(b) && b.chatId ? validId(b.chatId) : randomUUID();
@@ -264,7 +264,7 @@ export function registerAssistantRoutes(r: Router, { db, config, log }: AppDeps)
     await withTx(db, async (tx) => {
       await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`ai-chat:${chatId}`]);
       if (isNew) {
-        await tx.query('INSERT INTO ai_chat (id, user_id, title, model) VALUES ($1, $2, $3, $4)', [chatId, actor.user.id, text.replace(/\s+/g, ' ').slice(0, 80), cfg.model]);
+        await tx.query('INSERT INTO ai_chat (id, user_id, title, model) VALUES ($1, $2, $3, $4)', [chatId, actor.user.id, lightPreview(text).replace(/\s+/g, ' ').slice(0, 80), cfg.model]);
         // ältere Gespräche aufräumen
         await tx.query(`DELETE FROM ai_chat WHERE id IN (SELECT id FROM ai_chat WHERE user_id = $1 ORDER BY updated_at DESC OFFSET $2)`, [actor.user.id, ASSISTANT_LIMITS.keepChats]);
       } else {
