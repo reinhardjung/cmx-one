@@ -899,6 +899,8 @@ export interface CmxApi {
   businessCard: {
     get(contactId: Id): Promise<BusinessCard | null>;
     save(contactId: Id, input: BusinessCardInput, version: number): Promise<BusinessCard>;
+    /** Link und Kontaktdatei an eine Adresse, über das eigene Postfach der angemeldeten Person; nur eingeschaltete Karten */
+    send(contactId: Id, to: string): Promise<void>;
   };
   /** Eigene Kacheln der Displays (Regel 113) – nur Administration */
   displayTiles: {

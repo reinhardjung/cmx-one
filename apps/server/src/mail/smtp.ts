@@ -28,6 +28,8 @@ export interface MailMessage {
   text: string;
   /** Text stammt aus dem einfachen Editor (Regel 102): ist er formatiert, geht zusätzlich ein HTML-Teil mit. */
   light?: boolean;
+  /** fertiger HTML-Teil neben text (z. B. Visitenkarte) */
+  html?: string;
   attachments: { name: string; mime: string; content: Buffer }[];
   messageId?: string;
   date?: Date;
@@ -89,7 +91,7 @@ export function buildMime(m: MailMessage): { data: Buffer; messageId: string } {
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
   ];
   // Formatierter Text (Regel 102): Textteil und HTML-Teil als Alternativen, sonst nur Text
-  const html = m.light ? lightMailHtml(m.text) : null;
+  const html = m.html ?? (m.light ? lightMailHtml(m.text) : null);
   const plain = m.light ? lightToPlain(m.text) : m.text;
   const parts = [
 ...(html ? [alternative(plain, html, boundary)] : [textPart(boundary, 'plain', plain)]),

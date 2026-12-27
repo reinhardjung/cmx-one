@@ -53,6 +53,7 @@ import { DateField,
   Tags,
   FolderKanban,
   ChoiceMenu,
+  IdCard,
   MessageSquare,
   Network,
   Phone,
@@ -74,7 +75,8 @@ import { saveBlob } from '../files/FileContent';
 import { EditorActions } from '../shared/EditorActions';
 import { MailHistoryCard } from '../mail/MailHistory';
 import { NewsletterCard } from '../newsletter/Newsletter';
-import { BusinessCardCard } from './BusinessCardCard';
+import { BusinessCardCard, useBusinessCard } from './BusinessCardCard';
+import { BusinessCardDialog } from './BusinessCardDialog';
 import { ContactReportCard } from './ContactReportCard';
 import { FleetCard } from './ContactFleet';
 import { AddressMap, AddressStreetField, lookupCountries, useGeoInfo } from './AddressGeo';
@@ -193,6 +195,7 @@ export function ContactEditor({ id }: { id: string }) {
   const { books } = useAddressBooks();
   const [mergeOpen, setMergeOpen] = useState(false);
   const [smsOpen, setSmsOpen] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const netscanInput = useRef<HTMLInputElement>(null);
   const [netscanBusy, setNetscanBusy] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
@@ -200,6 +203,8 @@ export function ContactEditor({ id }: { id: string }) {
   // Tätigkeit „SMS“ erst nach dem Schliessen des Dialogs nachladen (Neuladen würde den Dialog neu aufbauen)
   const smsSent = useRef(false);
   const d = ed.draft;
+  // Regel 116: nur beim Kontakt eines Benutzers, für ihn selbst und die Administration
+  const businessCard = useBusinessCard(ed.record?.kind === 'person' ? ed.record.id : undefined, ed.record?.version);
   // Altversion: Länderauswahl der Kontakte; gespeicherte Länder ausserhalb der Auswahl bleiben erhalten
   const countryOptions = useCountryOptions('contacts', (ed.record?.addresses ?? []).map((a) => a.countryCode));
   const levelText = d.levelId ? lookups.find((l) => l.id === d.levelId)?.description ?? '' : '';
@@ -382,6 +387,7 @@ export function ContactEditor({ id }: { id: string }) {
                   />
                 )}
                 <IconButton icon={MessageSquare} label="SMS oder WhatsApp senden" isDisabled={ed.isNew || ro} onPress={() => setSmsOpen(true)} data-testid="send-sms" />
+                {businessCard ? <IconButton icon={IdCard} label="Visitenkarte zeigen und senden" onPress={() => setCardOpen(true)} data-testid="show-card" /> : null}
                 <IconButton
                   icon={Network}
                   label={netscanBusy ? 'Netzwerkdokumentation wird erstellt …' : 'Netzwerkdokumentation aus cmx-netscan (ZIP) erstellen'}
@@ -626,8 +632,7 @@ export function ContactEditor({ id }: { id: string }) {
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
-          {/* Regel 116: nur beim Kontakt eines Benutzers, für ihn selbst und die Administration */}
-          {ed.record?.kind === 'person' ? <BusinessCardCard contactId={ed.record.id} version={ed.record.version} /> : null}
+          {businessCard ? <BusinessCardCard value={businessCard} /> : null}
           {/* Entscheid 07.12.2026: verknüpfte Ansprechpartner in der rechten Spalte, Adressen neben der Kommunikation */}
           {d.kind === 'organization' && ed.record ? <ContactPeopleCard orgId={ed.record.id} mod={mod} ro={ro} /> : null}
           {/* Entscheid 14.12.2026: Kategorien und Stufe oberhalb des Adressbuchs */}
@@ -755,6 +760,7 @@ export function ContactEditor({ id }: { id: string }) {
         Erstellt {ed.record ? fmt.dateTime(ed.record.createdAt) : '–'} · Geändert {ed.record ? fmt.dateTime(ed.record.updatedAt) : '–'}
       </p>
       {meetingOpen && ed.record ? <MeetingInviteDialog contact={ed.record} onClose={() => setMeetingOpen(false)} returnTo={{ path: `contacts/${ed.record.id}`, module: mod }} /> : null}
+      {cardOpen && businessCard && ed.record ? <BusinessCardDialog contactId={ed.record.id} value={businessCard} onClose={() => setCardOpen(false)} /> : null}
       {smsOpen && ed.record ? <SmsDialog open contactId={ed.record.id} channels={contactChannels(d)} onClose={() => (setSmsOpen(false), smsSent.current && !ed.dirty && void ed.reload(), (smsSent.current = false))} onSent={() => (smsSent.current = true)} /> : null}
       {mergeOpen && ed.record ? <ContactMergeDialog open aId={ed.record.id} onClose={() => setMergeOpen(false)} onMerged={() => ed.reload()} /> : null}
     </div>

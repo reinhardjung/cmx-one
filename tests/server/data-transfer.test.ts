@@ -122,7 +122,7 @@ describe('System → Daten: Export und Import', () => {
         .filter((e) => !['data/sla_calendar.json', 'data/shop_settings.json', 'data/ticket_sla_time.json', 'data/payrexx_gateway.json'].includes(e.name))
         .map((e) => {
           if (e.name === 'manifest.json') return { ...e, data: enc.encode(JSON.stringify({ ...JSON.parse(dec.decode(e.data)), migration: '0114_website_static_only.sql' })) };
-          // Kurzinfo je Ansprechpartner (Migration 0163) fehlt in älteren Exporten
+          // Kurzinfo je Ansprechpartner (Migration 0166) fehlt in älteren Exporten
           if (e.name === 'data/contact_person.json') return { ...e, data: enc.encode(JSON.stringify((JSON.parse(dec.decode(e.data)) as Record<string, unknown>[]).map(({ label: _l, ...x }) => x))) };
           if (e.name === 'data/lookup_value.json') return { ...e, data: enc.encode(JSON.stringify((JSON.parse(dec.decode(e.data)) as { type: string }[]).filter((x) => !x.type.startsWith('sla.')))) };
           return e;
