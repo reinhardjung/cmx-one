@@ -49,7 +49,7 @@ export interface NewsletterOverview extends NewsletterConfig {
   lists: NewsletterList[];
   campaigns: NewsletterCampaign[];
   subscribers: number;
-  /** abgemeldet (Abonnements) bzw. gesperrt */
+  /** Personen: von mindestens einer Liste abgemeldet bzw. gesperrt */
   unsubscribed: number;
   blocklisted: number;
 }
