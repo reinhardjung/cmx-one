@@ -3,7 +3,7 @@
  * Eingang `POST /api/v1/monitoring/:source` mit eigenem Alarm-Schlüssel je Quelle (keine Browseranmeldung),
  * ein Support-Ticket „[System] …“ je aktivem Vorfall, Entstörung als interner Kommentar, erneuter Ausfall nach
  * Entstörung bzw. nach abgeschlossenem/gelöschtem Ticket erhält ein neues Ticket. Veraltete Ereignisse ändern nichts.
- * Alarmempfänger per E-Mail (SMTP-Konto der Administration) und SMS (SMSly); je Vorfallzustand höchstens einmal.
+ * Alarmempfänger per E-Mail (E-Mail-Absender, Regel 146) und SMS (SMSly); je Vorfallzustand höchstens einmal.
  */
 import {
   lightFromPlain,
@@ -23,7 +23,7 @@ import {
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
-import { decField, type KeyRing } from '../auth/keys';
+import type { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
 import { statusColumns } from '../entities';
@@ -31,6 +31,7 @@ import { requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, type Router } from '../http/http';
 import { notifyAdmins } from '../mail/ticket-inbound';
+import { alarmSenderName, systemMailbox } from '../mail/senders';
 import { sendMail, type MailMessage, type SmtpConfig } from '../mail/smtp';
 import { sendSms, smsConfigured } from './sms';
 import { holdAlarm } from '../hostsec/reboot';
@@ -61,40 +62,10 @@ async function settingsRow(q: Queryable) {
 }
 const settingsDto = async (q: Queryable): Promise<AlarmSettings> => {
   const r = await settingsRow(q);
-  return { email: r.email, phone: r.phone, mailSenderName: (await systemSender(q))?.name ?? null, version: r.version };
+  return { email: r.email, phone: r.phone, mailSenderName: await alarmSenderName(q), version: r.version };
 };
 
 /* ------------------------------------------------------------------ Versand */
-export async function smtpOf(db: Db, keys: KeyRing, userId: string | null): Promise<{ cfg: SmtpConfig; from: { address: string; name: string } } | null> {
-  if (!userId) return null;
-  const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [userId])).rows[0];
-  if (!s || !s.smtp_host || !s.from_address || !keys.available) return null;
-  const password = s.smtp_password ? decField(await keys.userKey(db, userId), 'mail_settings', 'smtp_password', userId, s.smtp_password) : '';
-  return { cfg: { host: s.smtp_host, port: s.smtp_port, tls: s.smtp_tls, user: s.smtp_user, password }, from: { address: s.from_address, name: s.from_name || 'CMX One' } };
-}
-
-/**
- * Von wessen Postfach Berichte und Alarme ausgehen: wer die Alarm-Einstellungen zuletzt gespeichert hat; hat diese Person
- * keines (oder hat noch niemand gespeichert), die erste Administration mit Postfach. So genügt es, eines einzutragen.
- */
-async function systemSender(q: Queryable): Promise<{ id: string; name: string } | null> {
-  const r = (
-    await q.query(
-      `SELECT u.id::text, u.display_name AS name FROM app_user u
-         JOIN mail_settings m ON m.user_id = u.id AND m.smtp_host <> '' AND m.from_address <> ''
-         LEFT JOIN alarm_settings s ON s.id = 1 AND s.sender_user_id = u.id
-        WHERE s.id IS NOT NULL OR (u.active AND u.role = 'admin')
-        ORDER BY s.id IS NULL, u.created_at, u.id LIMIT 1`,
-    )
-  ).rows[0];
-  return r ?? null;
-}
-
-/** Postfach für Berichte und Alarme; null = nicht eingerichtet */
-export async function systemSmtp(db: Db, keys: KeyRing): Promise<{ cfg: SmtpConfig; from: { address: string; name: string } } | null> {
-  return smtpOf(db, keys, (await systemSender(db))?.id ?? null);
-}
-
 /** An alle eingerichteten Alarmempfänger senden; je (Vorfall, Art, Zyklus, Kanal) höchstens einmal */
 async function deliver(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'smslyUrl'>, incidentId: string | null, kind: 'firing' | 'resolved' | 'test', cycle: number, subject: string, text: string, only?: 'email' | 'sms', allowed?: readonly ('email' | 'sms')[]) {
   const s = await settingsRow(db);
@@ -120,7 +91,7 @@ async function deliver(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'smslyU
     let state: AlarmDeliveryState = 'failed';
     let error: string | null = null;
     if (channel === 'email') {
-      const smtp = await systemSmtp(db, keys).catch(() => null);
+      const smtp = await systemMailbox(db, keys, 'alarms').catch(() => null);
       if (!smtp) {
         state = 'not_configured';
         error = NO_SYSTEM_MAILBOX;
@@ -304,7 +275,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
     await withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT version FROM alarm_settings WHERE id = 1 FOR UPDATE')).rows[0];
       if (cur.version !== b.expectedVersion) throw new ApiError('conflict', 'Die Alarm-Einstellungen wurden inzwischen geändert. Bitte neu laden.');
-      // E-Mail-Alarme laufen über das persönliche SMTP-Konto der speichernden Administration
+      // Ohne eigenes Absender-Konto gehen E-Mails vom persönlichen Postfach der speichernden Administration aus
       await tx.query('UPDATE alarm_settings SET email = $1, phone = $2, sender_user_id = $3, version = version + 1, updated_at = now() WHERE id = 1', [email, phone, actor.user.id]);
       await audit(tx, actor, 'settings', '00000000-0000-0000-0000-000000000002', 'update', 'Alarmempfänger gespeichert');
     });

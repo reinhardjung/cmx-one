@@ -1080,6 +1080,33 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Regel 146: E-Mail-Absender', () => {
+    const acc = { label: '', fromAddress: 'post@example.ch', fromName: 'Muster', smtpHost: 'smtp.example.ch', smtpPort: 587, smtpTls: 'starttls' as const, smtpUser: 'post', password: 'geheim' as string | undefined, expectedVersion: 0 };
+    it('erstes Konto = Standard, Pflichtfelder, Passwort bei neuem Server, Newsletter nur über Amazon SES, gewähltes Konto bleibt', async () => {
+      expect(await code(api.senders.save(null, { ...acc, fromAddress: 'post' }))).toBe('validation');
+      expect(await code(api.senders.save(null, { ...acc, password: undefined }))).toBe('validation');
+      const a = await api.senders.save(null, acc);
+      expect(a).toMatchObject({ label: 'post@example.ch', passwordConfigured: true, version: 1 });
+      expect(await code(api.senders.save(null, acc))).toBe('conflict');
+      expect(await code(api.senders.save(a.id, { ...acc, smtpHost: 'smtp.example.com', password: undefined, expectedVersion: 1 }))).toBe('validation');
+      const o = await api.senders.overview();
+      expect(JSON.stringify(o)).not.toContain('geheim');
+      expect(o).toMatchObject({ choice: { standard: a.id }, from: { reports: 'post@example.ch', alarms: 'post@example.ch' } });
+      expect(await code(api.senders.choose({ ...o.choice, newsletter: a.id, expectedVersion: o.version }))).toBe('validation');
+      expect(await code(api.senders.remove(a.id))).toBe('conflict');
+      const b = await api.senders.choose({ ...o.choice, standard: null, expectedVersion: o.version });
+      expect(b.from.reports).toBeNull();
+      expect(await code(api.senders.choose({ ...o.choice, expectedVersion: o.version }))).toBe('conflict');
+      await api.senders.remove(a.id);
+      expect((await api.senders.overview()).accounts).toEqual([]);
+    });
+    it('nur für die Administration', async () => {
+      await h().setRole('member');
+      expect(await code(api.senders.overview())).toBe('forbidden');
+      expect(await code(api.senders.save(null, acc))).toBe('forbidden');
+    });
+  });
+
   describe('Regel 133: Belegeingang, Lieferantenrechnungen im Bankabgleich, Unterlagen pro Jahr', () => {
     const inbox = { label: 'Belege', enabled: false, imapHost: 'imap.example.ch', imapPort: 993, imapTls: 'imaps' as const, imapFolder: 'INBOX', username: 'belege@example.ch', responsibleUserId: null as string | null, password: 'geheim', expectedVersion: 0 };
     it('Postfach: Pflichtfelder, Passwort bei neuem Server, keine Dublette, nie im Klartext', async () => {

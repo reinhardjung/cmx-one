@@ -435,6 +435,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       settings: () => call('GET', '/mail/settings'),
       saveSettings: (input) => call('PUT', '/mail/settings', input),
     },
+    senders: {
+      overview: () => call('GET', '/senders'),
+      save: (id, input) => (id ? call('PUT', `/senders/${encodeURIComponent(id)}`, input) : call('POST', '/senders', input)),
+      remove: async (id) => void (await call('DELETE', `/senders/${encodeURIComponent(id)}`)),
+      test: (id, input) => call('POST', id ? `/senders/${encodeURIComponent(id)}/test` : '/senders/test', input),
+      choose: (input) => call('PUT', '/senders/choice', input),
+    },
     deliveries: {
       list: (receiptId) => call('GET', `/receipts/${encodeURIComponent(receiptId)}/deliveries`),
       send: (cmd) => call('POST', `/receipts/${encodeURIComponent(cmd.receiptId)}/deliveries`, cmd),

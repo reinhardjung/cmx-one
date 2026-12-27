@@ -46,6 +46,8 @@ export interface NewsletterConfig {
 export const listmonkLink = (base: string, path: string) => (base ? `${base.replace(/\/$/, '')}/admin/${path}` : '');
 
 export interface NewsletterOverview extends NewsletterConfig {
+  /** false = es ist kein Konto bei Amazon SES gewählt, der Versand ist aus; null = unbekannt */
+  sending: boolean | null;
   lists: NewsletterList[];
   campaigns: NewsletterCampaign[];
   subscribers: number;

@@ -66,7 +66,8 @@ import { RawResponse, type Req, type Router } from '../http/http';
 import { sendMail } from '../mail/smtp';
 import { createGateway, PayrexxError } from '../shop/payrexx';
 import { bookGateway, payrexxConfigOf, payrexxHooks, systemActor, userActor } from './payrexx';
-import { alarmHooks, smtpOf } from './alarms';
+import { shopAccount, shopMailbox } from '../mail/senders';
+import { alarmHooks } from './alarms';
 import { objectPath } from './files';
 import { loadSettings } from './system';
 
@@ -281,10 +282,10 @@ async function redeem(tx: Tx, token: unknown, purpose: 'verify' | 'login'): Prom
   return r.customer_id as string;
 }
 
-/** E-Mail des Shops (Bestätigung, Anmeldung) über das SMTP-Konto des Absenders; Fehler nur protokollieren */
+/** E-Mail des Shops (Bestätigung, Anmeldung) vom Absender-Konto des Shops; Fehler nur protokollieren */
 async function shopMail(db: Db, keys: KeyRing, s: SettingsRow, to: string, subject: string, text: string, log: (m: string) => void): Promise<void> {
-  const smtp = await smtpOf(db, keys, s.sender_user_id).catch(() => null);
-  if (!smtp) return void log('[shop] Kein E-Mail-Versand eingerichtet (Shop-Einstellungen → Absender).');
+  const smtp = await shopMailbox(db, keys, s.sender_user_id).catch(() => null);
+  if (!smtp) return void log('[shop] Kein E-Mail-Versand eingerichtet (Einstellungen → E-Mail-Absender).');
   try {
     await (alarmHooks.transport ?? sendMail)(smtp.cfg, { from: smtp.from, to, subject, text, attachments: [], headers: { 'Auto-Submitted': 'auto-generated' } });
   } catch (e) {
@@ -652,7 +653,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
         if (q.unavailable.length || !q.lines.length) throw new ApiError('conflict', 'Einige Artikel sind nicht mehr erhältlich. Bitte den Warenkorb prüfen.');
         const today = await zurichToday(tx);
         const rcpt = await recipient(tx, customer.contact_id!, actor);
-        const target = await agreementSendTarget(tx, customer.contact_id!, actor);
+        const target = await agreementSendTarget(tx, customer.contact_id!, actor, await shopAccount(tx, actor.user.id));
         const bank = (await tx.query('SELECT id::text FROM bank_account WHERE is_default AND active AND deleted_at IS NULL AND currency = $1 LIMIT 1', [currency])).rows[0]?.id ?? null;
         const dateText = today.split('-').reverse().join('.');
         const data: ReceiptInput = {

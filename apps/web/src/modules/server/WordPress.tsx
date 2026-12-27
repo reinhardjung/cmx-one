@@ -338,7 +338,7 @@ function WordPressChecksCard({ site: s, reload, onSite }: { site: WpSite; reload
               {s.reports.slice(0, 6).map((r) => (
                 <li key={r.month} className="flex items-center gap-2 py-1.5">
                   <span className="flex-1 font-medium">{fmt.date(r.month).slice(3)}</span>
-                  <span className="text-[var(--muted)]">{r.sentAt ? `gesendet an ${r.sentTo}` : r.error ? <>nicht gesendet: <MailboxText system>{r.error}</MailboxText></> : 'nur in Dateien'}</span>
+                  <span className="text-[var(--muted)]">{r.sentAt ? `gesendet an ${r.sentTo}` : r.error ? <>nicht gesendet: <MailboxText>{r.error}</MailboxText></> : 'nur in Dateien'}</span>
                 </li>
               ))}
             </ul>

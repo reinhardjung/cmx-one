@@ -124,7 +124,7 @@ export function MailSettingsPanel() {
         <Mail size={18} className="text-[var(--accent)]" aria-hidden /> Persönlicher E-Mail-Versand
       </h3>
       <p className="text-sm text-[var(--muted)]">
-        Von diesem Postfach verschickt CMX One deine Belege und Einladungen{session.user.role === 'admin' ? ', dazu Berichte und Alarme' : ''}. Du trägst es nur einmal ein. Die Angaben stehen bei deinem E-Mail-Anbieter, meist in der Anleitung für E-Mail-Programme unter „Postausgang“ oder „SMTP“.
+        Von diesem Postfach verschickt CMX One deine Belege und Einladungen. Du trägst es nur einmal ein.{session.user.role === 'admin' ? ' Berichte und Alarme gehen auch davon aus, solange unter „E-Mail-Absender“ kein anderes Konto gewählt ist.' : ''} Die Angaben stehen bei deinem E-Mail-Anbieter, meist in der Anleitung für E-Mail-Programme unter „Postausgang“ oder „SMTP“.
       </p>
       <FormGrid cols={2}>
         <TextField label="SMTP-Server" value={draft.smtpHost} onChange={(v) => set({ smtpHost: v })} disabled={ro} error={fieldError(err, 'smtpHost')} data-testid="smtp-host" placeholder="z. B. mail.example.ch" hint="Adresse des Postausgangs bei deinem Anbieter." />

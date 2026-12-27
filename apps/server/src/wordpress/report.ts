@@ -15,7 +15,8 @@ import { withTx, type Db } from '../db/pool';
 import { enqueueText, notifyText } from '../documents/worker';
 import { sendMail } from '../mail/smtp';
 import { PdfDoc, wrap, type Rgb } from '../pdf/simple-pdf';
-import { alarmHooks, systemSmtp } from '../routes/alarms';
+import { alarmHooks } from '../routes/alarms';
+import { systemMailbox } from '../mail/senders';
 import { objectPath } from '../routes/files';
 
 export const REPORT_FOLDER = 'Website-Berichte';
@@ -242,7 +243,7 @@ export async function createReport(db: Db, config: ServerConfig, instanceId: str
   const to = (await db.query('SELECT report_email FROM wp_site WHERE instance_id = $1', [instanceId])).rows[0]?.report_email as string | undefined;
   if (send && to) {
     let error: string | null = null;
-    const smtp = await systemSmtp(db, new KeyRing(config.instanceKey)).catch(() => null);
+    const smtp = await systemMailbox(db, new KeyRing(config.instanceKey), 'reports').catch(() => null);
     if (!smtp) error = NO_SYSTEM_MAILBOX;
     else {
       try {

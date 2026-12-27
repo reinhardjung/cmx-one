@@ -78,6 +78,7 @@ export * from './business-dashboard';
 export * from './budget';
 export * from './budget-bank';
 export * from './receipt-intake';
+export * from './senders';
 export * from './bookkeeping';
 export * from './sla';
 export * from './sla-calendar';

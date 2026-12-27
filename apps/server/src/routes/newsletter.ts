@@ -36,9 +36,9 @@ export function registerNewsletterRoutes(r: Router, { db, config }: AppDeps): vo
 
   r.get('/api/v1/newsletter/overview', async (req): Promise<NewsletterOverview> => {
     requirePerm(actorOf(req), 'settings.manage');
-    if (!lm) return { ...base, lists: [], campaigns: [], subscribers: 0, unsubscribed: 0, blocklisted: 0 };
-    const [lists, campaigns, counts] = await live(() => Promise.all([lm.lists(), lm.campaigns(), lm.counts()]));
-    return { ...base, lists, campaigns, ...counts };
+    if (!lm) return { ...base, sending: null, lists: [], campaigns: [], subscribers: 0, unsubscribed: 0, blocklisted: 0 };
+    const [lists, campaigns, counts, sending] = await live(() => Promise.all([lm.lists(), lm.campaigns(), lm.counts(), lm.sending().catch(() => null)]));
+    return { ...base, sending: sending && sending.state === 'on', lists, campaigns, ...counts };
   });
 
   const load = async (id: string, actor: ReturnType<typeof actorOf>, mode: 'read' | 'write') => {

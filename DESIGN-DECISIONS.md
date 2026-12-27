@@ -285,3 +285,11 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - Das gewählte Bild wird kopiert wie beim Hochladen: Wird die Datei später gelöscht, bleibt das Kontaktbild.
     - Die Auswahl braucht das Recht, Dateien zu lesen und hochzuladen; sonst ist das Bild nicht anklickbar.
     - Im Code: `ImagePicker` (`apps/web/src/modules/files/ImagePicker.tsx`).
+
+146. **E-Mail-Absender** (27.12.2026, Reiny: „mehrere Absender / Accounts festlegen … für die Reports, für Systemmeldungen, für Online-Shop“): Unter Einstellungen → E-Mail-Absender (nur Administration) stehen die Konten, von denen CMX One selbst verschickt, und welches wofür gilt.
+    - Ein Konto genügt: Es ist der Standard für Berichte, Systemmeldungen und Alarme. Je Zweck lässt sich ein anderes wählen; unter jeder Auswahl steht die Adresse, die heute gilt. Ohne eigenes Konto bleibt das persönliche Postfach der Administration der Standard.
+    - Online-Shop: gewähltes Konto (auch für die Rechnungen der Bestellungen), sonst das Postfach der Person, die im Shop als Absender steht, sonst der Standard.
+    - Newsletter: nur ein Konto bei Amazon SES, nie der Standard und nie der eigene Mailserver. Ohne Konto verschickt er nichts, und Einstellungen und Newsletter-Seite sagen warum. Eine Einrichtung von `ses.py` gilt weiter, solange hier nichts gewählt ist.
+    - Persönlicher Versand (Belege, Einladungen) und Versand der Websites behalten ihre eigenen Zugänge.
+    - Konten öffnen auf eigener Seite (Regel 111), mit Testmail der eingegebenen Werte. Ein gespeichertes Passwort geht nie an einen anderen Server; ein gewähltes Konto lässt sich nicht entfernen.
+    - Fehlt ein Postfach, führt die Meldung mit einem Link dorthin.

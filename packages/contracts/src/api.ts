@@ -35,6 +35,7 @@ import type { MailHistory, MailOverview, TicketSignal } from './mail-dashboard';
 import type { MailboxSettings, MailboxSettingsInput, SystemStatus, UnreadMailbox, Weather, WeatherPlace, WeatherSettings } from './dashboard-info';
 import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSettings, MapSource } from './geo';
 import type { ReceiptInbox, ReceiptInboxInput } from './receipt-intake';
+import type { SenderAccount, SenderAccountInput, SenderChoiceInput, SenderOverview } from './senders';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
 import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
 import type { AuditEntry, ExportScope, Id, IsoDateTime, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
@@ -653,6 +654,16 @@ export interface CmxApi {
   mail: {
     settings(): Promise<MailSettings>;
     saveSettings(input: MailSettingsInput): Promise<MailSettings>;
+  };
+  /** Konten, von denen CMX One Berichte, Alarme, Shop-Mails und Newsletter verschickt (nur Administration) */
+  senders: {
+    overview(): Promise<SenderOverview>;
+    save(id: Id | null, input: SenderAccountInput): Promise<SenderAccount>;
+    /** nur, solange es für nichts gewählt ist */
+    remove(id: Id): Promise<void>;
+    /** Testmail mit den eingegebenen Werten an die angemeldete Person (leeres Passwort = gespeichertes) */
+    test(id: Id | null, input: SenderAccountInput): Promise<{ sentTo: string }>;
+    choose(input: SenderChoiceInput): Promise<SenderOverview>;
   };
   /** Bestätigte Versandaufträge (eingefrorenes PDF) und Versandplan je Beleg; sichtbar nur für den Auftraggeber. */
   deliveries: {

@@ -1,4 +1,4 @@
-import { MAILBOX_PLACE } from '@cmx/contracts';
+import { SENDER_PLACE } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -97,7 +97,7 @@ describe('Kundenbericht pro Kontakt', () => {
     const [a] = await rows(withMail);
     expect(a).toMatchObject({ period_start: expect.anything(), sent_to: 'info@baeckerei.ch', sent_at: null });
     expect(a.file_id).toBeTruthy();
-    expect(a.error).toContain(MAILBOX_PLACE);
+    expect(a.error).toContain(SENDER_PLACE);
     const [b] = await rows(noMail);
     expect(b.file_id).toBeTruthy();
     expect(b.sent_to).toBeNull();
@@ -167,7 +167,7 @@ describe('Kundenbericht pro Kontakt', () => {
     // ohne SMTP-Konto: klare Meldung
     const noSmtp = await c.req('POST', `/api/v1/contacts/${id}/report/send`, {});
     expect(noSmtp.status).toBe(503);
-    expect(await noSmtp.text()).toContain(MAILBOX_PLACE);
+    expect(await noSmtp.text()).toContain(SENDER_PLACE);
     const sent: { to: string; subject: string; attachments: { name: string }[] }[] = [];
     alarmHooks.transport = async (_cfg, msg) => void sent.push(msg as never);
     await api.mail.saveSettings({ smtpHost: 'smtp.example.invalid', smtpPort: 587, smtpTls: 'starttls', fromAddress: 'admin@example.invalid', fromName: 'CMX Admin', smtpUser: 'admin', password: 'Smtp-Geheim-1', timezone: 'Europe/Zurich', expectedVersion: 0 });

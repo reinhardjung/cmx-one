@@ -430,15 +430,16 @@ export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date;
     };
     // Bindung erneut prüfen: Beleg, Einstellungen
     const rec = (await db.query('SELECT version, deleted_at, archived FROM receipt WHERE id = $1', [d.receipt_id])).rows[0];
-    const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [d.user_id])).rows[0];
-    const block = !rec || rec.deleted_at ? 'Beleg im Papierkorb' : rec.archived ? 'Beleg archiviert' : rec.version !== d.receipt_version ? 'Beleg wurde nach dem Auftrag geändert' : !s || s.version !== d.settings_version ? 'Versandeinstellungen wurden geändert' : '';
+    // Bestellungen des Online-Shops gehen vom Absender-Konto des Shops aus (Regel 146), alles andere vom persönlichen Postfach
+    const s = (d.sender_account_id ? await db.query('SELECT * FROM sender_account WHERE id = $1', [d.sender_account_id]) : await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [d.user_id])).rows[0];
+    const block = !rec || rec.deleted_at ? 'Beleg im Papierkorb' : rec.archived ? 'Beleg archiviert' : rec.version !== d.receipt_version ? 'Beleg wurde nach dem Auftrag geändert' : !s || (!d.sender_account_id && s.version !== d.settings_version) ? 'Versandeinstellungen wurden geändert' : '';
     if (block) {
       await finish('failed', block);
       continue;
     }
     let password = '';
     try {
-      if (s.smtp_password) password = decField(await keys.userKey(db, d.user_id), 'mail_settings', 'smtp_password', d.user_id, s.smtp_password);
+      if (s.smtp_password) password = d.sender_account_id ? decField(keys.sharedKey(), 'sender_account', 'smtp_password', s.id, s.smtp_password) : decField(await keys.userKey(db, d.user_id), 'mail_settings', 'smtp_password', d.user_id, s.smtp_password);
     } catch {
       await finish('failed', 'SMTP-Passwort nicht lesbar (Instanzschlüssel?)');
       continue;
