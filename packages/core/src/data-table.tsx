@@ -25,7 +25,12 @@ export interface ColumnDef<T> {
   defaultVisible?: boolean;
   /** Betrag (Regel 119): Kopf und Werte rechtsbündig, Ziffern gleich breit, damit die Dezimalzeichen untereinander stehen */
   amount?: boolean;
+  /** Reine Symbolspalte (27.12.2026): fest so breit wie die Klickfläche, Symbol im Kopf genau über dem in der Zeile; gespeicherte Breiten gelten hier nicht */
+  iconOnly?: boolean;
 }
+
+/** Klickfläche eines kleinen Symbolknopfs (32 px) plus 4 px Rand je Seite, siehe `.cmx-icon-col` */
+const ICON_COLUMN_WIDTH = 40;
 
 export interface ColumnState {
   key: string;
@@ -192,7 +197,8 @@ export function DataTable<T>({
   const visibleCols = columnState
     .filter((s) => s.visible)
     .map((s) => ({ def: columns.find((c) => c.key === s.key)!, width: s.width }))
-    .filter((c) => c.def);
+    .filter((c) => c.def)
+    .map((c) => (c.def.iconOnly ? { ...c, width: ICON_COLUMN_WIDTH } : c));
   const pageIds = rows.map(rowKey);
   const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
   const someSelected = pageIds.some((id) => selected.includes(id));
@@ -249,7 +255,7 @@ export function DataTable<T>({
                 {visibleCols.map(({ def, width }) => (
                   <th
                     key={def.key}
-                    className={def.amount ? 'cmx-amount' : undefined}
+                    className={cx(def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col') || undefined}
                     style={{
                       width,
                       minWidth: width,
@@ -396,7 +402,7 @@ export function DataTable<T>({
                         </td>
                       ) : null}
                       {visibleCols.map(({ def }) => (
-                        <td key={def.key} className={cx(def.primary && 'cmx-primary-cell', def.amount && 'cmx-amount')}>
+                        <td key={def.key} className={cx(def.primary && 'cmx-primary-cell', def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col')}>
                           {def.primary && onOpen ? (
                             <a
                               href="#"
@@ -702,18 +708,20 @@ export function ColumnConfigDialog<T>({
                 onChange={(v) => setDraft(draft.map((d) => (d.key === s.key ? { ...d, visible: v } : d)))}
               />
               <span className="flex-1" />
-              <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
-                Breite
-                <input
-                  type="number"
-                  min={60}
-                  max={800}
-                  className="cmx-field w-20 h-9 min-h-9"
-                  value={s.width}
-                  onChange={(e) => setDraft(draft.map((d) => (d.key === s.key ? { ...d, width: Math.max(60, Number(e.target.value) || 60) } : d)))}
-                  aria-label={`Breite ${def.label}`}
-                />
-              </label>
+              {def.iconOnly ? null : (
+                <label className="flex items-center gap-2 text-xs text-[var(--muted)]">
+                  Breite
+                  <input
+                    type="number"
+                    min={60}
+                    max={800}
+                    className="cmx-field w-20 h-9 min-h-9"
+                    value={s.width}
+                    onChange={(e) => setDraft(draft.map((d) => (d.key === s.key ? { ...d, width: Math.max(60, Number(e.target.value) || 60) } : d)))}
+                    aria-label={`Breite ${def.label}`}
+                  />
+                </label>
+              )}
               <IconButton icon={ArrowUp} label={`${def.label} nach oben`} size="sm" onPress={() => move(i, -1)} isDisabled={i === 0} tooltip={false} />
               <IconButton icon={ArrowDown} label={`${def.label} nach unten`} size="sm" onPress={() => move(i, 1)} isDisabled={i === draft.length - 1} tooltip={false} />
             </li>

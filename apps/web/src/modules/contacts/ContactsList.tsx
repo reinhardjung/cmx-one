@@ -222,7 +222,7 @@ export function ContactsList() {
       ),
     },
   ];
-  // Standardansicht (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien – übrige Spalten danach
+  // Standardansicht (17.12.2026): Kontaktbild, Video, Name, Organisation, Telefon, E-Mail, Kategorien – übrige Spalten danach; „Bestand“ nur über die Spaltenauswahl (27.12.2026)
   const FIRST = ['photo', 'meeting', 'name', 'organization', 'phone', 'email', 'categories'];
   const rank = (k: string) => (FIRST.includes(k) ? FIRST.indexOf(k) : FIRST.length);
   columns.sort((a, b) => rank(a.key) - rank(b.key));
@@ -239,6 +239,7 @@ export function ContactsList() {
       perm="contacts"
       entity="contact"
       backup="contacts"
+      stockColumnHidden
       importResource="contacts"
       importPanel={(ctx) => <ContactImportPanel {...ctx} />}
       service={api.contacts}
