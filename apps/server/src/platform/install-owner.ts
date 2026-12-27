@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { encField, KeyRing } from '../auth/keys';
 import { withTx, type Db, type Queryable } from '../db/pool';
+import { firstTime } from './auto-entry';
 
 type Q = Pick<Db, 'query'>;
 
@@ -36,7 +37,7 @@ export async function ownServerId(q: Queryable): Promise<string | null> {
 /**
  * Zugangsdaten „root (Notzugang)“ am eigenen Server (17.12.2026): leerer Eintrag ohne Passwort, Besitzer = Administrator.
  * Das Passwort kennt CMX nicht; der Administrator trägt es selbst ein (verschlüsselt). Wird nur einmal angelegt –
- * auch nach dem Löschen nicht wieder (Merkmal: Zugangsdaten am eigenen Server ohne created_by).
+ * auch nach dem Löschen nicht wieder (Vermerk in auto_entry, Regel 143).
  */
 export async function ensureRootCredential(db: Db, instanceKey: Buffer | null | undefined, adminUserId: string): Promise<boolean> {
   if (!instanceKey) return false;
@@ -50,7 +51,7 @@ export async function ensureRootCredential(db: Db, instanceKey: Buffer | null | 
         [OWN_SERVER_NOTE],
       )
     ).rows[0] as { id: string; hostname: string } | undefined;
-    if (!srv) return false;
+    if (!srv || !(await firstTime(tx, 'root-credential'))) return false;
     const k = await keys.userKey(tx, adminUserId);
     const id = randomUUID();
     await tx.query(
@@ -76,16 +77,17 @@ export const doctorSnippetContent = (dir = process.env.CMX_INSTALL_DIR || '/opt/
 
 /**
  * Snippet „CMX One Doctor“ (17.12.2026): Bash-Snippet für den eigenen Server, ihm zugeordnet. Wird nur einmal angelegt –
- * auch nach dem Löschen nicht wieder (Merkmal: Snippet am eigenen Server ohne Ersteller mit diesem Namen).
+ * auch nach dem Löschen nicht wieder (Vermerk in auto_entry, Regel 143).
  */
 export async function ensureDoctorSnippet(db: Db): Promise<boolean> {
-  const r = await db.query(
-    `INSERT INTO snippet (id, name, scope, server_id, content)
-     SELECT $1, $2, 'server', s.id, $3 FROM server s
-     WHERE s.notes = $4 AND s.created_by IS NULL AND s.deleted_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM snippet x WHERE x.server_id = s.id AND x.created_by IS NULL AND x.name = $2)
-     ORDER BY s.created_at LIMIT 1`,
-    [randomUUID(), DOCTOR_SNIPPET_NAME, doctorSnippetContent(), OWN_SERVER_NOTE],
-  );
-  return (r.rowCount ?? 0) > 0;
+  return withTx(db, async (tx) => {
+    const own = await ownServerId(tx);
+    if (!own || !(await firstTime(tx, 'doctor-snippet'))) return false;
+    const r = await tx.query(
+      `INSERT INTO snippet (id, name, scope, server_id, content) SELECT $1, $2, 'server', $4::uuid, $3
+        WHERE NOT EXISTS (SELECT 1 FROM snippet x WHERE x.server_id = $4::uuid AND x.created_by IS NULL AND x.name = $2)`,
+      [randomUUID(), DOCTOR_SNIPPET_NAME, doctorSnippetContent(), own],
+    );
+    return (r.rowCount ?? 0) > 0;
+  });
 }

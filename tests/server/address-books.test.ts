@@ -246,6 +246,19 @@ describe('Adressbücher: Abgleich mit Stalwart (CardDAV)', () => {
     expect(b.sync).toBeNull();
     expect((await api.contacts.get(ids.anna)).sync ?? null).toBeNull();
     }
+    // ---- ohne Abgleich in CMX gelöscht, danach neu eingerichtet: die Karte in Stalwart bringt den Kontakt nicht zurück (Regel 143)
+    {
+    const anna = await api.contacts.get(ids.anna);
+    await api.contacts.remove(anna.id, anna.version);
+    await api.addressBooks.saveSync(bookId, { enabled: true, url: dav.url, username: 'anna@example.invalid', password: 'app-passwort' });
+    const mails = async () => (await srv.db.query("SELECT count(*)::int AS n FROM contact WHERE deleted_at IS NULL AND last_name = $1", [anna.lastName])).rows[0].n as number;
+    const n = await mails();
+    expect((await api.addressBooks.runSync(bookId)).sync).toMatchObject({ state: 'ok' });
+    expect(await mails()).toBe(n);
+    await srv.db.query('DELETE FROM contact WHERE id = $1', [ids.anna]); // Papierkorb geleert
+    await api.addressBooks.runSync(bookId);
+    expect(await mails()).toBe(n);
+    }
     delete process.env.CMX_DAV_ALLOW_HTTP;
     await dav.close();
   }, 120_000);

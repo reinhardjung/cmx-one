@@ -2,7 +2,7 @@
  * Zugänge der Installation im Tresor (Phase 7): deploy/services/setup.sh schreibt die erzeugten Zugänge der
  * Zusatzdienste in eine Secret-Datei (CMX_INSTALL_NOTES_FILE, JSON-Liste {key, title, text}). Meldet sich ein
  * CMX-Administrator an, erhält er jeden Eintrag als eigene, verschlüsselte Tresornotiz; geänderte Zugänge
- * (anderer Fingerabdruck) aktualisieren die Notiz. Nie per E-Mail, nie im Klartext in der Datenbank.
+ * (anderer Fingerabdruck) aktualisieren die Notiz, eine gelöschte Notiz kommt nicht wieder (Regel 143). Nie per E-Mail, nie im Klartext in der Datenbank.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -60,8 +60,8 @@ export async function importInstallNotes(db: Db, config: Pick<ServerConfig, 'ins
   const keys = new KeyRing(config.instanceKey);
   return withTx(db, async (tx) => {
     const k = await keys.userKey(tx, userId);
-    const have = new Map<string, { id: string; digest: string }>(
-      (await tx.query('SELECT n.note_key, n.vault_item_id, n.digest FROM vault_install_note n JOIN vault_item v ON v.id = n.vault_item_id WHERE n.user_id = $1 AND v.deleted_at IS NULL', [userId])).rows.map(
+    const have = new Map<string, { id: string | null; digest: string }>(
+      (await tx.query('SELECT n.note_key, v.id AS vault_item_id, n.digest FROM vault_install_note n LEFT JOIN vault_item v ON v.id = n.vault_item_id AND v.deleted_at IS NULL WHERE n.user_id = $1', [userId])).rows.map(
         (r) => [r.note_key, { id: r.vault_item_id, digest: r.digest }],
       ),
     );
@@ -69,8 +69,8 @@ export async function importInstallNotes(db: Db, config: Pick<ServerConfig, 'ins
     for (const n of notes) {
       const d = noteDigest(n);
       const cur = have.get(n.key);
-      if (cur?.digest === d) continue;
-      if (cur) {
+      if (cur && (!cur.id || cur.digest === d)) continue; // gelöscht oder unverändert
+      if (cur?.id) {
         await tx.query('UPDATE vault_item SET title_enc = $2, body_enc = $3, version = version + 1, updated_at = now() WHERE id = $1', [
           cur.id,
           encField(k, 'vault_item', 'title', cur.id, n.title),
@@ -87,8 +87,7 @@ export async function importInstallNotes(db: Db, config: Pick<ServerConfig, 'ins
           encField(k, 'vault_item', 'body', id, n.text),
         ]);
         await tx.query(
-          `INSERT INTO vault_install_note (user_id, note_key, vault_item_id, digest) VALUES ($1, $2, $3, $4)
-           ON CONFLICT (user_id, note_key) DO UPDATE SET vault_item_id = EXCLUDED.vault_item_id, digest = EXCLUDED.digest, updated_at = now()`,
+          'INSERT INTO vault_install_note (user_id, note_key, vault_item_id, digest) VALUES ($1, $2, $3, $4)',
           [userId, n.key, id, d],
         );
       }

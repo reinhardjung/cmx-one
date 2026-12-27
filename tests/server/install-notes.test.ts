@@ -55,6 +55,16 @@ describe('Zugänge der Installation im Tresor', () => {
     );
     expect(after).toContain('Wz-Neu-3!');
     expect(await chef.api.vault.list()).toHaveLength(2);
+
+    // gelöschte Notiz bleibt gelöscht (Regel 143), auch wenn sich der Zugang ändert; die andere wird weiter aktualisiert
+    await chef.api.vault.remove(wazuh.id, (await chef.api.vault.getNote(wazuh.id)).version);
+    const fleet = items.find((i) => i.title === 'FleetDM')!;
+    notes[0]!.text = 'Passwort: Wz-Neu-4!';
+    notes[1]!.text = 'Passwort: Fl-Neu-4!';
+    await writeFile(file, JSON.stringify(notes));
+    await loginAs(srv, idp, 'chef', 'cmx_admin', 'Chef');
+    await until(async () => (await chef.api.vault.getNote(fleet.id)).text, (t) => t.includes('Fl-Neu-4!'));
+    expect((await chef.api.vault.list()).map((i) => i.title)).toEqual(['FleetDM']);
   });
 
   it('ohne Datei oder mit kaputter Datei: Anmeldung funktioniert, keine Notizen', async () => {

@@ -1,7 +1,8 @@
 /**
  * Systemdokumente: Dateien, die CMX One selbst im Modul Dateien pflegt (Ablage „Dateien“, Ordner „CMX One“).
  * Beim Start wird jedes Dokument mit seiner Inhalts-Prüfsumme verglichen: fehlt es oder hat sich der Inhalt
- * geändert, entsteht die Datei bzw. eine neue Version (frühere bleiben in den Dateiversionen). Ohne Benutzer
+ * geändert, entsteht die Datei bzw. eine neue Version (frühere bleiben in den Dateiversionen). Einmal gelöscht, kommt
+ * ein Dokument nicht wieder (Regel 143); aus dem Papierkorb geholt, wird es wieder gepflegt. Ohne Benutzer
  * (created_by/updated_by leer, Protokoll „System“), damit es schon vor dem ersten Administrator läuft.
  */
 import { randomUUID, createHash } from 'node:crypto';
@@ -34,7 +35,7 @@ export const SYSTEM_DOCS: SystemDoc[] = [
   },
 ];
 
-/** Ergebnis je Dokument: created | updated | unchanged */
+/** Ergebnis je Dokument: created | updated | unchanged | deleted */
 export async function syncSystemDocuments(db: Db, config: Pick<ServerConfig, 'storageDir' | 'publicOrigin'>, now = new Date()): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   for (const d of SYSTEM_DOCS) {
@@ -42,6 +43,10 @@ export async function syncSystemDocuments(db: Db, config: Pick<ServerConfig, 'st
     const row = (await db.query('SELECT s.content_hash, s.file_id, f.id AS live FROM system_document s LEFT JOIN file f ON f.id = s.file_id AND f.deleted_at IS NULL WHERE s.key = $1', [d.key])).rows[0];
     if (row?.live && Buffer.compare(row.content_hash, hash) === 0) {
       out[d.key] = 'unchanged';
+      continue;
+    }
+    if (row && !row.live) {
+      out[d.key] = 'deleted';
       continue;
     }
     const content = d.build(now, config);
@@ -113,7 +118,7 @@ export function startSystemDocuments(db: Db, config: Pick<ServerConfig, 'storage
   const run = () =>
     syncSystemDocuments(db, config).then(
       (r) => {
-        const changed = Object.entries(r).filter(([, s]) => s !== 'unchanged');
+        const changed = Object.entries(r).filter(([, s]) => s !== 'unchanged' && s !== 'deleted');
         if (changed.length) log(`Systemdokumente: ${changed.map(([k, s]) => `${k} ${s}`).join(', ')}`);
       },
       (e) => {
