@@ -133,6 +133,43 @@ describe('System → Daten: Export und Import', () => {
     expect(await snapshot(s.db)).toEqual(before);
   });
 
+  it('Export vor Migration 0168: Stückliste am Artikel und Artikel ohne Variante lassen sich einspielen (Regel 147)', async () => {
+    const { api } = await boot();
+    const [part, owner, bare] = (await api.articles.list({ page: 1, pageSize: 3 })).items;
+    const { id, version, ...data } = owner!;
+    await api.articles.save({ id, expectedVersion: version, data: { ...data, structure: 'parts', variants: [{ ...owner!.variants[0]!, partsPrice: 'calculated', parts: [{ id: crypto.randomUUID(), articleId: part!.id, variantId: part!.variants[0]!.id, quantity: 3 }] }] } });
+    const saved = await api.articles.get(owner!.id);
+    const zip = await api.systemData.exportZip();
+    type Row = Record<string, unknown>;
+    const old = await edit(zip.blob, (es) => {
+      const rows = (t: string) => JSON.parse(dec.decode(es.find((e) => e.name === `data/${t}.json`)!.data)) as Row[];
+      const variants = rows('article_variant');
+      const next: Record<string, Row[]> = {
+        article: rows('article').map(({ structure: _s, ...a }) => ({ ...a, parts_price: 'calculated' })),
+        article_variant: variants.filter((v) => v.article_id !== bare!.id).map(({ parts_price: _p, ...v }) => v),
+        article_part: rows('article_part').map(({ variant_id, ...x }) => ({ ...x, article_id: variants.find((v) => v.id === variant_id)!.article_id, part_variant_id: null })),
+        receipt_position: rows('receipt_position').map(({ article_number: _n, ...x }) => (x.variant_id && variants.find((v) => v.id === x.variant_id)?.article_id === bare!.id ? { ...x, variant_id: null } : x)),
+        receipt_position_part: rows('receipt_position_part').map(({ parent_id: _p, ...x }) => x),
+      };
+      return es
+        .filter((e) => e.name !== 'data/article_number.json')
+        .map((e) => {
+          if (e.name === 'manifest.json') return { ...e, data: enc.encode(JSON.stringify({ ...JSON.parse(dec.decode(e.data)), migration: '0167_article_page.sql' })) };
+          const t = /^data\/(.+)\.json$/.exec(e.name)?.[1];
+          return t && next[t] ? { ...e, data: enc.encode(JSON.stringify(next[t])) } : e;
+        });
+    });
+    await api.systemData.importZip(old, 'replace');
+    const back = await api.articles.get(owner!.id);
+    expect(back.structure).toBe('parts');
+    expect(back.number).toBe(saved.number);
+    expect(back.variants[0]!.salesPrice).toBe(saved.variants[0]!.salesPrice);
+    expect(back.variants[0]!.parts).toMatchObject([{ articleId: part!.id, variantId: part!.variants[0]!.id, quantity: 3 }]);
+    const filled = await api.articles.get(bare!.id);
+    expect(filled.variants).toHaveLength(1);
+    expect(filled.variants[0]).toMatchObject({ isDefault: true, number: bare!.number });
+  });
+
   it('Export einer neueren Version wird abgelehnt, statt unbekannte Felder still zu verlieren', async () => {
     const { s, api } = await boot();
     const zip = await api.systemData.exportZip();
