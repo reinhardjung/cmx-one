@@ -2,7 +2,8 @@
  * Digitale Visitenkarte je Benutzer (22.12.2026, Reiny, Regel 116). Öffentlich unter karte.<Domain>/<Adresse>, ohne
  * Anmeldung und ohne JavaScript: Der Server liefert eine fertige HTML-Seite, dieselbe Funktion zeichnet die Vorschau in
  * der Kachel „Visitenkarte“ am eigenen Kontakt („Das bin ich“). Gepflegt wird nur der Kontakt; die Karte merkt sich
- * bloss, was davon sichtbar ist. Der QR-Code enthält nur den Link und bleibt bei jeder Änderung der Daten gültig.
+ * bloss, was davon sichtbar ist. Seit 27.12.2026 ist die Hauptadresse one.<Domain>/user/<Anzeigename>; die Karte lässt
+ * sich im Fenster am Kontakt ansehen und per E-Mail senden. Der QR-Code enthält nur den Link und bleibt bei jeder Änderung der Daten gültig.
  */
 import type { FieldError, Id } from './common';
 import { countryName } from './countries';
@@ -54,6 +55,8 @@ export interface BusinessCard extends Omit<BusinessCardInput, 'photo'> {
   data: CardData;
   /** Adresse der Karten ohne den eigenen Teil, z. B. https://karte.example.ch/ */
   baseUrl: string;
+  /** Hauptadresse mit dem Anzeigenamen: https://one.example.ch/user/lina-muster */
+  url: string;
   photoFileId: Id | null;
   logoFileId: Id | null;
   /** false: Kontaktbild seit dem letzten Speichern der Karte geändert */
@@ -74,6 +77,24 @@ export function randomCardSlug(): string {
 }
 export const CARD_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
 export const CARD_SLUG_HINT = '3 bis 40 Zeichen: Kleinbuchstaben, Ziffern und Bindestrich.';
+
+/* Anzeigename in der Adresse /user/<Name> (27.12.2026) */
+export const CARD_NAME_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
+const LETTERS: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ı: 'i' };
+/** „Jürg Müller“ → juerg-mueller; leer, wenn nichts Lesbares bleibt (z. B. nur Emoji) */
+export function cardNameSlug(displayName: string): string {
+  return displayName
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[äöüßæœøłđðþı]/g, (c) => LETTERS[c]!)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f'’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 50)
+    .replace(/^-+|-+$/g, '');
+}
+/** Anzeigename des Kontakts, sonst Vor- und Nachname; mehrere Gleiche unterscheidet eine Zahl am Ende (Server) */
+export const cardNameBase = (c: { displayName: string; firstName: string; lastName: string }) => cardNameSlug(c.displayName) || cardNameSlug(`${c.firstName} ${c.lastName}`) || 'karte';
 
 /** http(s)-Adresse aus der Eingabe („linkedin.com/in/…“ genügt) oder null */
 export function cardUrl(raw: string): string | null {
@@ -110,6 +131,11 @@ export function businessCardIssues(b: unknown): FieldError[] {
   if (!['photo', 'logo', 'none'].includes(b.center as string)) add('center', 'Ungültige Auswahl.');
   if (b.photo !== null && (typeof b.photo !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(b.photo) || b.photo.length > (CARD_PHOTO_MAX_BYTES * 4) / 3 + 4)) add('photo', 'Das Bild ist ungültig oder zu gross.');
   return e;
+}
+
+/** Karte per E-Mail (nur aus dem Fenster in CMX): genau ein Empfänger */
+export function cardMailIssues(to: string): FieldError[] {
+  return to.length <= 254 && EMAIL.test(to) && !/[,;:()[\]\\\u0000-\u001f]/.test(to) ? [] : [{ field: 'to', message: 'Bitte eine gültige E-Mail-Adresse eingeben oder einen Kontakt wählen.' }];
 }
 
 /* ------------------------------------------------------------------------------------------ Angaben aus dem Kontakt */
@@ -316,3 +342,20 @@ export function cardPageHtml(view: CardView, src: { photo: string; logo: string;
   );
 }
 export const cardGoneHtml = () => page('Visitenkarte', '<div class="gone"><h1>Diese Visitenkarte gibt es nicht</h1><p class="job">Der Link ist nicht mehr gültig oder die Karte ist ausgeschaltet.</p></div>');
+
+/* ------------------------------------------------------------------------------------------ E-Mail */
+/** Fester Text (kein Freitext, damit niemand darüber Beliebiges verschickt); own: die Person sendet ihre eigene Karte */
+export function cardMail(view: CardView, o: { url: string; own: boolean; sender: string }): { subject: string; text: string; html: string } {
+  const v = view;
+  const name = cardName(v);
+  const intro = o.own ? 'hier ist meine digitale Visitenkarte.' : `hier ist die digitale Visitenkarte von ${name}.`;
+  const hint = 'Der Kontakt liegt auch als Datei bei: antippen und speichern.';
+  const place = v.address ? [v.address.street, cityLine(v.address), countryLine(v.address)].filter(Boolean).join(', ') : '';
+  const rows = [...v.rows.map((r) => [r.label, r.text]), ...(place ? [['Adresse', place]] : [])] as [string, string][];
+  const cell = 'font-family:Arial,Helvetica,sans-serif';
+  return {
+    subject: `Visitenkarte ${name}`,
+    text: ['Guten Tag', '', intro.charAt(0).toUpperCase() + intro.slice(1), '', [name, v.jobTitle, v.company].filter(Boolean).join('\n'), ...rows.map(([l, t]) => `${l}: ${t}`), '', `Visitenkarte öffnen: ${o.url}`, hint, '', 'Freundliche Grüsse', o.sender].join('\n'),
+    html: `<!DOCTYPE html><html lang="de-CH"><head><meta charset="utf-8"></head><body style="margin:0;padding:24px 12px;background:#eef1f5;${cell};font-size:15px;line-height:1.5;color:#15191f"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="460" cellpadding="0" cellspacing="0" style="max-width:460px;width:100%;text-align:left"><tr><td style="padding:0 4px 18px;${cell}">Guten Tag<br><br>${html(intro.charAt(0).toUpperCase() + intro.slice(1))}</td></tr><tr><td style="background:${v.color};height:14px;border-radius:16px 16px 0 0;font-size:0;line-height:0">&nbsp;</td></tr><tr><td style="background:#ffffff;border-radius:0 0 16px 16px;padding:24px;${cell}"><div style="font-size:24px;font-weight:bold;line-height:1.25">${html(name)}</div>${v.jobTitle ? `<div style="color:#5b6573">${html(v.jobTitle)}</div>` : ''}${v.company ? `<div style="font-weight:bold">${html(v.company)}</div>` : ''}${rows.length ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:16px">${rows.map(([l, t]) => `<tr><td style="padding:4px 16px 4px 0;color:#5b6573;font-size:13px;vertical-align:top;${cell}">${html(l)}</td><td style="padding:4px 0;font-size:15px;${cell}">${html(t)}</td></tr>`).join('')}</table>` : ''}<div style="margin-top:22px"><a href="${html(o.url)}" style="display:inline-block;background:${v.color};color:${inkOn(v.color)};text-decoration:none;font-weight:bold;padding:13px 22px;border-radius:12px">Visitenkarte öffnen</a></div><div style="margin-top:14px;color:#5b6573;font-size:13px">${hint}</div></td></tr><tr><td style="padding:18px 4px 0;${cell}">Freundliche Grüsse<br>${html(o.sender)}</td></tr></table></td></tr></table></body></html>`,
+  };
+}
