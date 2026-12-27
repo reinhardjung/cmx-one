@@ -130,58 +130,64 @@ ssh root@<IP-des-Servers>
 curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo bash
 ```
 
-Das Skript zeigt oben eine Leiste mit 11 Schritten und führt durch alle Fragen.
+Das Skript zeigt oben eine Leiste mit 11 Schritten. **Zuerst stellt es alle Fragen, danach läuft die Installation ohne weitere Eingabe bis zum Ende durch.** Ungültige Antworten fragt es sofort nochmals. Enter übernimmt immer die Vorgabe in Klammern.
 
 ### Fragen des Skripts
 
 | Frage | Was eingeben |
 |---|---|
 | Hostname | am besten gleich die Hauptdomain, z. B. `beispiel.ch` |
+| Zeitzone | `y` für Zürich |
+| Benutzername auf dem Server | Enter für `cloudmeister` oder ein eigener Name |
 | Öffentlicher SSH-Schlüssel | den Inhalt der Datei `~/.ssh/cmx-one.pub` (eine Zeile, beginnt mit `ssh-ed25519`) |
-| Name des privaten Schlüssels | Dateiname ohne `.pub`, z. B. `cmx-one` (nachsehen mit `ls ~/.ssh`) |
+| Name des privaten Schlüssels | leer lassen, dann sucht der Anmeldebefehl die Datei selbst |
 | Hauptdomain | wird aus dem Hostnamen vorgeschlagen, mit Enter übernehmen |
-| Betreiber-E-Mail | Adresse für die Übersicht nach der Installation (ohne Passwörter), leer lassen möglich |
+| Vorname, Nachname, E-Mail, Benutzername | dein Administratorkonto; an die E-Mail (bei einem anderen Anbieter) geht nach der Installation auch die Übersicht, ohne Passwörter |
+| Adressschema | wie die Postfächer der Benutzer heissen: `1` vorname@, `2` vorname.nachname@, `3` nachname@ |
 | Betreiber-Schlüssel (age1…) | in der Regel leer lassen, dann wird der Instanzschlüssel am Schluss angezeigt |
+| Notzugang (IPv4) | feste IP-Adressen, die ohne VPN auf Verwaltung und SSH dürfen; `-` für keine |
 
-### Zugang absichern
+Nach der Hauptdomain prüft das Skript sofort **alle** Adressen und nennt genau, welche noch nicht auf den Server zeigen. Ohne App und Anmeldung geht es nicht weiter; fehlen nur Zusatzdienste, lassen sie sich mit `w` auf später verschieben.
 
-Das Skript legt einen eigenen Benutzer mit dem SSH-Schlüssel an. **Root und Passwort-Anmeldung werden erst gesperrt, wenn die Anmeldung mit dem Schlüssel nachweislich klappt.**
+### SSH-Anmeldung bestätigen
 
-1. Das Skript zeigt einen Block zum Kopieren. Diesen **komplett** auf dem eigenen Rechner in ein **zweites Terminal** einfügen. Er trägt den Server in `~/.ssh/config` ein.
-2. Im zweiten Terminal anmelden: `ssh <hostname>` (z. B. `ssh beispiel`).
-3. Das Skript erkennt die Anmeldung und läuft im ersten Terminal von selbst weiter.
+Das Skript legt einen eigenen Benutzer mit dem SSH-Schlüssel an und lässt die Anmeldung einmal testen. Das ist der letzte Handgriff vor der Installation und geht nur jetzt: Gleich zu Beginn der Installation werden root und die Passwort-Anmeldung gesperrt.
+
+1. Auf dem eigenen Rechner ein **zweites Terminal** öffnen und den angezeigten Anmeldebefehl **komplett** einfügen.
+2. Das Skript erkennt die Anmeldung und läuft im ersten Terminal von selbst weiter.
+3. Der zweite angezeigte Block ist freiwillig: Er trägt den Server in `~/.ssh/config` ein, danach reicht `ssh <hostname>` (z. B. `ssh beispiel`).
 
 > [!WARNING] Erstes Terminal offen lassen
-> Das erste Terminal erst schliessen, wenn die Anmeldung im zweiten Terminal geklappt hat. Klappt sie nicht, wird nichts gesperrt: mit `n` einen anderen Schlüssel eingeben, mit `q` abbrechen.
+> Klappt die Anmeldung nicht, wird nichts gesperrt: mit `n` einen anderen Schlüssel eingeben, mit `q` abbrechen.
 
-### Ersten Administrator anlegen
+### Zusammenfassung und Installation
 
-Das Skript legt das Konto selbst an, noch bevor die Anmeldung aus dem Internet erreichbar ist:
+Das Skript zeigt alle Angaben auf einen Blick. Mit den Pfeiltasten und Enter wählen: **Jetzt installieren**, **Angaben ändern** oder **Abbrechen**.
 
-1. Vorname, Nachname, E-Mail und Benutzername eingeben.
-2. Nach dem Start zeigt das Skript einen **einmaligen Anmeldelink**. Im Browser öffnen, auf **Anmelden** und dann auf **Passkey hinzufügen** klicken.
-3. Zurück im Terminal mit `ja` bestätigen. `nein` zeigt einen neuen Link.
+Danach richtet es ohne weitere Fragen ein:
 
-> [!NOTE] Passkey verloren?
-> Auf dem Server gibt dieser Befehl einen neuen einmaligen Anmeldelink aus:<br>
-> `sudo docker exec cmx-one-pocket-id-1 /app/pocket-id one-time-access-token <benutzername>`
-
-### Zusatzdienste und Abschluss
-
-Danach richtet das Skript ohne weitere Fragen ein:
-
+- Firewall, automatische Sicherheitsupdates, Docker, CMX One und das Administratorkonto (noch bevor die Anmeldung aus dem Internet erreichbar ist)
 - Überwachung und Sicherheit: Uptime Kuma, Beszel, PatchMon, Wazuh, FleetDM
 - Terminal (Termix) mit Anmeldung über Pocket ID, Fernwartung (RustDesk)
 - Videokonferenz (MiroTalk), Videoüberwachung (Frigate), Digital Signage (ScreenTinker)
 - Mail und Kalender (Stalwart), Git für Websites (Forgejo), lokale KI (Ollama)
 - tägliche Sicherung um 02:15 Uhr
 
-Zum Schluss zeigt das Skript den **Instanzschlüssel**.
+Bricht etwas ab, das Skript einfach nochmals starten (`sudo cmx-install`). Die Angaben bleiben erhalten, es fragt nicht nochmals.
+
+### Abschluss
+
+Am Ende läuft automatisch die Prüfung `doctor` (siehe nächstes Kapitel). Danach zeigt das Skript gesammelt, was nur du erledigen kannst:
+
+1. **Instanzschlüssel** in den Passwort-Manager kopieren.
+2. Den **einmaligen Anmeldelink** im Browser öffnen, auf **Anmelden** und dann auf **Passkey hinzufügen** klicken. Er gilt eine Stunde. Ist er abgelaufen, zeigt `n` einen neuen.
 
 > [!WARNING] Instanzschlüssel sichern
-> Ohne diesen Schlüssel sind Tresor und gespeicherte Zugangsdaten nicht mehr lesbar, auch nicht aus einer Sicherung. Den Schlüssel sofort in den Passwort-Manager kopieren und nicht auf dem Server aufbewahren. Das Skript fragt nach, ob er gesichert ist.
+> Ohne diesen Schlüssel sind Tresor und gespeicherte Zugangsdaten nicht mehr lesbar, auch nicht aus einer Sicherung. Den Schlüssel nicht auf dem Server aufbewahren.
 
-Am Ende läuft automatisch die Prüfung `doctor` (siehe nächstes Kapitel) und zeigt, ob alles in Ordnung ist.
+> [!NOTE] Passkey verloren?
+> Auf dem Server gibt dieser Befehl einen neuen einmaligen Anmeldelink aus:<br>
+> `sudo docker exec cmx-one-pocket-id-1 /app/pocket-id one-time-access-token <benutzername>`
 
 ## Nach der Installation
 

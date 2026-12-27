@@ -47,17 +47,22 @@ async function start(key) {
 const src = readFileSync(join(ROOT, 'install.sh'), 'utf8');
 const part = (from, to) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
 function installer(yes = false) {
-  mkdirSync(join(dir, 'secrets'), { recursive: true });
-  writeFileSync(join(dir, '.env'), `CMX_POCKETID_PORT=${PORT}\nCMX_OPERATOR_EMAIL=pruefung@example.org\n`);
+  mkdirSync(join(dir, 'deploy/secrets'), { recursive: true });
+  writeFileSync(join(dir, 'deploy/.env'), `CMX_POCKETID_PORT=${PORT}\nCMX_OPERATOR_EMAIL=pruefung@example.org\n`);
   const script = `set -euo pipefail
-cd '${dir}'; YES=${yes ? 1 : 0} DIR=/opt/cmx-one login=login.beispiel.ch bold='' cyan='' grey='' off=''; export LC_ALL=C
-step() { :; }; note() { echo "| $*"; }; ok() { echo "ok $*"; }; warn() { echo "warn $*"; }; spin() { echo "spin $1"; }
-ask() { echo "? $1 [$2]"; case "$1" in Vorname) REPLY='Jörg "J."' ;; Nachname) REPLY=Prüfung ;; *) REPLY="$2" ;; esac; }
-confirm() { echo "? $1"; }
+cd '${dir}/deploy'; YES=${yes ? 1 : 0} DIR='${dir}' yellow='' login=login.beispiel.ch bold='' cyan='' grey='' off=''; export LC_ALL=C
+step() { :; }; later() { warn "$*"; }; note() { echo "| $*"; }; ok() { echo "ok $*"; }; warn() { echo "warn $*"; }; spin() { echo "spin $1"; }
+ask() { echo "? $1 [$2]"; case "$1" in Vorname) REPLY='Jörg "J."' ;; Nachname) REPLY=Prüfung ;; *E-Mail*) REPLY=pruefung@example.org ;; *) REPLY="$2" ;; esac; }
 ${src.match(/^env_line\(\) .*$/m)[0]}
-${part('setup_url=', 'spin "Container laden')}
-echo '--- Schritt 09'
-${part('step "Ersten Administrator anlegen"', '# ------').replace('project=cmx-one', `project=${NAME}`)}`;
+${part('valid_mail()', 'ask_access() {')}
+${part('# Konto des ersten Administrators', '# Postfach je Benutzer')}
+${part('# Erster Administrator (27.12.2026)', '# Was ist zu fragen?')}
+[[ $YES == 1 || "$(admin_state)" != open ]] || ask_admin
+echo '--- Fragen gestellt'
+${part('setup_url=', 'if ! SPIN_SOFT=1 spin "Container laden')}
+echo '--- öffentlich'
+${part('[[ "$YES" == "1" ]] || create_admin', '# ------')}
+${part('show_link() {', 'echo\n}\n').replace('project=cmx-one', `project=${NAME}`)}`;
   const r = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
   return { code: r.status, out: r.stdout + r.stderr };
 }
@@ -90,12 +95,13 @@ try {
   check(`${path} zeigt die Einrichtung und leitet nicht zur Anmeldung um`, open.path === path && open.form, JSON.stringify(open));
 
   const run = installer();
-  const [before, after] = run.out.split('--- Schritt 09');
+  const [before, after] = run.out.split('--- öffentlich');
+  check('nach den Fragen am Anfang fragt er nur noch am Schluss, ob es einen neuen Link braucht', (run.out.split('--- Fragen gestellt')[1].match(/^\?/gm) ?? []).length === 1, run.out);
   check('der Installer legt den Administrator an, bevor die Anmeldung öffentlich ist', run.code === 0 && before.includes('ok Administrator «joergj» angelegt'), run.out);
   check('die Einrichtungsseite ist danach für alle zu', !(await visit(path)).form);
   const link = after?.match(/http:\/\/localhost\S+\/lc\/\S+/)?.[0];
   check('er zeigt einen Anmeldelink', !!link, run.out);
-  check('kein Merker bleibt zurück, ein weiterer Lauf fragt nicht nochmals', !existsSync(join(dir, 'secrets/.admin_ohne_passkey')) && !installer().out.includes('?'));
+  check('kein Merker bleibt zurück, ein weiterer Lauf fragt nicht nochmals', !existsSync(join(dir, 'deploy/secrets/.admin_ohne_passkey')) && !installer().out.includes('?'));
 
   // Link öffnen und Passkey anlegen, wie es der Partner tut (Passkey-Gerät von Chromium nachgebildet)
   const page = await browser.newPage({ locale: 'de-CH' });
