@@ -267,6 +267,11 @@ test('G37/G38 Datensicherung: ZIP exportieren, ändern, ZIP im Seitenbereich imp
 test('Speichern läuft noch und jemand wählt „Speichern und verlassen“: ein Datensatz, kein falscher Konflikt', async ({ page }) => {
   await boot(page, 'articles/new?module=start', { latency: 1200 });
   await page.getByRole('textbox', { name: 'Titel', exact: true }).fill('Nur einmal');
+  // mit echtem Backend verzögert der Test die Antwort selbst
+  await page.route('**/api/v1/articles', async (route) => {
+    if (route.request().method() === 'POST') await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
   await page.getByTestId('editor-save').click();
   await page.goto('/#/articles?module=start');
   await page.getByTestId('leave-save').click();
