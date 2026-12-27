@@ -85,3 +85,4 @@ export * from './main-domain';
 export * from './spam';
 export * from './spam-facts';
 export * from './data-groups';
+export * from './article-page';

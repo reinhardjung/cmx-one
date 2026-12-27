@@ -485,6 +485,11 @@
   .cmx-table-scroll::-webkit-scrollbar-thumb:hover {
     background: color-mix(in oklab, var(--muted) 70%, transparent);
   }
+  @media not print {
+    .cmx-print-pages {
+      display: none;
+    }
+  }
   @media print {
     .cmx-no-print {
       display: none !important;
@@ -501,6 +506,19 @@
       position: fixed;
       inset: 0;
       border: 0 !important;
+    }
+    /* Aufkleber (Regel 148): mehrere Seiten, darum im Fluss direkt unter body statt fest positioniert */
+    html:has(.cmx-print-pages),
+    body:has(> .cmx-print-pages) {
+      height: auto !important;
+      min-height: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      overflow: visible !important;
+      background: #fff !important;
+    }
+    body:has(> .cmx-print-pages) > *:not(.cmx-print-pages) {
+      display: none !important;
     }
   }
 }

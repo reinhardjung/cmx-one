@@ -19,8 +19,8 @@
 	# NetBird-Sperre (20.12.2026): die Verwaltung nur aus dem NetBird-Netz; die Datei gibt es nur, solange die Sperre
 	# gilt (services/vpn/lock.sh). Öffentlich bleiben die Anzeige der Bildschirme (Display), Gesundheit, Meldungen der
 	# Überwachung, Build-Meldungen der Websites, der Supportzugang, Formulare und der externe KI-Zugang (MCP, falls
-	# eingeschaltet) – alle mit eigener Prüfung (Schlüssel, Code, HMAC) – sowie die Visitenkarten (/user/, unten).
-	import /etc/caddy/vpn/sperre*.caddy /display /assets/* /favicon.svg /cmx-logo.png /api/v1/display/* /api/v1/health /api/v1/monitoring/* /api/v1/websites/hooks/* /api/v1/platform/support/* /api/v1/forms/* /mcp /user/*
+	# eingeschaltet) – alle mit eigener Prüfung (Schlüssel, Code, HMAC) – sowie die Visitenkarten (/user/) und die Kundenseiten der QR-Aufkleber (/artikel/, /geraet/), siehe unten.
+	import /etc/caddy/vpn/sperre*.caddy /display /assets/* /favicon.svg /cmx-logo.png /api/v1/display/* /api/v1/health /api/v1/monitoring/* /api/v1/websites/hooks/* /api/v1/platform/support/* /api/v1/forms/* /mcp /artikel/* /geraet/* /user/*
 
 	header {
 		X-Content-Type-Options nosniff
@@ -67,6 +67,32 @@
 		reverse_proxy app:8080
 	}
 	handle /user/* {
+		respond 404
+	}
+
+	# Kundenseiten zu Artikeln und Geräten (Regel 148, 27.12.2026), Ziel der QR-Aufkleber: gleiche Bauweise wie /user/.
+	# Nur lesend, einzig „Hilfe anfordern“ nimmt ein kleines Formular an (Schutz gegen Spam in der App).
+	@kundenseite {
+		method GET HEAD
+		path_regexp seite ^/(artikel|geraet)/([A-Za-z0-9][A-Za-z0-9._-]{0,79})(/bild|/logo|/hilfe|/datei/[0-9a-f-]{36})?$
+	}
+	handle @kundenseite {
+		rewrite * /{re.seite.1}/{re.seite.2}{re.seite.3}?{query}
+		reverse_proxy app:8080
+	}
+	@hilfe {
+		method POST
+		path_regexp hilfe ^/(artikel|geraet)/([A-Za-z0-9][A-Za-z0-9._-]{0,79})/hilfe$
+	}
+	handle @hilfe {
+		request_body {
+			max_size 32KB
+		}
+		rewrite * /{re.hilfe.1}/{re.hilfe.2}/hilfe
+		reverse_proxy app:8080
+	}
+	@kundenseiteRest path /artikel/* /geraet/*
+	handle @kundenseiteRest {
 		respond 404
 	}
 

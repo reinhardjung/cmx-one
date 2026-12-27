@@ -250,6 +250,9 @@ export function inventoryCodeFromScan(raw: string): string {
       return m[1]!.trim();
     }
   }
+  // Etikett mit Kundenseite (Regel 148): https://…/geraet/INV-00012-<Schlüssel>
+  const page = /\/geraet\/(INV-\d{5,8})-[0-9a-f]{12}(?:[?#/]|$)/i.exec(t);
+  if (page) return page[1]!.toUpperCase();
   const inv = /^INV[-\s]?(\d{1,8})$/i.exec(t);
   if (inv) return `INV-${inv[1]!.padStart(5, '0')}`;
   const dv = /^DV[-\s]*(\d{2})[-\s]*(\d{1,4})$/i.exec(t);

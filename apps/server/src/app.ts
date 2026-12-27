@@ -6,6 +6,7 @@ import type { ServerConfig } from './config';
 import type { Db } from './db/pool';
 import type { Actor } from './engine/types';
 import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
+import { registerArticlePageRoutes } from './routes/article-pages';
 import { registerBusinessCardRoutes } from './routes/business-cards';
 import { registerSiteLogoRoutes } from './routes/site-logo';
 import { registerAddressBookRoutes } from './routes/address-books';
@@ -125,6 +126,7 @@ export function createApp(deps: AppDeps) {
   registerServiceRoutes(router, deps);
   registerAgreementRoutes(router, deps);
   registerKnowledgeRoutes(router, deps);
+  registerArticlePageRoutes(router, deps);
   registerBusinessCardRoutes(router, deps);
   registerSiteLogoRoutes(router, deps);
   registerSystemRoutes(router, deps);

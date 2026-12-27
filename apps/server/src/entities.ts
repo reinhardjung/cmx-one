@@ -4,6 +4,7 @@
 import { loadModuleCountries } from './engine/countries';
 import {
   regionTimeZone,
+  articleLinkIssues,
   cleanLight,
   addressPointIssues,
   allowedOrUnchanged,
@@ -368,7 +369,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), bool('pageEnabled', 'page_enabled'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
@@ -378,12 +379,14 @@ export const articles: EntityDef<Article, ArticleInput> = {
       cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop')],
     },
     { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), light('note', 'note')] },
+    { f: 'links', table: 'article_link', fk: 'article_id', position: 'position', keepIfMissing: true, cols: [ID, text('title', 'title'), text('url', 'url'), bool('public', 'public')] },
     noteChild('article'),
   ],
   sets: [
     { f: 'categoryIds', table: 'article_category', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.category' },
     { f: 'typeIds', table: 'article_type', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.type' },
     { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'article' }, position: 'position' },
+    { f: 'publicFileIds', table: 'article_public_file', fk: 'article_id', vc: 'file_id', t: 'uuid' },
   ],
   customFieldsModule: 'articles',
   listExpr: {
@@ -411,6 +414,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
     if (a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100)) e.push({ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' });
     if (a.description.length > RICH_TEXT_MAX) e.push({ field: 'description', message: 'Beschreibung ist zu lang.' });
     if (a.shippingCost != null && !(a.shippingCost >= 0 && a.shippingCost <= 1_000_000)) e.push({ field: 'shippingCost', message: 'Versandkosten müssen 0 oder mehr sein.' });
+    e.push(...articleLinkIssues(a.links));
     return e;
   },
   // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text
@@ -423,6 +427,13 @@ export const articles: EntityDef<Article, ArticleInput> = {
     // SLAs (20.12.2026): Service-Level nur bei Abo-Artikeln
     if (a.billing !== 'subscription') a.slaLevelId = null;
     if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);
+    if (a.pageEnabled == null) a.pageEnabled = false;
+    // Kundenseite (Regel 148): sichtbar kann nur sein, was am Artikel hängt
+    if (Array.isArray(a.publicFileIds) && Array.isArray(a.fileIds)) a.publicFileIds = a.publicFileIds.filter((f) => a.fileIds.includes(f));
+  },
+  // ein Duplikat zeigt Kunden erst etwas, wenn man es einschaltet
+  duplicate: (d) => {
+    d.pageEnabled = false;
   },
   prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
 };
@@ -763,6 +774,8 @@ export const inventory: EntityDef<InventoryItem, InventoryItemInput> = {
     ref('osId', 'os_id', { lookup: 'inventory.os' }),
     { f: 'ipAddress', c: 'ip_address', t: 'inet' },
     { f: 'deviceId', c: 'device_id', t: 'uuid', nullable: true, readOnly: true },
+    ref('articleId', 'article_id'),
+    { f: 'pageKey', c: 'page_key', t: 'text', readOnly: true },
   ],
   children: [noteChild('inventory')],
   sets: [

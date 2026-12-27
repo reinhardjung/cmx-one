@@ -25,7 +25,7 @@ import {
 } from '@cmx/contracts';
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Moon, Sun, type LucideIcon } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
-import { QrSvg } from '../modules/inventory/InventoryLabels';
+import { QrSvg } from '../modules/shared/QrSvg';
 import { designClass } from '../modules/displays/TileCard';
 import { TemplateScreen } from '../modules/displays/TemplateScreen';
 import { Dashboard } from './Dashboard';
