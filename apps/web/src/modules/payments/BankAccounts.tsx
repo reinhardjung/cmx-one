@@ -3,6 +3,7 @@ import { Button, Checkbox, cx, FormGrid, notify, SidePanel, StatusChip, TextFiel
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useDraftBaseline } from '../../app/hooks';
+import { useCurrencyFilterOptions } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
 
 /**
@@ -14,12 +15,13 @@ export function BankAccountsManager({ compact }: { compact?: boolean }) {
   const { api } = useApp();
   const [edit, setEdit] = useState<BankAccount | 'new' | null>(null);
   const [k, setK] = useState(0);
+  const currencyOptions = useCurrencyFilterOptions('receipts');
   const columns: ColumnDef<BankAccount>[] = [
     // Original CMX One 1.17.39 (PaymentsWorkspace): Bezeichnung, Bankname, IBAN, Währung, Kontoinhaber, Aktiv; Standard und Art als Ergänzung
     { key: 'label', label: 'Bezeichnung', width: 220, primary: true, render: (b) => <span className="inline-flex items-center gap-2">{b.label}{b.isDefault ? <StatusChip tone="accent">Standard</StatusChip> : null}</span> },
     { key: 'bankName', label: 'Bankname', width: 180, defaultVisible: !compact, render: (b) => b.bankName },
     { key: 'iban', label: 'IBAN', width: 260, render: (b) => <span className="font-mono text-xs">{groupIban(b.iban)}</span> },
-    { key: 'currency', label: 'Währung', width: 100, render: (b) => b.currency },
+    { key: 'currency', label: 'Währung', width: 100, filter: 'suggest', filterOptions: currencyOptions, render: (b) => b.currency },
     { key: 'holder', label: 'Kontoinhaber', width: 220, defaultVisible: !compact, render: (b) => b.holder },
     { key: 'active', label: 'Aktiv', width: 110, filter: 'none', render: (b) => (b.active ? 'Ja' : 'Nein') },
     { key: 'kind', label: 'Art', width: 120, filter: 'none', sortable: false, render: (b) => (isQrIban(b.iban) ? <StatusChip tone="success">QR-IBAN</StatusChip> : b.sepaEnabled && isSepaIban(b.iban) ? 'IBAN · SEPA' : 'IBAN') },

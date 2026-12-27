@@ -5,6 +5,15 @@ import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingStat
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
 
+export interface FilterOption {
+  value: string;
+  label: string;
+  match?: string;
+  text?: string;
+}
+/** Vorschläge für Spalten, deren Filterwert gleich dem angezeigten Text ist (ohne Doppelte) */
+export const labelOptions = (labels: readonly string[]): FilterOption[] => [...new Set(labels.filter(Boolean))].map((l) => ({ value: l, label: l }));
+
 export interface ColumnDef<T> {
   key: string;
   label: string;
@@ -16,7 +25,9 @@ export interface ColumnDef<T> {
   /** Filtertyp im Spaltenkopf; 'none' = kein Filter; 'select' = Auswahl (filterOptions, „Alle“ = leer);
    *  'suggest' = Textfeld mit Vorschlagsliste aus filterOptions (Tippen grenzt ein, Pfeiltasten + Enter wählen). */
   filter?: 'text' | 'date' | 'select' | 'suggest' | 'none';
-  filterOptions?: { value: string; label: string }[];
+  /** `match`: Suchtext, der bei der Auswahl genau diesen Wert trifft („Bezahlt“ nicht auch „Teilweise bezahlt“); Eintippen sucht weiterhin frei.
+   *  `text`: ausführlicher Eintrag in der Vorschlagsliste („CHF – Schweizer Franken“), ins Feld kommt `label`. */
+  filterOptions?: FilterOption[];
   /** Beschriftung des leeren Filterwerts bei 'select' (Standard „Alle“). */
   filterEmptyLabel?: string;
   sortable?: boolean;
@@ -31,6 +42,12 @@ export interface ColumnDef<T> {
 
 /** Klickfläche eines kleinen Symbolknopfs (32 px) plus 4 px Rand je Seite, siehe `.cmx-icon-col` */
 const ICON_COLUMN_WIDTH = 40;
+
+/** Spaltenfilter für die Abfrage: ein ausgewählter Wert wird durch seinen genauen Suchtext (`match`) ersetzt */
+export function resolveFilters<T>(cols: ColumnDef<T>[], filters: Record<string, string>): Record<string, string> {
+  const norm = (s: string) => s.trim().toLocaleLowerCase('de-CH');
+  return Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, cols.find((c) => c.key === k)?.filterOptions?.find((o) => o.match && norm(o.label) === norm(v))?.match ?? v]));
+}
 
 export interface ColumnState {
   key: string;
@@ -740,7 +757,7 @@ const cellOf = (v: ReactNode): ReactNode => (typeof v === 'string' && /^\s*[-–
  * Pfeiltasten wählen, Enter übernimmt, Esc schliesst. Freitext bleibt möglich. Die Liste liegt fest über der
  * Tabelle, damit sie nicht vom scrollbaren Tabellenrahmen abgeschnitten wird.
  */
-function SuggestFilter({ label, value, onChange, options, testId }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; testId: string }) {
+function SuggestFilter({ label, value, onChange, options, testId }: { label: string; value: string; onChange: (v: string) => void; options: FilterOption[]; testId: string }) {
   const ref = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const listId = useId();
@@ -749,13 +766,17 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
   const [rect, setRect] = useState<DOMRect | null>(null);
   const norm = (s: string) => s.trim().toLocaleLowerCase('de-CH');
   const q = norm(value);
+  const hit = (o: FilterOption, needle: string) => norm(o.text ?? o.label).includes(needle);
   const exact = options.some((o) => norm(o.label) === q);
   // bei genauem Treffer alle zeigen (zum Wechseln), sonst eingrenzen; „Alle“ nur, wenn ein Filter gesetzt ist
-  const items = [...(value.trim() ? [{ value: '', label: 'Alle' }] : []), ...options.filter((o) => !q || exact || norm(o.label).includes(q))];
+  const items: FilterOption[] = [...(value.trim() ? [{ value: '', label: 'Alle' }] : []), ...options.filter((o) => !q || exact || hit(o, q))];
   const show = () => {
     setRect(ref.current?.getBoundingClientRect() ?? null);
+    if (!open) setActive(exact ? items.findIndex((o) => norm(o.label) === q) : 0);
     setOpen(true);
   };
+  /** Vorauswahl für Enter: beim Tippen der erste Treffer, nicht „Alle“ (27.12.2026) */
+  const firstHit = (v: string) => (norm(v) && options.some((o) => hit(o, norm(v))) ? 1 : 0);
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
@@ -795,8 +816,8 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
         onBlur={() => setTimeout(() => setOpen(false), 120)}
         onChange={(e) => {
           onChange(e.target.value);
-          setActive(0);
           show();
+          setActive(firstHit(e.target.value));
         }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
@@ -839,7 +860,7 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
           id={listId}
           role="listbox"
           className="fixed z-50 max-h-64 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 shadow-lg text-sm font-normal normal-case tracking-normal"
-          style={{ left: rect.left, top: rect.bottom + 4, width: Math.max(rect.width, 180) }}
+          style={{ left: rect.left, top: rect.bottom + 4, minWidth: Math.max(rect.width, 180), maxWidth: Math.min(360, window.innerWidth - rect.left - 8) }}
           data-testid={`${testId}-options`}
         >
           {items.map((o, i) => {
@@ -856,7 +877,7 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
                 onMouseEnter={() => setActive(i)}
                 onClick={() => pick(o)}
               >
-                <span className="truncate">{o.label}</span>
+                <span className="truncate">{o.text ?? o.label}</span>
                 {on && o.value !== '' ? <Check size={14} className="text-[var(--accent)] shrink-0" aria-hidden /> : null}
               </li>
             );

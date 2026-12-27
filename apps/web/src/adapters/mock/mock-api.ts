@@ -137,6 +137,7 @@ import {
   type MailSettings,
   type ReceiptDelivery,
   allowedOrUnchanged,
+  isReceiptOverdue,
   ORIGINAL_RECEIPT_MIME,
   RECEIPT_ORIGIN_TEXT,
   type Folder,
@@ -163,6 +164,7 @@ import {
   CONTACT_REPORT_DEFAULT_SECTIONS,
   CONTACT_REPORT_SECTIONS,
   SECURITY_NOTICE_PAGES,
+  RECEIPT_STATUS_TEXT,
   RECEIPT_TYPE_TEXT,
   PAYMENT_STATUS_TEXT,
   normalizeLookupLabel,
@@ -1319,6 +1321,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     }
   };
 
+  /** Zahlungsstatus, wie ihn die Liste zeigt: überfällig ergibt sich aus der Fälligkeit */
+  const paymentText = (r: Receipt) => {
+    const s = isReceiptOverdue(r, todayIso()) ? 'overdue' : r.paymentStatus;
+    return `${PAYMENT_STATUS_TEXT[s]} ${s}`;
+  };
+
   const receipts = resource<Receipt, Omit<Receipt, keyof RecordMeta>>({
     decorate: (r, st) => ({ ...withAssigned(st, r), filingYear: r.filingYear ?? null, intake: r.intake ?? null, sentFileIds: [], filedIn: r.intake && r.originalFileId ? `Business / ${receiptFolderPath(r).join(' / ')}` : null, recurringTemplate: (st.deliveryRules ?? []).some((x) => x.receiptId === r.id && x.mode === 'invoice' && (x.state === 'active' || x.state === 'blocked')) }),
     entity: 'receipt',
@@ -1328,7 +1336,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (r) => `#/receipts/${r.id}?module=business`,
     searchKeys: ['subject', 'number', 'customer'],
     text: (r, k, st) =>
-      k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(r.status) : k === 'type' ? norm(`${RECEIPT_TYPE_TEXT[r.type]} ${r.type}`) : k === 'paymentStatus' ? norm(`${PAYMENT_STATUS_TEXT[r.paymentStatus]} ${r.paymentStatus}`) : k === 'origin' ? norm(`${RECEIPT_ORIGIN_TEXT[r.origin ?? 'created']} ${r.origin ?? 'created'}`) : norm((r as unknown as AnyRecord)[k]),
+      k === 'customer' ? norm(contactName(st, r.contactId)) : k === 'notes' ? norm(r.introText) : k === 'status' ? norm(`${RECEIPT_STATUS_TEXT[r.status]} ${r.status}`) : k === 'type' ? norm(`${RECEIPT_TYPE_TEXT[r.type]} ${r.type}`) : k === 'paymentStatus' ? norm(paymentText(withAssigned(st, r))) : k === 'origin' ? norm(`${RECEIPT_ORIGIN_TEXT[r.origin ?? 'created']} ${r.origin ?? 'created'}`) : norm((r as unknown as AnyRecord)[k]),
     validate: (r, existing, st) => {
       const errs: FieldError[] = [];
       if (r.originalFileId) {
@@ -1951,9 +1959,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
                   : k === 'minutes'
                     ? String(x.minutes).padStart(5, '0')
                     : k === 'billable'
-                      ? x.billable
-                        ? 'ja verrechenbar true'
-                        : 'nein nicht verrechenbar false'
+                      ? `${x.billable ? 'ja verrechenbar true' : 'nein nicht verrechenbar false'} =${x.runningSince ? 'läuft' : x.receiptId ? 'verrechnet' : teCovered(st, x) ? 'festpreis' : x.billable ? 'verrechenbar' : 'intern'}`
                       : k === 'billed'
                         ? x.receiptId
                           ? 'verrechnet'
