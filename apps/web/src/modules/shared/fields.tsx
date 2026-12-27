@@ -1,4 +1,4 @@
-import { contactListName, lightPreview, isApiError, normalizeLookupLabel, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION, moduleDefaultCurrency } from '@cmx/contracts';
+import { contactListName, lightPreview, isApiError, normalizeLookupLabel, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Permission, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION, moduleDefaultCurrency } from '@cmx/contracts';
 import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, StickyNote, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
@@ -604,7 +604,7 @@ export const openLookupTables = (type: LookupType) => window.dispatchEvent(new C
 const ADD_IN_TAB = {
   article: { label: 'Artikel hinzufügen', permission: 'articles.write', url: (name: string) => href('articles/new', 'business', { name }) },
   server: { label: 'Server hinzufügen', permission: 'servers.write', url: (name: string) => href('servers/new', 'business', { name }) },
-  instance: { label: 'Instanz hinzufügen', permission: 'instances.write', url: (name: string) => href('instances/new', 'business', { name }) },
+  instance: { label: 'Instanz hinzufügen', permission: 'instances.write', url: (name: string, server?: string) => href('instances/new', server ? 'server' : 'business', { name, ...(server ? { server } : {}) }) },
   section: { label: 'Abschnitt hinzufügen', permission: 'lookups.write', url: (name: string) => href('receipts', 'business', { lookup: 'receipt.section', name }) },
   text: { label: 'Text hinzufügen', permission: 'lookups.write', url: (name: string) => href('receipts', 'business', { lookup: 'receipt.text', name }) },
 } as const;
@@ -614,9 +614,10 @@ const ADD_IN_TAB = {
  */
 export function useAddInTab() {
   const can = useCan();
-  return (kind: keyof typeof ADD_IN_TAB) => {
-    const a = ADD_IN_TAB[kind];
-    return can(a.permission) ? { label: a.label, onAction: (query: string) => void window.open(a.url(query), '_blank', 'noopener') } : undefined;
+  /** `server`: nur bei „Instanz“, wählt den Server in der neuen Instanz vor */
+  return (kind: keyof typeof ADD_IN_TAB, server?: string) => {
+    const a: { label: string; permission: Permission; url: (name: string, server?: string) => string } = ADD_IN_TAB[kind];
+    return can(a.permission) ? { label: a.label, onAction: (query: string) => void window.open(a.url(query, server), '_blank', 'noopener') } : undefined;
   };
 }
 

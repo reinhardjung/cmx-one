@@ -40,6 +40,7 @@ import {
   DEFAULT_WP_TEMPLATE,
   wpTemplateIssues,
   type WpSetupChoice,
+  INSTANCE_HOSTED_TEXT,
   isWordPress,
   wpUpdateCount,
   type FleetHost,
@@ -1726,6 +1727,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return e;
     },
   });
+  /** wie Backend (Regel 149): auf dem zugeordneten Server angelegt und dort nicht wieder entfernt */
+  const isHosted = (i: { id: Id; serverId: Id | null }, st: DbState) => {
+    if (!i.serverId || !st.collections.servers.some((s) => s.id === i.serverId && !s.deletedAt)) return false;
+    const last = (st.hosting?.runs ?? []).filter((r) => r.instanceId === i.id && r.serverId === i.serverId && (r.kind === 'create' || (r.kind === 'remove' && r.state === 'ok'))).at(-1);
+    return last?.kind === 'create';
+  };
   const instances = resource<Instance, InstanceInput>({
     entity: 'instance',
     coll: 'instances',
@@ -1734,11 +1741,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (s) => `#/instances/${s.id}?module=server`,
     searchKeys: ['name', 'domain'],
     prepare: (s) => ({ url: s.url ?? '', tags: (s.tags ?? []).map((x) => x.trim()).filter(Boolean) }),
-    decorate: (s) => ({ ...s, url: s.url ?? '', tags: s.tags ?? [] }),
+    decorate: (s, st) => ({ ...s, url: s.url ?? '', tags: s.tags ?? [], hosted: isHosted(s, st) || undefined }),
     text: (s, k, st) =>
       k === 'tags' ? norm((s.tags ?? []).join(', ')) : k === 'server' ? norm(st.collections.servers.find((x) => x.id === s.serverId)?.name) : k === 'customer' ? norm(contactName(st, s.contactId)) : k === 'status' ? norm(HEALTH_TEXT[s.status]) : norm((s as unknown as AnyRecord)[k]),
-    validate: (s) => {
+    validate: (s, existing, st) => {
       const e: FieldError[] = s.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
+      if (existing && s.serverId !== existing.serverId && isHosted(existing, st)) e.push({ field: 'serverId', message: INSTANCE_HOSTED_TEXT });
       if (s.installPath && (!s.installPath.startsWith('/') || s.installPath.length > 2048 || /[\u0000-\u001f\u007f]|(^|\/)\.\.(\/|$)/.test(s.installPath))) e.push({ field: 'installPath', message: 'Absoluter Pfad, z. B. /srv/www/kunde.' });
       if (s.url && (s.url.length > 2048 || !/^https?:\/\/[^\s/$.?#][^\s]*$/i.test(s.url))) e.push({ field: 'url', message: 'Adresse mit http:// oder https://.' });
       return e;

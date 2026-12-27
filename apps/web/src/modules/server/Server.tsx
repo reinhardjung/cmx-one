@@ -1,4 +1,4 @@
-import { isApiError, isWordPress, capabilityOf, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey, SSH_KEY_TYPES } from '@cmx/contracts';
+import { INSTANCE_HOSTED_TEXT, isApiError, isWordPress, capabilityOf, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey, SSH_KEY_TYPES } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -48,7 +48,7 @@ import { tileHere } from '../../app/tile-filters';
 import { ContactField, LookupLabelField, TagsField, useContactOptions, UserField } from '../shared/fields';
 import { defaultOverviewTiles, statTile, useModuleOverview, type OverviewTileDef, type StatValue } from '../shared/ModuleOverview';
 import { InstanceHostingCard, ServerHostingCard } from './Hosting';
-import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerSiteBackupsCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
+import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, recordInput, ServerInstancesCard, ServerSiteBackupsCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
@@ -87,8 +87,7 @@ function HealthStatusCell<T extends { id: string; version: number; status: Healt
   if (!write) return chip;
   const change = async (status: HealthStatus) => {
     try {
-      const { id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...rest } = rec as unknown as Record<string, unknown> & { id: string; version: number };
-      await save({ id, expectedVersion: version, data: { ...rest, status } as never });
+      await save({ id: rec.id, expectedVersion: rec.version, data: { ...recordInput(rec), status } as never });
       notify.success('Status geändert', `${rec.name}: ${HEALTH[status].label}`);
       onSaved();
     } catch (e) {
@@ -257,7 +256,7 @@ export function ServerEditor({ id }: { id: string }) {
         saving={ed.saving}
       />
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name; Kunde / Organisation, Hostname / IP, Öffentliche IP; SSH-Port, SSH-Benutzer, Betriebssystem; Notizen */}
           <SectionCard title="Server" icon={ServerIcon}>
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name} disabled={ro} data-testid="field-name" />
@@ -290,7 +289,7 @@ export function ServerEditor({ id }: { id: string }) {
           {extern && ed.record && isAdmin ? <WebscanReportsCard serverId={ed.record.id} dirty={ed.dirty} /> : null}
           {/* G32: Monitoring nur lesend (Beszel) */}
           {managed ? <MonitoringCard serverId={managed.id} reloadKey={managed.version} /> : null}
-          {managed ? <ServerInstancesCard serverId={managed.id} mod={mod} /> : null}
+          {managed ? <ServerInstancesCard serverId={managed.id} serverName={managed.name} mod={mod} /> : null}
           {managed ? <ServerSiteBackupsCard serverId={managed.id} mod={mod} /> : null}
           {managed ? <ServerTicketsCard serverId={managed.id} /> : null}
           {/* Aktionen am Server (Reparaturen, Doctor) legt CMX hier selbst ab (17.12.2026) */}
@@ -425,6 +424,16 @@ export function InstanceEditor({ id }: { id: string }) {
   const generated = !!ed.record && ['astro', 'wordpress'].includes(capabilityOf(ed.record.application));
   const brief = useSiteBrief(generated ? ed.record!.id : null);
   const [siteTick, setSiteTick] = useState(0);
+  // Regel 149: Nach „Auf Server anlegen“ bzw. „Vom Server entfernen“ gilt die Sperre des Servers ohne Neuladen
+  const [hostedNow, setHostedNow] = useState<{ id: string; hosted: boolean } | null>(null);
+  const recordId = ed.record?.id;
+  useEffect(() => {
+    if (!recordId) return;
+    const check = () => void api.instances.get(recordId).then((r) => setHostedNow({ id: recordId, hosted: !!r.hosted }), () => undefined);
+    window.addEventListener('cmx:site-changed', check);
+    return () => window.removeEventListener('cmx:site-changed', check);
+  }, [api, recordId]);
+  const hosted = hostedNow && hostedNow.id === recordId ? hostedNow.hosted : !!ed.record?.hosted;
   const dirty = ed.dirty || brief.dirty;
   const saveAll = async () => {
     if (!(await brief.save())) return null;
@@ -558,7 +567,10 @@ export function InstanceEditor({ id }: { id: string }) {
               <SectionCard title="Instanz" icon={Boxes}>
                 <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={ed.fieldErrors.name ?? siteErrors.name} disabled={ro} data-testid="field-name" />
                 <FormGrid cols={3} className="mt-3">
-                  <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro} data-testid="field-server" />
+                  <div className="min-w-0">
+                    <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro || hosted} error={ed.fieldErrors.serverId} data-testid="field-server" />
+                    {hosted ? <p className="mt-1 text-xs text-[var(--muted)]" data-testid="server-fixed">{INSTANCE_HOSTED_TEXT}</p> : null}
+                  </div>
                   {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
                   <LookupLabelField label="Instanztyp" type="instance.type" value={d.application} onChange={setApplication} disabled={ro} testId="field-application" />
                   <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
