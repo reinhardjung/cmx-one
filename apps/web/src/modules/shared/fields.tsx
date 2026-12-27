@@ -1,4 +1,4 @@
-import { contactListName, isApiError, normalizeLookupLabel, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
+import { contactListName, isApiError, normalizeLookupLabel, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION, moduleDefaultCurrency } from '@cmx/contracts';
 import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, StickyNote, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
@@ -523,6 +523,12 @@ export function useCountryOptions(module: CountryModule, keep: readonly string[]
   const { settings } = useApp();
   const sel = selectedCountries(settings.moduleCountries, module);
   return [...sel, ...keep.filter((c, i) => c && !sel.includes(c) && keep.indexOf(c) === i)].map((c) => ({ value: c, label: sel.includes(c) ? `${c} – ${countryName(c)}` : `${c} – ${countryName(c)} (nicht in Auswahl)` }));
+}
+/** Vorschläge für den Spaltenfilter „Währung“: gleiche Liste wie in den Editoren, Standardwährung zuoberst (nicht vorgewählt) */
+export function useCurrencyFilterOptions(module: 'articles' | 'receipts') {
+  const { settings } = useApp();
+  const first = moduleDefaultCurrency(settings, module);
+  return [...new Set([first, ...currenciesFor(selectedCountries(settings.moduleCountries, module))])].map((c) => ({ value: c, label: c, text: currencyLabel(c) }));
 }
 export function useCurrencyOptions(module: CountryModule, keep: string | null | undefined) {
   const { settings } = useApp();

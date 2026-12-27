@@ -342,6 +342,37 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Spaltenfilter mit fester Auswahl (27.12.2026)', () => {
+    it('Zahlungsstatus wie angezeigt: „Bezahlt“ ohne „Teilweise bezahlt“, überfällig nach Fälligkeit; Bearbeitungsstatus als Text', async () => {
+      const { id: _i, version: _v, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _a, ...data } = await api.receipts.get(sid(5, 2));
+      const make = async (subject: string, x: object) => (await api.receipts.save({ data: { ...data, number: '', subject, type: 'invoice', dueDate: null, partialPayments: [], ...x } as never })).id;
+      const paid = await make('F bezahlt', { paymentStatus: 'paid', paidOn: '2026-11-20' });
+      const partial = await make('F teilweise', { paymentStatus: 'partial' });
+      const open = await make('F offen', { paymentStatus: 'open', dueDate: '2099-01-01' });
+      const late = await make('F spät', { paymentStatus: 'open', dueDate: '2020-01-01' });
+      const by = async (filters: Record<string, string>) => {
+        const ids = (await api.receipts.list({ page: 1, pageSize: 200, filters })).items.map((x) => x.id);
+        return [paid, partial, open, late].filter((x) => ids.includes(x));
+      };
+      expect(await by({ paymentStatus: 'Bezahlt paid' })).toEqual([paid]);
+      expect(await by({ paymentStatus: 'bezahlt' })).toEqual([paid, partial]);
+      expect(await by({ paymentStatus: 'Offen open' })).toEqual([open]);
+      expect(await by({ paymentStatus: 'Überfällig overdue' })).toEqual([late]);
+      expect(await by({ type: 'Rechnung invoice', currency: data.currency })).toEqual([paid, partial, open, late]);
+      const all = (await api.receipts.list({ page: 1, pageSize: 200 })).items;
+      const drafts = (await api.receipts.list({ page: 1, pageSize: 200, filters: { status: 'Entwurf draft' } })).items;
+      expect(drafts.length).toBe(all.filter((x) => x.status === 'draft').length);
+    });
+
+    it('Verrechnung der Zeiterfassung: genau der angezeigte Zustand', async () => {
+      const all = (await api.timeEntries.list({ page: 1, pageSize: 500 })).items;
+      const state = (x: (typeof all)[number]) => (x.runningSince ? 'läuft' : x.receiptId ? 'verrechnet' : x.covered ? 'festpreis' : x.billable ? 'verrechenbar' : 'intern');
+      expect(all.length).toBeGreaterThan(0);
+      for (const s of ['läuft', 'verrechnet', 'festpreis', 'verrechenbar', 'intern'])
+        expect((await api.timeEntries.list({ page: 1, pageSize: 500, filters: { billable: `=${s}` } })).items.map((x) => x.id).sort()).toEqual(all.filter((x) => state(x) === s).map((x) => x.id).sort());
+    });
+  });
+
   describe('Belegherkunft und Originalbeleg (Altversion)', () => {
     it('Fremdbeleg mit genau einem Original (PDF/PNG/JPEG); Eigenbeleg ohne; Duplikat ohne Original', async () => {
       const r = await api.receipts.get(sid(5, 2));

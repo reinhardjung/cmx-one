@@ -39,7 +39,7 @@ import {
   useFormat,
   type ColumnDef,
   type Tone,
-  CalendarDays,
+  CalendarDays, labelOptions,
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -152,6 +152,8 @@ export function MeetingsList() {
       key: 'state',
       label: 'Status',
       width: 130,
+      filter: 'suggest',
+      filterOptions: labelOptions(Object.values(MEETING_STATE_TEXT)),
       // Status anklickbar (15.12.2026): läuft → teilnehmen/beenden, beendet → neu starten, geplant → jetzt starten
       render: (m) => (
         <span onClick={(e) => e.stopPropagation()} className="inline-flex">

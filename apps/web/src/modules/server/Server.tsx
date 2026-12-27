@@ -1,4 +1,4 @@
-import { isApiError, isWordPress, capabilityOf, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey } from '@cmx/contracts';
+import { isApiError, isWordPress, capabilityOf, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey, SSH_KEY_TYPES } from '@cmx/contracts';
 import {
   ActionMenu,
   Activity,
@@ -37,10 +37,10 @@ import {
   Users,
   LogIn,
   CircleArrowUp,
-  FileText,
+  FileText, labelOptions,
 } from '@cmx/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useApp, useCan } from '../../app/context';
+import { useApp, useCan, useLookups } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
@@ -344,7 +344,7 @@ export function InstancesList() {
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'server', label: 'Server', width: 160, render: (s) => servers.find((x) => x.id === s.serverId)?.name ?? '' },
     { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: healthOptions.map((o) => ({ value: o.label, label: o.label })), render: (s) => <HealthStatusCell rec={s} save={(c) => api.instances.save(c)} write={can('instances.write')} onSaved={() => setTick((t) => t + 1)} /> },
-    { key: 'application', label: 'Instanztyp', width: 150, render: (s) => s.application },
+    { key: 'application', label: 'Instanztyp', width: 150, filter: 'suggest', filterOptions: labelOptions(useLookups('instance.type').map((l) => l.label)), render: (s) => s.application },
     { key: 'customer', label: 'Kunde / Organisation', width: 190, render: (s) => contacts.find((c) => c.value === s.contactId)?.label ?? '–' },
     { key: 'domain', label: 'Domain', width: 220, render: (s) => s.domain },
     { key: 'url', label: 'URL', width: 220, render: (s) => (s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-[var(--accent)] hover:underline" onClick={(e) => e.stopPropagation()}>{s.url}</a> : '') },
@@ -663,7 +663,7 @@ export function SnippetsList() {
   }, [api]);
   const columns: ColumnDef<Snippet>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
-    { key: 'scope', label: 'Verfügbar für', width: 140, render: (s) => SNIPPET_SCOPES.find((x) => x.value === s.scope)?.label },
+    { key: 'scope', label: 'Verfügbar für', width: 140, filter: 'suggest', filterOptions: labelOptions(SNIPPET_SCOPES.map((x) => x.label)), render: (s) => SNIPPET_SCOPES.find((x) => x.value === s.scope)?.label },
     { key: 'content', label: 'Inhalt', width: 280, render: (s) => <code className="text-xs whitespace-nowrap">{snippetPreview(s.content)}</code> },
     // Entscheid 14.12.2026: Ausführen als eigene Spalte (nicht im Menü) – Ziel wählen, Zugang kommt vom Server/der Instanz (Termix)
     ...(runAllowed ? [{ key: 'run', label: 'Ausführen', width: 150, filter: 'none' as const, sortable: false, render: (s: Snippet) => <SnippetRunCell snippet={s} targets={targets} /> }] : []),
@@ -695,7 +695,7 @@ export function SshKeysPage() {
   const open = (s: SshPublicKey) => navigate(href(`keys/${s.id}`, 'server'));
   const columns: ColumnDef<SshPublicKey>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
-    { key: 'keyType', label: 'Typ', width: 140, render: (s) => s.keyType },
+    { key: 'keyType', label: 'Typ', width: 140, filter: 'suggest', filterOptions: labelOptions(SSH_KEY_TYPES), render: (s) => s.keyType },
     { key: 'fingerprint', label: 'Fingerprint', width: 300, render: (s) => <code className="text-xs">{s.fingerprint}</code> },
     { key: 'fileName', label: 'Dateiname', width: 180, render: (s) => s.fileName },
   ];

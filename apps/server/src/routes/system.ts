@@ -392,7 +392,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           if (!KEY_RE.test(listKey) || !Array.isArray(cols) || cols.length > 100) throw new ApiError('validation', 'Ungültige Spaltenkonfiguration.');
           for (const [i, c] of cols.entries()) {
             if (!isRecord(c) || typeof c.key !== 'string' || !KEY_RE.test(c.key) || typeof c.visible !== 'boolean' || typeof c.width !== 'number') throw new ApiError('validation', 'Ungültige Spaltenkonfiguration.');
-            await tx.query('INSERT INTO user_list_column (user_id, list_key, column_key, position, visible, width_px) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING', [uid, listKey, c.key, i, c.visible, Math.min(800, Math.max(60, Math.round(c.width)))]);
+            await tx.query('INSERT INTO user_list_column (user_id, list_key, column_key, position, visible, width_px) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING', [uid, listKey, c.key, i, c.visible, Math.min(800, Math.max(30, Math.round(c.width)))]);
           }
         }
       }

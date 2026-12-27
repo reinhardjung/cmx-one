@@ -373,6 +373,71 @@
     padding-inline: 0.25rem;
     text-align: center;
   }
+  /* Selbst verstellte Breiten (Regel 49): Spalten genau so breit wie gezogen, freier Platz bleibt vor der Aktionsspalte */
+  .cmx-table .cmx-col-fill {
+    padding: 0;
+  }
+  .cmx-table thead .cmx-col-fill {
+    border-bottom: 1px solid var(--border);
+  }
+  .cmx-table.table-fixed .cmx-sticky-actions {
+    width: 3.5rem;
+  }
+  .cmx-table .cmx-col-clip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cmx-table .cmx-col-clip .cmx-col-label,
+  .cmx-table .cmx-col-clip .cmx-col-label > button {
+    max-width: 100%;
+    vertical-align: top;
+  }
+  .cmx-table .cmx-col-clip .cmx-col-label,
+  .cmx-table .cmx-col-clip .cmx-col-label > button > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .cmx-table .cmx-col-slim {
+    padding-inline: 0.25rem;
+  }
+  .cmx-table .cmx-col-slim .cmx-col-label,
+  .cmx-table .cmx-col-slim .cmx-col-label > button > span {
+    text-overflow: clip;
+  }
+  .cmx-table th.cmx-col-slim .cmx-field {
+    padding-inline: 0.25rem !important; /* auch gegen den Platz für das Symbol im Feld (pr-…) */
+    background-image: none;
+  }
+  /* Symbole im Filterfeld (Kalender, Leeren) haben hier keinen Platz; Tippen und Escape gehen weiter */
+  .cmx-table th.cmx-col-slim .cmx-field ~ :not([role='listbox'], .cmx-col-resize) {
+    display: none;
+  }
+  .cmx-table th.cmx-col-slim .cmx-field::placeholder {
+    color: transparent;
+  }
+  /* Anfasser am rechten Rand des Spaltenkopfs, nur bei offenem Schloss */
+  .cmx-col-resize {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 0.625rem;
+    cursor: col-resize;
+    touch-action: none;
+    user-select: none;
+  }
+  .cmx-col-resize::after {
+    content: '';
+    position: absolute;
+    inset: 0.5rem 0 0.5rem auto;
+    width: 1px;
+    background: var(--border);
+  }
+  .cmx-col-resize:hover::after,
+  .cmx-col-resize[data-active]::after {
+    width: 3px;
+    inset-block: 0;
+    background: var(--accent);
+  }
   .cmx-table td.cmx-primary-cell {
     color: var(--foreground);
     font-weight: 600;

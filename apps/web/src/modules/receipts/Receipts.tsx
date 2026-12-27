@@ -38,6 +38,7 @@ import {
   QR_STANDARD_LABEL,
   type QrStandardChoice,
   type ReceiptPdfLogo,
+  RECEIPT_STATUS_TEXT,
 } from '@cmx/contracts';
 import { DateField,
   Timer,
@@ -76,7 +77,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { activeContactOption, ContactListLabel, LookupLabel, LookupLabelField, lookupNumberKey, useContactOptions, useCurrencyOptions, useNumberLookup, UserField, ProjectField } from '../shared/fields';
+import { activeContactOption, ContactListLabel, LookupLabel, LookupLabelField, lookupNumberKey, useContactOptions, useCurrencyOptions, useNumberLookup, UserField, ProjectField, useCurrencyFilterOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -188,7 +189,10 @@ export function ReceiptsList() {
   // Original CMX One (ReceiptWorkspace): Betreff, Belegnummer, Belegart, Kontakt, Gesamt, Währung, Zahlungsstatus, Fälligkeit;
   // weitere Spalten über die Spaltenauswahl (ersetzt G16, Entscheid 06.12.2026)
   const amount = (n: number) => n.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const users = useApp().users;
+  const { users } = useApp();
+  // Auswahl in den Spaltenfiltern mit festen Werten (27.12.2026, wie Marke und Kategorien bei den Artikeln)
+  const valueOptions = (texts: Record<string, string>) => Object.entries(texts).map(([value, label]) => ({ value, label, match: `${label} ${value}` }));
+  const currencyOptions = useCurrencyFilterOptions('receipts');
   const columns: ColumnDef<Receipt>[] = [
     {
       key: 'subject',
@@ -207,14 +211,16 @@ export function ReceiptsList() {
         ),
     },
     { key: 'number', label: 'Belegnummer', width: 170, render: (r) => r.number || '–' },
-    { key: 'type', label: 'Belegart', width: 140, render: (r) => RECEIPT_TYPE_TEXT[r.type] },
+    { key: 'type', label: 'Belegart', width: 140, filter: 'suggest', filterOptions: valueOptions(RECEIPT_TYPE_TEXT), render: (r) => RECEIPT_TYPE_TEXT[r.type] },
     { key: 'customer', label: 'Kontakt', width: 200, render: (r) => name(r.contactId) },
     { key: 'total', label: 'Gesamt', width: 130, amount: true, filter: 'none', sortable: false, render: (r) => <span className="tabular-nums">{amount(receiptTotals(r).gross)}</span> },
-    { key: 'currency', label: 'Währung', width: 100, render: (r) => r.currency },
+    { key: 'currency', label: 'Währung', width: 100, filter: 'suggest', filterOptions: currencyOptions, render: (r) => r.currency },
     {
       key: 'paymentStatus',
       label: 'Zahlungsstatus',
       width: 150,
+      filter: 'suggest',
+      filterOptions: valueOptions(PAYMENT_STATUS_TEXT),
       render: (r) => {
         const st = isReceiptOverdue(r, today) ? 'overdue' : r.paymentStatus;
         return <span className={st === 'overdue' ? 'text-[var(--danger)] font-medium' : undefined}>{PAYMENT_STATUS_TEXT[st]}</span>;
@@ -226,15 +232,15 @@ export function ReceiptsList() {
       width: 130,
       render: (r) => (isReceiptOverdue(r, today) ? <span className="text-[var(--danger)] font-medium" title="Überfällig" data-testid="receipt-overdue">{fmt.date(r.dueDate)}</span> : fmt.date(r.dueDate)),
     },
-    { key: 'area', label: 'Einnahme / Ausgabe', width: 170, defaultVisible: false, render: (r) => (r.area === 'purchase' ? 'Ausgabe' : r.area === 'sales' ? 'Einnahme' : '–') },
-    { key: 'status', label: 'Bearbeitungsstatus', width: 170, defaultVisible: false, render: (r) => RECEIPT_STATUS[r.status].label },
+    { key: 'area', label: 'Einnahme / Ausgabe', width: 170, defaultVisible: false, filter: 'suggest', filterOptions: [{ value: 'sales', label: 'Einnahme', match: 'sales' }, { value: 'purchase', label: 'Ausgabe', match: 'purchase' }], render: (r) => (r.area === 'purchase' ? 'Ausgabe' : r.area === 'sales' ? 'Einnahme' : '–') },
+    { key: 'status', label: 'Bearbeitungsstatus', width: 170, defaultVisible: false, filter: 'suggest', filterOptions: valueOptions(RECEIPT_STATUS_TEXT), render: (r) => RECEIPT_STATUS[r.status].label },
     { key: 'paid', label: 'Anzahlungen', width: 130, amount: true, defaultVisible: false, filter: 'none', sortable: false, render: (r) => <span className="tabular-nums">{amount(receiptTotals(r).paid)}</span> },
     { key: 'open', label: 'Offen', width: 120, amount: true, defaultVisible: false, filter: 'none', sortable: false, render: (r) => { const o = receiptTotals(r).open; return <span className={`tabular-nums ${isReceiptOverdue(r, today) ? 'text-[var(--danger)] font-medium' : ''}`}>{o > 0.004 ? amount(o) : '–'}</span>; } },
     { key: 'receiptDate', label: 'Belegdatum', width: 130, defaultVisible: false, render: (r) => fmt.date(r.receiptDate) },
     { key: 'responsible', label: 'Zuständig', width: 170, defaultVisible: false, filter: 'none', render: (r) => users.find((u) => u.id === r.responsibleUserId)?.displayName ?? '' },
     { key: 'createdAt', label: 'Erstellt', width: 160, defaultVisible: false, filter: 'none', render: (r) => fmt.dateTime(r.createdAt) },
     { key: 'updatedAt', label: 'Geändert', width: 160, defaultVisible: false, filter: 'none', render: (r) => fmt.dateTime(r.updatedAt) },
-    { key: 'origin', label: 'Belegherkunft', width: 130, defaultVisible: false, render: (r) => RECEIPT_ORIGIN_TEXT[r.origin ?? 'created'] },
+    { key: 'origin', label: 'Belegherkunft', width: 130, defaultVisible: false, filter: 'suggest', filterOptions: valueOptions(RECEIPT_ORIGIN_TEXT), render: (r) => RECEIPT_ORIGIN_TEXT[r.origin ?? 'created'] },
     { key: 'serviceFrom', label: 'Leistung von', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceFrom) },
     { key: 'serviceTo', label: 'Leistung bis', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceTo) },
     // Aktionen als Symbole (ohne Filter/Sortierung): PDF anzeigen, per E-Mail senden – Empfänger im Tooltip

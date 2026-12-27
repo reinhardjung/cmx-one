@@ -30,7 +30,7 @@ import {
   type TemplateUsage,
   ApiError,
 } from '@cmx/contracts';
-import { Button, Check, EditorHeader, ErrorState, ForbiddenState, LayoutGrid, LayoutTemplate, LoadingState, Monitor, notify, Pencil, Plus, SectionCard, SelectField, Tabs, TextField, X, type ColumnDef } from '@cmx/core';
+import { Button, Check, EditorHeader, ErrorState, ForbiddenState, LayoutGrid, LayoutTemplate, LoadingState, Monitor, notify, Pencil, Plus, SectionCard, SelectField, Tabs, TextField, X, type ColumnDef, labelOptions } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
@@ -101,8 +101,8 @@ function TemplatesList() {
   };
   const columns: ColumnDef<Row>[] = [
     { key: 'name', label: 'Name', width: 260, primary: true, render: (t) => <span className="truncate">{t.name}</span> },
-    { key: 'usage', label: 'Einsatz', width: 130, render: (t) => labelOf(USAGES, t.usage) },
-    { key: 'format', label: 'Format', width: 120, render: (t) => labelOf(FORMATS, t.format) },
+    { key: 'usage', label: 'Einsatz', width: 130, filter: 'suggest', filterOptions: labelOptions(USAGES.map((x) => x.label)), render: (t) => labelOf(USAGES, t.usage) },
+    { key: 'format', label: 'Format', width: 120, filter: 'suggest', filterOptions: labelOptions(FORMATS.map((x) => x.label)), render: (t) => labelOf(FORMATS, t.format) },
     { key: 'tiles', label: 'Kacheln', width: 120, render: (t) => t.tiles.length },
     { key: 'usedOn', label: 'Displays', width: 240, render: (t) => <span className="truncate">{t.usedOn.map((u) => u.name).join(', ') || '–'}</span> },
   ];

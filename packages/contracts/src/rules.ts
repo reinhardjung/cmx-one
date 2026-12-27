@@ -303,6 +303,9 @@ export function isoWeek(date: Date): number {
 }
 
 /** Einfache Validierung eines öffentlichen OpenSSH-Schlüssels; private Schlüssel werden abgewiesen. */
+/** angenommene Schlüsselarten (Reihenfolge der Filterauswahl) */
+export const SSH_KEY_TYPES = ['ssh-ed25519', 'ssh-rsa', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'sk-ssh-ed25519@openssh.com', 'sk-ecdsa-sha2-nistp256@openssh.com'] as const;
+
 export function parsePublicSshKey(text: string): { keyType: string; body: string; comment: string } | { error: string } {
   const t = text.trim();
   if (/PRIVATE KEY/.test(t)) return { error: 'Private Schlüssel werden nicht angenommen. Bitte nur den öffentlichen Schlüssel (.pub) hochladen.' };

@@ -22,7 +22,7 @@ import {
   type RecordMeta,
   type TemplateDesign,
   type TilePeriod,
-  type TileView,
+  type TileView, TILE_SOURCES, TILE_TYPES,
 } from '@cmx/contracts';
 import {
   BarChart3,
@@ -43,7 +43,7 @@ import {
   Tabs,
   TextArea,
   TextField,
-  type ColumnDef,
+  type ColumnDef, labelOptions,
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -119,10 +119,10 @@ function TilesList() {
   if (!admin) return <ForbiddenState what="die Kacheln (nur Administration)" />;
   const columns: ColumnDef<Row>[] = [
     { key: 'name', label: 'Name', width: 260, primary: true, render: (t) => <span className="truncate">{t.name}</span> },
-    { key: 'source', label: 'Datenquelle', width: 180, render: (t) => tileSource(t.source)?.label ?? '–' },
-    { key: 'metric', label: 'Zeigt', width: 230, render: (t) => tileMetric(t.source, t.metric)?.label ?? '–' },
-    { key: 'type', label: 'Typ', width: 160, render: (t) => tileTypeLabel(t.type) },
-    { key: 'dashboard', label: 'Für Dashboards', width: 150, render: (t) => (t.dashboard ? 'Ja' : 'Nein') },
+    { key: 'source', label: 'Datenquelle', width: 180, filter: 'suggest', filterOptions: labelOptions(TILE_SOURCES.map((x) => x.label)), render: (t) => tileSource(t.source)?.label ?? '–' },
+    { key: 'metric', label: 'Zeigt', width: 230, filter: 'suggest', filterOptions: labelOptions(TILE_SOURCES.flatMap((x) => x.metrics.map((m) => m.label))), render: (t) => tileMetric(t.source, t.metric)?.label ?? '–' },
+    { key: 'type', label: 'Typ', width: 160, filter: 'suggest', filterOptions: labelOptions(TILE_TYPES.map((x) => x.label)), render: (t) => tileTypeLabel(t.type) },
+    { key: 'dashboard', label: 'Für Dashboards', width: 150, filter: 'suggest', filterOptions: labelOptions(['Ja', 'Nein']), render: (t) => (t.dashboard ? 'Ja' : 'Nein') },
     { key: 'usedIn', label: 'Vorlagen', width: 220, render: (t) => <span className="truncate">{t.usedIn.map((u) => u.name).join(', ') || '–'}</span> },
   ];
   return (
