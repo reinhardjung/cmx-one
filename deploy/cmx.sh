@@ -900,7 +900,7 @@ case "${1:-}" in
         case "$sv" in
           termix) ;;   # die Adresse bleibt: compose und VPN lesen sie auch ohne Termix
           rustdesk) if command -v ufw >/dev/null; then ufw delete allow 21115:21117/tcp >/dev/null 2>&1 || true; ufw delete allow 21116/udp >/dev/null 2>&1 || true; fi ;;
-          *) for h in $(pakete_adressen "$sv"); do sed -i "/^${h#*:}=/d" .env; unset "${h#*:}"; done; [[ "$sv" != meet ]] || sed -i '/^CMX_MEET_URL=/d' .env ;;
+          *) pakete_env_weg "$sv" ;;
         esac
       done
     fi

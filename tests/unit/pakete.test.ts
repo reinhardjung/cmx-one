@@ -46,6 +46,15 @@ linux('Pakete: überall dieselbe Liste', () => {
     expect(sh('CMX_PACKAGES="kern mail"; pakete_env; env | grep ^CMX_NO_ | sort | tr "\\n" " "').out).toBe('CMX_NO_FORMS=1 CMX_NO_GIT=1 CMX_NO_HELP=1 CMX_NO_NEWSLETTER=1 CMX_NO_RUNNER=1 CMX_NO_SHOP=1');
     expect(sh('pakete_env; env | grep -c ^CMX_NO_ || true').out).toBe('0');
   });
+  it('Ausschalten nimmt die Anbindung aus .env – sonst startet CMX One ohne die Datei mit dem Zugang nicht', () => {
+    const setup = ['services/setup.sh', 'services/beszel/setup.sh'].map((f) => read(`deploy/${f}`)).join('\n');
+    // jeder Zugang als Datei und jede interne Adresse, die die Einrichtung einträgt (die KI gehört zum Kern)
+    const keys = [...new Set([...setup.matchAll(/set_env (CMX_[A-Z_]+_FILE|CMX_[A-Z_]+_URL) /g)].map((m) => m[1]!))].filter((k) => !/^CMX_(AI|INSTALL_NOTES)_/.test(k));
+    expect(keys).toEqual(expect.arrayContaining(['CMX_BESZEL_PASSWORD_FILE', 'CMX_UPTIME_KUMA_API_KEY_FILE']));
+    const dir = mkdtempSync(join(tmpdir(), 'cmx-env-'));
+    writeFileSync(join(dir, '.env'), [...keys, 'CMX_BESZEL_HOST', 'CMX_AI_URL'].map((k) => `${k}=x\n`).join(''));
+    expect(sh(`cd "${dir}"; for s in $PAKETE_DIENSTE_ALLE; do pakete_env_weg "$s"; done; cat .env`).out).toBe('CMX_AI_URL=x');
+  });
   it('gescheiterter KI-Download: das bisherige Modell bleibt eingetragen', () => {
     const dir = mkdtempSync(join(tmpdir(), 'cmx-ki-'));
     writeFileSync(join(dir, 'cmx.sh'), '#!/bin/bash\nexit 1\n', { mode: 0o755 });

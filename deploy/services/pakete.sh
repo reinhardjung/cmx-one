@@ -54,6 +54,20 @@ pakete_adressen() {
     termix) echo term:CMX_TERMIX_HOST ;; rustdesk) echo remote:CMX_RUSTDESK_HOST ;;
   esac
 }
+# Weitere Einstellungen in .env, mit denen CMX One einen Dienst anspricht. Sie müssen beim Ausschalten weg: Die Datei mit
+# dem Zugang (…_FILE) hängt nur mit der Dienstdatei im App-Container, ohne sie startet CMX One nicht. setup.sh trägt
+# sie beim Einschalten neu ein.
+pakete_anbindung() {
+  case "$1" in
+    uptime) echo CMX_UPTIME_KUMA_URL CMX_UPTIME_KUMA_API_KEY_FILE ;;
+    beszel) echo CMX_BESZEL_URL CMX_BESZEL_EMAIL CMX_BESZEL_PASSWORD_FILE ;;
+    meet) echo CMX_MEET_URL ;; video) echo CMX_FRIGATE_URL CMX_FRIGATE_PUBLIC_URL ;; newsletter) echo CMX_LISTMONK_URL ;;
+  esac
+}
+# Adressen und Anbindung eines ausgeschalteten Dienstes aus .env nehmen
+pakete_env_weg() {
+  local h; for h in $(pakete_adressen "$1") $(pakete_anbindung "$1"); do sed -i "/^${h#*:}=/d" .env; unset "${h#*:}"; done
+}
 # eigene Container einer Compose-Datei (app und web werden darin nur ergänzt)
 pakete_container() { awk '/^services:/{f=1;next} /^[^ #]/{f=0} f && /^  [A-Za-z0-9_.-]+:/{u=$1;sub(/:.*/,"",u)} f && u && /^    image:/{print u; u=""}' "$1"; }
 # Programme eines Dienstes direkt auf dem CMX-Server (Agenten, Abfragen)
