@@ -13,17 +13,18 @@ Beispiele:
   sudo python3 cmx-webscan.py --name "Muster AG" --ziel 203.0.113.8/29 --domain muster.ch
 
 --ziel    öffentliche IP, Hostname oder Netz bis 16 Adressen: Portscan
---domain  nur DNS, Mail-Schutz, Webseite und Zertifikat, kein Portscan
-Beides ist mehrfach möglich.
+--domain  DNS, Mail-Schutz, Webseite, Zertifikat und Unteradressen, kein Portscan
+Beides ist mehrfach möglich. Webseiten auf den bestätigten Adressen werden zusätzlich auf bekannte
+Lücken geprüft (--ohne-luecken schaltet das ab). Dafür braucht es das Einverständnis des Betreibers.
 
 Ergebnis: cmx-webscan-<name>-<datum>.zip mit webscan.json, ports.csv, domains.csv
-Es wird nichts ausgenutzt, kein Passwort probiert und nichts verändert.
+Die Testanfragen lesen nur: kein Passwort wird probiert, nichts hochgeladen, verändert oder überlastet.
 """
-import argparse, concurrent.futures, csv, datetime, http.client, io, ipaddress, json, os, platform
+import argparse, concurrent.futures, csv, datetime, hashlib, http.client, io, ipaddress, json, os, platform
 import re, shutil, socket, ssl, struct, subprocess, sys, tempfile, threading, time, unicodedata, urllib.request, zipfile
 import xml.etree.ElementTree as ET
 
-VERSION = "1.3"
+VERSION = "1.4"
 MAX_ADRESSEN = 16
 UDP_PORTS = "53,69,123,137,161,500,1194,1900,3478,4500,5060,5351,5353,11211,51820"
 # Nur lesende Skripte: Titel, Schlüssel, angebotene Anmeldearten. Kein Passwort wird probiert.
@@ -31,6 +32,22 @@ SKRIPTE = "http-title,ssh-auth-methods"
 DKIM_SELEKTOREN = ["default", "dkim", "mail", "google", "selector1", "selector2", "k1", "k2", "k3", "s1", "s2",
                    "key1", "key2", "smtp", "mx", "sig1", "fm1", "fm2", "fm3", "protonmail", "zoho", "mailjet",
                    "brevo", "hosttech", "ed25519", "rsa"]
+# Unteradressen (subfinder) und bekannte Lücken (nuclei), beide MIT-Lizenz: festgelegte Version mit Prüfsumme je Prozessor.
+# Beim Anheben Version und beide Prüfsummen aus <name>_<version>_checksums.txt des Releases übernehmen.
+WERKZEUGE = {
+    "nuclei": ("3.11.1", {"amd64": "ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6",
+                          "arm64": "8044e3d9768ba0a744b2872c1a87e813006f013da97ca9f50f7661a4203bec07"}),
+    "subfinder": ("2.17.0", {"amd64": "a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37",
+                             "arm64": "24913d49dddc1d3a5e99a4a7580da5be980959b9415b96f52c4f7f4124392190"}),
+}
+QUELLE = "https://github.com/projectdiscovery/"
+MAX_UNTERADRESSEN, MAX_SEITEN = 200, 10
+LUECKEN_ZEIT = 3600   # Sekunden für alle Webseiten zusammen
+LUECKEN_TEMPO = 30    # höchstens so viele Anfragen pro Sekunde, über alle Webseiten zusammen
+# Prüfregeln mit diesen Merkmalen laufen nie: überlasten, verändern, Kennwörter probieren oder Daten an Dritte senden
+NIE = {"dos", "intrusive", "fuzz", "fuzzing", "bruteforce", "brute-force", "default-login", "default-logins", "credential-stuffing", "token-spray",
+       "file-upload", "fileupload", "time-based-sqli", "time-based", "oast", "oob", "authenticated", "phishing", "local", "txt-service", "osint", "honeypot"}
+BEFEHLE = r"cmd=|command=|exec|system\(|passthru|phpinfo|md5\(|\$\{|\$%7b|%24%7b|sleep|\bid\b|cat[ $+%]|whoami|expr"
 AGENT = "Mozilla/5.0 (compatible; cmx-webscan/%s)" % VERSION
 OPT = None
 
@@ -154,7 +171,7 @@ def bestaetigen(ziele, domains):
     for z in ziele:
         n = z["netz"]
         sag("  %-39s %s" % (z["ip"], " · ".join(x for x in [z["ptr"], n.get("halter") or n.get("name"), n.get("land")] if x) or "keine Angaben im Register"))
-    for d in domains: sag("  %-39s nur DNS, Mail und Webseite" % d)
+    for d in domains: sag("  %-39s DNS, Mail, Webseite und Unteradressen" % d)
     if not ziele: return
     if OPT.ja: return
     sag("\nBei Privatanschlüssen wechselt die Adresse oft. Vergleiche sie mit der Anzeige von")
@@ -328,11 +345,11 @@ def tls_pruefen(ip, port=443, name=None):
     return r
 
 # ── Webseite und Domain ──────────────────────────────────────────────────────
-def abruf(ip, name, tls, pfad="/"):
+def abruf(ip, name, tls, pfad="/", port=None):
     """Ein normaler Seitenaufruf an genau diese IP."""
     c = None
     try:
-        s = socket.create_connection((ip, 443 if tls else 80), 10)
+        s = socket.create_connection((ip, port or (443 if tls else 80)), 10)
         if tls:
             k = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); k.check_hostname = False; k.verify_mode = ssl.CERT_NONE
             s = k.wrap_socket(s, server_hostname=name)
@@ -395,6 +412,179 @@ def domain_pruefen(d):
     r["web"] = [w for w in (webseite(n) for n in ([d] if d.startswith("www.") else [d, "www." + d])) if w]
     return r
 
+# ── Unteradressen und bekannte Lücken ────────────────────────────────────────
+class WerkzeugFehlt(Exception): pass
+
+def lade_datei(url, grenze):
+    req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    with urllib.request.urlopen(req, timeout=60) as r: inhalt = r.read(grenze + 1)
+    if len(inhalt) > grenze: raise WerkzeugFehlt("Download zu gross: " + url)
+    return inhalt
+
+def werkzeug(name, ordner):
+    """Pfad zum Programm. Es wird einmal geladen, bleibt als ZIP liegen und wird vor jedem Lauf gegen die Prüfsumme gehalten."""
+    if OPT.werkzeuge: return os.path.join(OPT.werkzeuge, name)
+    version, summen = WERKZEUGE[name]
+    prozessor = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine())
+    if platform.system() != "Linux" or not prozessor: raise WerkzeugFehlt("%s gibt es für diesen Rechner nicht" % name)
+    datei = "%s_%s_linux_%s.zip" % (name, version, prozessor)
+    ablage = "/var/cache/cmx-webscan" if os.geteuid() == 0 else os.path.join(tempfile.gettempdir(), "cmx-webscan-werkzeuge-%d" % os.geteuid())
+    os.makedirs(ablage, mode=0o700, exist_ok=True)
+    gemerkt, inhalt = os.path.join(ablage, datei), b""
+    if os.path.exists(gemerkt):
+        with open(gemerkt, "rb") as f: inhalt = f.read()
+    if hashlib.sha256(inhalt).hexdigest() != summen[prozessor]:
+        inhalt = lade_datei("%s%s/releases/download/v%s/%s" % (QUELLE, name, version, datei), 100_000_000)
+        if hashlib.sha256(inhalt).hexdigest() != summen[prozessor]: raise WerkzeugFehlt("Prüfsumme von %s stimmt nicht" % name)
+        for alt in os.listdir(ablage):
+            if alt.startswith(name + "_"): os.unlink(os.path.join(ablage, alt))
+        with open(gemerkt, "wb") as f: f.write(inhalt)
+    ziel = os.path.join(ordner, name)
+    with zipfile.ZipFile(io.BytesIO(inhalt)) as z, open(ziel, "wb") as f: f.write(z.read(name))
+    os.chmod(ziel, 0o700)
+    return ziel
+
+def umgebung(ordner):
+    """Eigenes Heimverzeichnis: die Programme legen dort Einstellungen ab, die nach dem Lauf verschwinden."""
+    return {**os.environ, "HOME": ordner, "XDG_CONFIG_HOME": ordner, "XDG_CACHE_HOME": ordner}
+
+def unteradressen(d, ordner):
+    """Öffentlich bekannte Unteradressen (z. B. aus Zertifikatslisten). Die Domain wird dafür bei öffentlichen Verzeichnissen abgefragt."""
+    wurzel = d[4:] if d.startswith("www.") else d
+    r = {"abgefragt": False, "liste": [], "weitere": 0}
+    try:
+        p = subprocess.run([werkzeug("subfinder", ordner), "-d", wurzel, "-silent", "-nc", "-duc", "-timeout", "20", "-max-time", "3"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=300, env=umgebung(ordner))
+    except (OSError, WerkzeugFehlt, KeyError, zipfile.BadZipFile, subprocess.TimeoutExpired) as f:
+        sag("  Unteradressen nicht abgefragt: %s" % f); return r
+    namen = sorted({n.strip().lower().rstrip(".") for n in p.stdout.decode("utf-8", "replace").splitlines()} - {""})
+    # Auch wenn kein einziges Verzeichnis erreichbar war, endet das Programm ohne Fehler und ohne Namen
+    if p.returncode or not namen: sag("  %s: keine Angaben zu Unteradressen erhalten" % wurzel); return r
+    r["abgefragt"] = True
+    namen = [n for n in namen if re.match(r"^[a-z0-9_]([a-z0-9_.-]*[a-z0-9])?$", n) and len(n) <= 253 and n.endswith("." + wurzel) and n not in (d, "www." + wurzel)]
+    r["weitere"] = max(0, len(namen) - MAX_UNTERADRESSEN)
+    # Ein Sammeleintrag (*.muster.ch) beantwortet jeden Namen: dann zählt nur, was eine eigene Seite hat
+    sammel = set(dig_still("cmx-%s.%s" % (os.urandom(6).hex(), wurzel), "A"))
+    def einzeln(n):
+        try: a = dig(n, "A")
+        except DnsFehler: a = None
+        ips = [i for i in a or [] if OPT.test or oeffentlich(i)]
+        x = {"name": n, "ips": ips, "cname": (dig_still(n, "CNAME") or [""])[0], "verwaist": False, "web": None}
+        x["verwaist"] = bool(x["cname"]) and a == [] and not dig_still(n, "AAAA")
+        if ips: x["web"] = webseite(n)
+        if x["web"] and not (x["web"]["http"] or x["web"]["https"]): x["web"] = None
+        return x if x["web"] or x["verwaist"] or (ips and not set(ips) <= sammel) else None
+    with concurrent.futures.ThreadPoolExecutor(8) as ex: r["liste"] = [x for x in ex.map(einzeln, namen[:MAX_UNTERADRESSEN]) if x]
+    return r
+
+def seiten_zum_pruefen(ziele, domains):
+    """Webseiten auf bestätigten Adressen und auf der Adresse der Domain selbst. Unteradressen bei anderen Anbietern gehören
+    oft Dritten: Sie stehen im Bericht, bekommen aber keine Testanfragen."""
+    seiten, eigene = {}, {z["ip"] for z in ziele}
+    def dazu(name, ip, tls, port=None):
+        a = abruf(ip, name, tls, "/", port)
+        if not a: return
+        ort = a["kopf"].get("location", "") if 300 <= a["status"] < 400 else ""
+        m = re.match(r"https?://([^/:?#]+)", ort, re.I)
+        if m and m.group(1).lower() != name.lower(): return   # leitet nur weiter: geprüft wird, wo die Seite wirklich liegt
+        if not tls and ort.lower().startswith("https://"): return
+        host = name if port is None or port == (443 if tls else 80) else "%s:%d" % (name, port)
+        seiten.setdefault("%s://%s" % ("https" if tls else "http", host), {"name": name, "ip": ip, "tls": tls, "port": port, "vorher": a["status"]})
+    for d in domains:
+        haupt = [w for w in d["web"] if w["http"] or w["https"]]
+        eigene |= {w["ip"] for w in haupt}
+        for w in haupt + [u["web"] for u in (d.get("unteradressen") or {}).get("liste", []) if u["web"]]:
+            if w["ip"] in eigene: dazu(w["name"], w["ip"], w["https"])
+    benannt = {(s["ip"], 443 if s["tls"] else 80) for s in seiten.values()}
+    for z in ziele:
+        for p in z["dienste"]:
+            if p["proto"] == "tcp" and p["dienst"] in ("http", "https", "http-proxy") and (z["ip"], p["port"]) not in benannt and ":" not in z["ip"]:
+                dazu(z["ip"], z["ip"], p["tls"], p["port"])
+    return seiten
+
+def regel_erlaubt(text):
+    """Nur Prüfregeln, die ausschliesslich lesen und keine Befehle auslösen."""
+    stufe = re.search(r"^  severity:\s*(\w+)", text, re.M)
+    if not stufe or stufe.group(1) not in ("critical", "high", "medium"): return False
+    merkmale = {t.strip().lower() for m in re.findall(r"^  tags:\s*(.+)$", text, re.M) for t in m.split(",")}
+    if merkmale & NIE or re.search(r"^(code|headless|javascript|file|network|tcp|dns|ssl|websocket|whois|workflows):", text, re.M): return False
+    if re.search(r"interactsh|helpers/|\bpayloads:|\bfuzzing:|\bunsafe:|\brace:", text): return False
+    anfragen = text[(re.search(r"^http:", text, re.M) or re.search(r"\Z", text)).start():]
+    arten = {a.upper() for a in re.findall(r"^\s+(?:- )?method:\s*[\"']?(\w+)", anfragen, re.M)}
+    arten |= set(re.findall(r"^\s*(?:- )?(?:\|[-+]?\s*)?([A-Z]{3,}) \S.*HTTP/", anfragen, re.M))
+    if not arten or not arten <= {"GET", "HEAD", "OPTIONS"}: return False
+    if re.search(r"sleep\(|benchmark\(|waitfor", anfragen, re.I): return False
+    if "rce" in merkmale:
+        wege = re.findall(r"\{\{(?:BaseURL|RootURL)\}\}.*|^\s*(?:GET|HEAD) .*", anfragen, re.M)
+        if any(re.search(BEFEHLE, w, re.I) for w in wege): return False
+    return True
+
+def regeln(ordner):
+    """Aktuelle Prüfregeln laden und auf die ungefährlichen beschränken → Liste der Dateien"""
+    ziel = os.path.join(ordner, "regeln"); os.makedirs(ziel)
+    if OPT.werkzeuge: paket = open(os.path.join(OPT.werkzeuge, "regeln.zip"), "rb").read()
+    else:
+        paket = b""
+        try:   # letzte veröffentlichte Fassung, sonst der aktuelle Stand
+            with urllib.request.urlopen(urllib.request.Request(QUELLE + "nuclei-templates/releases/latest", headers={"User-Agent": AGENT}), timeout=20) as a:
+                m = re.search(r"/tag/(v[\w.-]+)$", a.geturl())
+            if m: paket = lade_datei("%snuclei-templates/archive/refs/tags/%s.zip" % (QUELLE, m.group(1)), 100_000_000)
+        except OSError: pass
+        if not paket: paket = lade_datei(QUELLE + "nuclei-templates/archive/refs/heads/main.zip", 100_000_000)
+    liste = []
+    with zipfile.ZipFile(io.BytesIO(paket)) as z:
+        for i in z.infolist():
+            m = re.match(r"^[^/]+/http/([\w./-]+)\.yaml$", i.filename)
+            if not m or ".." in i.filename or i.file_size > 500_000: continue
+            inhalt = z.read(i)
+            if not regel_erlaubt(inhalt.decode("utf-8", "replace")): continue
+            pfad = os.path.join(ziel, "http", m.group(1) + ".yaml")
+            os.makedirs(os.path.dirname(pfad), exist_ok=True)
+            with open(pfad, "wb") as f: f.write(inhalt)
+            liste.append(pfad)
+    if not liste: raise WerkzeugFehlt("keine Prüfregeln gefunden")
+    return liste
+
+ARTEN = {"cves": "luecke", "cnvd": "luecke", "vulnerabilities": "luecke", "exposures": "daten", "exposed-panels": "daten", "misconfiguration": "einstellung", "takeovers": "uebernahme"}
+
+def luecken_pruefen(seiten, ordner):
+    r = {"geprueft": [], "weitere": max(0, len(seiten) - MAX_SEITEN), "funde": [], "fehler": "", "gesperrt": []}
+    if not seiten: return r
+    auswahl = dict(list(seiten.items())[:MAX_SEITEN])
+    try:
+        programm, liste = werkzeug("nuclei", ordner), regeln(ordner)
+        dateien = {n: os.path.join(ordner, n) for n in ("seiten.txt", "regeln.txt", "funde.jsonl")}
+        with open(dateien["seiten.txt"], "w") as f: f.write("\n".join(auswahl) + "\n")
+        with open(dateien["regeln.txt"], "w") as f: f.write("\n".join(liste) + "\n")
+        sag("  %d Webseite(n) auf bekannte Lücken prüfen, rund %d Minuten …" % (len(auswahl), len(auswahl) * 3))
+        befehl = [programm, "-l", dateien["seiten.txt"], "-t", dateien["regeln.txt"], "-jsonl", "-silent", "-nc", "-duc", "-ni", "-dut", "-or", "-ot",
+                  "-rl", str(LUECKEN_TEMPO), "-c", "10", "-bs", "5", "-timeout", "8", "-retries", "0", "-H", "User-Agent: " + AGENT] + ([] if OPT.test else ["-lna"])
+        with open(dateien["funde.jsonl"], "wb") as aus:
+            try:
+                p = subprocess.run(befehl, stdout=aus, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, timeout=LUECKEN_ZEIT, env=umgebung(ordner))
+                if p.returncode: r["fehler"] = "Prüfung abgebrochen"; sag("  " + p.stderr.decode("utf-8", "replace").strip()[-300:])
+            except subprocess.TimeoutExpired: r["fehler"] = "Zeit abgelaufen"
+        with open(dateien["funde.jsonl"], encoding="utf-8", errors="replace") as f: zeilen = f.read().splitlines()
+    except (OSError, WerkzeugFehlt, KeyError, zipfile.BadZipFile) as f:
+        r["fehler"] = "Prüfung nicht möglich"; sag("  Bekannte Lücken nicht geprüft: %s" % f); return r
+    r["geprueft"] = list(auswahl)
+    gesehen = set()
+    for z in zeilen:
+        try: x = json.loads(z)
+        except ValueError: continue
+        info, url = x.get("info") or {}, str(x.get("url") or x.get("host") or "")
+        seite = next((u for u in auswahl if url == u or url.startswith(u + "/")), None) or next((u for u in auswahl if str(x.get("host") or "").split(":")[0] == auswahl[u]["name"]), "")
+        if not seite or (x.get("template-id"), seite) in gesehen: continue
+        gesehen.add((x.get("template-id"), seite))
+        r["funde"].append({"seite": seite, "name": auswahl[seite]["name"], "ip": auswahl[seite]["ip"], "id": str(x.get("template-id") or ""), "titel": str(info.get("name") or "")[:200],
+                           "stufe": info.get("severity") or "", "cve": [c.upper() for c in ((info.get("classification") or {}).get("cve-id") or [])][:3],
+                           "art": ARTEN.get((str(x.get("template-path") or "").split("/regeln/http/") + [""])[1].split("/")[0], "luecke"), "fundstelle": str(x.get("matched-at") or url)[:300]})
+    # Antwortet eine Seite danach nicht mehr oder weist sie ab, hat die Gegenseite den Scanner vermutlich gesperrt
+    for u, s in auswahl.items():
+        a = next((x for x in (abruf(s["ip"], s["name"], s["tls"], "/", s["port"]) for pause in (0, 3) if not time.sleep(pause)) if x), None)
+        if not a or (a["status"] in (403, 429, 503) and a["status"] != s["vorher"]): r["gesperrt"].append(u)
+    return r
+
 # ── Ausgabe ──────────────────────────────────────────────────────────────────
 def als_csv(kopf, zeilen):
     def sicher(w):   # fremde Texte dürfen in Excel/Numbers keine Formel werden
@@ -419,6 +609,9 @@ def schreibe(daten, ordner):
     with zipfile.ZipFile(pfad, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr(stamm + "/webscan.json", json.dumps(daten, ensure_ascii=False, indent=2))
         z.writestr(stamm + "/ports.csv", als_csv(["IP", "Hostname", "Port", "Protokoll", "Dienst", "Produkt", "Version", "TLS"], ports))
+        z.writestr(stamm + "/unteradressen.csv", als_csv(["Domain", "Unteradresse", "IP", "Zeigt auf", "Webseite", "Ins Leere"],
+                   [[d["domain"], u["name"], ", ".join(u["ips"]), u["cname"], jn(bool(u["web"])), jn(u["verwaist"])] for d in daten["domains"] for u in d["unteradressen"]["liste"]]))
+        z.writestr(stamm + "/luecken.csv", als_csv(["Seite", "Lücke", "Stufe", "CVE", "Fundstelle"], [[x["seite"], x["titel"], x["stufe"], ", ".join(x["cve"]), x["fundstelle"]] for x in daten["luecken"]["funde"]]))
         z.writestr(stamm + "/domains.csv", als_csv(["Domain", "Mailserver", "SPF", "DMARC", "DKIM-Selektoren", "DNSSEC", "Zertifikat gültig", "Zertifikat bis"], dom))
     os.chmod(pfad, 0o600)
     uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
@@ -437,6 +630,8 @@ def main():
     a.add_argument("--ausgabe", default=".", help="Zielordner")
     a.add_argument("--nur-ziel", action="store_true", help="nur zeigen, wem die Adressen gehören (JSON), kein Scan")
     a.add_argument("--fern", action="store_true", help="mit --nur-ziel: der Scan läuft später auf einem anderen Rechner")
+    a.add_argument("--ohne-luecken", action="store_true", help="keine Prüfung auf bekannte Lücken")
+    a.add_argument("--werkzeuge", default="", help=argparse.SUPPRESS)   # Ordner mit nuclei, subfinder und regeln.zip statt Download
     a.add_argument("--test", action="store_true", help=argparse.SUPPRESS)   # erlaubt lokale Adressen, keine Abfragen im Internet
     a.add_argument("--dns", default="", help=argparse.SUPPRESS)
     a.add_argument("--ca", default="", help=argparse.SUPPRESS)
@@ -475,13 +670,21 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(2) as ex: ziele = list(ex.map(scanne, ziele))
     for z in ziele: z["bekannt"] = {"abgefragt": False} if OPT.test else internetdb(z["ip"])
     ergebnis = []
-    for d in domains: sag("  %s …" % d); ergebnis.append(domain_pruefen(d))
+    with tempfile.TemporaryDirectory(prefix="cmx-webscan-") as ordner:
+        for d in domains:
+            sag("  %s …" % d); x = domain_pruefen(d)
+            sag("  %s: Unteradressen suchen …" % d)
+            x["unteradressen"] = unteradressen(d, ordner) if not OPT.test or OPT.werkzeuge else {"abgefragt": False, "liste": [], "weitere": 0}
+            ergebnis.append(x)
+        aus = OPT.ohne_luecken or (OPT.test and not OPT.werkzeuge)
+        luecken = {"geprueft": [], "weitere": 0, "funde": [], "fehler": "ausgeschaltet", "gesperrt": []} if aus else luecken_pruefen(seiten_zum_pruefen(ziele, ergebnis), ordner)
     daten = {"format": "cmx-webscan/1", "erstellt_von": "cmx-webscan " + VERSION, "name": OPT.name,
              "erstellt": beginn.astimezone().isoformat(timespec="seconds"), "dauer_sekunden": int((datetime.datetime.now() - beginn).total_seconds()),
              "umfang": "1000 wichtigste TCP-Ports" if OPT.schnell else "alle 65535 TCP-Ports",
-             "scanner": {"rechner": socket.gethostname(), "oeffentliche_ip": eigene}, "ziele": ziele, "domains": ergebnis}
+             "scanner": {"rechner": socket.gethostname(), "oeffentliche_ip": eigene}, "ziele": ziele, "domains": ergebnis, "luecken": luecken}
     pfad = schreibe(daten, OPT.ausgabe)
     fehler = ["%s: %s" % (z["ip"], f) for z in ziele for f in z["fehler"]] + [f for d in ergebnis for f in d["fehler"]]
+    if luecken["geprueft"] and luecken["fehler"]: fehler.append("Bekannte Lücken: " + luecken["fehler"])
     sag("\nFertig: %d offene Ports an %d Adresse(n), %d Domain(s) geprüft." % (sum(len(z["dienste"]) for z in ziele), len(ziele), len(ergebnis)))
     for f in fehler: sag("  Unvollständig: " + f)
     print(pfad)
