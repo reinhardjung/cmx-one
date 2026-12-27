@@ -156,11 +156,15 @@ Das Skript legt einen eigenen Benutzer mit dem SSH-Schlüssel an. **Root und Pas
 
 ### Ersten Administrator anlegen
 
-Das Skript fordert dazu auf:
+Das Skript legt das Konto selbst an, noch bevor die Anmeldung aus dem Internet erreichbar ist:
 
-1. Im Browser `https://login.beispiel.ch/setup` öffnen.
-2. Den ersten Administrator mit einem **Passkey** anlegen.
-3. Zurück ins Terminal und Enter drücken.
+1. Vorname, Nachname, E-Mail und Benutzername eingeben.
+2. Nach dem Start zeigt das Skript einen **einmaligen Anmeldelink**. Im Browser öffnen, auf **Anmelden** und dann auf **Passkey hinzufügen** klicken.
+3. Zurück im Terminal mit `ja` bestätigen. `nein` zeigt einen neuen Link.
+
+> [!NOTE] Passkey verloren?
+> Auf dem Server gibt dieser Befehl einen neuen einmaligen Anmeldelink aus:<br>
+> `sudo docker exec cmx-one-pocket-id-1 /app/pocket-id one-time-access-token <benutzername>`
 
 ### Zusatzdienste und Abschluss
 

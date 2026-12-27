@@ -1,5 +1,5 @@
 # Pocket ID im selben Stack (frischer Server ohne vorhandenen Identitätsanbieter, lokaler Probebetrieb).
-# Aktiv mit CMX_POCKETID=1 in deploy/.env. Erste Einrichtung: https://<CMX_LOGIN_HOST>/setup
+# Aktiv mit CMX_POCKETID=1 in deploy/.env. Erste Einrichtung: https://<CMX_LOGIN_HOST>/signup/setup
 services:
   pocket-id:
     image: ${CMX_POCKETID_IMAGE:-pocketid/pocket-id:v3.4.0}

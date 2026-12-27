@@ -697,6 +697,40 @@ fi
 
 step "Starten"
 spin "Pocket ID einrichten" ./cmx.sh pocket-setup
+# Erster Administrator (27.12.2026): Solange Pocket ID keinen Benutzer hat, kann jeder, der die Einrichtungsseite öffnet,
+# Administrator werden. Darum legt der Installer das Konto selbst an, bevor die Anmeldung aus dem Internet erreichbar ist,
+# und zeigt danach einen einmaligen Anmeldelink für den Passkey. Ändert eine neue Version etwas daran (wie Pocket ID 3:
+# /setup entfernt), scheitert scripts/check-pocketid-setup.mjs in der CI.
+setup_url="https://$login/signup/setup"
+pocket_api() {  # pocket_api <curl-optionen …> → Antwort mit angehängtem « HTTP<code>»
+  local port; port="$(env_line .env CMX_POCKETID_PORT)"
+  curl -s --max-time 15 -w ' HTTP%{http_code}' "$@" "http://127.0.0.1:${port:-1411}/api/signup/setup" 2>/dev/null || true
+}
+# Gibt es schon einen Administrator? open = noch keiner, done = vorhanden, unknown = keine klare Auskunft
+admin_state() { case "$(pocket_api --retry 3 --retry-connrefused)" in *" HTTP204") echo open ;; *setup_not_available*) echo done ;; *) echo unknown ;; esac; }
+# Legt den Administrator an; der Merker hält den Namen, bis der Passkey bestätigt ist (auch über einen Abbruch hinweg)
+create_admin() {
+  local first last mail user
+  note "Dein Administratorkonto für die Anmeldung an CMX One und allen Diensten:"
+  while [[ "$(admin_state)" == "open" ]]; do
+    ask "Vorname" "${first:-}"; first="$REPLY"
+    ask "Nachname" "${last:-}"; last="$REPLY"
+    ask "E-Mail" "${mail:-$(env_line .env CMX_OPERATOR_EMAIL)}"; mail="$REPLY"
+    user="$(printf '%s' "$first" | sed -E 's/ä|Ä/ae/g; s/ö|Ö/oe/g; s/ü|Ü/ue/g; s/é|è|ê|É|È|Ê/e/g; s/à|â|À|Â/a/g; s/ß/ss/g' | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9')"
+    ask "Benutzername" "${user:-admin}"; user="$REPLY"
+    if [[ ! "$user" =~ ^[a-zA-Z0-9]([a-zA-Z0-9_.@-]*[a-zA-Z0-9])?$ || ! "$mail" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; then
+      warn "Benutzername (Buchstaben und Ziffern) oder E-Mail ungültig – bitte nochmals."; continue
+    fi
+    # Angaben über stdin, nie als Argument; die Antwort enthält eine Sitzung und wird nur auf den Status geprüft
+    if [[ "$(python3 -c 'import json,sys; print(json.dumps(dict(zip(("firstName", "lastName", "email", "username"), sys.stdin.buffer.read().decode().split("\n")), locale="de")))' \
+      <<<"$first"$'\n'"$last"$'\n'"$mail"$'\n'"$user" | pocket_api -H 'Content-Type: application/json' --data-binary @-)" == *" HTTP200" ]]; then
+      (umask 077; printf '%s\n' "$user" > secrets/.admin_ohne_passkey)
+      ok "Administrator «$user» angelegt"; return 0
+    fi
+    warn "Pocket ID hat die Angaben nicht angenommen – bitte nochmals."
+  done
+}
+if [[ "$YES" != "1" && "$(admin_state)" == "open" ]]; then create_admin; fi
 spin "Container laden und starten" ./cmx.sh up
 # Sicherheit des eigenen Servers (17.12.2026): CrowdSec mit Firewall-Sperre (SSH und Web) und Leserechte für den
 # Sicherheitsstatus in CMX One; Fehlendes lässt sich später in CMX One unter Server → Sicherheit nachholen
@@ -710,15 +744,33 @@ ok "Tägliche Sicherung um 02:15 eingerichtet"
 
 # ---------------------------------------------------------------------------------------------------------
 step "Ersten Administrator anlegen"
-note "1. Öffne ${bold}${cyan}https://$login/setup${off} und lege den ersten Administrator mit einem Passkey an"
-note "   (Face ID, Touch ID oder Windows Hello)."
-note "2. Komm danach hierher zurück."
-if [[ "$YES" != "1" ]]; then
-  read -rp "    ${yellow}▸${off} Enter drücken, sobald der Administrator angelegt ist … " _ </dev/tty
-  spin "Administrator in die Gruppe cmx_admin übernehmen" ./cmx.sh pocket-setup
-else
-  warn "Danach ausführen: $DIR/deploy/cmx.sh pocket-setup"
-fi
+[[ "$YES" == "1" || "$(admin_state)" != "open" ]] || create_admin
+case "$(admin_state)" in
+  done)
+    spin "Administrator in die Gruppe cmx_admin übernehmen" ./cmx.sh pocket-setup
+    if [[ "$YES" != "1" && -s secrets/.admin_ohne_passkey ]]; then
+      admin_user="$(cat secrets/.admin_ohne_passkey)"
+      note "Öffne den Link unten im Browser, klick auf ${bold}Anmelden${off} und dann auf ${bold}Passkey hinzufügen${off} (Face ID, Touch ID, Windows Hello)."
+      note "${grey}Er gilt eine Stunde und nur einmal. Gib ihn nicht weiter.${off}"
+      while :; do
+        # Nur auf den Bildschirm, nie ins Protokoll
+        link="$(docker exec "$(docker ps -q --filter label=com.docker.compose.project=cmx-one --filter label=com.docker.compose.service=pocket-id)" \
+          /app/pocket-id one-time-access-token "$admin_user" 2>/dev/null | grep -oE 'https?://[^[:space:]]+/lc/[^[:space:]]+' || true)"
+        if [[ -n "$link" ]]; then echo; echo "    ${bold}${cyan}$link${off}"; echo
+        else warn "Der Anmeldelink liess sich nicht erstellen."; fi
+        if confirm "Passkey angelegt? (nein = neuer Link)"; then break; fi
+      done
+      unset link; rm -f secrets/.admin_ohne_passkey
+    else
+      ok "Administrator ist bereits angelegt"
+    fi ;;
+  open)
+    warn "Noch kein Administrator. Bitte sofort anlegen, sonst kann es jeder andere tun: $setup_url"
+    warn "Danach ausführen: $DIR/deploy/cmx.sh pocket-setup" ;;
+  *)
+    warn "Pocket ID gibt keine klare Auskunft. Prüfe die Anmeldung unter https://$login; gibt es noch kein Konto, leg es an: $setup_url"
+    warn "Danach ausführen: $DIR/deploy/cmx.sh pocket-setup" ;;
+esac
 
 # ---------------------------------------------------------------------------------------------------------
 step "Dienste einrichten (Überwachung, Updates, Sicherheit, Video, Signage, Mail)"
@@ -767,6 +819,9 @@ box "●  CMX One ist bereit" "" \
   "App          https://$domain" \
   "Anmeldung    https://$login" \
   "VPN          https://vpn.$(sed -n 's/^CMX_BASE_DOMAIN=//p' .env) (NetBird-App, Anmeldung wie oben)" \
+  "" \
+  "Passkey weg  Einmaliger Anmeldelink, auf diesem Server:" \
+  "             sudo docker exec cmx-one-pocket-id-1 /app/pocket-id one-time-access-token ${admin_user:-<benutzername>}" \
   "" \
   "Status       $DIR/deploy/cmx.sh status" \
   "Update       $DIR/deploy/cmx.sh update <version>" \

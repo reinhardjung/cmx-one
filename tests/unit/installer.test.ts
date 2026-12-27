@@ -4,7 +4,7 @@
  * Anmeldebefehl passte nicht zum Schlüssel. Es laufen die echten Abschnitte aus install.sh; Fragen und Netz sind Attrappen.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -137,6 +137,80 @@ linux('install.sh: Anmeldebefehl nach der Schlüsselfrage', () => {
     const { args, config } = login(answer);
     expect(args[1]).toMatch(/\/\.ssh\/cmx-one$/);
     expect(config).toContain('IdentityFile ~/.ssh/cmx-one');
+  });
+});
+
+/**
+ * Erster Administrator (27.12.2026): install.sh nannte eine Einrichtungsadresse, die es in Pocket ID 3 nicht mehr gibt, und
+ * lief nach Enter auch ohne Konto weiter. Pocket ID ist hier eine Attrappe; am echten Abbild prüft es scripts/check-pocketid-setup.mjs.
+ */
+linux('install.sh: erster Administrator', () => {
+  const start = (state: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'cmx-adm-'));
+    mkdirSync(join(dir, 'secrets'));
+    writeFileSync(join(dir, '.env'), 'CMX_OPERATOR_EMAIL=betrieb@example.org\n');
+    writeFileSync(join(dir, 'konto'), state);
+    const run = (o: { yes?: boolean; answers?: string[]; confirm?: string } = {}) =>
+      bash(`${STUBS}
+cd "${dir}"; YES=${o.yes ? 1 : 0} DIR=/opt/cmx-one login=login.beispiel.ch yellow=''
+spin() { echo "spin $1"; }
+curl() {
+  case "$*" in
+    *--data-binary*) cat > gesendet; echo done > konto; printf '{} HTTP200' ;;
+    *) case "$(cat konto)" in open) printf ' HTTP204' ;; done) printf '{"code":"setup_not_available"} HTTP404' ;; *) printf ' HTTP000' ;; esac ;;
+  esac
+}
+docker() { [[ "$1" == ps ]] && { echo abc; return; }; echo x >> links; echo "Use the following URL to sign in once: https://login.beispiel.ch/lc/CODE$(wc -l < links | tr -d ' ')"; }
+antworten=(${(o.answers ?? ['Jörg', 'Meier', '', '']).map((a) => `'${a}'`).join(' ')})
+ask() { echo "? $1 [$2]"; REPLY="\${antworten[0]:-$2}"; antworten=("\${antworten[@]:1}"); }
+confirm() { echo "? $1"; ${o.confirm ?? 'true'}; }
+${SRC.match(/^env_line\(\) .*$/m)![0]}
+${part('setup_url=', 'spin "Container laden')}
+echo '--- öffentlich'
+${part('step "Ersten Administrator anlegen"', '# ------')}`);
+    const file = (n: string) => (existsSync(join(dir, n)) ? readFileSync(join(dir, n), 'utf8') : null);
+    return { run, file };
+  };
+  it('legt das Konto an, bevor die Anmeldung öffentlich ist, und zeigt den einmaligen Link', () => {
+    const s = start('open');
+    const r = s.run();
+    expect(r.code).toBe(0);
+    expect(r.out.indexOf('ok Administrator «joerg» angelegt')).toBeLessThan(r.out.indexOf('--- öffentlich'));
+    expect(JSON.parse(s.file('gesendet')!)).toEqual({ firstName: 'Jörg', lastName: 'Meier', email: 'betrieb@example.org', username: 'joerg', locale: 'de' });
+    expect(r.out).toContain('https://login.beispiel.ch/lc/CODE1');
+    expect(s.file('secrets/.admin_ohne_passkey')).toBeNull();
+  });
+  it('fragt bei ungültigen Angaben nochmals, statt weiterzulaufen', () => {
+    const s = start('open');
+    const r = s.run({ answers: ['Eva', 'Meier', 'keine-adresse', 'eva', 'Eva', 'Meier', 'eva@example.org', 'eva'] });
+    expect(r.out).toContain('bitte nochmals');
+    expect(JSON.parse(s.file('gesendet')!).email).toBe('eva@example.org');
+  });
+  it('«nein» erzeugt einen neuen Link; nach einem Abbruch zeigt der nächste Lauf ihn wieder', () => {
+    const s = start('open');
+    expect(s.run({ confirm: '[[ $(wc -l < links) -ge 2 ]]' }).out).toContain('/lc/CODE2');
+    const t = start('open');
+    expect(t.run({ confirm: 'exit 9' }).code).toBe(9);
+    const again = t.run();
+    expect(again.out).not.toContain('? Vorname');
+    expect(again.out).toContain('/lc/CODE2');
+  });
+  it('fragt nichts, wenn es schon einen Administrator gibt', () => {
+    const r = start('done').run();
+    expect(r.out).toContain('bereits angelegt');
+    expect(r.out).not.toContain('?');
+  });
+  it('ohne Rückfragen oder ohne klare Auskunft nennt er die richtige Adresse', () => {
+    for (const r of [start('open').run({ yes: true }), start('weg').run()]) {
+      expect(r.code).toBe(0);
+      expect(r.out).toContain('https://login.beispiel.ch/signup/setup');
+    }
+  });
+  it('keine Anleitung nennt noch die alte Adresse', () => {
+    const files = ['deploy', 'docs', 'marketplace'].filter((d) => existsSync(join(ROOT, d))).flatMap((d) => readdirSync(join(ROOT, d), { recursive: true }).map((f) => join(d, String(f))));
+    const text = ['README.md', 'install.sh', ...files].filter((f) => /\.(md|html|sh|ya?ml|example)$/.test(f) && !/[\\/](secrets|backups|update)[\\/]/.test(f));
+    const alt = text.filter((f) => /(login[^\s/]*|<CMX_LOGIN_HOST>)\/setup/i.test(readFileSync(join(ROOT, f), 'utf8')));
+    expect(alt).toEqual([]);
   });
 });
 

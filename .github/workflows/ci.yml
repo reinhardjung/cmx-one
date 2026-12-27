@@ -149,3 +149,14 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/check-meet-protection.mjs
+
+  # Erster Administrator: Einrichtungsadresse, einmaliger Anmeldelink und Passkey am echten Pocket-ID-Abbild (ändert sich mit Updates)
+  pocketid-setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: node scripts/check-pocketid-setup.mjs
