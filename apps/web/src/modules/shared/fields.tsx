@@ -1,15 +1,16 @@
-import { contactListName, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
+import { contactListName, isApiError, normalizeLookupLabel, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION } from '@cmx/contracts';
 import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, StickyNote, type PendingValue } from '@cmx/core';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
-import { href } from '../../app/router';
-import { errorMessage } from '../../app/hooks';
+import { href, useRoute } from '../../app/router';
+import { errorMessage, useReturnToTab } from '../../app/hooks';
 import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
 
 /**
- * Neuer Wert direkt aus einem Such-/Auswahlfeld (17.12.2026): bei „Keine Treffer“ bietet das Feld „„X“ neu anlegen“ an.
+ * Neuer Wert direkt aus einem Such-/Auswahlfeld (17.12.2026): bei fehlendem Treffer bietet das Feld „„X“ hinzufügen“ an.
  * Erst diese Bestätigung legt den Wert in der Nachschlagetabelle an und wählt ihn; blosses Eintippen wird nicht gespeichert.
- * Ohne Recht `lookups.write` gibt es kein Anlegen. `as` = gespeicherter Wert im Feld (ID oder Bezeichnung).
+ * Ein deaktivierter gleicher Wert wird wieder aktiviert. Ohne Recht `lookups.write` gibt es kein Anlegen.
+ * `as` = gespeicherter Wert im Feld (ID oder Bezeichnung).
  */
 export function useCreateLookup() {
   const { api, refreshLookups } = useApp();
@@ -20,16 +21,150 @@ export function useCreateLookup() {
       allowed
         ? async (label: string): Promise<string | null> => {
             try {
-              const v = await api.lookups.create(type, label);
+              const v = await api.lookups.create(type, label).catch(async (e: unknown) => {
+                // inzwischen von jemand anderem angelegt: diesen Wert nehmen
+                const same = isApiError(e) && e.code === 'duplicate' ? (await api.lookups.list(type)).find((l) => l.normalized === normalizeLookupLabel(label)) : undefined;
+                if (!same) throw e;
+                return same;
+              });
               await refreshLookups();
               return as === 'id' ? v.id : v.label;
             } catch (e) {
-              notify.error(`„${label}“ nicht angelegt`, errorMessage(e));
+              notify.error(`„${label}“ nicht hinzugefügt`, errorMessage(e));
               return null;
             }
           }
         : undefined,
     [api, refreshLookups, allowed],
+  );
+}
+
+/** Werte einer Nachschlagetabelle in ihrer Reihenfolge, dazu die Bezeichnungen der deaktivierten */
+function useLookupTable(type: LookupType) {
+  const { lookups } = useApp();
+  return useMemo(() => {
+    const all = lookups.filter((l) => l.type === type).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'));
+    return { values: all.filter((l) => l.active), inactive: all.filter((l) => !l.active).map((l) => l.label) };
+  }, [lookups, type]);
+}
+
+/**
+ * Auswahl aus einer Nachschlagetabelle, gespeichert wird die Bezeichnung (z. B. Farbe, Provider, Zahlungsart).
+ * Früher frei eingetippte oder inzwischen entfernte Werte bleiben erhalten und wählbar.
+ */
+export function LookupLabelField({ label, type, value, onChange, disabled, error, placeholder, className, testId, 'aria-label': ariaLabel }: { label?: ReactNode; type: LookupType; value: string; onChange: (v: string) => void; disabled?: boolean; error?: string | null; placeholder?: string; className?: string; testId?: string; 'aria-label'?: string }) {
+  const { values, inactive } = useLookupTable(type);
+  const create = useCreateLookup();
+  const own = normalizeLookupLabel(value);
+  const known = values.some((l) => l.normalized === own);
+  return (
+    <div className="contents" data-lookup-type={type}>
+      <SearchSelect
+        label={label}
+        aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
+        className={className}
+        placeholder={placeholder}
+        value={value || null}
+        onChange={(v) => onChange(v ?? '')}
+        // gleicher Wert in anderer Schreibweise: die gespeicherte bleibt, kein zweiter Eintrag
+        options={[...values.map((l) => (l.normalized === own ? { value, label: value } : { value: l.label, label: l.label })), ...(value && !known ? [{ value, label: value, loose: true }] : [])]}
+        isDisabled={disabled}
+        error={error}
+        onCreate={disabled ? undefined : create(type, 'label')}
+        inactive={inactive}
+        strict
+        data-testid={testId}
+      />
+    </div>
+  );
+}
+
+/** Mehrere Bezeichnungen aus einer Nachschlagetabelle als Chips (Inventar-Tags); frühere freie Werte bleiben erhalten */
+export function LookupTagsField({ type, value, onChange, disabled, testId }: { type: LookupType; value: string[]; onChange: (v: string[]) => void; disabled?: boolean; testId?: string }) {
+  const { values, inactive } = useLookupTable(type);
+  const create = useCreateLookup()(type, 'label');
+  return (
+    <div className="contents" data-lookup-type={type}>
+      <CreatableSelect
+        label="Tags"
+        type={type}
+        multiple
+        options={[...values.map((l) => ({ id: value.find((t) => normalizeLookupLabel(t) === l.normalized) ?? l.label, label: l.label })), ...value.filter((t) => !values.some((l) => l.normalized === normalizeLookupLabel(t))).map((t) => ({ id: t, label: t, loose: true }))]}
+        pending={[]}
+        onPendingChange={() => undefined}
+        value={value}
+        onChange={(v) => onChange((v as string[] | null) ?? [])}
+        canCreate={!!create && !disabled}
+        onCreateNow={create}
+        inactive={inactive}
+        strict
+        isDisabled={disabled}
+        data-testid={testId}
+      />
+    </div>
+  );
+}
+
+/** Zahl aus einer Eingabe oder Bezeichnung („8,1 %“, „1'200“); sonst null */
+const lookupNumber = (text: string): number | null => {
+  const t = text.replace(/['’%\s]/g, '').replace(',', '.');
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+};
+/** Vergleichsform für Zahlentabellen: „8.1“ und „8,1 %“ sind derselbe Wert */
+export const lookupNumberKey = (text: string): string => String(lookupNumber(text) ?? '');
+
+type NumberLookupType = 'receipt.vatRate' | 'time.hourlyRate';
+/** Sätze (MWST, Stundensatz) aus der Nachschlagetabelle als Zahlen, mit Hinzufügen in der Schreibweise der Tabelle */
+export function useNumberLookup(type: NumberLookupType) {
+  const { values, inactive } = useLookupTable(type);
+  const create = useCreateLookup()(type, 'label');
+  const options = values.flatMap((l) => {
+    const n = lookupNumber(l.label);
+    return n === null ? [] : [{ value: n, label: l.label, description: l.description || undefined }];
+  });
+  return {
+    options: options.filter((o, i) => options.findIndex((x) => x.value === o.value) === i),
+    inactive,
+    onCreate: create
+      ? async (text: string) => {
+          const n = lookupNumber(text);
+          if (n === null) return null;
+          // deaktivierter Wert: in seiner Schreibweise, damit er wieder aktiviert statt doppelt angelegt wird
+          const label = inactive.find((l) => lookupNumber(l) === n) ?? (type === 'receipt.vatRate' ? `${String(n).replace('.', ',')} %` : String(n));
+          return (await create(label)) === null ? null : String(n);
+        }
+      : undefined,
+  };
+}
+
+/** Zahlenfeld mit Werten aus einer Nachschlagetabelle: Eingetipptes gilt sofort und lässt sich zusätzlich in die Tabelle aufnehmen. */
+export function NumberLookupField({ label, type, value, onChange, disabled, error, hint, placeholder, testId, 'aria-label': ariaLabel }: { label: ReactNode; type: NumberLookupType; value: number | null; onChange: (v: number | null) => void; disabled?: boolean; error?: string | null; hint?: ReactNode; placeholder?: string; testId?: string; 'aria-label'?: string }) {
+  const { options, inactive, onCreate } = useNumberLookup(type);
+  const own = value === null ? null : String(value);
+  return (
+    <div className="min-w-0" data-lookup-type={type}>
+      <SearchSelect
+        label={label}
+        aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
+        placeholder={placeholder ?? ''}
+        value={own}
+        onChange={(v) => onChange(v === null ? null : Number(v))}
+        onQueryChange={(text) => {
+          const n = lookupNumber(text);
+          if (n !== null || !text.trim()) onChange(n);
+        }}
+        options={[...(own !== null && !options.some((o) => o.value === value) ? [{ value: own, label: own, loose: true }] : []), ...options.map((o) => ({ ...o, value: String(o.value) }))]}
+        displayLabel={(l) => lookupNumberKey(l)}
+        normalize={lookupNumberKey}
+        onCreate={disabled ? undefined : onCreate}
+        inactive={inactive}
+        strict
+        isDisabled={disabled}
+        error={error}
+        data-testid={testId}
+      />
+      {hint ? <p className="mt-1 text-xs text-[var(--muted)]">{hint}</p> : null}
+    </div>
   );
 }
 
@@ -82,8 +217,9 @@ export function LookupField({
   value: string | string[] | null;
   onChange: (v: string | string[] | null) => void;
   multiple?: boolean;
-  pending: PendingValue[];
-  setPending: (p: PendingValue[]) => void;
+  /** Neue Werte bis zum Speichern des Formulars vormerken; ohne Angabe werden sie sofort angelegt */
+  pending?: PendingValue[];
+  setPending?: (p: PendingValue[]) => void;
   disabled?: boolean;
   testId?: string;
   /** wie ein schreibgeschütztes Feld aussehen, trotzdem wählbar */
@@ -91,6 +227,11 @@ export function LookupField({
 }) {
   const active = useLookups(type);
   const { lookups } = useApp();
+  const { inactive } = useLookupTable(type);
+  const createLookup = useCreateLookup();
+  const addInTab = useAddLookupInTab(type, 'Service-Level');
+  // Ein Service-Level braucht Zeiten je Priorität: nicht mit einem Klick, sondern in der Nachschlagetabelle (neuer Tab)
+  const needsTable = type === 'ticket.slaLevel';
   // Deaktivierte Werte bleiben in bestehenden Datensätzen sichtbar, sind aber nicht neu wählbar
   const chosen = new Set(Array.isArray(value) ? value : value ? [value] : []);
   const inCategory = (id: string) => {
@@ -132,12 +273,16 @@ export function LookupField({
       label={shownLabel}
       type={type}
       options={options}
-      pending={pending}
-      onPendingChange={setPending}
+      pending={pending ?? []}
+      onPendingChange={setPending ?? (() => undefined)}
+      onCreateNow={pending ? undefined : createLookup(type)}
+      action={needsTable && !disabled ? addInTab : undefined}
+      inactive={inactive}
+      strict
       multiple={multiple}
       value={value}
       onChange={onChange}
-      canCreate={can('lookups.write') && !disabled}
+      canCreate={can('lookups.write') && !disabled && !needsTable}
       isDisabled={disabled}
       placeholder={multiple || quiet ? '' : 'Bitte wählen'}
       quiet={quiet}
@@ -467,6 +612,28 @@ export function useAddInTab() {
   return (kind: keyof typeof ADD_IN_TAB) => {
     const a = ADD_IN_TAB[kind];
     return can(a.permission) ? { label: a.label, onAction: (query: string) => void window.open(a.url(query), '_blank', 'noopener') } : undefined;
+  };
+}
+
+/**
+ * „… hinzufügen“ für Werte mit weiteren Pflichtangaben (Status: Grundbedeutung, Service-Level: Zeiten, Gruppe: Mitglieder):
+ * öffnet die Nachschlagetabelle mit dem eingetippten Namen in einem neuen Tab. Nach der Rückkehr ist der Wert wählbar.
+ */
+export function useAddLookupInTab(type: LookupType, noun: string) {
+  const { refreshLookups } = useApp();
+  const can = useCan();
+  const route = useRoute();
+  const opened = useRef(false);
+  useReturnToTab(() => {
+    if (opened.current) void refreshLookups().catch(() => undefined);
+  });
+  if (!can('lookups.write')) return undefined;
+  return {
+    label: `${noun} hinzufügen`,
+    onAction: (query: string) => {
+      opened.current = true;
+      window.open(href(route.segments[0] ?? 'start', route.params.get('module') ?? 'start', { lookup: type, name: query }), '_blank', 'noopener');
+    },
   };
 }
 

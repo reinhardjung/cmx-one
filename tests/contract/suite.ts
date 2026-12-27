@@ -56,6 +56,20 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(r).toBe('validation');
       expect((await api.lookups.all()).length).toBe(before);
     });
+    it('deaktivierter Wert wird wieder aktiviert statt doppelt angelegt (sofort und vorgemerkt)', async () => {
+      const v = await api.lookups.create('article.color', 'Türkis');
+      await api.lookups.update(v.id, { active: false });
+      const before = (await api.lookups.all()).length;
+      expect(await api.lookups.create('article.color', '  türkis ')).toMatchObject({ id: v.id, label: 'Türkis', active: true });
+      expect(await code(api.lookups.create('article.color', 'TÜRKIS'))).toBe('duplicate');
+      const cat = (await api.lookups.list('contact.category'))[0]!;
+      await api.lookups.update(cat.id, { active: false });
+      const { id, version, ...rest } = await api.contacts.get(sid(3, 1));
+      const saved = await api.contacts.save({ id, expectedVersion: version, data: { ...rest, categoryIds: ['tmp:r'] } as never, pendingLookups: [{ tempId: 'tmp:r', type: 'contact.category', label: cat.label.toUpperCase() }] });
+      expect(saved.categoryIds).toEqual([cat.id]);
+      expect((await api.lookups.list('contact.category')).some((l) => l.id === cat.id)).toBe(true);
+      expect((await api.lookups.all()).length).toBe(before);
+    });
     it('nicht verwendete Vormerkungen werden nicht angelegt', async () => {
       const before = (await api.lookups.all()).length;
       const c = await api.contacts.get(sid(3, 1));

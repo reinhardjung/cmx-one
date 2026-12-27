@@ -45,7 +45,7 @@ import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { tileHere } from '../../app/tile-filters';
-import { ContactField, TagsField, useContactOptions, useCreateLookup, UserField } from '../shared/fields';
+import { ContactField, LookupLabelField, TagsField, useContactOptions, UserField } from '../shared/fields';
 import { defaultOverviewTiles, statTile, useModuleOverview, type OverviewTileDef, type StatValue } from '../shared/ModuleOverview';
 import { InstanceHostingCard, ServerHostingCard } from './Hosting';
 import { LinkedCredentialsCard, MonitoringCard, ReachabilityCard, ServerInstancesCard, ServerSiteBackupsCard, ServerTicketsCard, SshKeysCard } from './ServerCards';
@@ -195,25 +195,6 @@ const usageTile: OverviewTileDef = statTile('usage', 'Auslastung', () => {
   return status === 'loading' ? null : { value: '–', hint: error };
 }, undefined, tileHere('all'));
 
-/** Auswahl aus einer Nachschlagetabelle, gespeichert wird die Bezeichnung (Server: Provider, Betriebssystem; 15.12.2026) */
-function LabelLookupSelect({ label, type, value, onChange, disabled, testId }: { label: string; type: 'server.provider' | 'server.os'; value: string; onChange: (v: string) => void; disabled?: boolean; testId?: string }) {
-  const { lookups } = useApp();
-  const createLookup = useCreateLookup();
-  const list = lookups.filter((l) => l.type === type && l.active).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'));
-  return (
-    <SelectField
-      searchable
-      label={label}
-      value={value || null}
-      onChange={(v) => onChange(v ?? '')}
-      options={[...list.map((l) => ({ value: l.label, label: l.label })), ...(value && !list.some((l) => l.label === value) ? [{ value, label: value }] : [])]}
-      isDisabled={disabled}
-      onCreate={disabled ? undefined : createLookup(type, 'label')}
-      data-testid={testId}
-    />
-  );
-}
-
 export function ServerEditor({ id }: { id: string }) {
   const { api, session } = useApp();
   const can = useCan();
@@ -288,10 +269,10 @@ export function ServerEditor({ id }: { id: string }) {
                 <>
                   <NumberField label="SSH-Port" value={d.sshPort} onChange={(v) => set({ sshPort: v ?? 22 })} error={ed.fieldErrors.sshPort} disabled={ro} data-testid="field-sshPort" />
                   <TextField label="SSH-Benutzer" value={d.sshUser} onChange={(v) => set({ sshUser: v.trim() })} error={ed.fieldErrors.sshUser} disabled={ro} hint="Anmeldung und Schlüssel verwaltet Termix." data-testid="field-sshUser" />
-                  <LabelLookupSelect label="Betriebssystem" type="server.os" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} testId="field-os" />
+                  <LookupLabelField label="Betriebssystem" type="server.os" value={d.os} onChange={(v) => set({ os: v })} disabled={ro} testId="field-os" />
                 </>
               )}
-              <LabelLookupSelect label="Provider" type="server.provider" value={d.provider ?? ''} onChange={(v) => set({ provider: v })} disabled={ro} testId="field-provider" />
+              <LookupLabelField label="Provider" type="server.provider" value={d.provider ?? ''} onChange={(v) => set({ provider: v })} disabled={ro} testId="field-provider" />
               {extern ? null : <SelectField label="Status" required value={d.status} onChange={(v) => v && set({ status: v })} options={healthOptions} isDisabled={ro} />}
               <TagsField value={d.tags} onChange={(tags) => set({ tags })} disabled={ro} testId="field-tags" />
             </FormGrid>
@@ -412,8 +393,7 @@ const wpTiles: OverviewTileDef[] = [
 ];
 
 export function InstanceEditor({ id }: { id: string }) {
-  const { api, session, lookups } = useApp();
-  const createLookup = useCreateLookup();
+  const { api, session } = useApp();
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'server';
@@ -580,18 +560,7 @@ export function InstanceEditor({ id }: { id: string }) {
                 <FormGrid cols={3} className="mt-3">
                   <SelectField searchable label="Server" value={d.serverId} onChange={(v) => set({ serverId: v })} options={serverOptions} isDisabled={ro} data-testid="field-server" />
                   {/* Instanztyp aus den Nachschlagetabellen (Server → Instanztypen), gespeichert wird die Bezeichnung */}
-                  <SelectField searchable
-                    label="Instanztyp"
-                    value={d.application || null}
-                    onChange={(v) => setApplication(v ?? '')}
-                    options={[
-                      ...lookups.filter((l) => l.type === 'instance.type' && l.active).sort((a, b) => a.sortOrder - b.sortOrder).map((l) => ({ value: l.label, label: l.label })),
-                      ...(d.application && !lookups.some((l) => l.type === 'instance.type' && l.label === d.application) ? [{ value: d.application, label: d.application }] : []),
-                    ]}
-                    isDisabled={ro}
-                    onCreate={ro ? undefined : createLookup('instance.type', 'label')}
-                    data-testid="field-application"
-                  />
+                  <LookupLabelField label="Instanztyp" type="instance.type" value={d.application} onChange={setApplication} disabled={ro} testId="field-application" />
                   <ContactField label="Kunde / Organisation" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="field-contact" />
                   <TextField label="Domain" value={d.domain} onChange={setDomain} error={siteErrors.domain} disabled={ro} data-testid="field-domain" />
                   <TextField label="Installationsverzeichnis" value={d.installPath} onChange={(v) => set({ installPath: v.trim() })} error={ed.fieldErrors.installPath} disabled={ro} hint="Snippets der Instanz starten in diesem Verzeichnis." data-testid="field-installPath" />

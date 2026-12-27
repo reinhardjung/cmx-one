@@ -133,8 +133,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     if (b.type === 'time.hourlyRate' && !HOURLY_RATE_RE.test(cleanLabel(b.label).replace(',', '.'))) throw new ApiError('validation', 'Stundensatz als Zahl eingeben, z. B. 150 oder 162.50.');
     const category = statusCategory(b.type, b.category);
     return withTx(db, async (tx) => {
-      const { value, created } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string, category);
-      if (!created) throw new ApiError('duplicate', `„${value.label}“ existiert bereits.`);
+      const { value, created, revived } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string, category);
+      if (!created && !revived) throw new ApiError('duplicate', `„${value.label}“ existiert bereits.`);
       return value;
     });
   });

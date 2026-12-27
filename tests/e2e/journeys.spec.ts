@@ -73,7 +73,7 @@ test('J4 Nachschlagewert: Anlegen beim Speichern, Abbrechen hinterlässt nichts'
   await boot(page, `contacts/${ALEX}?module=start`);
   const field = page.getByTestId('field-categories');
   await field.getByRole('combobox').fill('Premium');
-  await page.getByRole('option', { name: /„Premium“ anlegen/ }).click();
+  await page.getByRole('option', { name: /„Premium“ hinzufügen/ }).click();
   await expect(field).toContainText('(neu)');
   // Abbrechen → verworfen, kein Eintrag in den Nachschlagetabellen
   await page.getByRole('button', { name: 'Abbrechen' }).click();
@@ -82,7 +82,7 @@ test('J4 Nachschlagewert: Anlegen beim Speichern, Abbrechen hinterlässt nichts'
   await page.keyboard.press('Escape');
   // Erneut und speichern → genau einmal vorhanden
   await field.getByRole('combobox').fill('premium ');
-  await page.getByRole('option', { name: /anlegen/ }).click();
+  await page.getByRole('option', { name: /hinzufügen/ }).click();
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.getByTestId('open-lookups').click();

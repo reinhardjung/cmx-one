@@ -902,6 +902,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         lv = { id: uuid(), type: p.type as LookupType, label, normalized: n, sortOrder: db.state.lookups.filter((l) => l.type === p.type).length, active: true };
         db.state.lookups.push(lv);
         audit('lookup', lv.id, 'create', `Auswahlwert „${label}“ (${LOOKUP_TYPES[p.type as LookupType]}) angelegt`);
+      } else if (!lv.active) {
+        lv.active = true;
+        audit('lookup', lv.id, 'update', `Auswahlwert „${lv.label}“ aktiviert`);
       }
       json = json.split(p.tempId).join(lv.id);
     }
@@ -4119,7 +4122,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           if (!n) throw new ApiError('validation', 'Bezeichnung ist erforderlich.');
           const category = statusCategory(type, opts?.category);
           const ex = db.state.lookups.find((l) => l.type === type && l.normalized === n);
-          if (ex) throw new ApiError('duplicate', `„${ex.label}“ existiert bereits.`);
+          if (ex?.active) throw new ApiError('duplicate', `„${ex.label}“ existiert bereits.`);
+          if (ex) {
+            ex.active = true;
+            audit('lookup', ex.id, 'update', `Auswahlwert „${ex.label}“ aktiviert`);
+            return structuredClone(ex);
+          }
           const lv: LookupValue = { id: uuid(), type, label: label.trim().replace(/\s+/g, ' '), normalized: n, sortOrder: 999, active: true, ...(category ? { category } : {}) };
           db.state.lookups.push(lv);
           audit('lookup', lv.id, 'create', `Auswahlwert „${lv.label}“ angelegt`);

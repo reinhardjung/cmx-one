@@ -38,7 +38,6 @@ import {
   QR_STANDARD_LABEL,
   type QrStandardChoice,
   type ReceiptPdfLogo,
-  type LookupType,
 } from '@cmx/contracts';
 import { DateField,
   Timer,
@@ -58,6 +57,7 @@ import { DateField,
   Checkbox,
   Plus,
   RadioGroup,
+  SearchSelect,
   SectionCard,
   SelectField,
   TextArea,
@@ -76,7 +76,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { activeContactOption, ContactListLabel, LookupLabel, useContactOptions, useCurrencyOptions, UserField, ProjectField } from '../shared/fields';
+import { activeContactOption, ContactListLabel, LookupLabel, LookupLabelField, lookupNumberKey, useContactOptions, useCurrencyOptions, useNumberLookup, UserField, ProjectField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -295,18 +295,12 @@ const newPosition = (kind: PositionKind): ReceiptPosition => ({ id: newId(), kin
 
 export function ReceiptEditor({ id }: { id: string }) {
   const { api, session, settings, lookups, refreshLookups } = useApp();
-  const lookupLabels = (t: LookupType) =>
-    lookups
-      .filter((l) => l.type === t && l.active)
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'))
-      .map((l) => l.label);
+  const vatRates = useNumberLookup('receipt.vatRate');
   const can = useCan();
   const fmt = useFormat();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const contacts = useContactOptions();
-  /** Werte der Nachschlagetabelle als Auswahl; ein bereits gespeicherter, nicht mehr vorhandener Wert bleibt wählbar */
-  const withCurrent = (labels: string[], current: string) => [...labels, ...(current && !labels.includes(current) ? [current] : [])].map((l) => ({ value: l, label: l }));
   // Altversion „PDF-Signatur“: mit eigenem Zertifikat signieren, wenn eingeschaltet
   const signing = useSigningStatus();
   const deliverPdf = (bytes: Uint8Array, fileName: string) => {
@@ -467,7 +461,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   // MWST-Satz wie im Original zentral in „Gesamtsumme“: gilt für alle Positionen mit Betrag (je Position gespeichert)
   const amountRates = Array.from(new Set(d.positions.filter((p) => positionHasAmount(p.kind)).map((p) => p.vatPercent ?? DEFAULT_VAT_PERCENT)));
   const currentRate = amountRates.length === 1 ? amountRates[0]! : amountRates.length === 0 ? DEFAULT_VAT_PERCENT : null;
-  const rateOptions = Array.from(new Set([...lookupLabels('receipt.vatRate').map((l) => Number(l.replace(/[^\d,.-]/g, '').replace(',', '.'))).filter((n) => Number.isFinite(n)), DEFAULT_VAT_PERCENT, ...amountRates])).sort((a, b) => a - b);
+  const rateOptions = Array.from(new Set([...vatRates.options.map((o) => o.value), DEFAULT_VAT_PERCENT, ...amountRates])).sort((a, b) => a - b);
   const insert = (added: ReceiptPosition[], afterId?: string) => {
     set({ positions: insertPositions(d.positions, added, afterId) });
     if (afterId) revealPosition(added[0]?.id);
@@ -659,13 +653,18 @@ export function ReceiptEditor({ id }: { id: string }) {
           {d.origin === 'received' ? <ReceiptOriginal intake={ed.record?.intake} fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
           {ed.record?.filedIn ? <ReceiptFiling draft={d} path={ed.record.filedIn} onChange={(filingYear) => set({ filingYear })} disabled={ro} error={ed.fieldErrors.filingYear} /> : null}
           <SectionCard title="Gesamtsumme" icon={Wallet}>
-            <SelectField
+            <SearchSelect
               label="MWST für alle Positionen"
+              aria-label="MWST für alle Positionen"
               value={currentRate === null ? null : String(currentRate)}
               placeholder="Gemischt"
               onChange={(v) => v !== null && set({ positions: d.positions.map((p) => (positionHasAmount(p.kind) ? { ...p, vatPercent: Number(v) } : p)) })}
-              options={rateOptions.map((n) => ({ value: String(n), label: `${n} %` }))}
-              allowEmpty={false}
+              options={rateOptions.map((n) => ({ value: String(n), label: `${n} %`, loose: !vatRates.options.some((o) => o.value === n) }))}
+              onCreate={ro ? undefined : vatRates.onCreate}
+              inactive={vatRates.inactive}
+              normalize={lookupNumberKey}
+              strict
+              isRequired
               isDisabled={ro}
               data-testid="field-vat-rate"
             />
@@ -770,38 +769,29 @@ export function ReceiptEditor({ id }: { id: string }) {
                 </Button>
               ) : null}
               {/* Zahlungsart und -grund aus den Nachschlagetabellen (durchsuchbar; Klick aufs Label öffnet die Tabelle), 14.12.2026 */}
-              <SelectField
-                searchable
+              <LookupLabelField
                 label={<LookupLabel type="receipt.paymentMethod">Zahlungsart</LookupLabel>}
                 aria-label="Zahlungsart"
+                type="receipt.paymentMethod"
+                value={d.paymentMethod}
+                onChange={(v) => set({ paymentMethod: v })}
                 error={ed.fieldErrors.paymentMethod}
-                value={d.paymentMethod || null}
-                onChange={(v) => set({ paymentMethod: v ?? '' })}
-                options={withCurrent(lookupLabels('receipt.paymentMethod'), d.paymentMethod)}
-                isDisabled={ro}
-                data-testid="field-paymentMethod"
+                disabled={ro}
+                testId="field-paymentMethod"
               />
-              <SelectField
-                searchable
+              <LookupLabelField
                 label={<LookupLabel type="receipt.paymentReason">Zahlungsgrund</LookupLabel>}
                 aria-label="Zahlungsgrund"
+                type="receipt.paymentReason"
+                value={d.paymentReason}
+                onChange={(v) => set({ paymentReason: v })}
                 error={ed.fieldErrors.paymentReason}
-                value={d.paymentReason || null}
-                onChange={(v) => set({ paymentReason: v ?? '' })}
-                options={withCurrent(lookupLabels('receipt.paymentReason'), d.paymentReason)}
-                isDisabled={ro}
-                data-testid="field-paymentReason"
+                disabled={ro}
+                testId="field-paymentReason"
               />
               <LightTextField label="Zahlungsbedingungen" rows={3} value={d.paymentTerms} onChange={(v) => set({ paymentTerms: v })} error={ed.fieldErrors.paymentTerms} disabled={ro} data-testid="field-paymentTerms" />
-              {!ro && lookupLabels('receipt.paymentTerms').length ? (
-                <SelectField searchable
-                  aria-label="Vorlage für Zahlungsbedingungen übernehmen"
-                  placeholder="Vorlage übernehmen …"
-                  value={null}
-                  onChange={(v) => v && set({ paymentTerms: v })}
-                  options={lookupLabels('receipt.paymentTerms').map((l) => ({ value: l, label: l }))}
-                  data-testid="payment-terms-template"
-                />
+              {!ro && (lookups.some((l) => l.type === 'receipt.paymentTerms' && l.active) || can('lookups.write')) ? (
+                <LookupLabelField type="receipt.paymentTerms" aria-label="Vorlage für Zahlungsbedingungen übernehmen" placeholder="Vorlage übernehmen …" value="" onChange={(v) => v && set({ paymentTerms: v })} testId="payment-terms-template" />
               ) : null}
               <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} error={ed.fieldErrors.status} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label }))} isDisabled={ro} data-testid="field-receipt-status" />
             </div>

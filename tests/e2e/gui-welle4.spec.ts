@@ -76,7 +76,7 @@ test('G26: Timer in der Aufgabe, eigene Seite mit Verrechnung und Satz, Übernah
   await expect(page.getByTestId('time-editor')).toBeVisible();
   await page.getByTestId('time-description').fill('Bilder übertragen');
   await page.getByTestId('time-billable').click();
-  await page.getByTestId('time-rate').fill('150');
+  await page.getByTestId('time-rate').getByRole('combobox').fill('150');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.getByTestId('editor-back').click();
@@ -133,7 +133,7 @@ test('G26/G29: Projekt-Editor mit Karten und Summen; Zeit in Rechnung und in bes
   await expect(bill.getByTestId('service-sum')).toContainText('1 gewählt');
   await bill.getByRole('button', { name: 'Abbrechen' }).click();
   await page.getByTestId('time-entry').filter({ hasText: 'Abstimmung mit Kunde' }).click();
-  await page.getByTestId('time-rate').fill('120');
+  await page.getByTestId('time-rate').getByRole('combobox').fill('120');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.getByTestId('editor-back').click();

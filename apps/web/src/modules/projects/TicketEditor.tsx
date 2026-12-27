@@ -23,7 +23,7 @@ import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactField, LookupField, ProjectField, UserField } from '../shared/fields';
+import { ContactField, LookupField, ProjectField, useAddLookupInTab, UserField } from '../shared/fields';
 import { EmployeeCard, useTicketPrep } from '../employee/EmployeeCard';
 import { AiCard } from '../shared/AiCard';
 import { RecordFiles } from '../shared/RecordFiles';
@@ -48,6 +48,7 @@ export function TicketEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'tickets';
   const wf = useWorkflow('project.ticketStatus');
+  const addStatus = useAddLookupInTab('project.ticketStatus', 'Status');
   const ed = useEditor<Ticket, TicketInput>(api.tickets, id, () => ({ subject: route.params.get('subject') ?? '', description: route.params.get('text') ?? '', status: 'open', statusId: wf.pick('open')?.statusId ?? null, priority: 'normal', contactId: route.params.get('contact'), projectId: route.params.get('project'), serverId: route.params.get('server'), fileIds: [], responsibleUserId: session.user.id, timeSpentMinutes: 0, dueDate: null }), (rec, draft, pendingLookups) => (rankOf(rec.myAccess) === 2 ? api.notes.save('ticket', rec.id, draft.notes ?? [], { expectedVersion: rec.version, pendingLookups }) : null));
 
   const ro = !can('tickets.write') || rankOf(ed.record?.myAccess) < 3;
@@ -160,7 +161,7 @@ export function TicketEditor({ id }: { id: string }) {
           {/* 17.12.2026: Status und Priorität als eigene Karte rechts (Regel 67) */}
           <SectionCard title="Status" icon={Activity}>
             <FormGrid cols={2}>
-              <SelectField label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} isDisabled={ro} data-testid="field-status" />
+              <SelectField searchable label="Status" required value={wf.of(d).id} onChange={(v) => { const n = wf.pick(v); if (n) set({ status: n.status as TicketStatus, statusId: n.statusId }); }} options={wf.options(d.statusId)} action={ro ? undefined : addStatus} isDisabled={ro} data-testid="field-status" />
               <SelectField label="Priorität" required value={d.priority} onChange={(v) => v && set({ priority: v })} options={Object.entries(PRIORITY).map(([value, l]) => ({ value: value as Priority, label: l }))} isDisabled={ro} />
             </FormGrid>
             {/* SLAs (20.12.2026): Fristen aus dem Abo des Kontakts */}
