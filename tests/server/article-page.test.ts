@@ -1,6 +1,6 @@
 import type { Article, ArticleInput, CmxApi } from '@cmx/contracts';
 import { sid } from '@cmx/fixtures';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { helpStamp, resetArticlePageLimits } from '../../apps/server/src/routes/article-pages';
 import { Client, ORIGIN, startServer, type TestServer } from './helpers';
 
@@ -42,6 +42,7 @@ async function setup() {
   return { s, c, api, id, a, manual, bill, codes };
 }
 beforeEach(() => resetArticlePageLimits());
+afterEach(() => vi.unstubAllEnvs());
 
 describe('Kundenseite', () => {
   it('ist zuerst aus; eingeschaltet zeigt sie nur Freigegebenes, Dateien nur mit Häkchen', async () => {
@@ -132,6 +133,18 @@ describe('Kundenseite', () => {
 });
 
 describe('Hilfe anfordern', () => {
+  it('ohne Team und Guard gibt es keine Tickets: kein Knopf, kein Formular (Regel 136)', async () => {
+    const { s, api, id } = await setup();
+    await edit(api, id, { pageEnabled: true });
+    vi.stubEnv('CMX_PACKAGES', 'kern business');
+    expect(await (await open(s, '/artikel/A-210')).text()).not.toContain('Hilfe anfordern');
+    expect((await open(s, '/artikel/A-210/hilfe')).status).toBe(404);
+    expect((await post(s, '/artikel/A-210/hilfe', { ...HELP, _t: old() })).status).toBe(404);
+    expect((await s.db.query("SELECT count(*)::int AS n FROM ticket WHERE subject LIKE 'Hilfe zu %'")).rows[0].n).toBe(0);
+    vi.stubEnv('CMX_PACKAGES', 'kern business team');
+    expect(await (await open(s, '/artikel/A-210')).text()).toContain('Hilfe anfordern');
+  });
+
   it('legt ein Ticket mit Artikel, Kontakt und Zuständigem an und meldet es', async () => {
     const { s, api, id } = await setup();
     await edit(api, id, { pageEnabled: true });

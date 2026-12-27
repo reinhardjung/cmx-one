@@ -1,3 +1,4 @@
+import type { PackageKey } from './packages';
 import type { ReceiptIntake } from './receipt-intake';
 import type { NotifyEvent, NotifyRule, VipMail } from './mail-dashboard';
 import type { Id, IsoDate, IsoDateTime, RecordMeta } from './common';
@@ -1199,6 +1200,8 @@ export interface SystemSettings {
   storageUsedBytes: number;
   /** Fernwartung: API-Server von RustDesk Pro (leer = RustDesk Server OSS) */
   rustdeskApiServer?: string;
+  /** Gewählte Pakete dieser Installation (Regel 136); null oder nicht gesetzt = alles */
+  packages?: PackageKey[] | null;
 }
 
 export type ThemePreference = 'light' | 'dark' | 'system';

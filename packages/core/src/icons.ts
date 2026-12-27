@@ -29,6 +29,7 @@ export {
   Bell,
   BookUser,
   Box,
+  Blocks,
   Boxes,
   Briefcase,
   Building2,

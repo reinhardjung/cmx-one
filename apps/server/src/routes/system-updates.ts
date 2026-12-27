@@ -1,5 +1,6 @@
-import { ApiError, type SystemServiceUpdate, type SystemServiceVersion, type SystemUpdateOverview, type SystemUpdateRelease, type SystemUpdateRun } from '@cmx/contracts';
-import { lstat, open, readFile, rename, writeFile } from 'node:fs/promises';
+import { ApiError, PACKAGE_KEYS, parsePackages, withRequired, type AiSize, type PackageKey, type SystemPackagesOverview, type SystemServiceUpdate, type SystemServiceVersion, type SystemUpdateOverview, type SystemUpdateRelease, type SystemUpdateRun } from '@cmx/contracts';
+import { lstat, open, readFile, rename, statfs, writeFile } from 'node:fs/promises';
+import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -19,7 +20,7 @@ import type { Router } from '../http/http';
  * Zusatzdienste (Stalwart, Pocket ID, Wazuh …): Stand je Dienst schreibt der Server alle 5 Minuten nach
  * <updateDir>/services.json (deploy/update-services.py, Katalog deploy/update-catalog.json). Verfügbare Versionen liest
  * die App aus der Registry des Abbilds (Docker Hub, GHCR, Quay, Forgejo). Auftrag „svc <dienst> <tag>“ bzw.
- * „restore <dienst>“: Sicherung des Dienstes, neue Version, Prüfung, bei Absturz sofort zurück; Fallback nach 1 Stunde.
+ * „pakete <liste> <gross|klein>“ (System → Pakete, Regel 136) bzw. „restore <dienst>“: Sicherung des Dienstes, neue Version, Prüfung, bei Absturz sofort zurück; Fallback nach 1 Stunde.
  */
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const RELEASES_URL = 'https://api.github.com/repos/reinhardjung/cmx-one/releases?per_page=50';
@@ -78,7 +79,7 @@ export function parseState(text: string, log: string, now = Date.now()): SystemU
   const startedAt = v.started || null;
   if (state === 'running' && startedAt && now - Date.parse(startedAt) > STALE_MS) state = 'unclear';
   const target = v.target || 'cmx';
-  return { state, target, targetLabel: target === 'cmx' ? 'CMX One' : target, action: v.action === 'restore' ? 'restore' : 'update', version: v.version ?? '', from: v.from || null, startedAt, finishedAt: v.finished || null, log };
+  return { state, target, targetLabel: target === 'cmx' ? 'CMX One' : target === 'pakete' ? 'Pakete' : target, action: v.action === 'restore' ? 'restore' : 'update', version: v.version ?? '', from: v.from || null, startedAt, finishedAt: v.finished || null, log };
 }
 
 /** Auftrag in inbox/request (Format wie deploy/cmx.sh update-run) → wartender Lauf */
@@ -88,6 +89,7 @@ export function parseRequest(text: string, installed: string): SystemUpdateRun |
   if (w.length === 1 && VERSION_RE.test(w[0]!)) return { ...base, target: 'cmx', targetLabel: 'CMX One', action: 'update', version: w[0]!, from: installed };
   if (w[0] === 'cmx' && w.length === 2 && VERSION_RE.test(w[1]!)) return { ...base, target: 'cmx', targetLabel: 'CMX One', action: 'update', version: w[1]!, from: installed };
   if (w[0] === 'svc' && w.length === 3 && KEY_RE.test(w[1]!) && TAG_RE.test(w[2]!)) return { ...base, target: w[1]!, targetLabel: w[1]!, action: 'update', version: w[2]!, from: null };
+  if (w[0] === 'pakete' && w.length === 3) return { ...base, target: 'pakete', targetLabel: 'Pakete', action: 'update', version: '', from: null };
   if (w[0] === 'restore' && w.length === 2 && KEY_RE.test(w[1]!)) return { ...base, target: w[1]!, targetLabel: w[1]!, action: 'restore', version: '', from: null };
   return null;
 }
@@ -307,8 +309,8 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     );
   }
 
-  async function overview(): Promise<SystemUpdateOverview> {
-    const rel = await releases();
+  /** Stand des Update-Dienstes: eingerichtet, laufender bzw. letzter Lauf */
+  async function hostRun(): Promise<Pick<SystemUpdateOverview, 'available' | 'unavailableReason' | 'run'>> {
     const dir = config.updateDir;
     let available = false;
     let unavailableReason: string | null = null;
@@ -322,8 +324,14 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
       const req = parseRequest(await readFile(join(dir, 'inbox', 'request'), 'utf8').catch(() => ''), installed());
       if (req && run?.state !== 'running') run = req;
     }
+    return { available, unavailableReason, run };
+  }
+
+  async function overview(): Promise<SystemUpdateOverview> {
+    const rel = await releases();
+    const { available, unavailableReason, run } = await hostRun();
     const svc = available ? await services() : [];
-    if (run && run.target !== 'cmx') {
+    if (run && run.target !== 'cmx' && run.target !== 'pakete') {
       const s = svc.find((x) => x.key === run!.target);
       run.targetLabel = s?.label ?? run.target;
       // Überwachung beendet (update-watch): Ergebnis steht im Verlauf des Dienstes, nicht mehr in update/state
@@ -333,9 +341,9 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
   }
 
   /** Auftrag für den Update-Dienst ablegen (atomar), nur wenn nichts läuft */
-  async function request(cur: SystemUpdateOverview, line: string) {
+  async function request(cur: Pick<SystemUpdateOverview, 'available' | 'unavailableReason' | 'run'>, line: string) {
     if (!cur.available || !config.updateDir) throw new ApiError('conflict', cur.unavailableReason ?? 'Updates sind auf diesem Server nicht eingerichtet.');
-    if (cur.run && (cur.run.state === 'requested' || cur.run.state === 'running')) throw new ApiError('conflict', `Es läuft bereits ein Update (${cur.run.targetLabel}).`);
+    if (cur.run && (cur.run.state === 'requested' || cur.run.state === 'running')) throw new ApiError('conflict', `Es läuft bereits ein Auftrag (${cur.run.targetLabel}).`);
     const inbox = join(config.updateDir, 'inbox');
     const tmp = join(inbox, `.request-${process.pid}`);
     await writeFile(tmp, `${line}\n`, { mode: 0o600 });
@@ -382,5 +390,49 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     await request(cur, `svc ${key} ${tested ? 'tested' : v}`);
     await audit(db, actor, 'settings', 'system', 'update', `Update von ${svc.label} ${svc.installed || '–'} auf ${tested ? svc.tested || 'getestete Version' : v} ausgelöst`);
     return overview();
+  });
+
+  /* ------------------------------------------------------------ System → Pakete (Regel 136) */
+  function aiSize(): AiSize | null {
+    const wanted = process.env.CMX_KI?.trim();
+    if (process.env.CMX_AI_URL?.trim() && process.env.CMX_AI_URL.trim() !== 'http://ollama:11434') return null;
+    if (wanted === 'gross' || wanted === 'klein') return wanted;
+    const model = process.env.CMX_AI_MODEL?.trim();
+    return !model ? null : model.endsWith(':1.5b') ? 'klein' : 'gross';
+  }
+
+  async function packages(): Promise<SystemPackagesOverview> {
+    const host = await hostRun();
+    const running = host.run?.state === 'requested' || host.run?.state === 'running';
+    const fs = config.updateDir ? await statfs(config.updateDir).catch(() => null) : null;
+    return {
+      packages: parsePackages(process.env.CMX_PACKAGES) ?? PACKAGE_KEYS,
+      ai: aiSize(),
+      available: host.available,
+      unavailableReason: host.unavailableReason,
+      server: { memMb: Math.round(totalmem() / 1024 / 1024), cpus: cpus().length, diskFreeGb: fs ? Math.floor((fs.bavail * fs.bsize) / 1024 ** 3) : null },
+      run: host.run?.target === 'pakete' || running ? host.run : null,
+    };
+  }
+
+  r.get('/api/v1/system/packages', async (req) => {
+    admin(actorOf(req));
+    return packages();
+  });
+
+  r.post('/api/v1/system/packages', async (req) => {
+    const actor = actorOf(req);
+    admin(actor);
+    const b = (await req.body()) as { packages?: unknown; ai?: unknown } | null;
+    if (!Array.isArray(b?.packages) || !b.packages.every((k) => PACKAGE_KEYS.includes(k as PackageKey))) throw new ApiError('validation', 'Unbekanntes Paket.');
+    if (b.ai !== 'gross' && b.ai !== 'klein') throw new ApiError('validation', 'KI: gross oder klein.');
+    const list = withRequired(b.packages as PackageKey[]);
+    const cur = await packages();
+    if (list.length === cur.packages.length && list.every((k) => cur.packages.includes(k)) && b.ai === (cur.ai ?? b.ai) && cur.run?.state !== 'failed' && cur.run?.state !== 'unclear') throw new ApiError('conflict', 'Diese Auswahl ist bereits eingerichtet.');
+    // Nur feste Wörter: Der Server prüft die Liste nochmals (deploy/cmx.sh update-run)
+    const names = list.length === PACKAGE_KEYS.length ? 'alles' : ['kern', ...list].join(',');
+    await request(cur, `pakete ${names} ${b.ai}`);
+    await audit(db, actor, 'settings', 'system', 'update', `Pakete geändert: ${names}, KI ${b.ai}`);
+    return packages();
   });
 }

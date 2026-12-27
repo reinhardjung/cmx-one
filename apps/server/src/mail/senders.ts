@@ -5,9 +5,11 @@
  */
 import {
   ApiError,
+  inPackages,
   isEmail,
   isSesHost,
   NEWSLETTER_NEEDS_SES,
+  parsePackages,
   senderAccountIssues,
   type NewsletterSending,
   type SenderAccount,
@@ -158,7 +160,7 @@ export function registerSenderRoutes(r: Router, { db, config }: AppDeps): void {
   const newsletterState = async (): Promise<NewsletterSending> => (lm ? lm.sending().catch(() => ({ state: 'unknown', from: '', existing: false })) : { state: 'none', from: '', existing: false });
   /** Fehler von Listmonk bricht das Speichern ab: hier und dort soll immer dasselbe gelten */
   const handOver = async (from: string | null, box: Mailbox | null): Promise<NewsletterSending> => {
-    if (!lm) throw new ApiError('validation', 'Der Newsletter ist auf diesem Server nicht eingerichtet.');
+    if (!lm) throw new ApiError('validation', inPackages(['web'], parsePackages(process.env.CMX_PACKAGES)) ? 'Der Newsletter ist auf diesem Server nicht eingerichtet.' : 'Dieses Konto gehört zum Newsletter, und das Paket „Web“ ist ausgeschaltet. Schalte es unter System → Pakete zuerst ein.');
     try {
       if (await lm.campaignRunning()) throw new ApiError('conflict', 'Gerade wird ein Newsletter verschickt. Bitte speichern, sobald er fertig ist.');
       return await lm.setSender(box, from ?? '');

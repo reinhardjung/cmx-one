@@ -29,6 +29,7 @@ import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
+import { pageInstalled } from '../../app/nav';
 import { listAll } from '../projects/boards';
 import { ArticleField, ContactField, LookupField, LookupTagsField, useContactOptions, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
@@ -43,6 +44,7 @@ import { LightTextField } from '../shared/RichTextField';
 /** Rechte Spalte im Geräte-Editor: QR-Etikett mit Druck */
 function ItemLabelCard({ item, articleId, onArticle, error, disabled }: { item: InventoryItem; articleId: string | null; onArticle: (id: string | null) => void; error?: string; disabled: boolean }) {
   const label = useLookupLabel();
+  const { packages } = useApp().settings;
   const [open, setOpen] = useState(false);
   return (
     <SectionCard title="QR-Etikett" icon={QrCode} actions={<Button size="sm" icon={Printer} onPress={() => setOpen(true)} data-testid="inv-label-print">Drucken</Button>}>
@@ -56,7 +58,7 @@ function ItemLabelCard({ item, articleId, onArticle, error, disabled }: { item: 
         </div>
       </div>
       {/* Regel 148: Wer nicht angemeldet ist, sieht beim Scannen die Kundenseite dieses Artikels */}
-      <ArticleField label="Kundenseite von Artikel" className="mt-3" value={articleId} onChange={onArticle} disabled={disabled} error={error} testId="inv-article" />
+      {pageInstalled('articles', packages) ? <ArticleField label="Kundenseite von Artikel" className="mt-3" value={articleId} onChange={onArticle} disabled={disabled} error={error} testId="inv-article" /> : null}
       <LabelSheet open={open} labels={[itemLabel(item, label)]} onClose={() => setOpen(false)} />
     </SectionCard>
   );

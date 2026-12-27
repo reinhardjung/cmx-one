@@ -56,6 +56,52 @@ async function setup(ready = true) {
   return { dir, srv, admin };
 }
 
+describe('System → Pakete (Regel 136)', () => {
+  it('zeigt die Auswahl und legt nur feste Wörter als Auftrag ab', async () => {
+    process.env.CMX_PACKAGES = 'kern business';
+    process.env.CMX_KI = 'gross';
+    process.env.CMX_AI_URL = '';
+    const { dir, admin } = await setup();
+    const api = admin.api();
+    const o = await api.systemPackages.overview();
+    expect(o).toMatchObject({ packages: ['business'], ai: 'gross', available: true, run: null });
+    expect(o.server.memMb).toBeGreaterThan(0);
+    expect(o.server.diskFreeGb).not.toBeNull();
+    expect((await api.settings.get()).packages).toEqual(['business']);
+    await expect(api.systemPackages.change(['business'], 'gross')).rejects.toMatchObject({ code: 'conflict' });
+    // nach einem gescheiterten Lauf geht dieselbe Auswahl nochmals
+    await writeFile(join(dir, 'state'), 'state=failed\ntarget=pakete\naction=update\n');
+    expect((await api.systemPackages.change(['business'], 'gross')).run?.state).toBe('requested');
+    await rm(join(dir, 'inbox', 'request'));
+    await expect(api.systemPackages.change(['x; id'] as never, 'gross')).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.systemPackages.change(['mail'], 'mittel' as never)).rejects.toMatchObject({ code: 'validation' });
+    // der Shop nimmt Business mit
+    expect((await api.systemPackages.change(['shop', 'web'], 'klein')).run).toMatchObject({ state: 'requested', target: 'pakete', targetLabel: 'Pakete' });
+    expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('pakete kern,business,shop,web klein\n');
+    await expect(api.systemPackages.change(['mail'], 'klein')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(api.systemUpdates.start('1.0.24')).rejects.toMatchObject({ code: 'conflict' });
+    expect((await api.systemUpdates.overview()).run).toMatchObject({ targetLabel: 'Pakete' });
+  });
+
+  it('ohne CMX_PACKAGES läuft alles; Kern allein ist erlaubt; nur für die Administration', async () => {
+    delete process.env.CMX_PACKAGES;
+    delete process.env.CMX_KI;
+    process.env.CMX_AI_URL = '';
+    process.env.CMX_AI_MODEL = 'qwen2.5:1.5b';
+    const { dir, srv, admin } = await setup();
+    const o = await admin.api().systemPackages.overview();
+    expect(o.packages).toHaveLength(7);
+    expect(o.ai).toBe('klein');
+    expect((await admin.api().settings.get()).packages).toBeNull();
+    await admin.api().systemPackages.change([], 'klein');
+    expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('pakete kern klein\n');
+    const member = new Client(srv.url);
+    await member.login('member');
+    await expect(member.api().systemPackages.overview()).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(member.api().systemPackages.change([], 'klein')).rejects.toMatchObject({ code: 'forbidden' });
+  });
+});
+
 describe('System → Updates', () => {
   it('liest nur veröffentlichte Versionen, neueste zuerst, Links nur auf GitHub', () => {
     const r = parseReleases(RELEASES);

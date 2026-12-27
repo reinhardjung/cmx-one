@@ -1,4 +1,5 @@
 import {
+  parsePackages,
   countryTimeZone,
   homeCountry,
   REGION_COUNTRIES,
@@ -108,6 +109,7 @@ export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
     storageQuotaBytes: Number(kv.get('storage_quota_bytes') ?? 0),
     storageUsedBytes: Number(used),
     rustdeskApiServer: kv.get('rustdesk_api_server') ?? '',
+    packages: parsePackages(process.env.CMX_PACKAGES),
   };
 }
 

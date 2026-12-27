@@ -11,6 +11,7 @@ import { useApp, useCan } from '../../app/context';
 import { ReleasedTiles } from '../../app/released-tiles';
 import { DashboardLockButton, DashboardScope, DashGrid, DashboardSettingsButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
+import { pageInstalled } from '../../app/nav';
 import { href, navigate } from '../../app/router';
 import { Badge, DOT, EmptyBox, Metric, Panel, TONE_CLS } from '../dashboard/DashboardParts';
 import { startMeetingWith } from '../misc/Meetings';
@@ -97,9 +98,10 @@ const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel, onTitle,
 );
 
 export function MonitorDashboard() {
-  const { api } = useApp();
+  const { api, settings } = useApp();
   const ov = usePolled<MonitorOverview>(() => api.monitor.overview(), [api]);
-  const o = ov.value;
+  // nur Dienste der gewählten Pakete (Regel 136)
+  const o = ov.value && { ...ov.value, tiles: ov.value.tiles.filter((t) => pageInstalled(`monitoring/${t.key}`, settings.packages)) };
   const rank: Record<MonitorHealth, number> = { critical: 0, warning: 1, unknown: 2, ok: 3, off: 4 };
   const main = o ? o.tiles.filter((t) => t.detail) : [];
   const others = o ? o.tiles.filter((t) => !t.detail) : [];

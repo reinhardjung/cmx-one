@@ -25,7 +25,7 @@ import { WpTemplatePanel } from '../modules/server/WpTemplate';
 import { Button, Dialog, IconButton, notify, SelectField, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
-import { MODULES, moduleOfRoute } from '../app/nav';
+import { MODULES, moduleOfRoute, settingsInstalled } from '../app/nav';
 import { useRoute } from '../app/router';
 import { errorMessage } from '../app/hooks';
 import { LightTextField } from '../modules/shared/RichTextField';
@@ -91,8 +91,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
   const mod = moduleOfRoute(route.segments.join('/'), route.params.get('module'));
   const [showAll, setShowAll] = useState(false);
   const own = MODULE_TABS[mod.key] ?? [];
-  const visibleTabs = showAll ? ALL_TABS : ALL_TABS.filter((t) => own.includes(t) || t === initialTab);
   const { settings, updateSettings, session } = useApp();
+  const visibleTabs = ALL_TABS.filter((t) => settingsInstalled(t, settings.packages) && (showAll || own.includes(t) || t === initialTab));
   const can = useCan();
   const fmt = useFormat();
   const { mode, setMode } = useTheme();
@@ -104,7 +104,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
   useEffect(() => {
     if (!open) return;
     setShowAll(false);
-    const first = initialTab ?? ALL_TABS.find((t) => (MODULE_TABS[mod.key] ?? []).includes(t));
+    const first = initialTab ?? ALL_TABS.find((t) => settingsInstalled(t, settings.packages) && (MODULE_TABS[mod.key] ?? []).includes(t));
     if (first) setTab(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialTab]);

@@ -9,7 +9,7 @@
  * Fallenfeld, Mindestzeit (vom Server signiert, die Seite läuft ohne JavaScript), Grenzen je IP und insgesamt.
  */
 import {
-  ApiError, can, articleBusyHtml, articleCode, articleGoneHtml, articleHelpDoneHtml, articleHelpHtml, articleLabelNumber, articlePageHtml, ARTICLE_CODE_RE, DEVICE_PAGE_RE, HELP_MAX, isEmail, lightFromPlain,
+  ApiError, can, articleBusyHtml, articleCode, articleGoneHtml, articleHelpDoneHtml, articleHelpHtml, articleLabelNumber, articlePageHtml, ARTICLE_CODE_RE, DEVICE_PAGE_RE, HELP_MAX, inPackages, isEmail, lightFromPlain, parsePackages, TICKET_PACKAGES,
   type ArticleHelpInput, type ArticlePageCode, type ArticlePageView,
 } from '@cmx/contracts';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -223,6 +223,8 @@ export function registerArticlePageRoutes(r: Router, { db, config }: AppDeps): v
     );
   };
 
+  /** Ohne Team und Guard gibt es keine Tickets: eine Anfrage sähe niemand (Regel 136) */
+  const helpOn = () => inPackages(TICKET_PACKAGES, parsePackages(process.env.CMX_PACKAGES));
   for (const kind of ['artikel', 'geraet'] as const) {
     const base = `/${kind}/:code`;
     r.get(base, async (req) => {
@@ -237,7 +239,7 @@ export function registerArticlePageRoutes(r: Router, { db, config }: AppDeps): v
       // Gerät ohne Artikel: Das Etikett führt wie bisher in den Scanner
       if (f && kind === 'geraet' && !f.articleId) return go(inCmx(f));
       if (!visible(req, f)) return gone(req, kind);
-      return new RawResponse(200, PAGE, articlePageHtml(f.view, { base: f.base, draft: !f.live }));
+      return new RawResponse(200, PAGE, articlePageHtml(f.view, { base: f.base, draft: !f.live, help: helpOn() }));
     }, { public: true });
     for (const what of ['bild', 'logo'] as const)
       r.get(`${base}/${what}`, async (req) => {
@@ -254,11 +256,11 @@ export function registerArticlePageRoutes(r: Router, { db, config }: AppDeps): v
     /* ------------------------------------------------------------ Hilfe anfordern */
     r.get(`${base}/hilfe`, async (req) => {
       const f = await find(req, kind);
-      return visible(req, f) ? new RawResponse(200, PAGE, articleHelpHtml(f.view, { base: f.base, stamp: helpStamp() })) : gone(req, kind);
+      return helpOn() && visible(req, f) ? new RawResponse(200, PAGE, articleHelpHtml(f.view, { base: f.base, stamp: helpStamp() })) : gone(req, kind);
     }, { public: true });
     r.post(`${base}/hilfe`, async (req) => {
       const f = await find(req, kind);
-      if (!f?.view || !f.live) return gone(req, kind);
+      if (!helpOn() || !f?.view || !f.live) return gone(req, kind);
       const { view } = f;
       if (req.raw.headers.origin !== config.publicOrigin) throw new ApiError('forbidden', 'Dieses Formular nimmt nur Anfragen von der eigenen Seite an.');
       if (!String(req.raw.headers['content-type'] ?? '').startsWith('application/x-www-form-urlencoded')) throw new ApiError('validation', 'Formular erwartet.');

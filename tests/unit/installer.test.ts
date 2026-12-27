@@ -34,7 +34,7 @@ note() { echo "| $*"; }; ok() { echo "ok $*"; }; warn() { echo "warn $*"; }; die
 `;
 
 /** Fragen und Konfiguration, wie sie nacheinander laufen; `answers`: Anfang der Frage → Antwort(en), sonst gilt die Vorgabe */
-type Run = { yes?: boolean; answers?: Record<string, string | string[]>; menu?: string[]; abort?: string; ssh?: string; dns?: string; admin?: 'open' | 'done' | 'weg'; boot?: boolean };
+type Run = { yes?: boolean; answers?: Record<string, string | string[]>; menu?: string[]; abort?: string; ssh?: string; dns?: string; admin?: 'open' | 'done' | 'weg'; boot?: boolean; pakete?: boolean; env?: string; ram?: number };
 function server(env?: string, secrets = false) {
   const dir = mkdtempSync(join(tmpdir(), 'cmx-srv-'));
   mkdirSync(join(dir, 'deploy/secrets'), { recursive: true });
@@ -51,7 +51,7 @@ function server(env?: string, secrets = false) {
     return bash(
       `${STUBS}
 green='' yellow='' red='' FANCY=0 LOG=/dev/null
-DIR=${dir} YES=${o.yes ? 1 : 0} REGISTRY=ghcr.io/x/ version=1.0.0
+DIR=${dir} YES=${o.yes ? 1 : 0} REGISTRY=ghcr.io/x/ CMX_VERSION=1.0.0 RAW=x API=x DISK_MIN=60 mem_mb=${o.ram ?? 32000} disk_gb=300 cpus=8 ${o.env ?? ''}
 ${o.boot ? '' : 'CMX_SKIP_BOOTSTRAP=1'} ${o.dns === undefined ? 'CMX_SKIP_DNS_CHECK=1' : ''} ${o.yes ? 'CMX_BASE_DOMAIN=beispiel.ch' : ''}
 ss() { :; }; hostname() { echo 198.51.100.4; }; hostnamectl() { echo srv1; }
 timedatectl() { case "$1" in show) echo Etc/UTC ;; *) printf 'Etc/UTC\nEurope/Zurich\n' ;; esac; }
@@ -70,6 +70,7 @@ save_installer() { :; }
 BOOT_STATE=${dir}/boot BOOT_SSHD=${dir}/sshd ANGABEN=${dir}/angaben
 ${part('valid_hostname() {', '# Was ist zu fragen?')}
 ${o.boot ? 'read_key() { pub_key="ssh-ed25519 $(grep -c "^Benutzername auf" "' + dir + '/gefragt")"; }; read_keyfile() { key_file=; }; create_user() { echo "angelegt $boot_user"; }; probe_login() { echo "Probe $boot_user"; }' : ''}
+pakete_da() { ${o.pakete ? 'true' : 'false'}; }
 ${part('# Was ist zu fragen?', '[[ -f /usr/local/bin/cmx-install ]] || save_installer\n# Ab hier')}
 echo '--- ohne Eingabe'
 ${part('step "Konfiguration"', '# Reparatur (16.12.2026)')}`,
@@ -320,12 +321,12 @@ ${part('show_link() {', 'echo\n}\n')}`);
 
 linux('services/setup.sh: KI-Modell', () => {
   const setup = readFileSync(join(ROOT, 'deploy/services/setup.sh'), 'utf8');
-  const from = setup.indexOf('if [[ "${CMX_OLLAMA:-0}" == "1" && -z');
+  const from = setup.indexOf('m="$(ki_modell)"');
   const block = setup.slice(from, setup.indexOf('# ------', from));
   const lauf = (cmx: string) => {
     const dir = mkdtempSync(join(tmpdir(), 'cmx-ki-'));
     writeFileSync(join(dir, 'cmx.sh'), `#!/usr/bin/env bash\n${cmx}\n`, { mode: 0o755 });
-    return bash(`cd "${dir}"; CMX_OLLAMA=1 FAILED=''; ok() { echo "✓ $*"; }; set_env() { echo "$1=$2"; }\n${block}\necho "weiter FAILED=$FAILED"`);
+    return bash(`cd "${dir}"; . "${ROOT}/deploy/services/pakete.sh"; CMX_OLLAMA=1 FAILED=''; ok() { echo "✓ $*"; }; set_env() { echo "$1=$2"; }\n${block}\necho "weiter FAILED=$FAILED"`);
   };
   it('ein gescheiterter Download beendet die Einrichtung der übrigen Dienste nicht', () => {
     const r = lauf('exit 1');
@@ -337,5 +338,48 @@ linux('services/setup.sh: KI-Modell', () => {
     const r = lauf('echo "  CMX_AI_MODEL_DIGEST=abc"');
     expect(r.out).toContain('CMX_AI_MODEL_DIGEST=abc');
     expect(r.out).toMatch(/weiter FAILED=$/m);
+  });
+});
+
+/** Paketauswahl (Regel 136, Reiny 27.12.2026) */
+linux('install.sh: Pakete', () => {
+  it('Business und Shop: nur deren Einstellungen, keine Frage nach Postfächern', () => {
+    const s = server();
+    const r = s.run({ pakete: true, answers: { Pakete: 'S' }, menu: ['1', '1'] });
+    expect(r.code, r.out).toBe(0);
+    expect(asked(r.out)[0]).toContain('Pakete');
+    expect(r.out).not.toContain('Adressschema');
+    expect(r.out).toContain('Kern, Business, Shop');
+    expect(r.out).toMatch(/Rechnungsversand +Bestehendes Postfach/);
+    const env = s.file('.env')!;
+    for (const l of ['CMX_PACKAGES="kern business shop"', 'CMX_KI=gross', 'CMX_TERMIX=0', 'CMX_RUSTDESK=0', 'CMX_OLLAMA=1']) expect(env).toMatch(new RegExp(`^${l}$`, 'm'));
+  });
+  it('alles ist vorgewählt und bleibt eine volle Installation; «Eigener Mailserver» nimmt Mail dazu', () => {
+    const a = server();
+    expect(a.run({ pakete: true }).out).toContain('Adressschema');
+    expect(a.file('.env')).toMatch(/^CMX_PACKAGES=$/m);
+    expect(a.file('.env')).toMatch(/^CMX_RUSTDESK=1$/m);
+    const b = server();
+    expect(b.run({ pakete: true, answers: { Pakete: 'b' }, menu: ['2', '1'] }).out).toContain('Kern, Business, Mail');
+  });
+  it('warnt bei zu kleinem Server und lässt trotzdem weiter', () => {
+    const s = server();
+    const r = s.run({ pakete: true, ram: 16000, answers: { Pakete: ['G', 'G', 'T'], 'Lokale KI': ['g', 'g', 'k'] }, menu: ['1', '1', '1'] });
+    expect(r.out.match(/Server zu klein: Guard braucht mindestens 24 GB RAM/g)).toHaveLength(2);
+    expect(r.out).toContain('Mit der kleinen KI reichen 16 GB.');
+    expect(s.file('.env')).toContain('CMX_PACKAGES="kern team"');
+    const t = server();
+    expect(t.run({ pakete: true, ram: 16000, answers: { Pakete: 'G' }, menu: ['2', '1'] }).code).toBe(0);
+    expect(t.file('.env')).toContain('CMX_PACKAGES="kern guard"');
+  });
+  it('ohne Rückfragen über CMX_PACKAGES; Unbekanntes bricht ab; ältere Versionen installieren alles', () => {
+    const s = server();
+    expect(s.run({ pakete: true, yes: true, env: 'CMX_PACKAGES=web,mail CMX_KI=klein' }).code).toBe(0);
+    expect(s.file('.env')).toContain('CMX_PACKAGES="kern mail web"');
+    expect(s.file('.env')).toContain('CMX_KI=klein');
+    expect(server().run({ pakete: true, yes: true, env: 'CMX_PACKAGES=webb' }).out).toContain('CMX_PACKAGES ungültig');
+    const alt = server();
+    expect(alt.run({ yes: true, env: 'CMX_PACKAGES=web' }).out).toContain('kennt noch keine Pakete');
+    expect(alt.file('.env')).toMatch(/^CMX_PACKAGES=$/m);
   });
 });

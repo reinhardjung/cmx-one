@@ -3,6 +3,7 @@ import { Button, FormGrid, Mail, notify, Plus, SelectField, StatusChip } from '@
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { settingsInstalled } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
 import { originParam } from '../shared/backTo';
 import { MailSettingsLink } from '../shared/Mailbox';
@@ -12,7 +13,8 @@ const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fie
 
 /** Einstellungen → E-Mail-Absender (Regel 146): Konten, von denen CMX One verschickt, und welches wofür gilt. Nur Administration. */
 export function SendersPanel({ onLeave }: { onLeave: () => void }) {
-  const { api } = useApp();
+  const { api, settings } = useApp();
+  const shop = settingsInstalled('shop', settings.packages);
   const mod = useRoute().params.get('module') ?? 'start';
   const [o, setO] = useState<SenderOverview | null>(null);
   const [draft, setDraft] = useState<SenderChoice | null>(null);
@@ -82,7 +84,7 @@ export function SendersPanel({ onLeave }: { onLeave: () => void }) {
             <Plus size={16} aria-hidden /> Konto
           </Button>
         </div>
-        <p className="text-sm text-[var(--muted)]">Von diesen Konten verschickt CMX One Berichte, Alarme und die Mails des Online-Shops. Ein einziges Konto genügt, nur der Newsletter braucht ein eigenes. Deine Belege und Einladungen gehen weiterhin von deinem persönlichen Postfach aus.</p>
+        <p className="text-sm text-[var(--muted)]">Von diesen Konten verschickt CMX One {shop ? 'Berichte, Alarme und die Mails des Online-Shops' : 'Berichte und Alarme'}. Ein einziges Konto genügt, nur der Newsletter braucht ein eigenes. Deine Belege und Einladungen gehen weiterhin von deinem persönlichen Postfach aus.</p>
         {none && !o.personal ? (
           <p className="rounded-lg bg-[var(--surface-secondary)] p-3 text-sm" data-testid="senders-empty">
             Noch ist kein Konto eingetragen, darum gehen keine Berichte und Alarme per E-Mail raus. Lege mit „Konto“ das erste an.
@@ -124,7 +126,7 @@ export function SendersPanel({ onLeave }: { onLeave: () => void }) {
             {purpose('standard', 'Standard', o.personal ? `Persönliches Postfach von ${o.personal.name}` : 'Kein Konto', 'Gilt überall, wo du nichts anderes wählst.')}
             {purpose('reports', 'Berichte', 'Standard', from('reports', 'Kundenberichte und Website-Berichte'))}
             {purpose('alarms', 'Systemmeldungen und Alarme', 'Standard', from('alarms', 'Alarme'))}
-            {purpose(
+            {shop && purpose(
               'shop',
               'Online-Shop',
               'Postfach des Shop-Absenders, sonst Standard',

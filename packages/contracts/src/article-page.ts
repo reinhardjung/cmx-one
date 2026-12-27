@@ -140,8 +140,8 @@ const fileRow = (f: ArticlePageView['files'][number], base: string) => {
   return `<li><a href="${html(base)}/datei/${f.id}"><span class="ic">${svg('file')}</span><span><span>${html(m?.[1] ?? f.name)}</span><small>${html([m?.[2]?.toUpperCase(), sizeText(f.sizeBytes)].filter(Boolean).join(', '))}</small></span></a></li>`;
 };
 
-/** Seite für Kunden. base: Adresse der Seite (/artikel/<Code> oder /geraet/<Code>); draft: Vorschau, noch nicht eingeschaltet */
-export function articlePageHtml(v: ArticlePageView, o: { base: string; draft?: boolean }): string {
+/** Seite für Kunden. base: Adresse der Seite (/artikel/<Code> oder /geraet/<Code>); draft: Vorschau, noch nicht eingeschaltet; help: false = ohne „Hilfe anfordern“ (keine Tickets auf diesem Server) */
+export function articlePageHtml(v: ArticlePageView, o: { base: string; draft?: boolean; help?: boolean }): string {
   const dev = v.device;
   const facts = dev ? ([['Seriennummer', dev.serialNumber], ['Gekauft am', dev.boughtOn && dateText(dev.boughtOn)], ['Garantie bis', dev.warrantyUntil && dateText(dev.warrantyUntil)]] as const).filter(([, x]) => x) : [];
   const rows = [
@@ -152,7 +152,7 @@ export function articlePageHtml(v: ArticlePageView, o: { base: string; draft?: b
     [v.title, v.company].filter(Boolean).join(' · '),
     `${o.draft ? '<div class="note">Vorschau: Die Kundenseite ist noch ausgeschaltet. Nur Angemeldete sehen sie.</div>' : ''}${band(v, o.base)}${v.image ? `<img class="pic" src="${html(o.base)}/bild" alt="">` : ''}<div class="body"><h1>${html(v.title)}</h1>${v.number ? `<p class="sub">Artikel ${html(v.number)}</p>` : ''}${
       facts.length ? `<section class="dev"><h2>Dein Gerät</h2><dl>${facts.map(([k, x]) => `<dt>${k}</dt><dd>${html(x as string)}</dd>`).join('')}</dl></section>` : ''
-    }${v.description ? `<div class="text">${v.description}</div>` : ''}<a class="btn" href="${html(o.base)}/hilfe">${svg('help')}Hilfe anfordern</a>${rows.length ? `<ul class="rows">${rows.join('')}</ul>` : ''}${staff(o.base)}</div>`,
+    }${v.description ? `<div class="text">${v.description}</div>` : ''}${o.help === false ? '' : `<a class="btn" href="${html(o.base)}/hilfe">${svg('help')}Hilfe anfordern</a>`}${rows.length ? `<ul class="rows">${rows.join('')}</ul>` : ''}${staff(o.base)}</div>`,
   );
 }
 
