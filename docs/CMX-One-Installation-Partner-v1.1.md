@@ -138,7 +138,7 @@ Das Skript zeigt oben eine Leiste mit 11 Schritten. **Zuerst stellt es alle Frag
 
 | Frage | Was eingeben |
 |---|---|
-| Pakete | Alles ist vorgewählt. Buchstabe oder Leertaste schaltet ein Paket an oder aus, `K` wechselt zwischen grosser und kleiner KI, Enter weiter. Später änderbar unter **System → Pakete** |
+| Pakete | Alles ist vorgewählt. Buchstabe oder Leertaste schaltet ein Paket an oder aus, `K` wechselt zwischen grosser und kleiner KI, Enter weiter, `Q` beendet. Später änderbar unter **System → Pakete** |
 | Womit verschickst du deine Rechnungen? | nur bei Business ohne Mail: bestehendes Postfach oder eigener Mailserver |
 | Hostname | am besten gleich die Hauptdomain, z. B. `beispiel.ch` |
 | Zeitzone | `y` für Zürich |

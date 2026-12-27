@@ -45,6 +45,7 @@ import {
   type FieldError,
   type FileInput,
   type FileRecord,
+  INSTANCE_HOSTED_TEXT,
   type Instance,
   type InstanceInput,
   type InventoryDevice,
@@ -1608,6 +1609,19 @@ export const servers: EntityDef<Server, ServerInput> = {
   },
 };
 
+/** Instanzen, die CMX auf ihrem Server angelegt und dort nicht wieder entfernt hat (Regel 149); auch fehlgeschlagenes Anlegen kann dort Teile hinterlassen */
+async function hostedInstances(q: { query: Tx['query'] }, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const r = await q.query(
+    `SELECT i.id::text AS id FROM instance i JOIN server s ON s.id = i.server_id AND s.deleted_at IS NULL
+      WHERE i.id = ANY($1::uuid[]) AND EXISTS (
+        SELECT 1 FROM hosting_run c WHERE c.instance_id = i.id AND c.server_id = i.server_id AND c.kind = 'create'
+           AND NOT EXISTS (SELECT 1 FROM hosting_run r WHERE r.instance_id = i.id AND r.server_id = i.server_id AND r.kind = 'remove' AND r.state = 'ok' AND r.started_at > c.started_at))`,
+    [ids],
+  );
+  return new Set(r.rows.map((x) => x.id as string));
+}
+
 export const instances: EntityDef<Instance, InstanceInput> = {
   resource: 'instances',
   entity: 'instance',
@@ -1617,13 +1631,18 @@ export const instances: EntityDef<Instance, InstanceInput> = {
   children: [noteChild('instance')],
   sets: [{ f: 'tags', table: 'instance_tag', fk: 'instance_id', vc: 'tag', t: 'text', position: 'position' }],
   normalize: (x) => normalizeTags(x as unknown as Record<string, unknown>),
+  decorate: async (recs, { tx }) => {
+    const hosted = await hostedInstances(tx, recs.map((i) => i.id));
+    for (const i of recs) if (hosted.has(i.id)) i.hosted = true;
+  },
   listExpr: { tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM instance_tag x WHERE x.instance_id = t.id)`, server: `(SELECT s.name FROM server s WHERE s.id = t.server_id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT) },
   searchKeys: ['name', 'domain'],
   titleExpr: 't.name',
   title: (s) => s.name,
   href: (id) => `#/instances/${id}?module=server`,
-  validate: (s) => {
+  validate: (s, existing) => {
     const e = required(!!s.name.trim(), 'name', 'Name ist erforderlich.');
+    if (existing?.hosted && s.serverId?.toLowerCase() !== existing.serverId) e.push({ field: 'serverId', message: INSTANCE_HOSTED_TEXT });
     if (s.url && (s.url.length > 2048 || !URL_RE.test(s.url))) e.push({ field: 'url', message: 'Adresse mit http:// oder https://.' });
     if (s.installPath && (!s.installPath.startsWith('/') || s.installPath.length > 2048 || /[\u0000-\u001f\u007f]|(^|\/)\.\.(\/|$)/.test(s.installPath))) e.push({ field: 'installPath', message: 'Absoluter Pfad, z. B. /srv/www/kunde.' });
     return e;
