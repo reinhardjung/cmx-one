@@ -1500,7 +1500,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return errs;
     },
     prepare: (r, existing, st) => {
-      const qr = { qrStandard: r.qrStandard || 'auto', positions: r.positions.map((p) => ({ ...p, articleNumber: p.articleNumber ?? null, parts: p.parts ?? [], showParts: p.showParts ?? false, partsCalculated: p.partsCalculated ?? false })) } as Partial<Receipt>; // ältere Sicherungen ohne Feld
+      const qr = { qrStandard: r.qrStandard || 'auto', positions: r.positions.map((p) => ({ ...p, articleNumber: p.articleNumber ?? '', parts: p.parts ?? [], showParts: p.showParts ?? false, partsCalculated: p.partsCalculated ?? false })) } as Partial<Receipt>; // ältere Sicherungen ohne Feld
       // Betreff leer → Belegnummer (wie Backend)
       const subj = (n: string) => (r.subject.trim() ? {} : { subject: n });
       if (existing?.number) {
