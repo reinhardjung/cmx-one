@@ -93,6 +93,13 @@ export function letterheadContact(r: Pick<ReceiptInput, 'area' | 'contactId'>, c
   return contacts.find((c) => c.isOwnCompany && c.kind === 'organization') ?? null;
 }
 
+/** Betreff ohne eigenen Inhalt: leer, nur die Belegnummer oder Belegart samt Nummer; beides steht schon im Titel (Regel 108). */
+function repeatsReceiptNumber(subject: string, number: string, typeLabel: string): boolean {
+  const norm = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase();
+  const s = norm(subject);
+  return !s || s === norm(number) || s === norm(`${typeLabel} ${number}`);
+}
+
 export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data: ReceiptPdfData; missingIssuer: boolean; paymentError: string | null; fileName: string } {
   const issuer = ctx.contacts.find((c) => c.isOwnCompany && c.kind === 'organization') ?? null;
   const counterparty = ctx.contacts.find((c) => c.id === r.contactId) ?? null;
@@ -223,7 +230,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
           ]
         : meta,
       bookingNote: incoming,
-      subject: dun ? `Mahnung: ${r.subject}` : r.subject,
+      subject: repeatsReceiptNumber(r.subject, r.number, typeLabel) ? '' : dun ? `Mahnung: ${r.subject}` : r.subject,
       introText: dun
         ? `Unsere Rechnung ${r.number} vom ${ctx.date(r.receiptDate)} über ${r.currency} ${swissNumber(t.gross)} ist seit ${ctx.date(r.dueDate)} fällig. ` +
           `Bis heute ist ein Betrag von ${r.currency} ${swissNumber(t.open)} offen. Bitte überweise den offenen Betrag innerhalb von ${dun.days} Tagen. ` +
