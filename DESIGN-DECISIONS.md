@@ -280,3 +280,8 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - **Von selbst Angelegtes** (Alarmregeln-PDF, Zugänge im Tresor, „root (Notzugang)“, Snippet „CMX One Doctor“, eigener Server, SSH-Schlüssel der Installation) entsteht genau einmal. Neue Einträge dieser Art brauchen einen Vermerk, der das Löschen überlebt (`auto_entry`, `platform/auto-entry.ts`), und einen Test.
     - **System-Tickets:** Wer das Ticket einer laufenden Störung löscht, bekommt von den eigenen Prüfungen von CMX kein neues. Erst wenn sie behoben war und erneut auftritt, entsteht wieder eines. Alarme der Überwachungstools und Angriffsmeldungen erzeugen weiterhin ein neues Ticket.
     - **Vorgaben bleiben:** Werte, die CMX zum Arbeiten braucht (Einheiten, MWST-Sätze, Länder, Status, eigene Firma, technische Schlüssel), werden einmal angelegt.
+
+144. **Kontaktbild: hochladen oder aus Dateien wählen** (27.12.2026, Reiny): Im Kontakt lädt die Kamera immer ein Bild vom Gerät hoch, auch wenn schon eines da ist oder der Kontakt noch nicht gespeichert wurde. Ein Klick auf das runde Bild (oder den Platzhalter) öffnet „Bild aus Dateien wählen“ mit Vorschaubildern und Suche; ein Klick auf ein Bild übernimmt es. Gezeigt werden nur PNG, JPEG und WebP.
+    - Das gewählte Bild wird kopiert wie beim Hochladen: Wird die Datei später gelöscht, bleibt das Kontaktbild.
+    - Die Auswahl braucht das Recht, Dateien zu lesen und hochzuladen; sonst ist das Bild nicht anklickbar.
+    - Im Code: `ImagePicker` (`apps/web/src/modules/files/ImagePicker.tsx`).
