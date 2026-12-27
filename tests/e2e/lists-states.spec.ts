@@ -325,6 +325,8 @@ test('Datumsfeld: Klick auf das Label trägt das heutige Datum ein; Status und P
 
 test('Kontakte: „CardDAV-Zugang“ wie „WebDAV-Zugang“ bei den Dateien (17.12.2026)', async ({ page }) => {
   await boot(page, 'contacts?module=start');
+  // Die Kacheln schieben die Liste beim Laden nach unten: erst klicken, wenn der Knopf stillsteht
+  await expect(page.getByTestId('dash-receipts')).toContainText('zugeordnet');
   await page.getByTestId('tb-carddav').click();
   const dlg = page.getByTestId('carddav-dialog');
   await expect(dlg).toBeVisible();
