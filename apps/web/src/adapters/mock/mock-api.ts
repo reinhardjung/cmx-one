@@ -5946,7 +5946,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             { id: 3, name: 'Wartungsfenster Januar', status: 'draft', sent: 0, views: 0, clicks: 0, at: null },
           ],
           subscribers: subs.length,
-          unsubscribed: subs.reduce((n, s) => n + s.lists.filter((l) => l.status === 'unsubscribed').length, 0),
+          unsubscribed: subs.filter((s) => s.lists.some((l) => l.status === 'unsubscribed')).length,
           blocklisted: 0,
         };
       },

@@ -148,8 +148,14 @@ export function CreatableSelect({
     setActive(0);
   };
   // Anlegen dauert einen Moment: danach mit dem dann aktuellen Formularstand wählen, sonst gingen Eingaben von dazwischen verloren
-  const chooseRef = useRef(choose);
-  chooseRef.current = choose;
+  // Wer inzwischen weitertippt, behält Text und Liste; im Zahlenfeld gilt dann schon die neue Eingabe statt des angelegten Werts.
+  const created = (optId: string, before: string) => {
+    if (!query.trim() || query === before) return choose(optId);
+    if (multiple) onChange([...selectedIds.filter((x) => x !== optId), optId]);
+    else if (!onQueryChange) onChange(optId);
+  };
+  const createdRef = useRef(created);
+  createdRef.current = created;
 
   const create = (lbl: string) => {
     // Gleichwertiger vorgemerkter Wert vorhanden? → wiederverwenden
@@ -164,7 +170,7 @@ export function CreatableSelect({
     }
     if (onCreateNow) {
       void onCreateNow(lbl).then((newIdValue) => {
-        if (newIdValue) chooseRef.current(newIdValue);
+        if (newIdValue) createdRef.current(newIdValue, query);
       });
       return;
     }

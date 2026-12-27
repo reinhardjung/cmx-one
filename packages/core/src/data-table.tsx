@@ -817,6 +817,10 @@ export function ColumnConfigDialog<T>({
                       if (document.activeElement !== e.currentTarget) selectOnUp.current = true;
                     }}
                     onFocus={(e) => e.currentTarget.select()}
+                    onMouseUp={(e) => {
+                      // Safari hebt die Markierung sonst beim Loslassen der Maustaste wieder auf
+                      if (selectOnUp.current) e.preventDefault();
+                    }}
                     onClick={(e) => {
                       if (selectOnUp.current) e.currentTarget.select();
                       selectOnUp.current = false;

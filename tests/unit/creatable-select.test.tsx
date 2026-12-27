@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createElement as h, useState } from 'react';
@@ -26,6 +26,22 @@ describe('Auswahlfeld mit Hinzufügen (Regel 139)', () => {
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
     expect(onCreate).toHaveBeenCalledExactlyOnceWith('hell grün');
     await waitFor(() => expect(screen.getByRole<HTMLInputElement>('combobox').value).toBe(''));
+  });
+
+  it('während des Anlegens weitergetippt: Text und Liste bleiben, Zahlenfeld behält die neue Eingabe', async () => {
+    for (const number of [false, true]) {
+      let done = (_: string) => {};
+      const onChange = vi.fn();
+      render(h(Field, { onCreate: () => new Promise<string>((r) => (done = r)), onChange, ...(number ? { onQueryChange: vi.fn() } : {}) }));
+      type('neu');
+      fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+      type('schw');
+      await act(async () => done('neu'));
+      expect(screen.getByRole<HTMLInputElement>('combobox').value).toBe('schw');
+      expect(texts()[0]).toBe('schwarz');
+      expect(onChange.mock.calls).toEqual(number ? [] : [['neu']]);
+      cleanup();
+    }
   });
 
   it('gleicher Wert in anderer Schreibweise: kein Hinzufügen; ohne Recht nie', () => {

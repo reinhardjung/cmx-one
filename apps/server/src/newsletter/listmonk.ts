@@ -102,12 +102,15 @@ export class ListmonkClient {
     }));
   }
 
-  /** Anzahl Abonnenten (gesamt, gesperrt) und abgemeldete Abonnements */
+  /**
+   * Anzahl Abonnenten: gesamt, gesperrt und abgemeldet (von mindestens einer Liste, jede Person einmal). Listmonk 6.2
+   * beachtet `subscription_status` nur zusammen mit `list_id`, darum die Abmeldungen als Suchausdruck.
+   */
   async counts(): Promise<{ subscribers: number; blocklisted: number; unsubscribed: number }> {
     const [all, blocked, unsub] = await Promise.all([
       this.results('/subscribers?per_page=1'),
       this.results(`/subscribers?per_page=1&query=${encodeURIComponent("subscribers.status = 'blocklisted'")}`),
-      this.results('/subscribers?per_page=1&subscription_status=unsubscribed'),
+      this.results(`/subscribers?per_page=1&query=${encodeURIComponent("subscribers.id IN (SELECT subscriber_id FROM subscriber_lists WHERE status = 'unsubscribed')")}`),
     ]);
     return { subscribers: all.total, blocklisted: blocked.total, unsubscribed: unsub.total };
   }
