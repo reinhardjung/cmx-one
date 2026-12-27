@@ -20,7 +20,7 @@ const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const paste = (label: string, text: string) => fireEvent.paste(field(label), { clipboardData: { getData: () => text } });
 const values = (id = '') => [field(`Vorname${id}`).value, field(`Nachname${id}`).value];
 
-describe('Name aufteilen (Regel 143)', () => {
+describe('Name aufteilen (Regel 145)', () => {
   it.each([
     ['Christoph Mayer', 'Christoph', 'Mayer'],
     ['  Christoph \t\n Mayer\u00a0 ', 'Christoph', 'Mayer'],
@@ -36,7 +36,7 @@ describe('Name aufteilen (Regel 143)', () => {
   it.each(['Christoph', 'von Allmen', 'Mayer,', '', 'Christoph Mayer <c.mayer@example.ch>', 'Christoph Mayer, Bahnhofstrasse 1'])('%j bleibt ungeteilt', (text) => expect(splitName(text)).toBeNull());
 });
 
-describe('Namen einfügen (Regel 143)', () => {
+describe('Namen einfügen (Regel 145)', () => {
   it.each(['Vorname', 'Nachname'])('zwei Wörter in „%s“ füllen beide Felder', (label) => {
     render(h(Pair));
     expect(paste(label, 'Christoph Mayer')).toBe(false);

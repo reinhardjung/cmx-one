@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { boot } from './helpers';
 
-/** Regel 143: ganzer Name per Kopieren und Einsetzen füllt Vorname und Nachname. */
+/** Regel 145: ganzer Name per Kopieren und Einsetzen füllt Vorname und Nachname. */
 async function paste(page: Page, field: Locator, text: string) {
   await page.evaluate((t) => navigator.clipboard.writeText(t), text);
   await field.focus();

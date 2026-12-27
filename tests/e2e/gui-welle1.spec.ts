@@ -635,6 +635,52 @@ test('Altversion: Kontaktbild hochladen und vCard exportieren', async ({ page })
   expect(text).toContain('PHOTO:data:image/png;base64,');
 });
 
+test('Regel 144 Kontaktbild: Kamera lädt hoch (auch neuer Kontakt), Klick aufs Bild wählt aus Dateien und kopiert', async ({ page }) => {
+  await boot(page, 'contacts/new?module=business');
+  const png = (c: string) => Buffer.from(c, 'base64');
+  const red = png('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
+  const blue = png('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEElEQVR4nGNgYPgPRgwMDAA/9gP9hIhG8wAAAABJRU5ErkJggg==');
+  const width = () => page.getByTestId('contact-photo-preview').evaluate((i: HTMLImageElement) => i.naturalWidth);
+  const camera = async (name: string, buffer: Buffer) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('contact-photo-upload').click()]);
+    await chooser.setFiles({ name, mimeType: 'image/png', buffer });
+  };
+  await camera('rot-144.png', red);
+  await expect.poll(width).toBe(1);
+  // auch mit vorhandenem Bild lädt die Kamera hoch
+  await camera('blau-144.png', blue);
+  await expect.poll(width).toBe(2);
+
+  // Klick aufs Bild (hier per Tastatur): Auswahl aus Dateien, Suche, Enter in der Suche speichert nichts
+  await page.getByTestId('contact-photo-pick').focus();
+  await page.keyboard.press('Enter');
+  const dlg = page.getByTestId('image-picker');
+  await expect(dlg.getByTestId('image-picker-item').filter({ hasText: 'blau-144.png' })).toBeVisible();
+  await dlg.getByTestId('image-picker-search').fill('rot-144');
+  await expect(dlg.getByTestId('image-picker-item')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(dlg).toBeVisible();
+  await dlg.getByTestId('image-picker-item').click();
+  await expect(dlg).toHaveCount(0);
+  await expect.poll(width).toBe(1);
+
+  // Abbrechen ändert nichts
+  await page.getByTestId('contact-photo-pick').click();
+  await dlg.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(dlg).toHaveCount(0);
+  expect(await width()).toBe(1);
+
+  // eigene Kopie: die gewählte Datei steht jetzt zweimal in Dateien
+  await page.getByTestId('contact-photo-pick').click();
+  await dlg.getByTestId('image-picker-search').fill('rot-144');
+  await expect(dlg.getByTestId('image-picker-item')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(dlg).toHaveCount(0);
+
+  await page.getByLabel('Kontaktbild entfernen').click();
+  await expect(page.getByTestId('contact-photo-preview')).toHaveCount(0);
+});
+
 test('Altversion: Kontakte aus CSV (Feldzuordnung, Semikolon) und vCard (mit Bild) importieren', async ({ page }) => {
   await boot(page, 'contacts?module=start');
   await waitList(page);

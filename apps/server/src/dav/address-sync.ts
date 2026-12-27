@@ -17,6 +17,7 @@ import {
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
+import { deletedRecords } from '../platform/auto-entry';
 import { decField, type KeyRing } from '../auth/keys';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { contacts } from '../entities';
@@ -268,7 +269,10 @@ async function syncBook(db: Db, dav: CardDavClient, bookId: string, runAs: strin
       const uid = cardUid(card.card) || `urn:uuid:${randomUUID()}`;
       const canon = syncCanonical(imp);
       // eigene Karte aus einer früheren Bindung (UID = urn:uuid:<Kontakt>) wieder zuordnen statt doppelt anzulegen
-      const own = /^[0-9a-f-]{36}$/i.test(imp.uid) ? alive(imp.uid.toLowerCase()) : null;
+      const ownId = /^[0-9a-f-]{36}$/i.test(imp.uid) ? imp.uid.toLowerCase() : null;
+      const own = ownId ? alive(ownId) : null;
+      // in CMX gelöschter Kontakt: seine Karte aus einer früheren Bindung bringt ihn nicht zurück (Regel 143)
+      if (ownId && !own && (await deletedRecords(db, 'contact', [ownId])).size) continue;
       if (own && !boundIds.has(own.id)) {
         const local = renderCard(own, uid, ctx);
         const same = canonOf(local) === canon;

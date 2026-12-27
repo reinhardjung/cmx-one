@@ -517,6 +517,7 @@ fi
 if has git; then bash services/git/setup.sh </dev/null || { echo "✗ Forgejo nicht vollständig eingerichtet (services/git/setup.sh erneut ausführen)"; FAILED+=" git"; }; fi
 
 # ------------------------------------------------------------------ eigener Server in CMX (Zuordnung für Beszel)
+# Einmal angelegt; wer ihn in CMX löscht, bekommt ihn nicht wieder (auto_entry, Regel 143).
 # Name wie in Beszel („Domain · Typ“), damit die Zuordnung über den Namen greift (Beszel kennt nur den Unix-Socket)
 # SSH-Adresse: der Hostname nur, wenn er im DNS auf diesen Server zeigt (sonst landet Termix auf einem anderen Rechner,
 # z. B. bei Hostname = Hauptdomain mit Website anderswo, oder gar nicht); sonst one.<Domain> (zeigt immer hierher)
@@ -529,7 +530,11 @@ OWN_ADDR="$HOSTNAME_FQDN"
 HOSTNAME_FQDN="$OWN_ADDR"
 ./cmx.sh compose exec -T db psql -q -U cmx -d cmx -v ON_ERROR_STOP=1 -c "INSERT INTO server (id, name, status, hostname, notes)
   SELECT gen_random_uuid(), '$BASE · ONE', 'active', '$HOSTNAME_FQDN', 'CMX-One-Server dieser Installation'
-  WHERE NOT EXISTS (SELECT 1 FROM server WHERE hostname = '$HOSTNAME_FQDN' AND deleted_at IS NULL);
+  WHERE NOT EXISTS (SELECT 1 FROM server WHERE hostname = '$HOSTNAME_FQDN' AND deleted_at IS NULL)
+    AND (NOT EXISTS (SELECT 1 FROM auto_entry WHERE key = 'own-server')
+      OR EXISTS (SELECT 1 FROM server WHERE notes = 'CMX-One-Server dieser Installation' AND created_by IS NULL AND deleted_at IS NULL));
+  INSERT INTO auto_entry (key) SELECT 'own-server' FROM server
+  WHERE notes = 'CMX-One-Server dieser Installation' AND created_by IS NULL LIMIT 1 ON CONFLICT DO NOTHING;
   UPDATE server SET name = '$BASE · ONE', updated_at = now(), version = version + 1
   WHERE hostname = '$HOSTNAME_FQDN' AND name = '$HOSTNAME_FQDN' AND deleted_at IS NULL;
   UPDATE server SET ssh_user = '${SUDO_USER:-root}', updated_at = now(), version = version + 1

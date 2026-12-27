@@ -2,7 +2,7 @@ import type { ClipboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 
 /**
- * Eingefügte Namen aufteilen (Reiny 27.12.2026, Regel 143): „Christoph Mayer“ in „Vorname“ oder „Nachname“ eingesetzt
+ * Eingefügte Namen aufteilen (Reiny 27.12.2026, Regel 145): „Christoph Mayer“ in „Vorname“ oder „Nachname“ eingesetzt
  * füllt beide Felder. Gilt nur für Kopieren und Einsetzen, nicht beim Tippen.
  */
 type NamePart = 'first' | 'last';

@@ -45,9 +45,8 @@ test('WebScan: Scanner wählen, Adresse bestätigen, Fortschritt, Bericht, erneu
   await boot(page, 'webscan?module=system');
   // der einzige eingebundene Scanner ist vorgewählt
   await expect(page.getByTestId('webscan-own-hint')).toHaveCount(0);
-  // im Feld steht zuerst der Link „Neuer Scanner“, darum hier ohne selectOption
   const choose = async (label: string) => {
-    await page.getByTestId('webscan-scanner').getByRole('button', { name: /Gescannt wird von/ }).click();
+    await page.getByTestId('webscan-scanner').getByRole('combobox').click();
     await page.getByRole('option', { name: label, exact: true }).click();
   };
   await choose('CMX One (dieser Server)');
@@ -86,12 +85,12 @@ test('WebScan: Scanner wählen, Adresse bestätigen, Fortschritt, Bericht, erneu
   await expect(page.getByTestId('webscan-scanner')).toContainText('Scanner');
   // nie von dem Server aus, der geprüft wird
   await target(page).click();
-  await page.getByRole('option', { name: /^Scanner/ }).click();
+  await page.getByTestId('webscan-target').getByRole('option', { name: /^Scanner/ }).click();
   await expect(page.getByLabel('Öffentliche IP oder Hostname')).toHaveValue('198.51.100.9');
   await expect(page.getByTestId('webscan-scanner')).toContainText('CMX One (dieser Server)');
   await typeName(page, 'Muster AG');
   await expect(page.getByLabel('Öffentliche IP oder Hostname')).toHaveValue('');
-  await expect(page.getByTestId('webscan-scanner').getByRole('button', { name: /Gescannt wird von/ })).toContainText('Scanner');
+  await expect(page.getByTestId('webscan-scanner').getByTestId('creatable-value')).toHaveText('Scanner');
   await page.getByLabel('Öffentliche IP oder Hostname').fill('203.0.113.10');
   await page.getByLabel('Domain').fill('muster.ch');
   await page.getByTestId('webscan-check').click();

@@ -24,6 +24,7 @@ import { withTx, type Db, type Queryable } from '../db/pool';
 import { appointments } from '../entities';
 import { loadRecords, removeRecord, restoreRecord, saveRecordTx } from '../engine/repo';
 import type { Actor } from '../engine/types';
+import { deletedRecords } from '../platform/auto-entry';
 import { davAllowHttp } from './address-sync';
 import { CalDavClient, DavError, type DavCard } from './carddav';
 
@@ -318,8 +319,8 @@ async function syncCalendar(db: Db, dav: CalDavClient, actor: Actor, n: Counter)
           await db.query('DELETE FROM calendar_sync_skip WHERE user_id = $1 AND href = $2', [userId, href]);
           continue;
         }
-        // Termin, an dem du nicht (mehr) teilnimmst: nicht doppelt anlegen
-        if (!ownId || (await db.query('SELECT 1 FROM appointment WHERE id = $1', [ownId])).rowCount) {
+        // Termin, an dem du nicht (mehr) teilnimmst: nicht doppelt anlegen; endgültig gelöschter kommt nicht zurück (Regel 143)
+        if (!ownId || (await db.query('SELECT 1 FROM appointment WHERE id = $1', [ownId])).rowCount || (await deletedRecords(db, 'appointment', [ownId])).size) {
           await skip(href, etag, 'orphan');
           n.skipped++;
           continue;
