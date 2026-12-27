@@ -148,6 +148,10 @@ test('Regel 141: Kopfkarte einer Organisation in zwei Zeilen, „Unsere Firma“
   const head = page.getByLabel('Stammdaten');
   const y = async (l: import('@playwright/test').Locator) => (await l.boundingBox())!;
   await head.getByTestId('field-vatNumber').fill('CHE-123.456.789 MWST');
+  await head.getByLabel('KundenNr.').fill('KD-261227-071327');
+  // beide Zeilen enden rechts bündig
+  const right = async (id: string) => { const b = await y(head.getByTestId(id)); return b.x + b.width; };
+  expect(Math.abs((await right('contact-status')) - (await right('field-legalForm')))).toBeLessThan(2);
   const flag = await y(head.getByTestId('flag-isOwnCompany'));
   const vat = await y(head.getByTestId('field-vatNumber'));
   for (const id of ['field-customer-since', 'contact-status']) expect(Math.abs((await y(head.getByTestId(id))).y - vat.y)).toBeLessThan(40);

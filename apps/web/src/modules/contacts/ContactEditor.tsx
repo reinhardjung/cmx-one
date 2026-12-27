@@ -481,7 +481,7 @@ export function ContactEditor({ id }: { id: string }) {
                 {statusField}
               </div>
             ) : (
-              <div className={cx(HEAD_ROW, '@min-[72rem]:grid-cols-[240px_136px_136px_minmax(150px,1fr)_minmax(192px,1.2fr)_minmax(80px,0.7fr)_144px]')}>
+              <div className={cx(HEAD_ROW, '@min-[72rem]:grid-cols-[240px_136px_136px_minmax(156px,1fr)_minmax(192px,1fr)_minmax(72px,1fr)_144px]')}>
                 <div className="@md:col-span-2 @min-[72rem]:col-span-1 self-end @md:pb-2.5">
                   <Checkbox label="Unsere Firma / Belegaussteller" checked={d.isOwnCompany} onChange={(v) => set({ isOwnCompany: v })} isDisabled={ro} data-testid="flag-isOwnCompany" />
                   {err('isOwnCompany') ? <p role="alert" className="text-xs text-[var(--danger)] mt-1 max-w-md">{err('isOwnCompany')}</p> : null}
