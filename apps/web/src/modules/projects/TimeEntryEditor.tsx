@@ -1,4 +1,4 @@
-import { durationInput, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput } from '@cmx/contracts';
+import { durationInput, lightPreview, parseDuration, type Project, type Task, type Ticket, type TimeEntry, type TimeEntryInput } from '@cmx/contracts';
 import { Checkbox, DateField, EditorHeader, ErrorState, ForbiddenState, FormGrid, formatMoney, LoadingState, notify, SectionCard, SelectField, TextField, Timer, todayIso, Users } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -195,7 +195,7 @@ function RateField({ value, onChange, error, hint, disabled }: { value: number |
       value={value}
       onChange={onChange}
       error={error}
-      hint={[picked?.description, hint].filter(Boolean).join(' · ')}
+      hint={[lightPreview(picked?.description), hint].filter(Boolean).join(' · ')}
       disabled={disabled}
       testId="time-rate"
     />

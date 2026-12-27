@@ -20,6 +20,8 @@ import {
   type DisplayView,
   type Weather,
   type WeatherKind,
+  isLightHtml,
+  lightToHtml,
 } from '@cmx/contracts';
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Moon, Sun, type LucideIcon } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
@@ -227,7 +229,7 @@ function Welcome({ v }: { v: Ready }) {
       <div className="left">
         <Brand company={v.company} big />
         <div className="hello">{o.greeting || 'Willkommen'}</div>
-        {o.line ? <div className="line">{o.line}</div> : null}
+        {isLightHtml(o.line) ? <div className="line cmx-rich cmx-light" dangerouslySetInnerHTML={{ __html: lightToHtml(o.line) }} /> : o.line ? <div className="line">{o.line}</div> : null}
       </div>
       <div className="right">
         <div className="t">

@@ -27,6 +27,8 @@ import {
   type WorkItemInput,
   joinLight,
   lightEmpty,
+  assistantText,
+  cleanLight,
   lightPreview,
   lightToPlain,
   EMAIL_SIMPLE_RE,
@@ -3787,11 +3789,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             if (!v) throw new ApiError('not_found', 'Notiz nicht gefunden.');
             if (cmd.expectedVersion !== undefined && v.version !== cmd.expectedVersion) throw new ApiError('conflict', 'Der Eintrag wurde inzwischen geändert. Bitte neu laden.');
             if (!!v.e2e !== e2e) throw new ApiError('validation', 'Die Verschlüsselungsart einer Notiz kann nicht geändert werden.');
-            Object.assign(v, { title: e2e ? cmd.data.title : cmd.data.title.trim(), text: cmd.data.text, version: v.version + 1, updatedAt: now() });
+            Object.assign(v, { title: e2e ? cmd.data.title : cmd.data.title.trim(), text: e2e ? cmd.data.text : cleanLight(cmd.data.text), version: v.version + 1, updatedAt: now() });
             audit('vault', v.id, 'update', 'Tresornotiz geändert');
             return structuredClone({ ...v, kind: 'note' as const, text: v.text ?? '' });
           }
-          const v = { id: uuid(), version: 1, kind: 'note' as const, title: e2e ? cmd.data.title : cmd.data.title.trim(), text: cmd.data.text, ownerUserId: user().id, mimeType: null, sizeBytes: null, createdAt: now(), updatedAt: now(), e2e };
+          const v = { id: uuid(), version: 1, kind: 'note' as const, title: e2e ? cmd.data.title : cmd.data.title.trim(), text: e2e ? cmd.data.text : cleanLight(cmd.data.text), ownerUserId: user().id, mimeType: null, sizeBytes: null, createdAt: now(), updatedAt: now(), e2e };
           db.state.vault.push(v);
           audit('vault', v.id, 'create', e2e ? 'Tresornotiz (Ende-zu-Ende) angelegt' : 'Tresornotiz angelegt');
           return structuredClone(v);
@@ -4191,7 +4193,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           if (patch.description !== undefined) {
             if (patch.description.length > 4000) throw new ApiError('validation', 'Beschreibung ist zu lang (höchstens 4000 Zeichen).');
             if (patch.description.trim() && !LOOKUP_DESCRIBED.includes(lv.type)) throw new ApiError('validation', 'Diese Nachschlagetabelle hat keine Beschreibungen.');
-            lv.description = patch.description.trim();
+            lv.description = cleanLight(patch.description.trim());
           }
           if (patch.sortOrder !== undefined) {
             if (!Number.isInteger(patch.sortOrder) || patch.sortOrder < 0) throw new ApiError('validation', 'Ungültige Reihenfolge.');
@@ -5126,12 +5128,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async send(text, chatId) {
         await gate(null, 'read');
-        const t = text.trim();
-        if (!t || t.length > ASSISTANT_LIMITS.textMax) throw new ApiError('validation', `Bitte eine Nachricht mit höchstens ${ASSISTANT_LIMITS.textMax} Zeichen eingeben.`);
+        const t = assistantText(text);
+        if (t === null) throw new ApiError('validation', `Bitte eine Nachricht mit höchstens ${ASSISTANT_LIMITS.textMax} Zeichen eingeben.`);
         const list = (db.state.assistantChats ??= []);
         let c = chatId ? mockChat(chatId) : null;
         if (!c) {
-          c = { id: uuid(), title: t.replace(/\s+/g, ' ').slice(0, 80), state: 'idle', updatedAt: now(), model: MOCK_AI_MODEL, error: '', messages: [], userId: user().id };
+          c = { id: uuid(), title: lightPreview(t).replace(/\s+/g, ' ').slice(0, 80), state: 'idle', updatedAt: now(), model: MOCK_AI_MODEL, error: '', messages: [], userId: user().id };
           list.push(c);
         }
         for (const m of c.messages) if (m.actionState === 'pending') Object.assign(m, { actionState: 'rejected', content: 'Übergangen (neue Nachricht).', decidedBy: user().displayName, decidedAt: now() });
@@ -5139,11 +5141,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         c.messages.push(msg('user', t));
         // simulierte Qwen-Antwort: nachschlagen, bei Rechnungen einen Vorschlag zur Freigabe
         const contacts = db.state.collections.contacts.filter((x) => !x.deletedAt);
-        c.messages.push(msg('tool', JSON.stringify({ total: contacts.length }), { toolName: 'list_records', toolTitle: 'Datensätze suchen', toolArgs: JSON.stringify({ resource: 'contacts', search: t.slice(0, 30) }) }));
+        c.messages.push(msg('tool', JSON.stringify({ total: contacts.length }), { toolName: 'list_records', toolTitle: 'Datensätze suchen', toolArgs: JSON.stringify({ resource: 'contacts', search: lightPreview(t).slice(0, 30) }) }));
         if (/rechnung|offerte|ticket|aufgabe/i.test(t)) {
           const kind = /rechnung/i.test(t) ? 'receipts' : /offerte/i.test(t) ? 'receipts' : /ticket/i.test(t) ? 'tickets' : 'tasks';
           c.messages.push(msg('assistant', 'Ich habe einen Entwurf vorbereitet. Bitte prüfen und freigeben.'));
-          c.messages.push(msg('action', '', { toolName: 'create_record', toolTitle: 'Datensatz anlegen', toolArgs: JSON.stringify({ resource: kind, data: { status: 'draft', title: t.slice(0, 60) } }), actionState: 'pending' }));
+          c.messages.push(msg('action', '', { toolName: 'create_record', toolTitle: 'Datensatz anlegen', toolArgs: JSON.stringify({ resource: kind, data: { status: 'draft', title: lightPreview(t).slice(0, 60) } }), actionState: 'pending' }));
           c.state = 'waiting';
         } else {
           c.messages.push(msg('assistant', `Simulierte KI: In CMX One sind ${contacts.length} Kontakte erfasst. Im echten Betrieb antwortet hier das Qwen-Modell deiner Installation.`));

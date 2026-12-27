@@ -43,6 +43,11 @@ import {
   type ShopRegisterInput,
   type ShopSettings,
   type ShopSettingsInput,
+  cleanLight,
+  isLightHtml,
+  joinLight,
+  lightEmpty,
+  lightToPlain,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -376,6 +381,19 @@ async function orderSummary(q: Queryable, customerId: string, where = '', params
   });
 }
 
+const SHOP_NOTE_MAX = 2000;
+/**
+ * Bemerkung aus dem einfachen Editor (Regel 102), bereinigt. Der Text kommt von aussen: Links zeigen darum immer ihre
+ * wahre Adresse, statt sie hinter einem anderen Text zu verstecken.
+ */
+function shopNote(v: string): string {
+  const t = cleanLight(v);
+  if (!isLightHtml(t)) return t;
+  const shown = t.replace(/<a(?: href="([^"]*)")?[^>]*>([\s\S]*?)<\/a>/g, (_all, href: string | undefined, text: string) => (!href || text === href ? text : `${text} (${href})`));
+  const out = cleanLight(shown);
+  return lightEmpty(out) ? '' : out;
+}
+
 function orderInput(b: unknown): ShopOrderInput {
   if (!isRecord(b)) throw new ApiError('validation', 'Bestellung fehlt.');
   const err = shopCartIssues(b.items);
@@ -383,8 +401,9 @@ function orderInput(b: unknown): ShopOrderInput {
   if (b.payment !== 'invoice' && b.payment !== 'payrexx') throw new ApiError('validation', 'Bitte eine Zahlungsart wählen.');
   if (typeof b.requestId !== 'string' || !REQUEST_RE.test(b.requestId)) throw new ApiError('validation', 'Anfrageschlüssel fehlt.');
   const note = typeof b.note === 'string' ? b.note.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
-  if (note.length > 2000) throw new ApiError('validation', 'Die Bemerkung ist zu lang.');
-  return { items: (b.items as ShopCartItem[]).map((i) => ({ variantId: i.variantId, quantity: i.quantity })), payment: b.payment, note, requestId: b.requestId };
+  const clean = shopNote(note);
+  if (note.length > SHOP_NOTE_MAX * 5 || lightToPlain(clean).length > SHOP_NOTE_MAX) throw new ApiError('validation', 'Die Bemerkung ist zu lang.');
+  return { items: (b.items as ShopCartItem[]).map((i) => ({ variantId: i.variantId, quantity: i.quantity })), payment: b.payment, note: clean, requestId: b.requestId };
 }
 
 /* ------------------------------------------------------------------------------- Routen */
@@ -668,7 +687,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
           status: typeof target === 'string' ? 'draft' : 'sent',
           partialPayments: [],
           fileIds: [],
-          notes: input.note ? [{ id: randomUUID(), subjectId: null, date: today, time: '', text: `Bemerkung des Kunden: ${input.note}` }] : [],
+          notes: input.note ? [{ id: randomUUID(), subjectId: null, date: today, time: '', text: isLightHtml(input.note) ? joinLight(['Bemerkung des Kunden:', input.note]) : `Bemerkung des Kunden: ${input.note}` }] : [],
           responsibleUserId: actor.user.id,
         };
         const saved = await saveRecordTx(tx, receipts, { data }, actor);

@@ -222,6 +222,9 @@ export function joinLight(parts: string[], gap = 0): string {
   return parts.map(lightToHtml).join('<p><br></p>'.repeat(gap));
 }
 
+/** Zu lang? Gezählt wird der lesbare Text; samt Formatierung höchstens das Fünffache (Grenze der Datenbank). */
+export const lightTooLong = (v: string, max: number): boolean => v.length > max * 5 || cleanLight(v.trim()).length > max * 5 || lightToPlain(v).length > max;
+
 /** Auf eine Länge kürzen, ohne HTML zu zerschneiden (zu lang = nur noch Text). */
 export const clipLight = (v: string, max: number): string => (v.length <= max ? v : lightFromPlain(lightToPlain(v).slice(0, max)).slice(0, max));
 

@@ -20,6 +20,7 @@ import {
   type ShopRegisterInput,
 } from '@cmx/contracts';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { LightTextField } from '../modules/shared/RichTextField';
 import './shop.css';
 
 const API = '/api/v1/shop';
@@ -597,10 +598,7 @@ function Checkout({ info, articles, cart, money, onOrdered }: { info: ShopInfo; 
               </div>
               <div className="panel">
                 <h2>Bemerkung</h2>
-                <label className="f">
-                  Optional, z. B. Lieferhinweis oder Bestellnummer
-                  <textarea value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
-                </label>
+                <LightTextField className="note-field" label="Optional, z. B. Lieferhinweis oder Bestellnummer" rows={4} value={note} onChange={setNote} data-testid="shop-note" />
               </div>
             </>
           ) : (
