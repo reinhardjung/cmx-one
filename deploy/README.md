@@ -14,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.s
 ```
 
 **Zuerst alle Fragen, danach ohne Eingabe bis zum Ende:** `install.sh` prüft System und Ports und fragt dann alles ab:
-Hostname, Zeitzone (`y` = Zürich), Benutzername (Vorgabe `cloudmeister`), öffentlicher SSH-Schlüssel, Hauptdomain (mit
+Pakete und Grösse der lokalen KI (siehe [Pakete](#pakete)), Hostname, Zeitzone (`y` = Zürich), Benutzername (Vorgabe `cloudmeister`), öffentlicher SSH-Schlüssel, Hauptdomain (mit
 sofortiger DNS-Prüfung aller Adressen), Administratorkonto, Adressschema, Betreiber-Schlüssel und Notzugang. Ungültige
 Antworten fragt es gleich nochmals. Letzter Handgriff ist die Probe-Anmeldung: in einem **zweiten** Terminal per Schlüssel
 anmelden. Das Skript erkennt sie im SSH-Protokoll (Fingerabdruck des eingegebenen Schlüssels). Das geht nicht später, weil
@@ -34,10 +34,35 @@ Zusatzdienste, die tägliche Sicherung (`/etc/cron.d/cmx-one`) und die Schlusspr
 einzelner Teil, läuft der Rest weiter; was offen ist, steht am Schluss. Dort stehen auch der Instanzschlüssel zum Sichern und
 ein einmaliger Anmeldelink für den Passkey (eine Stunde gültig, `n` = neuer Link).
 
-Mindestwerte für RAM und Speicher sowie die Liste der geprüften Adressen stehen oben in `install.sh` (`RAM_MIN`, `DISK_MIN`,
-`DNS_DIENSTE`, `DNS_WEITERE`).
+Unter 8 GB RAM oder 60 GB freiem Speicher bricht das Skript ab (`RAM_MIN`, `DISK_MIN` oben in `install.sh`). Geprüft werden
+nur die Adressen der gewählten Pakete (`pakete_setzen`).
 
-Ohne Rückfragen: `CMX_BASE_DOMAIN=beispiel.ch CMX_YES=1 bash install.sh` (optional `CMX_VERSION`, `CMX_DIR`,
+### Pakete
+
+Der Kern ist immer dabei (Anmeldung, Sicherung, Updates, Kontakte, Dateien, Tresor, VPN, lokale KI), alles andere ist wählbar:
+
+| Paket | Inhalt | Dienste | RAM grosse / kleine KI | Kerne | frei |
+|---|---|---|---|---|---|
+| Business | Artikel, Belege, Verträge, Zahlungen | – | 12 / 8 GB | 4 | 60 GB |
+| Mail | Eigener Mailserver mit Webmail | Stalwart, Bulwark | 16 / 12 GB | 4 | 100 GB |
+| Shop | Online-Shop (nimmt Business mit) | Shop | 12 / 8 GB | 4 | 60 GB |
+| Web | Websites, Formulare, Newsletter, Server | Forgejo, Runner, Formulare, Listmonk, Termix | 12 / 8 GB | 4 | 60 GB |
+| Team | Projekte, Zeiterfassung, Meetings, Fernwartung, Tickets | MiroTalk, RustDesk, Hilfeseite | 16 / 12 GB | 4 | 100 GB |
+| Display | Bildschirme, Kameras | Bildschirme, Frigate | 16 / 12 GB | 4 | 100 GB |
+| Guard | Überwachung, Alarme, Scans, Server, Tickets | Wazuh, PatchMon, FleetDM, Beszel, Uptime Kuma, Termix, Hilfeseite | 24 / 16 GB | 6 | 200 GB |
+
+Es gilt der höchste Wert der gewählten Pakete (Schätzung, nicht gemessen). Ist der Server zu klein, sagt es das Skript und
+lässt mit «Trotzdem weiter» installieren. Vorgewählt ist Alles mit der grossen KI.
+
+`.env`: `CMX_PACKAGES="kern business shop"` (leer = alles, so auch bei jeder älteren Installation) und `CMX_KI=gross|klein`
+(leer = nach Arbeitsspeicher). Umschalten später in CMX One unter **System → Pakete** oder mit
+`sudo deploy/cmx.sh pakete business,shop gross`: Der Server prüft zuerst die Adressen neuer Dienste, sichert mit den
+bisherigen Paketen, hält abgewählte Dienste an (Container weg, Volumes und Secrets bleiben) und richtet neue ein. Die Sicherung
+enthält von ausgeschalteten Diensten den letzten Stand. Updates tragen abgewählte Dienste nicht wieder ein. Die Agenten von
+Guard auf anderen Servern entfernt das Ausschalten nicht. Die Liste steht dreimal (`install.sh`, `services/pakete.sh`,
+`packages/contracts/src/packages.ts`); `tests/unit/pakete.test.ts` vergleicht sie.
+
+Ohne Rückfragen: `CMX_BASE_DOMAIN=beispiel.ch CMX_YES=1 bash install.sh` (optional `CMX_PACKAGES`, `CMX_KI`, `CMX_VERSION`, `CMX_DIR`,
 `CMX_OPERATOR_EMAIL`, `CMX_MAIL_ADDRESS_SCHEME`, `CMX_RECOVERY_RECIPIENTS`, `CMX_NOTZUGANG_IPS`). Dann das Konto sofort unter
 `https://login…/signup/setup` anlegen und `deploy/cmx.sh pocket-setup` ausführen. Passkey verloren: auf dem Server
 `sudo docker exec cmx-one-pocket-id-1 /app/pocket-id one-time-access-token <benutzername>` gibt einen neuen Link aus.
@@ -313,7 +338,8 @@ zeigt `CMX_AI_URL`, `CMX_AI_MODEL` und `CMX_AI_MODEL_DIGEST` an. Erst mit diesen
 weiteren `deploy/cmx.sh up` ist die KI freigegeben. Ollama hat keinen Hostport. Ändert sich das Modell
 (gleicher Name, anderer Digest), wertet CMX nicht mehr aus, bis der neue Digest eingetragen ist. Ein separater
 KI-Server ist über `CMX_AI_URL=https://…` (optional `CMX_AI_TOKEN`) möglich; `http` nur für interne Adressen.
-Neue Installationen erhalten automatisch `qwen2.5:7b` (unter 16 GB RAM `qwen2.5:1.5b`).
+Neue Installationen erhalten die im Installer gewählte Grösse (`CMX_KI`): gross `qwen2.5:7b`, klein `qwen2.5:1.5b`; ohne Wahl
+`qwen2.5:7b` (unter 16 GB RAM `qwen2.5:1.5b`).
 Ohne Einrichtung zeigt die Karte „KI-Auswertung“ (Kontakt, Ticket, Server) einen Hinweis.
 
 ## Dateien: Texterkennung (OCR) und WebDAV

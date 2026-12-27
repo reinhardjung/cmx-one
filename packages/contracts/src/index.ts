@@ -29,6 +29,7 @@ export * from './backup';
 export * from './newsletter';
 export * from './terminal';
 export * from './platform';
+export * from './packages';
 export * from './server-access';
 export * from './websites';
 export * from './host-security';

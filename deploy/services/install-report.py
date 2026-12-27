@@ -91,7 +91,7 @@ def mail(e):
     for label, k in [('Uptime Kuma', 'CMX_UPTIME_HOST'), ('Beszel', 'CMX_BESZEL_HOST'), ('PatchMon', 'CMX_PATCHMON_HOST'), ('Wazuh', 'CMX_WAZUH_HOST'),
                      ('FleetDM', 'CMX_FLEET_HOST'), ('Terminal (Termix)', 'CMX_TERMIX_HOST'), ('MiroTalk', 'CMX_MEET_HOST'), ('Frigate', 'CMX_FRIGATE_HOST'),
                      ('Bildschirme (Display)', 'CMX_DISPLAY_HOST'), ('Mail (Stalwart)', 'CMX_MAIL_HOST'), ('Webmail (Bulwark)', 'CMX_WEBMAIL_HOST')]:
-        if e.get(k):
+        if e.get(k) and (k != 'CMX_TERMIX_HOST' or e.get('CMX_TERMIX') == '1'):
             hosts.append((label, f'https://{e[k]}'))
     admin = e.get('CMX_ADMIN_EMAIL', '')
     user = mailbox(admin)

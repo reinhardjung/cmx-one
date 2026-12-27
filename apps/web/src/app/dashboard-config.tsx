@@ -7,7 +7,7 @@
 import { Button, cx, Dialog, LayoutDashboard, Lock, notify, Tabs, tileCloseClass, Unlock, X } from '@cmx/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
 import { staticEntries, type DashEntry } from '../modules/dashboard/registry';
-import { MODULES } from './nav';
+import { MODULES, tileInstalled } from './nav';
 import { useApp } from './context';
 import { errorMessage } from './hooks';
 import { ReleasedTilePicker, useReleasedList } from './released-tiles';
@@ -55,14 +55,15 @@ const Ctx = createContext<DashboardConfig | null>(null);
 const STATIC = staticEntries();
 
 export function DashboardConfigProvider({ children }: { children: ReactNode }) {
-  const { prefs, updatePrefs } = useApp();
+  const { prefs, updatePrefs, settings } = useApp();
+  const { packages } = settings;
   const [dynamic, setDynamic] = useState<DashEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const entries = useMemo(() => {
     const m = new Map(STATIC.map((e) => [e.id, e]));
     for (const e of dynamic) m.set(e.id, { ...m.get(e.id), ...e });
-    return [...m.values()];
-  }, [dynamic]);
+    return [...m.values()].filter((e) => tileInstalled(e.id, packages));
+  }, [dynamic, packages]);
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
   const saved = useMemo(() => new Set([...prefs.hiddenTiles, ...prefs.hiddenModules.filter((x) => ROOTS.has(x))]), [prefs.hiddenTiles, prefs.hiddenModules]);
   // Original: Änderung sofort sichtbar (optimistisch), Speichern der Reihe nach; bei Fehler zurück auf den gespeicherten Stand
@@ -73,6 +74,7 @@ export function DashboardConfigProvider({ children }: { children: ReactNode }) {
   const parentOf = useCallback((id: string) => byId.get(id)?.parentId ?? (id.includes(':') ? id.slice(0, id.lastIndexOf(':')) : undefined), [byId]);
   const visible = useCallback(
     (id: string) => {
+      if (!tileInstalled(id, packages)) return false;
       const seen = new Set<string>();
       for (let cur: string | undefined = id; cur && !seen.has(cur); cur = parentOf(cur)) {
         if (hidden.has(cur)) return false;
@@ -80,7 +82,7 @@ export function DashboardConfigProvider({ children }: { children: ReactNode }) {
       }
       return true;
     },
-    [hidden, parentOf],
+    [hidden, parentOf, packages],
   );
   const modsRef = useRef(prefs.hiddenModules);
   modsRef.current = prefs.hiddenModules;

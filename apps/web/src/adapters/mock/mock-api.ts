@@ -152,6 +152,11 @@ import {
   withVariantCost,
   checkCountrySelection,
   COUNTRY_MODULES,
+  PACKAGE_KEYS,
+  withRequired,
+  type AiSize,
+  type PackageKey,
+  type SystemPackagesOverview,
   countryName,
   currenciesFor,
   selectedCountries,
@@ -4845,6 +4850,28 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return mockUpdates();
       },
     },
+    /** Vorschau ohne Server: Die Auswahl gilt beim nächsten Nachfragen */
+    systemPackages: {
+      async overview() {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        const w = mockPackages;
+        if (w && mockUpdateRun?.state === 'requested') {
+          db.state.settings.packages = w.packages.length === PACKAGE_KEYS.length ? null : w.packages;
+          mockAi = w.ai;
+          mockUpdateRun = { ...mockUpdateRun, state: 'succeeded', finishedAt: now(), log: 'Fertig.\n' };
+          mockPackages = null;
+          db.persist();
+        }
+        return mockPackagesOverview(db.state.settings.packages);
+      },
+      async change(packages: PackageKey[], ai: AiSize) {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        if (mockUpdateRun?.state === 'requested') throw new ApiError('conflict', `Es läuft bereits ein Auftrag (${mockUpdateRun.targetLabel}).`);
+        mockPackages = { packages: withRequired(packages), ai };
+        mockUpdateRun = { state: 'requested', target: 'pakete', targetLabel: 'Pakete', action: 'update', version: '', from: null, startedAt: null, finishedAt: null, log: '' };
+        return mockPackagesOverview(db.state.settings.packages);
+      },
+    },
     integrations: {
       async status(): Promise<ExternalServiceStatus[]> {
         await sleep(Math.min(db.controls.latency, 100));
@@ -6103,6 +6130,11 @@ async function sha256(s: string): Promise<string> {
 declare const __CMX_VERSION__: string;
 /** Vorschau für System → Updates: installierte Version plus zwei fiktive neuere und zwei ältere */
 let mockUpdateRun: import('@cmx/contracts').SystemUpdateRun | null = null;
+let mockPackages: { packages: PackageKey[]; ai: AiSize } | null = null;
+let mockAi: AiSize = 'gross';
+const mockPackagesOverview = (packages: PackageKey[] | null | undefined): SystemPackagesOverview => ({
+  packages: packages ?? PACKAGE_KEYS, ai: mockAi, available: true, unavailableReason: null, server: { memMb: 24_000, cpus: 8, diskFreeGb: 240 }, run: mockUpdateRun?.target === 'pakete' ? mockUpdateRun : null,
+});
 function mockUpdates(): import('@cmx/contracts').SystemUpdateOverview {
   const installed = String(__CMX_VERSION__);
   const [a, b, c] = installed.split('.').map(Number) as [number, number, number];

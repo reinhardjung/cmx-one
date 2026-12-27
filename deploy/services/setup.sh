@@ -10,6 +10,10 @@ BASE="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
 SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git gitrunner shop help forms karte}"
 HOSTNAME_FQDN="$(hostname -f 2>/dev/null || hostname)"
 . services/lib.sh
+. services/pakete.sh
+# Gewählte Pakete (Regel 136): genau ihre Dienste, nichts weiter; ohne Wahl alles wie bisher
+CMX_PACKAGES="$(pakete_norm "${CMX_PACKAGES:-}")" || { echo "✗ CMX_PACKAGES in deploy/.env enthält ein unbekanntes Paket"; exit 1; }
+if [[ -n "$CMX_PACKAGES" ]]; then SERVICES="$(pakete_dienste)"; pakete_env; fi
 rnd() { openssl rand -hex "${1:-24}"; }
 set_env() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi; }
 SKIPPED=""   # Dienste, deren Abbild fehlt: werden in diesem Lauf nicht eingerichtet
@@ -108,8 +112,10 @@ if grep -q '^CMX_RUSTDESK=1' .env; then
     ufw allow 21115:21117/tcp >/dev/null && ufw allow 21116/udp >/dev/null && ok "Fernwartung: Ports 21115–21117 in der Firewall geöffnet"
   fi
 fi
-set_env CMX_UPTIME_HOST "uptime.$BASE"
-set_env CMX_BESZEL_HOST "beszel.$BASE"
+if paket_an guard; then
+  set_env CMX_UPTIME_HOST "uptime.$BASE"
+  set_env CMX_BESZEL_HOST "beszel.$BASE"
+fi
 has patchmon && set_env CMX_PATCHMON_HOST "patch.$BASE"
 has wazuh && set_env CMX_WAZUH_HOST "secure.$BASE"
 if has vpn; then
@@ -354,17 +360,16 @@ if [[ "${CMX_TERMIX:-0}" == "1" ]] && { [[ ! -s secrets/termix.json ]] || { [[ "
   if ./cmx.sh termix-setup </dev/null; then ok "Termix eingerichtet (Anmeldung über Pocket ID)"
   else echo "✗ Termix nicht eingerichtet (erneut: ./cmx.sh termix-setup)"; FAILED+=" termix"; fi
 fi
-if [[ "${CMX_OLLAMA:-0}" == "1" && -z "${CMX_AI_MODEL_DIGEST:-}" ]]; then
-  # Neuinstallation: qwen2.5:7b (Reiny 24.12.2026; braucht rund 8 GB RAM). Nur auf Servern unter 16 GB das kleine Modell,
+m="$(ki_modell)"   # im Installer oder unter System → Pakete gewählt
+if [[ "${CMX_OLLAMA:-0}" == "1" ]] && [[ -z "${CMX_AI_MODEL_DIGEST:-}" || ( -n "$m" && "$m" != "${CMX_AI_MODEL:-}" ) ]]; then
+  # Ohne Wahl: qwen2.5:7b (Reiny 24.12.2026; braucht rund 8 GB RAM). Nur auf Servern unter 16 GB das kleine Modell,
   # sonst fehlt den übrigen Diensten der Arbeitsspeicher. Bestehende Installationen behalten ihr freigegebenes Modell.
-  m="${CMX_AI_MODEL:-}"
+  m="${m:-${CMX_AI_MODEL:-}}"
   if [[ -z "$m" ]]; then
     if (( $(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo) >= 15000 )); then m=qwen2.5:7b
     else m=qwen2.5:1.5b; echo "! Ollama: unter 16 GB RAM, darum das kleine Modell $m (MailScan kann damit nur beobachten)"; fi
   fi
-  # Ein gescheiterter Download (rund 5 GB) darf die übrige Einrichtung nicht abbrechen (24.12.2026)
-  d="$({ ./cmx.sh ai-model "$m" </dev/null 2>/dev/null || true; } | sed -n 's/^  CMX_AI_MODEL_DIGEST=//p')"
-  if [[ -n "$d" ]]; then set_env CMX_AI_URL http://ollama:11434; set_env CMX_AI_MODEL "$m"; set_env CMX_AI_MODEL_DIGEST "$d"; ok "Ollama: Modell $m freigegeben"
+  if ki_laden "$m"; then ok "Ollama: Modell $m freigegeben"
   else echo "✗ Ollama: Modell $m nicht geladen (services/setup.sh erneut ausführen)"; FAILED+=" ollama"; fi
 fi
 
@@ -378,8 +383,18 @@ if has uptime; then
   [[ "${CMX_TERMIX:-0}" == "1" ]] && add_t "Termix" "${CMX_TERMIX_HOST:-}"
   add_t "PatchMon" "${CMX_PATCHMON_HOST:-}"; add_t "Wazuh" "${CMX_WAZUH_HOST:-}"; add_t "FleetDM" "${CMX_FLEET_HOST:-}"
   add_t "MiroTalk" "${CMX_MEET_HOST:-}"; add_t "Stalwart" "${CMX_MAIL_HOST:-}"; add_t "Webmail" "${CMX_WEBMAIL_HOST:-}"; add_t "Frigate" "${CMX_FRIGATE_HOST:-}"
+  # Monitore ausgeschalteter Pakete pausieren (sonst meldete Kuma sie als Ausfall), wieder eingeschaltete fortsetzen
+  AUS=""; NEU=""
+  if [[ -n "$CMX_PACKAGES" ]]; then
+    has mail || AUS+="Stalwart;Webmail;"
+    has meet || AUS+="MiroTalk;"
+    has video || AUS+="Frigate;"
+  fi
+  if [[ " ${CMX_PAKETE_NEU:-} " == *" mail "* ]]; then NEU+="Stalwart;Webmail;"; fi
+  if [[ " ${CMX_PAKETE_NEU:-} " == *" meet "* ]]; then NEU+="MiroTalk;"; fi
+  if [[ " ${CMX_PAKETE_NEU:-} " == *" video "* ]]; then NEU+="Frigate;"; fi
   wait_for uptime-kuma "$WAIT" ic -fsS -o /dev/null http://uptime-kuma:3001/ || FAILED+=" uptime"
-  KK=$(./cmx.sh compose exec -T -e P="$(cat secrets/kuma_admin_password)" -e T="$T" -e G="$BASE" -e HOOK="${CMX_PUBLIC_ORIGIN}/api/v1/monitoring/uptime-kuma" -e HOOKKEY="$(tr -d '\n' < secrets/uptime-kuma_cmx_alarm_key)" -e NEEDKEY="$(grep -q '^CMX_UPTIME_KUMA_API_KEY_FILE=' .env && echo 0 || echo 1)" uptime-kuma node -e '
+  KK=$(./cmx.sh compose exec -T -e P="$(cat secrets/kuma_admin_password)" -e T="$T" -e AUS="$AUS" -e NEU="$NEU" -e G="$BASE" -e HOOK="${CMX_PUBLIC_ORIGIN}/api/v1/monitoring/uptime-kuma" -e HOOKKEY="$(tr -d '\n' < secrets/uptime-kuma_cmx_alarm_key)" -e NEEDKEY="$(grep -q '^CMX_UPTIME_KUMA_API_KEY_FILE=' .env && echo 0 || echo 1)" uptime-kuma node -e '
 const io = require("socket.io-client"); const s = io("http://127.0.0.1:3001", { transports: ["websocket"] });
 const emit = (...a) => Promise.race([new Promise(r => s.emit(...a, r)), new Promise(r => setTimeout(() => r({ ok: false, msg: "timeout " + a[0] }), 15000))]);
 const fail = m => { console.error(m); process.exit(1); };
@@ -415,6 +430,11 @@ s.on("connect", async () => {
     const [n, u, c] = t.split("|"); const m = mons.find(x => x.type !== "group" && x.name === n);
     if (!m) { const a = await emit("add", { ...http(n, u, c), parent: gid }); if (!a.ok) console.error("monitor " + n + ": " + a.msg); }
     else if (m.parent !== gid) { const e = await emit("editMonitor", { ...m, parent: gid }); if (!e.ok) console.error("gruppe " + n + ": " + e.msg); }
+  }
+  const names = (v) => (v || "").split(";").filter(Boolean);
+  for (const m of mons) if (m.type !== "group" && m.parent === gid) {
+    if (m.active && names(process.env.AUS).includes(m.name)) await emit("pauseMonitor", m.id);
+    else if (!m.active && names(process.env.NEU).includes(m.name)) await emit("resumeMonitor", m.id);
   }
   if (process.env.NEEDKEY === "1") { const k = await emit("addAPIKey", { name: "cmx-one", expires: null, active: true }); if (!k.ok) fail("key " + k.msg); console.log(k.key); } else console.log("ok");
   process.exit(0);

@@ -5,7 +5,7 @@ import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moo
 import { useEffect, useState, type ReactNode } from 'react';
 import { ADAPTER_KIND } from '../adapters';
 import { useApp, useCan } from '../app/context';
-import { MODULES, moduleOfRoute, PAGE_TEXT, WEBMAIL_TAB, type ModuleDef } from '../app/nav';
+import { installedModule, installedModules, moduleOfRoute, PAGE_TEXT, WEBMAIL_TAB, type ModuleDef } from '../app/nav';
 import { href, leaveGuard, navigate, useRoute } from '../app/router';
 import { DashboardConfigDialog } from '../app/dashboard-config';
 import { FooterServices } from './FooterServices';
@@ -231,8 +231,8 @@ function ClockBlock() {
 
 /** onSelect (Mobile-Schublade, Regel 121): Tippen auf einen Bereich zeigt nur dessen Module, ohne die Seite zu wechseln */
 function Rail({ current, onPick, onSelect }: { current: ModuleDef; onPick?: () => void; onSelect?: (m: ModuleDef) => void }) {
-  const { prefs, session } = useApp();
-  const visible = MODULES.filter((m) => !prefs.hiddenModules.includes(m.key) && (!m.adminOnly || session.user.role === 'admin'));
+  const { prefs, session, settings } = useApp();
+  const visible = installedModules(settings.packages).filter((m) => !prefs.hiddenModules.includes(m.key) && (!m.adminOnly || session.user.role === 'admin'));
   return (
     <nav aria-label="Module" className="flex flex-col items-stretch gap-1 py-3 px-2 overflow-y-auto cmx-scrollbar-thin h-full">
       {[1, 2, 3].map((g) => {
@@ -284,7 +284,7 @@ function ModuleNav({ mod, activePath, onPick }: { mod: ModuleDef; activePath: st
     onPick();
     navigate(id ? href(`contacts/${id}`, 'start') : href('contacts/new', 'start', { me: '1' }));
   };
-  const items = mod.items.filter((i) => !prefs.hiddenModules.includes(`nav:${i.key}`) && (!i.adminOnly || session.user.role === 'admin'));
+  const items = installedModule(mod, settings.packages).items.filter((i) => !prefs.hiddenModules.includes(`nav:${i.key}`) && (!i.adminOnly || session.user.role === 'admin'));
   // Unterseite mit eigenem Navigationspunkt (z. B. monitoring/beszel) markiert genau diesen, sonst zählt die erste Pfadebene
   const current = items.some((i) => i.path === activePath) ? activePath : activePath.split('/')[0];
   return (

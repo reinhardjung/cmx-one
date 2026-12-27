@@ -12,7 +12,7 @@ import { ReleasedTiles } from '../../app/released-tiles';
 import { DayTile } from '../employee/DayTile';
 import { DashboardLockButton, DashboardScope, DashboardSettingsButton, DashGrid, DashTile, useDashboardConfig } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
-import { moduleByKey, type ModuleDef } from '../../app/nav';
+import { installedModule, moduleByKey, type ModuleDef } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
 import { BusinessTiles } from './Business';
 import { useModuleCards } from './ModuleCards';
@@ -222,11 +222,11 @@ function BackupTiles({ mod }: { mod: ModuleDef }) {
 const NEW_PATHS = new Set(['appointments', 'articles', 'contacts', 'instances', 'inventory', 'meetings', 'projects', 'receipts', 'servers', 'tasks', 'tickets']);
 
 export function Dashboard() {
-  const { api } = useApp();
+  const { api, settings } = useApp();
   const route = useRoute();
   const can = useCan();
   const cfg = useDashboardConfig();
-  const mod = moduleByKey(route.params.get('module'));
+  const mod = useMemo(() => installedModule(moduleByKey(route.params.get('module')), settings.packages), [route.params, settings.packages]);
   const description = mod.key === 'start' ? 'Dein zentraler Überblick über Bestand, Auslastung und laufende Projekte.' : `Dein Überblick für ${mod.label}.`;
   const hidden = !cfg.visible(mod.key);
   const extras = useMemo(() => (mod.key === 'server' ? ['monitoring', 'lastBackup'] : mod.key === 'start' ? ['todayAppointments', 'todayTasks', 'openTickets'] : []), [mod.key]);

@@ -1,3 +1,4 @@
+import type { AiSize, PackageKey } from './packages';
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
@@ -777,6 +778,12 @@ export interface CmxApi {
      */
     startService(key: string, version: string | null, restore?: boolean): Promise<SystemUpdateOverview>;
   };
+  /** System → Pakete (Regel 136, nur Administration): Pakete ein- und ausschalten, Grösse der lokalen KI */
+  systemPackages: {
+    overview(): Promise<SystemPackagesOverview>;
+    /** Auftrag an den Server: sichern, Dienste einrichten bzw. anhalten (Daten bleiben), Menüs anpassen */
+    change(packages: PackageKey[], ai: AiSize): Promise<SystemPackagesOverview>;
+  };
   integrations: { status(): Promise<ExternalServiceStatus[]> };
   /** 8.3 Wetter neben der Uhr: Daten über den CMX-Server (Open-Meteo), Ort durch die Administration */
   weather: {
@@ -978,6 +985,17 @@ export interface SystemUpdateOverview {
   run: SystemUpdateRun | null;
   /** Zusatzdienste dieser Installation (Stand vom Update-Dienst des Servers, alle 5 Minuten) */
   services: SystemServiceUpdate[];
+}
+export interface SystemPackagesOverview {
+  packages: PackageKey[];
+  /** null = eigene KI ausserhalb dieses Servers oder keine: nicht umschaltbar */
+  ai: AiSize | null;
+  available: boolean;
+  unavailableReason: string | null;
+  /** dieser Server; freier Platz unbekannt = null */
+  server: { memMb: number; cpus: number; diskFreeGb: number | null };
+  /** laufender Auftrag des Update-Dienstes oder letzte Umstellung der Pakete */
+  run: SystemUpdateRun | null;
 }
 export interface SystemServiceVersion {
   /** Tag (1.2.3) oder bei Abbildern ohne Versions-Tags der Digest „@sha256:…“ */

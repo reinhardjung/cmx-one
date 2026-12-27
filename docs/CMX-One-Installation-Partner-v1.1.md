@@ -39,15 +39,17 @@ curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.s
 | Architektur | amd64 (x86_64) |
 | Zugang | Anmeldung als root mit Passwort (wie vom Anbieter geliefert) |
 
-CMX One läuft mit allen Zusatzdiensten auf einem Server (Wazuh, FleetDM, PatchMon, Stalwart, Forgejo usw.). Danach richtet sich die Grösse:
+Die Grösse richtet sich nach den gewählten Paketen. Das Skript zeigt bei der Auswahl sofort, ob der Server reicht:
 
 | Ausbau | CPU | Arbeitsspeicher | Speicher (NVMe/SSD) |
 |---|---|---|---|
-| Minimum | 6 vCPU | 16 GB | 150 GB |
-| **Empfohlen** | **8 vCPU** | **32 GB** | **250 GB** |
+| Business, Shop oder Web | 4 vCPU | 12 GB (kleine KI 8 GB) | 60 GB frei |
+| Mail, Team oder Display | 4 vCPU | 16 GB (kleine KI 12 GB) | 100 GB frei |
+| Guard oder Alles | 6 vCPU | 24 GB (kleine KI 16 GB) | 200 GB frei |
+| **Empfohlen für Alles** | **8 vCPU** | **32 GB** | **250 GB** |
 | Mit KI-Modellen (Ollama) oder Kameras (Frigate) | 12 vCPU | 48–64 GB | 400 GB und mehr |
 
-Das Skript prüft die Werte zu Beginn: Unter 8 GB Arbeitsspeicher oder 60 GB freiem Speicher bricht es ab, unter dem Minimum warnt es.
+Das Skript prüft die Werte zu Beginn: Unter 8 GB Arbeitsspeicher oder 60 GB freiem Speicher bricht es ab. Ist der Server für die Auswahl zu klein, warnt es, installiert auf Wunsch aber trotzdem.
 
 > [!TIP] Speicherbedarf von KI und Kameras
 > Ein KI-Modell mit 7–8 Milliarden Parametern braucht zusätzlich rund 6–8 GB Arbeitsspeicher. Videoaufnahmen brauchen je Kamera bei Daueraufnahme etwa 20–50 GB pro Woche.
@@ -136,6 +138,8 @@ Das Skript zeigt oben eine Leiste mit 11 Schritten. **Zuerst stellt es alle Frag
 
 | Frage | Was eingeben |
 |---|---|
+| Pakete | Alles ist vorgewählt. Buchstabe oder Leertaste schaltet ein Paket an oder aus, `K` wechselt zwischen grosser und kleiner KI, Enter weiter. Später änderbar unter **System → Pakete** |
+| Womit verschickst du deine Rechnungen? | nur bei Business ohne Mail: bestehendes Postfach oder eigener Mailserver |
 | Hostname | am besten gleich die Hauptdomain, z. B. `beispiel.ch` |
 | Zeitzone | `y` für Zürich |
 | Benutzername auf dem Server | Enter für `cloudmeister` oder ein eigener Name |
@@ -143,7 +147,7 @@ Das Skript zeigt oben eine Leiste mit 11 Schritten. **Zuerst stellt es alle Frag
 | Name des privaten Schlüssels | leer lassen, dann sucht der Anmeldebefehl die Datei selbst |
 | Hauptdomain | wird aus dem Hostnamen vorgeschlagen, mit Enter übernehmen |
 | Vorname, Nachname, E-Mail, Benutzername | dein Administratorkonto; an die E-Mail (bei einem anderen Anbieter) geht nach der Installation auch die Übersicht, ohne Passwörter |
-| Adressschema | wie die Postfächer der Benutzer heissen: `1` vorname@, `2` vorname.nachname@, `3` nachname@ |
+| Adressschema | nur mit Mail: wie die Postfächer der Benutzer heissen: `1` vorname@, `2` vorname.nachname@, `3` nachname@ |
 | Betreiber-Schlüssel (age1…) | in der Regel leer lassen, dann wird der Instanzschlüssel am Schluss angezeigt |
 | Notzugang (IPv4) | feste IP-Adressen, die ohne VPN auf Verwaltung und SSH dürfen; `-` für keine |
 

@@ -25,6 +25,7 @@
 #   tool-groups       (CMX_POCKETID=1) Gruppe je Tool (Regel 97, tool-groups.txt) in Pocket ID anlegen und bei den Clients
 #                     erlauben, Mitgliederlisten für NetBird (läuft bei up/update, wenn sich etwas geändert hat)
 #   hosting-agents    Anmeldung der Beszel-, PatchMon- und Fleet-Agenten für andere Server bereitstellen (läuft bei up/update)
+#   pakete <liste|alles> [gross|klein]  Pakete ein- und ausschalten und KI wählen (sonst in CMX One unter System → Pakete)
 #   newsletter-smtp   Passwort des Newsletter-Versanddienstes (Amazon SES) verdeckt setzen, Listmonk neu einrichten
 #                     (Einrichtung samt AWS: sudo python3 services/newsletter/ses.py)
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
@@ -58,6 +59,9 @@ secret_modes() {
     if [[ -n "$f" && -f "$f" && ! -L "$f" ]]; then chmod 644 "$f"; fi
   done < <(grep -o '"readable": *\[[^]]*\]' update-catalog.json 2>/dev/null | grep -o 'secrets/[A-Za-z0-9._-]*' || true)
 }
+
+# Pakete (Regel 136): welche Dienste zur Auswahl dieser Installation gehören
+if [[ -f services/pakete.sh ]]; then . services/pakete.sh; fi
 
 # System → Updates (17.12.2026): Ordner update/ gehört root und ist für die App nur lesbar (Zustand, Protokoll);
 # nur update/inbox gehört UID 1000 (App) – dort legt CMX One die gewünschte Versionsnummer als Auftrag ab.
@@ -567,6 +571,7 @@ dns_a() {
 }
 load_env() {
   if [[ -f .env ]]; then set -a; . ./.env; set +a; fi
+  if declare -F pakete_env >/dev/null; then pakete_env; fi
   # Permissions-Policy für den eingebetteten MiroTalk-Raum: Ursprung als Zeichenkette ("https://meet…")
   if [[ -n "${CMX_MEET_URL:-}" ]]; then export CMX_MEET_POLICY="\"${CMX_MEET_URL%/}\""; else export CMX_MEET_POLICY=''; fi
   # Pocket ID: Sitzung in Minuten = CMX_SESSION_HOURS (compose.pocketid.yaml), sonst verlangen die Dienste früher als CMX One
@@ -776,6 +781,7 @@ case "${1:-}" in
     # Auftrag kommt aus dem App-Container: nur eine reguläre Datei, eine Zeile, streng geprüft, Inhalt nie ausgeben.
     #   X.Y.Z | cmx X.Y.Z        CMX One auf Version X.Y.Z
     #   svc <dienst> <tag>       Zusatzdienst auf Version <tag> („tested“ = mit CMX One getestete Version)
+    #   pakete <liste> <ki>      Pakete ein- und ausschalten: Liste mit Komma oder „alles“, KI „gross“ oder „klein“
     #   restore <dienst>         Zusatzdienst: Programm und Daten auf den Stand vor dem letzten Update
     line=''
     if [[ -f "$req" && ! -L "$req" ]]; then line="$(head -c 120 "$req" | head -n 1 | tr -d '\r')"; fi
@@ -791,6 +797,7 @@ case "${1:-}" in
     if [[ -z "${w2:-}" && "${w1:-}" =~ $semver ]]; then target=cmx; action=update; v="$w1"
     elif [[ "${w1:-}" == cmx && "${w2:-}" =~ $semver && -z "${w3:-}" ]]; then target=cmx; action=update; v="$w2"
     elif [[ "${w1:-}" == svc && "${w2:-}" =~ $key && "${w3:-}" =~ $tag && -z "${w4:-}" ]]; then target="$w2"; action=update; v="$w3"
+    elif [[ "${w1:-}" == pakete && "${w2:-}" =~ ^[a-z]{3,10}(,[a-z]{3,10}){0,8}$ && "${w3:-}" =~ ^(gross|klein)$ && -z "${w4:-}" ]]; then target=pakete; action=update
     elif [[ "${w1:-}" == restore && "${w2:-}" =~ $key && -z "${w3:-}" ]]; then target="$w2"; action=restore
     fi
     if [[ -z "$target" ]]; then
@@ -806,6 +813,8 @@ case "${1:-}" in
       echo "Update von $from auf $v, ausgelöst in CMX One ($started)" >> "$log"
       # Ältere Version: nur das Programm zurück (CMX_YES=1), Daten bleiben; mit Daten nur auf der Kommandozeile
       CMX_YES=1 bash "$PWD/cmx.sh" update "$v" >> "$log" 2>&1 </dev/null || rc=$?
+    elif [[ "$target" == pakete ]]; then
+      bash "$PWD/cmx.sh" pakete "$w2" "$w3" >> "$log" 2>&1 </dev/null || rc=$?
     elif [[ "$action" == restore ]]; then
       python3 update-services.py restore "$target" >> "$log" 2>&1 </dev/null || rc=$?
     else
@@ -814,6 +823,75 @@ case "${1:-}" in
     if [[ $rc -ne 0 ]]; then st=failed; elif [[ -f update/.result ]] && [[ "$(cat update/.result)" == watching ]]; then st=watching; else st=succeeded; fi
     put_state "state=$st" "target=$target" "action=$action" "version=$v" "from=$from" "started=$started" "finished=$(now)" "exit=$rc"
     exit 0
+    ;;
+  # Pakete ein- und ausschalten (Regel 136), ausgelöst unter System → Pakete: pakete <liste|alles> <gross|klein>
+  pakete)
+    load_env; need_env
+    release_mode || { echo "Pakete lassen sich nur im Release-Betrieb umschalten." >&2; exit 1; }
+    neu="$(pakete_norm "${2:?Pakete angeben, z. B.: deploy/cmx.sh pakete business,mail gross}")" || { echo "Unbekanntes Paket in „$2“ – nichts verändert." >&2; exit 1; }
+    ki="${3:-${CMX_KI:-}}"; [[ "$ki" =~ ^(gross|klein)?$ ]] || { echo "KI: gross oder klein." >&2; exit 1; }
+    base="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
+    ist() { echo "${CMX_SERVICES:-} $([[ "${CMX_TERMIX:-0}" != 1 ]] || echo termix) $([[ "${CMX_RUSTDESK:-0}" != 1 ]] || echo rustdesk)"; }
+    alt=" $(ist) "; alt_pakete="${CMX_PACKAGES:-}"; alt_ki="${CMX_KI:-}"
+    export CMX_PACKAGES="$neu"
+    dienste=''
+    # von Hand abgewählte Dienste (CMX_SERVICES_OFF) bleiben weg, ausser sie laufen schon
+    for sv in $(pakete_dienste); do [[ " ${CMX_SERVICES_OFF:-} " == *" $sv "* && "$alt" != *" $sv "* ]] || dienste+="${dienste:+ }$sv"; done
+    soll=" $dienste $(! pakete_termix || echo termix) $(! pakete_rustdesk || echo rustdesk) "
+    dazu=''; weg=''
+    for sv in $soll; do [[ "$alt" == *" $sv "* ]] || dazu+=" $sv"; done
+    if [[ -n "$neu" ]]; then for sv in $alt; do [[ "$soll" == *" $sv "* ]] || weg+=" $sv"; done; fi
+    # 1. Adressen der neuen Dienste prüfen – fehlt eine, ist noch nichts verändert
+    ip="$(curl -4 -fsS --max-time 6 https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"; fehlt=''
+    for sv in $dazu; do for h in $(pakete_adressen "$sv"); do
+      [[ "$(dns_a "${h%%:*}.$base")" == "$ip" ]] || fehlt+=" ${h%%:*}.$base"
+    done; done
+    [[ -z "$fehlt" ]] || { echo "Diese Adressen zeigen nicht auf diesen Server ($ip):$fehlt"; echo "Beim Domain-Anbieter eintragen: *.$base → A → $ip, danach nochmals. Nichts verändert."; exit 1; }
+    backup_lock
+    if [[ -n "$weg$dazu" ]]; then
+      echo "1/3 Sicherung (einige Minuten) …"
+      # Mit den bisherigen Paketen: Die Sicherung soll gerade die Dienste enthalten, die gleich ausgehen
+      CMX_PACKAGES="$alt_pakete" bash "$PWD/cmx.sh" backup | sed 's/^/    /' || { echo "Sicherung fehlgeschlagen – abgebrochen, nichts verändert." >&2; exit 1; }
+    fi
+    set_env CMX_PACKAGES "\"$neu\""
+    set_env CMX_KI "$ki"; export CMX_KI="$ki"
+    set_env CMX_SERVICES "\"$dienste\""
+    if pakete_termix; then set_env CMX_TERMIX 1; else set_env CMX_TERMIX 0; fi
+    if pakete_rustdesk; then set_env CMX_RUSTDESK 1; else set_env CMX_RUSTDESK 0; fi
+    for sv in $soll; do case "$sv" in
+      termix) set_env CMX_TERMIX_HOST "term.$base"; set_env CMX_TERMIX_SITE_ADDRESS "term.$base" ;;
+      rustdesk) set_env CMX_RUSTDESK_HOST "remote.$base" ;;
+    esac; done
+    if [[ -n "$weg" ]]; then
+      echo "2/3 Ausschalten:$weg (Daten bleiben erhalten) …"
+      for sv in $weg; do
+        pakete_aus "$sv" || echo "WARNUNG: $sv nicht vollständig angehalten." >&2
+        case "$sv" in
+          termix) ;;   # die Adresse bleibt: compose und VPN lesen sie auch ohne Termix
+          rustdesk) if command -v ufw >/dev/null; then ufw delete allow 21115:21117/tcp >/dev/null 2>&1 || true; ufw delete allow 21116/udp >/dev/null 2>&1 || true; fi ;;
+          *) for h in $(pakete_adressen "$sv"); do sed -i "/^${h#*:}=/d" .env; unset "${h#*:}"; done; [[ "$sv" != meet ]] || sed -i '/^CMX_MEET_URL=/d' .env ;;
+        esac
+      done
+    fi
+    # Agenten auf diesem Server aus einer früheren Einrichtung wieder starten (setup.sh legt nur fehlende an)
+    for sv in $dazu; do for u in $(pakete_units "$sv"); do systemctl enable --now "$u" >/dev/null 2>&1 || true; done; done
+    rc=0; anlass="$dazu"
+    # Dieselbe Auswahl nochmals = letzter Lauf war nicht vollständig: alles nochmals einrichten
+    if [[ "$neu|$ki" == "$alt_pakete|$alt_ki" ]]; then anlass=" $dienste"; fi
+    if [[ -n "$weg$anlass" ]]; then
+      echo "3/3 Einrichten:${dazu:- Menüs und Überwachung} …"
+      # frisch aus .env: hier exportierte Werte des alten Stands würden sie überdecken
+      env -i PATH="$PATH" HOME="${HOME:-/root}" LANG="${LANG:-C.UTF-8}" CMX_BACKUP_LOCKED=1 CMX_PAKETE_NEU="$anlass" bash services/setup.sh || rc=$?
+      python3 update-services.py snapshot >/dev/null 2>&1 || true
+    else
+      if [[ "${CMX_OLLAMA:-0}" == "1" && -n "$(ki_modell)" && "$(ki_modell)" != "${CMX_AI_MODEL:-}" ]]; then
+        echo "KI laden: $(ki_modell) …"
+        ki_laden "$(ki_modell)" || { echo "Das Modell liess sich nicht laden, die bisherige KI bleibt in Betrieb." >&2; set_env CMX_KI "$alt_ki"; rc=1; }
+      fi
+      env -i PATH="$PATH" HOME="${HOME:-/root}" CMX_BACKUP_LOCKED=1 bash "$PWD/cmx.sh" compose up -d --no-build app || rc=$?
+    fi
+    [[ $rc -eq 0 ]] || { echo "Nicht alles liess sich einrichten, siehe oben. Unter System → Pakete nochmals auslösen." >&2; exit "$rc"; }
+    echo "Fertig: ${neu:-alles}."
     ;;
   # Überwachung nach Dienst-Updates (Fallback nach 1 Stunde) und Stand der Dienste für CMX One (cmx-update-watch.timer)
   update-watch)
@@ -953,6 +1031,8 @@ for n,s in json.load(sys.stdin)["services"].items():
     if [[ -z "$stopped" ]]; then pass "Alle Container laufen"; else fail "Container nicht aktiv: $(echo "$stopped" | tr '\n' ' ')"; hint "sudo $PWD/cmx.sh up"; fi
     echo; echo "DNS und HTTPS"
     hosts="one login"
+    # Bei gewählten Paketen gilt nur, was dazugehört; alles andere ist kein Mangel (Regel 136)
+    soll=''; [[ -z "${CMX_PACKAGES:-}" ]] || soll=" $(pakete_dienste) "
     [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
     for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help|karte|forms) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
     dns_missing=0; https_bad=0
@@ -964,7 +1044,7 @@ for n,s in json.load(sys.stdin)["services"].items():
       if [[ "$code" =~ ^(2|3|401|403) ]]; then pass "$h.$base (HTTPS $code)"; else fail "$h.$base antwortet nicht richtig (HTTPS ${code:-–})"; https_bad=1; fi
     done
     if [[ -z "${CMX_SERVICES:-}" ]]; then
-      for h in uptime git meet; do a="$(dns_a "$h.$base")"; [[ "$a" == "$ip" ]] || { fail "$h.$base zeigt ${a:-nirgends hin} (für die Zusatzdienste nötig)"; dns_missing=1; }; done
+      for h in $(if [[ -n "$soll" ]]; then echo karte; else echo uptime git meet; fi); do a="$(dns_a "$h.$base")"; [[ "$a" == "$ip" ]] || { fail "$h.$base zeigt ${a:-nirgends hin} (für die Zusatzdienste nötig)"; dns_missing=1; }; done
     fi
     ((dns_missing)) && hint "Beim Domain-Anbieter eintragen: *.$base → A → $ip"
     ((https_bad && !dns_missing)) && hint "DNS stimmt, Zertifikat fehlt noch: sudo $PWD/cmx.sh compose restart web, 2 Minuten warten, dann erneut doctor"
@@ -974,6 +1054,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git shop help karte forms; do
       [[ -f "services/$sv/compose.yaml" ]] || continue
       if [[ " ${CMX_SERVICES:-} " != *" $sv "* ]]; then
+        [[ -z "$soll" || "$soll" == *" $sv "* ]] || continue
         echo "  – $sv nicht eingerichtet"; [[ " ${CMX_SERVICES_OFF:-} " == *" $sv "* ]] || hint "einrichten: cd $PWD && sudo services/setup.sh"; continue
       fi
       problem=""; cmd=""
@@ -1038,7 +1119,8 @@ for n,s in json.load(sys.stdin)["services"].items():
       compose start pocket-id >/dev/null
     fi
     # RustDesk: Serverschlüssel (id_ed25519) – ohne ihn müssten alle Clients den neuen öffentlichen Schlüssel erhalten
-    if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then tar_volume_out "$(rustdesk_volume)" > "$tmp/rustdesk.tar"; fi
+    if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then tar_volume_out "$(rustdesk_volume)" > "$tmp/rustdesk.tar"
+    elif docker volume inspect cmx-one_rustdesk_data >/dev/null 2>&1; then tar_volume_out cmx-one_rustdesk_data > "$tmp/rustdesk.tar"; fi   # Paket Team ausgeschaltet
     version > "$tmp/VERSION"
     # Instanzschlüssel nur verschlüsselt für den Betreiber (age), nie im Klartext in der Sicherung
     [[ -s secrets/instance_key.age ]] && cp secrets/instance_key.age "$tmp/instance_key.age"

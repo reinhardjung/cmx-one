@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh | sudo bash
 #
 # Ablauf (27.12.2026): zuerst alles fragen, danach ohne Eingabe bis zum Ende.
-#   Fragen:      System prüfen → Servername, Benutzer, SSH-Schlüssel → Hauptdomain mit DNS-Prüfung → Konto und E-Mail →
+#   Fragen:      System prüfen → Pakete und Grösse der KI → Servername, Benutzer, SSH-Schlüssel → Hauptdomain mit DNS-Prüfung → Konto und E-Mail →
 #                Notzugang → SSH-Anmeldung im zweiten Fenster → Zusammenfassung («Jetzt installieren»)
 #   Ohne Eingabe: Zugang absichern (root und Passwort gesperrt) → Grundhärtung (Updates, automatische Sicherheitsupdates,
 #                Firewall, SSH nur mit Schlüssel, Swap) → Docker → CMX One (fertige Abbilder aus der GitHub-Registry
@@ -16,6 +16,8 @@
 #   CMX_BASE_DOMAIN=example.ch CMX_YES=1 bash install.sh
 # Adressen sind fest: one.<Hauptdomain> (App), login.<Hauptdomain> (Anmeldung), <dienst>.<Hauptdomain> (Zusatzdienste).
 # Weitere Variablen: CMX_VERSION=1.2.0 (sonst neueste), CMX_DIR=/opt/cmx-one, CMX_SKIP_DNS_CHECK=1,
+# CMX_PACKAGES=business,shop (sonst alles; möglich: business mail shop web team display guard, kern = nur der Kern),
+# CMX_KI=gross oder klein (sonst nach Arbeitsspeicher),
 # CMX_NEWEST=1 (Zusatzdienste im neuesten kleinen Update statt in der getesteten Version; Regel 72)
 set -euo pipefail
 
@@ -33,10 +35,9 @@ REGISTRY="ghcr.io/$PROJECT/"
 DIR="${CMX_DIR:-/opt/cmx-one}"
 YES="${CMX_YES:-0}"
 
-# Anforderungen (Entscheid 14.12.2026, mit allen Zusatzdiensten). Darunter: Abbruch bei *_MIN, sonst nur eine Warnung.
-RAM_MIN=8; RAM_SOLL=16; RAM_GUT=32          # GB Arbeitsspeicher
-DISK_MIN=60; DISK_SOLL=150; DISK_GUT=250    # GB Speicherplatz
-CPU_SOLL=6; CPU_GUT=8                       # Kerne
+# Darunter bricht die Installation ab. Was die gewählten Pakete brauchen, steht weiter unten bei den Paketen (nur Warnung).
+RAM_MIN=8; RAM_GUT=32       # GB Arbeitsspeicher
+DISK_MIN=60; DISK_GUT=250   # GB Speicherplatz
 # Adressen unter der Hauptdomain, die auf diesen Server zeigen müssen (dazu App und Anmeldung: one., login.)
 DNS_DIENSTE="uptime term meet beszel patch secure vpn"   # ohne sie werden die Zusatzdienste nicht eingerichtet
 DNS_WEITERE="fleet video display git shop help karte forms mail webmail news remote"
@@ -46,7 +47,7 @@ DNS_WEITERE="fleet video display git shop help karte forms mail webmail news rem
 # Reines Bash mit 256 Farben (läuft in Terminal.app, iTerm, Windows Terminal). Ohne Terminal, mit NO_COLOR oder
 # CMX_PLAIN=1: schlichte Textausgabe. Alles, was Programme ausgeben, landet in $LOG.
 LOG=/var/log/cmx-install.log
-STEPS=("System prüfen" "Angaben" "SSH-Anmeldung" "Zusammenfassung" "Grundhärtung" "Docker" "CMX One herunterladen" "Konfiguration" "Starten" "Dienste" "Schlussprüfung")
+STEPS=("System prüfen" "Angaben" "SSH-Anmeldung" "Alle Angaben auf einen Blick" "Grundhärtung" "Docker" "CMX One herunterladen" "Konfiguration" "Starten" "Dienste" "Schlussprüfung")
 FANCY=0
 if [[ -t 1 && -z "${NO_COLOR:-}" && "${CMX_PLAIN:-0}" != "1" && "${TERM:-dumb}" != "dumb" ]]; then FANCY=1; fi
 locale -a 2>/dev/null | grep -qix 'c.utf-\?8' && export LC_ALL=C.UTF-8
@@ -61,7 +62,7 @@ else
   bold=''; dim=''; off=''; green=''; yellow=''; red=''; cyan=''; violet=''; pink=''; grey=''
 fi
 cols() { local c; c="$(tput cols 2>/dev/null || echo 80)"; (( c > 40 )) || c=80; echo "$c"; }
-cursor_on() { [[ $FANCY == 1 ]] && printf '\e[?25h' || true; }
+cursor_on() { [[ -z "${ZWEIT:-}" ]] || { ZWEIT=''; printf '\e[?1049l'; }; [[ $FANCY == 1 ]] && printf '\e[?25h' || true; }
 trap cursor_on EXIT
 
 banner() {
@@ -244,16 +245,13 @@ esac
 mem_mb=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 ))
 disk_gb=$(( $(df -Pk / | awk 'NR==2 {print $4}') / 1024 / 1024 ))
 (( mem_mb >= RAM_MIN * 1000 - 500 ))    || die "Zu wenig Arbeitsspeicher: ${mem_mb} MB (mindestens $RAM_MIN GB, empfohlen $RAM_GUT GB)."
-(( mem_mb >= RAM_SOLL * 1000 - 1000 ))  || warn "Nur ${mem_mb} MB RAM – mit allen Zusatzdiensten sind mindestens $RAM_SOLL GB nötig, empfohlen $RAM_GUT GB."
 (( disk_gb >= DISK_MIN ))   || die "Zu wenig freier Speicher: ${disk_gb} GB (mindestens $DISK_MIN GB, empfohlen $DISK_GUT GB)."
-(( disk_gb >= DISK_SOLL - 20 ))  || warn "Nur ${disk_gb} GB frei – mit allen Zusatzdiensten sind mindestens $DISK_SOLL GB nötig, empfohlen $DISK_GUT GB."
 cpus=$(nproc 2>/dev/null || echo 1)
-(( cpus >= CPU_SOLL )) || warn "Nur ${cpus} CPU-Kerne – mit allen Zusatzdiensten sind mindestens $CPU_SOLL nötig, empfohlen $CPU_GUT."
 # Tausendertrennung mit Punkt (48174 → 48.174), jeweils mit Mindestwert zum Vergleich
 thou() { printf '%s' "$1" | sed -e ':a' -e 's/\([0-9]\)\([0-9]\{3\}\)\($\|\.\)/\1.\2\3/;ta'; }
-ok "CPU $(thou "$cpus") $( (( cpus == 1 )) && echo Kern || echo Kerne) ${grey}· mindestens $CPU_SOLL, empfohlen $CPU_GUT${off}"
-ok "RAM $(thou "$mem_mb") MB ${grey}· mindestens $RAM_SOLL GB, empfohlen $RAM_GUT GB${off}"
-ok "Freier Speicher $(thou "$disk_gb") GB ${grey}· mindestens $DISK_SOLL GB, empfohlen $DISK_GUT GB${off}"
+ok "CPU $(thou "$cpus") $( (( cpus == 1 )) && echo Kern || echo Kerne)"
+ok "RAM $(thou "$mem_mb") MB"
+ok "Freier Speicher $(thou "$disk_gb") GB"
 
 # Bestehende Installation = Konfiguration und Secrets vorhanden. Nur eine .env ohne Secrets heisst: Die Einrichtung brach
 # mitten in den Fragen ab (24.12.2026). Dann gilt der Server als neu, sonst fehlten Einstellungen ohne Hinweis.
@@ -589,6 +587,239 @@ create_admin() {
   done
 }
 
+# ---------------------------------------------------------------------------------------------------------
+# Pakete (Regel 136, Reiny 27.12.2026): Der Kern ist immer dabei, dazu wählt man Pakete und die Grösse der lokalen KI.
+# pakete = "alles" oder "kern business shop …". Dieselben Pakete stehen in deploy/services/pakete.sh und in
+# packages/contracts/src/packages.ts, tests/unit/pakete.test.ts vergleicht sie. Mindestwerte: Schätzungen, je Paket mit Kern.
+P_KEY=(business mail shop web team display guard); P_TASTE=(B M S W T D G)
+P_NAME=(Business Mail Shop Web Team Display Guard)
+P_TEXT=("Artikel, Belege, Verträge, Zahlungen" "Eigener Mailserver mit Webmail" "Online-Shop für deine Kunden" "Websites, Newsletter" \
+  "Projekte, Meetings, Fernwartung" "Bildschirme, Kameras" "Überwachung, Alarme, Scans")
+P_GROSS=(12 16 12 12 16 16 24); P_KLEIN=(8 12 8 8 12 12 16)   # GB RAM mit grosser bzw. kleiner KI
+P_CPU=(4 4 4 4 4 4 6); P_DISK=(60 100 60 60 100 100 200)
+P_AN=(1 1 1 1 1 1 1)
+ki="${ki:-gross}"
+pakete_lesen() {  # pakete_lesen <liste|alles> → P_AN; unbekanntes Paket: Fehler
+  local w i in=" ${1//,/ } "
+  for w in $in; do [[ " alles kern ${P_KEY[*]} " == *" $w "* ]] || return 1; done
+  for i in "${!P_KEY[@]}"; do if [[ "$in" == "  " || "$in" == *" alles "* || "$in" == *" ${P_KEY[i]} "* ]]; then P_AN[i]=1; else P_AN[i]=0; fi; done
+  ((P_AN[2] == 0)) || P_AN[0]=1   # der Shop braucht Business
+}
+alle_an() { [[ "${P_AN[*]}" == "1 1 1 1 1 1 1" ]]; }
+paket_an() { local p i; for p in "$@"; do for i in "${!P_KEY[@]}"; do [[ "${P_KEY[i]}" != "$p" || "${P_AN[i]}" == 0 ]] || return 0; done; done; return 1; }
+pakete_namen() { local i o=Kern; for i in "${!P_KEY[@]}"; do ((P_AN[i] == 0)) || o+=", ${P_NAME[i]}"; done; if alle_an; then o="Alles"; fi; echo "$o"; }
+# Auswahl festhalten; nur die Adressen prüfen, die sie braucht
+pakete_setzen() {
+  local i
+  if alle_an; then pakete=alles; return 0; fi
+  pakete=kern; for i in "${!P_KEY[@]}"; do ((P_AN[i] == 0)) || pakete+=" ${P_KEY[i]}"; done
+  DNS_DIENSTE=vpn; DNS_WEITERE=karte
+  if paket_an web guard; then DNS_DIENSTE+=" term"; fi
+  if paket_an guard; then DNS_DIENSTE+=" uptime beszel patch secure"; DNS_WEITERE+=" fleet"; fi
+  if paket_an team; then DNS_DIENSTE+=" meet"; DNS_WEITERE+=" remote"; fi
+  if paket_an team guard; then DNS_WEITERE+=" help"; fi
+  if paket_an display; then DNS_WEITERE+=" video display"; fi
+  if paket_an web; then DNS_WEITERE+=" git forms news"; fi
+  if paket_an shop; then DNS_WEITERE+=" shop"; fi
+  if paket_an mail; then DNS_WEITERE+=" mail webmail"; fi
+}
+# Bedarf der Auswahl (der höchste Wert gilt) → b_ram, b_klein, b_cpu, b_disk und das Paket, das am meisten braucht
+bedarf() {
+  local i r
+  b_ram=12; b_klein=8; b_cpu=4; b_disk=60; b_wer=Kern; b_wer_disk=Kern
+  [[ "$ki" != klein ]] || b_ram=8
+  for i in "${!P_KEY[@]}"; do
+    ((P_AN[i])) || continue
+    r=${P_GROSS[i]}; [[ "$ki" != klein ]] || r=${P_KLEIN[i]}
+    if ((r > b_ram)) || [[ "$b_wer" == Kern ]]; then b_ram=$r; b_wer=${P_NAME[i]}; fi
+    ((P_KLEIN[i] <= b_klein)) || b_klein=${P_KLEIN[i]}
+    ((P_CPU[i] <= b_cpu)) || b_cpu=${P_CPU[i]}
+    if ((P_DISK[i] > b_disk)); then b_disk=${P_DISK[i]}; b_wer_disk=${P_NAME[i]}; fi
+  done
+  if alle_an; then b_wer="Alles"; b_wer_disk="Alles"; fi
+}
+# Anbieter runden: Ein Server «mit 16 GB» meldet etwas weniger
+ram_passt() { ((mem_mb >= $1 * 1000 - 1000)); }
+disk_passt() { ((disk_gb >= ($1 > DISK_MIN ? $1 - 20 : DISK_MIN))); }
+server_passt() { bedarf; ram_passt "$b_ram" && disk_passt "$b_disk"; }
+urteil() {  # → u1, u2: Vergleich der Auswahl mit diesem Server in ein bis zwei Zeilen; u_ok=1: alles reicht
+  bedarf; u2=''; u_ok=0
+  if ! ram_passt "$b_ram"; then
+    u1="${yellow}● Server zu klein: $b_wer braucht mindestens $b_ram GB RAM${off}"
+    if [[ "$ki" == gross ]] && ram_passt "$b_klein"; then u2="Mit der kleinen KI reichen $b_klein GB."; fi
+    disk_passt "$b_disk" || u2+="${u2:+ }Dazu $b_disk GB freier Platz."
+  elif ! disk_passt "$b_disk"; then u1="${yellow}● Server zu klein: $b_wer_disk braucht mindestens $b_disk GB freien Platz${off}"
+  elif ((cpus < b_cpu)); then u1="${yellow}●${off} passt, läuft aber langsam: $b_cpu Kerne wären nötig"
+  else
+    u_ok=1; u1="${green}●${off} passt, mindestens $b_ram GB RAM · $b_cpu Kerne · $b_disk GB frei"
+    if alle_an; then u2="Besser sind $([[ "$ki" == klein ]] && echo 24 || echo 32) GB RAM, 8 Kerne und 250 GB."; fi
+  fi
+}
+# Ein ganzes Bild auf dem Zweitbildschirm: Der bisherige Verlauf bleibt darunter stehen und kommt danach wieder
+bild_an() { ZWEIT=1; printf '\e[?1049h\e[?25l\e[2J'; }
+bild_aus() { cursor_on; }
+BILD=()
+z() { BILD+=("$*"); }
+zl() { ((ENG)) || BILD+=(""); }   # Leerzeile, nur wenn das Fenster hoch genug ist
+z_wahl() {  # z_wahl <markiert 0|1> <text>: Zeile mit Zeiger und farbigem Balken
+  local bg=$'\e[48;5;237m'
+  if (($1)); then z "$bg  ${yellow}▸${off}$bg   ${2//"$off"/$off$bg}"; else z "      $2"; fi
+}
+bild() { local l; printf '\e[H'; for l in "${BILD[@]}"; do printf '%s\e[K%s\r\n' "$l" "$off"; done; printf '\e[J'; }
+taste() {  # → K: hoch, runter, enter, leer, esc oder der Buchstabe (gross)
+  local r=''; K=''
+  IFS= read -rsn1 K </dev/tty || die "Eingabe abgebrochen."
+  case "$K" in
+    '') K=enter ;; ' ') K=leer ;;
+    $'\e') IFS= read -rsn2 -t 0.2 r </dev/tty || true
+      case "$r" in '[A'|OA) K=hoch ;; '[B'|OB) K=runter ;; '') K=esc ;; *) K=- ;; esac ;;
+    *) K="${K^^}" ;;
+  esac
+}
+paket_schalten() {  # paket_schalten <nummer>
+  P_AN[$1]=$((1 - P_AN[$1]))
+  if (($1 == 2 && P_AN[2])); then P_AN[0]=1; fi
+  if (($1 == 0 && !P_AN[0] && P_AN[2])); then P_AN[0]=1; hinweis="Der Shop braucht Business. Schalte zuerst den Shop aus."; fi
+}
+alles_schalten() { local v=1; if alle_an; then v=0; fi; P_AN=("$v" "$v" "$v" "$v" "$v" "$v" "$v"); }
+ki_schalten() { if [[ "$ki" == gross ]]; then ki=klein; else ki=gross; fi; }
+pakete_bild() {  # pakete_bild <zeile> <0 = Auswahl | 1 = Server zu klein> <gewählte Antwort>
+  local i h b r an aus="[ ]" name t; an="${green}[✓]${off}"
+  read -r h b <<<"$(stty size 2>/dev/null </dev/tty || echo "24 80")"
+  ENG=0; ((${h:-24} >= 30)) || ENG=1
+  BILD=(); zl
+  z "  ${yellow}◉${off}   ${violet}▍${off} ${bold}Was soll auf diesen Server?${off}"; zl
+  z "      ${grey}${hinweis:-Buchstabe drücken = an oder aus. Später jederzeit änderbar.}${off}"; zl
+  p_zeile() {  # p_zeile <markiert> <an|aus> <taste> <name> <text> <rechts>
+    name="$4"; ((!$1)) || name="${bold}$4${off}"
+    z_wahl "$1" "$2 ${yellow}$3${off}   $name$(printf '%*s' $((11 - ${#4})) '')$5$(printf '%*s' $((43 - ${#5})) '')${grey}$6${off}"
+  }
+  r=24; [[ "$ki" != klein ]] || r=16
+  t="$aus"; if alle_an; then t="$an"; fi
+  p_zeile $(($1 == 0 && !$2)) "$t" A Alles "Das komplette CMX One" "ab $r GB RAM"; zl
+  p_zeile $(($1 == 1 && !$2)) "$an" " " Kern "Anmeldung, Sicherung, Updates" "immer dabei"
+  if [[ "$ki" == gross ]]; then
+    z "          ${yellow}K${off}              ${green}(•)${off} ${bold}Grosse KI${off}   kann alles"
+    z "                         ( ) Kleine KI   kann weniger, spart 4 GB RAM"
+  else
+    z "          ${yellow}K${off}              ( ) Grosse KI   kann alles"
+    z "                         ${green}(•)${off} ${bold}Kleine KI${off}   kann weniger, spart 4 GB RAM"
+  fi
+  zl
+  for i in "${!P_KEY[@]}"; do
+    r=${P_GROSS[i]}; [[ "$ki" != klein ]] || r=${P_KLEIN[i]}
+    t="$aus"; ((P_AN[i] == 0)) || t="$an"
+    p_zeile $(($1 == i + 2 && !$2)) "$t" "${P_TASTE[i]}" "${P_NAME[i]}" "${P_TEXT[i]}" "ab $(printf '%2s' "$r") GB RAM"
+  done
+  zl; z "      $(printf '─%.0s' {1..66})"
+  urteil
+  z "      Dieser Server   $(((mem_mb + 500) / 1000)) GB RAM · $cpus $( ((cpus == 1)) && echo Kern || echo Kerne) · $disk_gb GB frei"
+  z "      Deine Auswahl   $u1"; z "                      $u2"; zl
+  if (($2)); then
+    for i in "${!ANTWORT[@]}"; do
+      t="${ANTWORT[i]}"; ((i != $3)) || t="${bold}$t${off}"
+      [[ "${ANTWORT[i]}" != Trotzdem* ]] || t+="            ${grey}KI kann langsam sein, Dienste können abstürzen${off}"
+      z_wahl $((i == $3)) "$t"
+    done
+  elif ((${b:-80} >= 94)); then z "      ${grey}Buchstabe oder Leertaste  an/aus     K  KI wechseln     ↑ ↓  bewegen     Enter  weiter${off}"
+  else z "  ${grey}Buchstabe oder Leertaste an/aus · K KI wechseln · ↑ ↓ bewegen · Enter weiter${off}"; fi
+  bild
+}
+zu_klein() {  # → 0 = trotzdem weiter bzw. passt jetzt, 1 = zurück zur Auswahl
+  local cur=0
+  ANTWORT=("Zurück zur Auswahl"); if [[ "$ki" == gross ]] && ram_passt "$b_klein"; then ANTWORT+=("Kleine KI nehmen"); fi
+  ANTWORT+=("Trotzdem weiter")
+  while :; do
+    pakete_bild "$zeile" 1 "$cur"; taste
+    case "$K" in
+      hoch) cur=$(((cur + ${#ANTWORT[@]} - 1) % ${#ANTWORT[@]})) ;; runter) cur=$(((cur + 1) % ${#ANTWORT[@]})) ;; esc) return 1 ;;
+      enter)
+        case "${ANTWORT[cur]}" in
+          Kleine*) ki=klein; if server_passt; then return 0; fi; return 1 ;;   # Platz fehlt vielleicht trotzdem noch
+          Trotzdem*) trotzdem="${P_AN[*]} $ki"; return 0 ;;
+          *) return 1 ;;
+        esac ;;
+    esac
+  done
+}
+pakete_auswahl() {
+  local i; hinweis=''
+  while :; do
+    pakete_bild "$zeile" 0 0; hinweis=''; taste
+    case "$K" in
+      hoch) zeile=$(((zeile + 8) % 9)) ;; runter) zeile=$(((zeile + 1) % 9)) ;;
+      A) zeile=0; alles_schalten ;; K) zeile=1; ki_schalten ;;
+      leer) case "$zeile" in 0) alles_schalten ;; 1) ki_schalten ;; *) paket_schalten $((zeile - 2)) ;; esac ;;
+      enter) if server_passt || [[ "$trotzdem" == "${P_AN[*]} $ki" ]] || zu_klein; then return 0; fi ;;
+      *) for i in "${!P_TASTE[@]}"; do if [[ "$K" == "${P_TASTE[i]}" ]]; then zeile=$((i + 2)); paket_schalten "$i"; fi; done ;;
+    esac
+  done
+}
+frage_versand() {  # → versand; 1 = zurück zur Auswahl
+  local cur=0 i p; [[ "${versand:-}" != eigener ]] || cur=1
+  while :; do
+    BILD=(""); z "  ${green}●${off} ${yellow}◉${off}   ${violet}▍${off} ${bold}Womit verschickst du deine Rechnungen?${off}"; z
+    for i in 0 1; do
+      p="( )"; ((i != cur)) || p="${green}(•)${off}"
+      if ((i == 0)); then z_wahl $((cur == 0)) "$p Bestehendes Postfach     ${grey}bei deinem heutigen Anbieter${off}"
+      else z_wahl $((cur == 1)) "$p Eigener Mailserver       ${grey}nimmt das Paket Mail dazu${off}"; fi
+    done
+    z; z "      ${grey}↑ ↓  bewegen     Enter  weiter     Esc  zurück${off}"; bild; taste
+    case "$K" in hoch|runter|leer) cur=$((1 - cur)) ;; esc) return 1 ;; enter) if ((cur)); then versand=eigener; else versand=postfach; fi; return 0 ;; esac
+  done
+}
+ask_pakete() {
+  local a i zeile=0 trotzdem=''
+  if [[ $FANCY == 1 ]]; then
+    bild_an
+    while :; do
+      pakete_auswahl
+      if paket_an business && ! paket_an mail; then
+        frage_versand || continue
+        if [[ "$versand" == eigener ]]; then P_AN[1]=1; server_passt || [[ -n "$trotzdem" ]] || { zeile=3; continue; }; fi
+      elif paket_an mail; then versand=eigener; else versand=''; fi
+      break
+    done
+    bild_aus
+  else
+    note "${bold}Was soll auf diesen Server?${off} Später jederzeit änderbar. Der Kern ist immer dabei."
+    note "A = Alles"; for i in "${!P_KEY[@]}"; do note "${P_TASTE[i]} = ${P_NAME[i]}: ${P_TEXT[i]}"; done
+    while :; do
+      ask "Pakete (Buchstaben, z. B. BS; - = nur Kern)" A; a=" "
+      for i in "${!P_KEY[@]}"; do [[ "${REPLY^^}" != *"${P_TASTE[i]}"* ]] || a+="${P_KEY[i]} "; done
+      if [[ "${REPLY^^}" == A ]]; then a=alles; elif [[ "${REPLY^^}" == *[^BMSWTDG\ ,]* && "$REPLY" != - ]]; then warn "Nur die Buchstaben oben."; continue; fi
+      [[ "$a" != " " ]] || a=kern
+      pakete_lesen "$a"
+      ask "Lokale KI (g = gross, kann alles; k = klein, spart 4 GB RAM)" "${ki:0:1}"; if [[ "$REPLY" == [kK]* ]]; then ki=klein; else ki=gross; fi
+      versand=''
+      if paket_an mail; then versand=eigener
+      elif paket_an business; then
+        note "Womit verschickst du deine Rechnungen?"
+        menu "Bestehendes Postfach bei deinem heutigen Anbieter" "Eigener Mailserver (nimmt das Paket Mail dazu)"
+        if [[ "$REPLY" == 2 ]]; then versand=eigener; P_AN[1]=1; else versand=postfach; fi
+      fi
+      server_passt && break
+      urteil; warn "${u1#*●} $u2"; note "KI kann langsam sein, Dienste können abstürzen."
+      menu "Zurück zur Auswahl" "Trotzdem weiter"; [[ "$REPLY" == 1 ]] || break
+    done
+  fi
+  pakete_setzen
+  ok "Pakete: $(pakete_namen), $([[ "$ki" == klein ]] && echo kleine || echo grosse) KI"
+}
+
+# Version dieser Installation; die Paketauswahl gibt es nur, wenn sie sie schon kennt (dieses Skript kommt immer von main)
+version_finden() {
+  version="${CMX_VERSION:-}"
+  if [[ -z "$version" && $fresh -eq 0 ]]; then version="$(sed -n 's/^CMX_VERSION=//p' "$DIR/deploy/.env")"; fi
+  if [[ -z "$version" ]]; then
+    version="$(curl -fsS "$API/tags?per_page=100" \
+      | grep -oE '"name": *"v[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1)" \
+      || die "Neueste Version nicht ermittelbar (GitHub erreichbar?)."
+  fi
+  version="${version#v}"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Ungültige Version: $version"
+}
+pakete_da() { curl -fsSL -o /dev/null "$RAW/v$version/deploy/services/pakete.sh" 2>/dev/null; }
 # Was ist zu fragen? Zugang: nur solange er nicht abgesichert ist. Konto: nur solange es keinen Administrator gibt.
 boot=0; need_admin=0; need_nz=0
 if [[ "$YES" != "1" ]]; then
@@ -597,12 +828,12 @@ if [[ "$YES" != "1" ]]; then
   if [[ $fresh -eq 0 ]] && ! grep -q '^CMX_NOTZUGANG_IPS=' "$DIR/deploy/.env"; then need_nz=1; fi   # nie gefragt: ältere Installation
 fi
 ask_all() {
-  # Hier kommt später die Paketauswahl hin (samt der Frage nach dem Mailserver)
+  if [[ $wahl -eq 1 ]]; then ask_pakete; fi
   if [[ $boot -eq 1 ]]; then ask_access; fi
   if [[ $fresh -eq 1 ]]; then ask_domain; check_dns; else base="$(env_line "$DIR/deploy/.env" CMX_BASE_DOMAIN)"; fi
   if [[ $need_admin -eq 1 ]]; then ask_admin; fi
   if [[ $fresh -eq 1 ]]; then
-    if [[ -z "${CMX_MAIL_ADDRESS_SCHEME:-}" ]]; then ask_scheme; fi
+    if [[ -z "${CMX_MAIL_ADDRESS_SCHEME:-}" ]] && paket_an mail; then ask_scheme; fi
     if [[ -z "${CMX_RECOVERY_RECIPIENTS:-}" ]]; then ask_rec; fi
   fi
   if [[ $fresh -eq 1 || $need_nz -eq 1 ]]; then ask_notzugang "$base"; fi
@@ -611,19 +842,26 @@ summary() {
   local l
   row() { printf '    %s' "$1"; printf '%*s%s\n' $((21 - ${#1})) '' "$2"; }
   echo
+  if [[ $wahl -eq 1 ]]; then
+    row "Pakete" "$(pakete_namen)"; row "Lokale KI" "$([[ "$ki" == klein ]] && echo Kleine || echo Grosse) KI"
+    case "${versand:-}" in
+      postfach) row "Rechnungsversand" "Bestehendes Postfach ${grey}(Zugang trägst du später in CMX ein)${off}" ;;
+      eigener) if paket_an business; then row "Rechnungsversand" "Eigener Mailserver"; fi ;;
+    esac
+  fi
   if [[ $boot -eq 1 ]]; then
-    row "Hostname" "$new_host"; row "Zeitzone" "$tz"; row "Benutzer" "$boot_user"
+    row "Servername" "$new_host"; row "Zeitzone" "$tz"; row "Benutzer" "$boot_user"
     row "SSH-Schlüssel" "${green}●${off} Anmeldung getestet"
   fi
   if [[ $fresh -eq 1 ]]; then row "Hauptdomain" "$base"; row "Adressen" "$dns_state"; fi
   if [[ $need_admin -eq 1 ]]; then row "Dein Konto" "$adm_first $adm_last ($adm_user)"; row "Deine E-Mail" "$adm_mail"; fi
-  if [[ $fresh -eq 1 ]]; then row "Postfächer" "$scheme@$base"; row "Betreiber-Schlüssel" "${rec:-keiner}"; fi
+  if [[ $fresh -eq 1 ]]; then if paket_an mail; then row "Postfächer" "$scheme@$base"; fi; row "Betreiber-Schlüssel" "${rec:-keiner}"; fi
   if [[ $fresh -eq 1 || $need_nz -eq 1 ]]; then row "Notzugang" "${notzugang:-keiner}"; fi
   echo
   note "Ab jetzt läuft alles ohne weitere Eingabe. Lass dieses Fenster offen; am Schluss findest du hier deinen Anmeldelink."
   echo
 }
-VARS=(new_host tz boot_user pub_key key_file base adm_first adm_last adm_mail adm_user scheme rec notzugang)
+VARS=(new_host tz boot_user pub_key key_file base adm_first adm_last adm_mail adm_user scheme rec notzugang pakete ki versand)
 save_answers() { local v; (umask 077; for v in "${VARS[@]}"; do printf '%s=%q\n' "$v" "${!v:-}"; done > "$ANGABEN"); }
 
 server_ip="$(public_ip)"
@@ -631,6 +869,22 @@ scheme="${CMX_MAIL_ADDRESS_SCHEME:-}"; rec="${CMX_RECOVERY_RECIPIENTS:-}"
 if [[ $fresh -eq 0 ]]; then domain="$(env_line "$DIR/deploy/.env" CMX_PUBLIC_HOST)"; login="$(env_line "$DIR/deploy/.env" CMX_LOGIN_HOST)"; fi
 again=0
 if [[ "$YES" != "1" && -s "$ANGABEN" ]]; then . "$ANGABEN"; again=1; fi
+version_finden
+wahl=0
+if [[ $fresh -eq 1 ]]; then
+  if pakete_da; then
+    if [[ "$YES" == "1" ]]; then
+      pakete_lesen "${CMX_PACKAGES:-alles}" || die "CMX_PACKAGES ungültig. Möglich: alles, kern, ${P_KEY[*]}."
+      [[ "${CMX_KI:-}" =~ ^(gross|klein)?$ ]] || die "CMX_KI ungültig: gross oder klein."
+      ki="${CMX_KI:-$( ((mem_mb >= 15000)) && echo gross || echo klein)}"
+    else
+      wahl=1; ki="${ki:-gross}"
+      pakete_lesen "${pakete:-alles}" || pakete_lesen alles
+    fi
+  elif [[ -n "${CMX_PACKAGES:-}" ]]; then warn "Version $version kennt noch keine Pakete – installiert wird alles."; fi
+else pakete="$(env_line "$DIR/deploy/.env" CMX_PACKAGES | tr -d '"')"; pakete_lesen "${pakete:-alles}" || pakete_lesen alles; fi
+pakete_setzen
+if [[ $fresh -eq 1 && $wahl -eq 0 ]]; then urteil; ((u_ok)) || warn "${u1#*●} $u2"; fi
 if [[ "$YES" == "1" ]]; then
   if [[ $fresh -eq 1 ]]; then
     step "Angaben"
@@ -661,7 +915,7 @@ elif ((fresh || boot || need_admin || need_nz)); then
       step "SSH-Anmeldung prüfen"
       create_user; probe_login; tested="$boot_user $pub_key"
     fi
-    step "Zusammenfassung"
+    step "Alle Angaben auf einen Blick"
     summary
     menu "Jetzt installieren" "Angaben ändern" "Abbrechen"
     case "$REPLY" in
@@ -731,7 +985,7 @@ ssh_port="$({ sshd -T 2>/dev/null || true; } | awk '/^port / {print $2; exit}')"
 firewall() {
   ufw default deny incoming; ufw default allow outgoing
   ufw allow "$ssh_port/tcp"; ufw allow 80/tcp; ufw allow 443/tcp; ufw allow 443/udp
-  ufw allow 21115:21117/tcp; ufw allow 21116/udp  # Fernwartung (RustDesk)
+  if paket_an team; then ufw allow 21115:21117/tcp; ufw allow 21116/udp; fi  # Fernwartung (RustDesk)
   ufw allow 3478/udp  # NetBird (VPN, STUN)
   ufw --force enable
 }
@@ -775,16 +1029,6 @@ ok "$(docker --version), Compose $(docker compose version --short)"
 
 # ---------------------------------------------------------------------------------------------------------
 step "CMX One herunterladen"
-version="${CMX_VERSION:-}"
-if [[ -z "$version" && $fresh -eq 0 ]]; then version="$(sed -n 's/^CMX_VERSION=//p' "$DIR/deploy/.env")"; fi
-if [[ -z "$version" ]]; then
-  version="$(curl -fsS "$API/tags?per_page=100" \
-    | python3 -c 'import json,re,sys; v=[tuple(map(int,t["name"][1:].split("."))) for t in json.load(sys.stdin) if re.fullmatch(r"v\d+\.\d+\.\d+", t["name"])]; print(".".join(map(str,max(v))))')" \
-    || die "Neueste Version nicht ermittelbar (GitHub erreichbar?)."
-fi
-version="${version#v}"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Ungültige Version: $version"
-
 # Direkt nach einem Release baut GitHub die Abbilder noch (Tests + Bau, ca. 20–30 Minuten): bis zu 15 Minuten darauf warten
 image_ready() {  # image_ready <abbild> – Manifest der Version in der Registry vorhanden?
   local t; t="$(curl -fsS "https://ghcr.io/token?scope=repository:$PROJECT/$1:pull" \
@@ -846,10 +1090,18 @@ if [[ $fresh -eq 1 ]]; then
   set_env .env.neu CMX_MAIL_ADDRESS_SCHEME "$scheme"
   set_env .env.neu CMX_RECOVERY_RECIPIENTS "\"$rec\""
   set_env .env.neu CMX_OLLAMA 1
-  set_env .env.neu CMX_TERMIX 1
+  # Gewählte Pakete (leer = alles) und KI; services/setup.sh richtet danach genau ihre Dienste ein
+  termix=1; rustdesk=1
+  if [[ "$pakete" != alles ]]; then
+    set_env .env.neu CMX_PACKAGES "\"$pakete\""
+    paket_an web guard || termix=0
+    paket_an team || rustdesk=0
+  fi
+  if [[ $wahl -eq 1 ]]; then set_env .env.neu CMX_KI "$ki"; elif [[ -n "${CMX_KI:-}" ]]; then set_env .env.neu CMX_KI "$CMX_KI"; fi
+  set_env .env.neu CMX_TERMIX "$termix"
   set_env .env.neu CMX_TERMIX_HOST "term.$base"
   set_env .env.neu CMX_TERMIX_SITE_ADDRESS "term.$base"
-  set_env .env.neu CMX_RUSTDESK 1
+  set_env .env.neu CMX_RUSTDESK "$rustdesk"
   set_env .env.neu CMX_KOPIA 1   # verschlüsselte Sicherung auf eigenem S3 (Einstellungen in CMX unter Backup)
   set_env .env.neu CMX_RUSTDESK_HOST "remote.$base"
   set_env .env.neu CMX_NOTZUGANG_IPS "\"$notzugang\""
@@ -910,7 +1162,7 @@ case "$(admin_state --retry 3 --retry-connrefused)" in
 esac
 
 # ---------------------------------------------------------------------------------------------------------
-step "Dienste einrichten (Überwachung, Updates, Sicherheit, Video, Signage, Mail)"
+step "Dienste einrichten"
 b="$(env_line .env CMX_BASE_DOMAIN)"
 # Nochmals prüfen, ohne zu fragen: Was am Anfang noch fehlte, kann inzwischen eingetragen sein
 miss="$(echo $(dns_missing $(for h in $DNS_DIENSTE; do echo "$h.$b"; done)))"
@@ -918,7 +1170,7 @@ if [[ -z "$miss" ]]; then
   mark=$(wc -l <"$LOG")
   if SPIN_SOFT=1 spin "Zusatzdienste einrichten (dauert einige Minuten)" services/setup.sh; then svc_ok=1; else svc_ok=0; fi
   tail -n +$((mark + 1)) "$LOG" | sed -n 's/^✓ //p' | while IFS= read -r l; do note "${green}✓${off} $l"; done
-  ((svc_ok)) && ok "Dienste eingerichtet und in Uptime Kuma überwacht" || later "Dienste unvollständig – später erneut: $DIR/deploy/services/setup.sh"
+  ((svc_ok)) && ok "Alle gewählten Pakete laufen: $(pakete_namen)" || later "Dienste unvollständig – später erneut: $DIR/deploy/services/setup.sh"
 else
   later "Zusatzdienste ausgelassen, zeigen noch nicht auf diesen Server: $miss"
   note "Beim Domain-Anbieter eintragen:  ${bold}*.$b${off}  →  A  →  ${bold}$server_ip${off}, danach nochmals starten: ${bold}sudo cmx-install${off}"
@@ -936,6 +1188,7 @@ box "$head" "" \
   "Anmeldung    https://$login" \
   "VPN          https://vpn.$b (NetBird-App, Anmeldung wie oben)" \
   "" \
+  "Pakete       $(pakete_namen)$([[ ! -f services/pakete.sh ]] || echo " (ändern: in CMX One unter System → Pakete)")" \
   "Status       $DIR/deploy/cmx.sh status" \
   "Update       $DIR/deploy/cmx.sh update <version>" \
   "Protokoll    $LOG"
