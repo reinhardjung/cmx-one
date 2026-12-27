@@ -279,6 +279,7 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - **Lange Listen** (ab 7 Werten) haben oben ein Suchfeld, das beim Rollen stehen bleibt. Enter wählt und speichert nicht den Datensatz; am Handy öffnet sich die Tastatur erst beim Tippen ins Suchfeld.
     - **Ausgenommen:** Filter über Listen (Regel 52), Prozentfelder mit freier Eingabe, Auswahlknöpfe nebeneinander und der Online-Shop für Kunden.
     - **Neue Felder** ordnet `tests/unit/select-look.test.tsx` zu; er schlägt fehl, wenn ein Feld die falsche Optik hat.
+
 143. **Gelöscht bleibt gelöscht, keine Beispieldaten** (27.12.2026, Reiny: „Warum werden immer die Kontakte Doe eingetragen? Lass das bitte“): Was jemand in CMX One löscht, kommt durch keinen Abgleich, keinen Neustart und kein Update zurück, auch nicht nach dem Leeren des Papierkorbs. Mitgelieferte Dienste hinterlassen keine Beispieldaten.
     - **Beispieldaten:** Listmonk legt bei der Installation immer zwei Abonnenten (John Doe, Anon Doe), zwei Listen, eine Kampagne und zwei Beispielvorlagen an, WordPress einen Beitrag und eine Seite. CMX entfernt sie; bei Listmonk auch auf bestehenden Servern, solange sie unverändert und unbenutzt sind. Aus Beispiel-Abonnenten entstehen nie Kontakte.
     - **Abgleiche** (Newsletter, Adressbuch, Kalender) legen einen gelöschten Datensatz nicht neu an. Ausnahme Newsletter: Meldet sich die Person nach dem Löschen neu an, entsteht der Kontakt wieder.
@@ -290,6 +291,12 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - Das gewählte Bild wird kopiert wie beim Hochladen: Wird die Datei später gelöscht, bleibt das Kontaktbild.
     - Die Auswahl braucht das Recht, Dateien zu lesen und hochzuladen; sonst ist das Bild nicht anklickbar.
     - Im Code: `ImagePicker` (`apps/web/src/modules/files/ImagePicker.tsx`).
+
+145. **Eingefügte Namen aufteilen** (27.12.2026, Reiny: „Wenn ich in einem Feld 2 Worte rein copy & paste, soll es geteilt werden“): Wer einen ganzen Namen in „Vorname“ oder „Nachname“ einsetzt, füllt beide Felder. Das gilt überall, wo die beiden Felder nebeneinander stehen (Kontakt, Ansprechpartner, Registrierung im Online-Shop), nur beim Einsetzen, nie beim Tippen.
+    - **Aufteilung:** Das letzte Wort ist der Nachname („Anna Maria Müller“). Zusätze wie „von“, „de“, „van der“, „Di“ gehören zum Nachnamen, „Mayer, Christoph“ wird als Nachname, Vorname gelesen. Überzählige Leerzeichen, Tabulatoren und Umbrüche fallen weg, Wörter nie.
+    - **Normal eingefügt** wird, wenn im anderen Feld schon ein anderer Name steht, das eigene Feld Text enthält, der nicht ganz markiert ist, oder der Text Ziffern oder „@“ enthält.
+    - **Rückgängig** (Cmd+Z) nimmt das Einsetzen zurück, je Feld ein Schritt.
+    - **Neue Namensfelder** erhalten `{...namePaste('first')}` bzw. `{...namePaste('last')}`; `tests/unit/name-paste.test.tsx` prüft das.
 
 146. **E-Mail-Absender** (27.12.2026, Reiny: „mehrere Absender / Accounts festlegen … für die Reports, für Systemmeldungen, für Online-Shop“): Unter Einstellungen → E-Mail-Absender (nur Administration) stehen die Konten, von denen CMX One selbst verschickt, und welches wofür gilt.
     - Ein Konto genügt: Es ist der Standard für Berichte, Systemmeldungen und Alarme. Je Zweck lässt sich ein anderes wählen; unter jeder Auswahl steht die Adresse, die heute gilt. Ohne eigenes Konto bleibt das persönliche Postfach der Administration der Standard.

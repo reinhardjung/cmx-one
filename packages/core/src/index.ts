@@ -12,3 +12,4 @@ export * from './feedback';
 export * from './data-table';
 export * from './file-drop';
 export * from './date-field';
+export { namePaste, splitName } from './name-paste';

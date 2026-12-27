@@ -19,6 +19,7 @@ import {
   type ShopQuote,
   type ShopRegisterInput,
 } from '@cmx/contracts';
+import { namePaste } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { LightTextField } from '../modules/shared/RichTextField';
 import './shop.css';
@@ -443,10 +444,10 @@ function Account({ initial = 'login' }: { initial?: 'login' | 'register' }) {
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const field = (k: keyof ShopRegisterInput, label: string, opts: { type?: string; full?: boolean; auto?: string } = {}) => (
+  const field = (k: keyof ShopRegisterInput, label: string, opts: { type?: string; full?: boolean; auto?: string; paste?: ReturnType<typeof namePaste> } = {}) => (
     <label className={`f${errs[k] ? ' err' : ''}${opts.full ? ' full' : ''}`}>
       {label}
-      <input type={opts.type ?? 'text'} autoComplete={opts.auto} value={reg[k]} onChange={(e) => setReg({ ...reg, [k]: e.target.value })} />
+      <input type={opts.type ?? 'text'} autoComplete={opts.auto} value={reg[k]} onChange={(e) => setReg({ ...reg, [k]: e.target.value })} {...opts.paste} />
       {errs[k] ? <em>{errs[k]}</em> : null}
     </label>
   );
@@ -499,8 +500,8 @@ function Account({ initial = 'login' }: { initial?: 'login' | 'register' }) {
         ) : (
           <div className="fgrid">
             {field('company', 'Firma', { full: true, auto: 'organization' })}
-            {field('firstName', 'Vorname', { auto: 'given-name' })}
-            {field('lastName', 'Nachname', { auto: 'family-name' })}
+            {field('firstName', 'Vorname', { auto: 'given-name', paste: namePaste('first') })}
+            {field('lastName', 'Nachname', { auto: 'family-name', paste: namePaste('last') })}
             {field('email', 'E-Mail', { type: 'email', auto: 'email' })}
             {field('phone', 'Telefon (optional)', { type: 'tel', auto: 'tel' })}
             {field('street', 'Strasse und Nr.', { full: true, auto: 'street-address' })}
