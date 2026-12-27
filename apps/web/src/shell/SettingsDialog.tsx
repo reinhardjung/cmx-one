@@ -9,6 +9,7 @@ import { SigningSettings } from '../modules/receipts/Signing';
 import { SmsSettingsPanel } from '../modules/contacts/Sms';
 import { AlarmSettingsPanel } from '../modules/contacts/Alarms';
 import { MailSettingsPanel } from '../modules/receipts/Delivery';
+import { AccountingSettingsPanel } from '../modules/payments/AccountingSettings';
 import { ReceiptInboxesPanel } from '../modules/receipts/ReceiptInboxesPanel';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
 import { SlaCalendarPanel } from '../modules/projects/SlaCalendar';
@@ -35,7 +36,7 @@ const DATE_FORMATS: { value: DateFormat; label: string }[] = [
   { value: 'yyyy-MM-dd', label: 'JJJJ-MM-TT (2026-11-26)' },
 ];
 
-export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'tickets' | 'shop' | 'sms' | 'mailbox' | 'spam' | 'signals' | 'ai' | 'employee' | 'wordpress' | 'backup';
+export type SettingsTab = 'general' | 'addressBooks' | 'calendar' | 'contacts' | 'articles' | 'banks' | 'receipts' | 'accounting' | 'tickets' | 'shop' | 'sms' | 'mailbox' | 'spam' | 'signals' | 'ai' | 'employee' | 'wordpress' | 'backup';
 
 const TAB_LABEL: Record<SettingsTab, string> = {
   general: 'Allgemein',
@@ -45,6 +46,7 @@ const TAB_LABEL: Record<SettingsTab, string> = {
   articles: 'Artikel',
   banks: 'Banken',
   receipts: 'Belege',
+  accounting: 'Buchhaltung',
   tickets: 'Tickets',
   shop: 'Online-Shop',
   sms: 'SMS und Alarmierung',
@@ -60,7 +62,7 @@ const ALL_TABS = Object.keys(TAB_LABEL) as SettingsTab[];
 /** Original CMX One: „Einstellungen · Modul“ – je Modul die passenden Bereiche; Start (gemeinsamer Einstieg) enthält alle. */
 const MODULE_TABS: Record<string, SettingsTab[]> = {
   start: ALL_TABS,
-  business: ['addressBooks', 'contacts', 'articles', 'banks', 'receipts', 'sms'],
+  business: ['addressBooks', 'contacts', 'articles', 'banks', 'receipts', 'accounting', 'sms'],
   projects: ['calendar'],
   meeting: ['calendar', 'mailbox', 'spam', 'signals'],
   tickets: ['tickets', 'signals'],
@@ -221,6 +223,8 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
             <MailSettingsPanel />
             {manage ? <ReceiptInboxesPanel onLeave={onClose} /> : null}
           </div>
+        ) : active === 'accounting' ? (
+          session.user.role === 'admin' ? <AccountingSettingsPanel /> : <ForbiddenState what="die Einstellungen der Buchhaltung" />
         ) : active === 'sms' ? (
           manage ? (
             <div className="space-y-6">

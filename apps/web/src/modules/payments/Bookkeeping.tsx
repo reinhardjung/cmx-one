@@ -1,7 +1,7 @@
 /** Unterlagen für die Buchhaltung (Regel 133): Zahlungen ohne Beleg und der Download pro Jahr für den Treuhänder */
-import { contactListName, lacksProof, matchBills, openBills, PAYMENT_PROOF_TEXT, paymentProof, type BillMatch, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
-import { Button, Download, formatBytes, formatMoney, notify, SelectField, todayIso, useFormat } from '@cmx/core';
-import { useState } from 'react';
+import { ACCOUNTING_PROGRAM_TEXT, contactListName, type AccountingNote, type AccountingScope, lacksProof, matchBills, openBills, PAYMENT_PROOF_TEXT, paymentProof, type BillMatch, type PaymentTransactionInput, type Receipt } from '@cmx/contracts';
+import { Button, Download, formatBytes, formatMoney, notify, SelectField, todayIso, Upload, useFormat } from '@cmx/core';
+import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadBlob, errorMessage, useLoad } from '../../app/hooks';
 import { loadPaymentProof } from '../../app/payment-proof';
@@ -83,6 +83,99 @@ export function YearDownloadCard() {
           Herunterladen
         </Button>
       </div>
+      <AccountingTransfer year={year} />
     </OverviewCard>
+  );
+}
+
+/** Regel 135: Übergabe an das Programm aus Einstellungen → Buchhaltung; ohne Programm erscheint nichts */
+function AccountingTransfer({ year }: { year: number }) {
+  const { api } = useApp();
+  const can = useCan();
+  const [scope, setScope] = useState<AccountingScope>('new');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<AccountingNote[]>([]);
+  const { value, reload } = useLoad(() => api.bookkeeping.status(year), [api, year]);
+  useEffect(() => setFailed([]), [year]);
+  if (!value?.program || !value.ready) return null;
+  const name = ACCOUNTING_PROGRAM_TEXT[value.program];
+  const bexio = value.program === 'bexio';
+  const run = async () => {
+    setBusy(true);
+    try {
+      if (bexio) {
+        let done = 0;
+        // abgelehnte Belege versucht der nächste Aufruf nochmals: je Beleg zählt der letzte Hinweis
+        const notes = new Map<string, AccountingNote>();
+        for (;;) {
+          const r = await api.bookkeeping.bexioTransfer(year);
+          done += r.transferred;
+          for (const n of r.notes) notes.set(n.receiptId ?? n.label, n);
+          if (!r.transferred || !r.remaining) break;
+        }
+        setFailed([...notes.values()]);
+        notify.success(`An ${name} übergeben`, `${done} ${done === 1 ? 'Beleg' : 'Belege'}`);
+      } else {
+        const { fileName, blob } = await api.bookkeeping.exportFile(year, scope);
+        downloadBlob(fileName, blob);
+        notify.success('Download erstellt', `${fileName} · ${formatBytes(blob.size)}`);
+      }
+    } catch (e) {
+      notify.error(bexio ? `Übergabe an ${name} abgebrochen` : 'Download nicht möglich', errorMessage(e));
+    } finally {
+      setBusy(false);
+      reload();
+    }
+  };
+  const seen = new Set(failed.map((n) => n.receiptId));
+  const notes = [...failed, ...value.notes.filter((n) => !seen.has(n.receiptId))];
+  const all = scope === 'all' && !bexio;
+  return (
+    <div className="mt-3 border-t border-[var(--separator)] pt-3 space-y-2" data-testid="accounting-transfer">
+      <div className="flex flex-wrap items-end gap-2">
+        {bexio ? null : (
+          <SelectField
+            label={`Belege für ${name}`}
+            value={scope}
+            onChange={(v) => v && setScope(v as AccountingScope)}
+            options={[
+              { value: 'new', label: `Nur neue (${value.open})` },
+              { value: 'all', label: 'Alle des Jahres' },
+            ]}
+            allowEmpty={false}
+            className="w-44"
+            data-testid="accounting-scope"
+          />
+        )}
+        <Button icon={bexio ? Upload : Download} isPending={busy} isDisabled={(bexio && !value.open) || !['payments.read', 'receipts.write', 'files.read'].every((p) => can(p as never))} onPress={() => void run()} data-testid="accounting-run">
+          {bexio ? 'An bexio übergeben' : `Für ${name} herunterladen`}
+        </Button>
+        {all || (!bexio && !value.done) ? null : (
+          <span className="text-sm text-[var(--muted)] pb-2" data-testid="accounting-count">
+            {[bexio ? `${value.open} neu` : '', value.done ? `${value.done} schon übergeben` : ''].filter(Boolean).join(' · ')}
+          </span>
+        )}
+      </div>
+      {all && value.done ? <p className="text-sm text-[var(--warning)]">Enthält auch schon übergebene Belege. Beim Einlesen nicht doppelt buchen.</p> : null}
+      {notes.length ? (
+        <details data-testid="accounting-notes">
+          <summary className="cursor-pointer text-sm text-[var(--accent)]">Bitte prüfen: {notes.length === 1 ? '1 Hinweis' : `${notes.length} Hinweise`}</summary>
+          <ul className="mt-1 divide-y divide-[var(--separator)]">
+            {notes.map((n, i) => (
+              <li key={`${n.receiptId}-${i}`} className="py-1.5 text-sm">
+                {n.receiptId ? (
+                  <a href={href(`receipts/${n.receiptId}`, 'business')} className="font-medium hover:underline">
+                    {n.label}
+                  </a>
+                ) : (
+                  <span className="font-medium">{n.label}</span>
+                )}{' '}
+                <span className="text-[var(--muted)]">{n.text}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </div>
   );
 }

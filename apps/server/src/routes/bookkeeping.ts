@@ -1,17 +1,39 @@
-import { ApiError, cleanIban, exemptPayments, writeZip, yearArchive, yearArchiveName, type PaymentTransaction, type Receipt } from '@cmx/contracts';
+import { ApiError, cleanIban, exemptPayments, writeZip, yearArchive, yearArchiveName, type PaymentTransaction, type Receipt, type ReceiptFileSource } from '@cmx/contracts';
 import { readFile } from 'node:fs/promises';
 import { serverReceiptPdf } from '../agreement-send';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { loadBudgetBank } from '../budget-bank';
-import { withTx } from '../db/pool';
+import { withTx, type Queryable, type Tx } from '../db/pool';
 import { loadRecords, requirePerm } from '../engine/repo';
+import type { Actor } from '../engine/types';
 import { contactNameSql, receipts, transactions } from '../entities';
 import { RawResponse, type Router } from '../http/http';
 import { objectPath } from './files';
 
 /** Mehr passt nicht zuverlässig in den Speicher des Servers */
 const MAX_BYTES = 1024 ** 3;
+
+/** Dateien und PDFs der Belege aus der Ablage, zusammen höchstens MAX_BYTES */
+export function receiptFileSource(tx: Queryable, actor: Actor, storageDir: string): ReceiptFileSource {
+  let total = 0;
+  const counted = <T extends { data: Uint8Array }>(f: T): T => {
+    total += f.data.length;
+    if (total > MAX_BYTES) throw new ApiError('validation', 'Die Belege dieses Jahres sind zusammen zu gross für einen Download (über 1 GB).');
+    return f;
+  };
+  return {
+    readFile: async (id) => {
+      const f = (await tx.query('SELECT name, storage_key FROM file WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
+      const data = f ? await readFile(objectPath(storageDir, f.storage_key as string)).catch(() => null) : null;
+      return data ? counted({ name: f.name as string, data: new Uint8Array(data) }) : null;
+    },
+    render: async (x) => {
+      const pdf = await serverReceiptPdf(tx as Tx, x, actor, { storageDir, keys: actor.keys ?? null });
+      return 'error' in pdf ? null : counted({ name: pdf.fileName, data: pdf.bytes });
+    },
+  };
+}
 
 /** Regel 133: Download pro Jahr für den Treuhänder – alle PDFs und die Übersicht, welche Zahlung zu welchem Beleg gehört */
 export function registerBookkeepingRoutes(r: Router, { db, config }: AppDeps): void {
@@ -39,12 +61,6 @@ export function registerBookkeepingRoutes(r: Router, { db, config }: AppDeps): v
         const accounts = (await tx.query('SELECT id, label, iban FROM bank_account')).rows as { id: string; label: string; iban: string }[];
         // ohne das Recht aufs Budget verrät die Übersicht nichts davon
         const budget = actor.user.permissions.includes('budget.read' as never) ? await loadBudgetBank(tx) : null;
-        let total = 0;
-        const counted = <T extends { data: Uint8Array }>(f: T): T => {
-          total += f.data.length;
-          if (total > MAX_BYTES) throw new ApiError('validation', 'Die Belege dieses Jahres sind zusammen zu gross für einen Download (über 1 GB).');
-          return f;
-        };
         return yearArchive({
           year,
           receipts: recs,
@@ -52,15 +68,7 @@ export function registerBookkeepingRoutes(r: Router, { db, config }: AppDeps): v
           accounts,
           contactName: (id) => names.get(id) ?? '',
           proof: { receipts: new Map(recs.map((x) => [x.id, x])), ownIbans: new Set(accounts.map((a) => cleanIban(a.iban)).filter(Boolean)), exempt: budget ? exemptPayments(budget.transactions, budget.items) : new Set() },
-          readFile: async (id) => {
-            const f = (await tx.query('SELECT name, storage_key FROM file WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0];
-            const data = f ? await readFile(objectPath(config.storageDir, f.storage_key as string)).catch(() => null) : null;
-            return data ? counted({ name: f.name as string, data: new Uint8Array(data) }) : null;
-          },
-          render: async (x) => {
-            const pdf = await serverReceiptPdf(tx, x, actor, { storageDir: config.storageDir, keys: actor.keys ?? null });
-            return 'error' in pdf ? null : counted({ name: pdf.fileName, data: pdf.bytes });
-          },
+          ...receiptFileSource(tx, actor, config.storageDir),
         });
       });
       const zip = await writeZip(entries);

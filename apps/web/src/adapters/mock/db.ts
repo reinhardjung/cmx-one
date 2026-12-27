@@ -114,6 +114,8 @@ export interface DbState {
   claude?: Omit<import('@cmx/contracts').ClaudeSettings, 'monthUsedUsd'>;
   sms?: { settings: import('@cmx/contracts').SmsSettings; messages: (import('@cmx/contracts').SmsMessage & { key: string; userId: string })[] };
   /** 8.5 Alarmierung (simuliert: kein Alarmeingang, Testversand nur angezeigt) */
+  /** Regel 135: Übergabe an das Buchhaltungsprogramm */
+  accounting?: { settings: import('@cmx/contracts').AccountingSettings; done: { program: string; kind: 'receipt' | 'payment'; id: string; gross: number; bookedOn: string; at: string; number?: number }[]; partners?: Record<string, number> };
   shop?: { settings: import('@cmx/contracts').ShopSettings };
   alarms?: { settings: import('@cmx/contracts').AlarmSettings; keys: import('@cmx/contracts').AlarmKey[]; lastTest?: Record<string, number> };
   /** 6.4 Anwendungspasswörter (simuliert, ohne Passwort) */
