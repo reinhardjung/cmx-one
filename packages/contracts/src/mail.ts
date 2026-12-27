@@ -332,3 +332,10 @@ export function nextOccurrence(r: Pick<DeliveryRule, 'frequency' | 'startDate' |
   }
   return null;
 }
+
+/** Wo man das Postfach einträgt. Meldungen nennen genau diese Stelle; die Oberfläche macht daraus den Link (`MailboxText`). */
+export const MAILBOX_PLACE = 'Einstellungen → Belege → Persönlicher E-Mail-Versand';
+/** Persönlicher Versand (Belege, Einladungen) ohne Postfach */
+export const NO_MAILBOX = `CMX One weiss noch nicht, von welchem Postfach es deine E-Mails verschicken soll. Trage es ein unter ${MAILBOX_PLACE}.`;
+/** Berichte und Alarme ohne Postfach der Administration */
+export const NO_SYSTEM_MAILBOX = `CMX One weiss noch nicht, von welchem Postfach es Berichte und Alarme verschicken soll. Trage es ein unter ${MAILBOX_PLACE}.`;

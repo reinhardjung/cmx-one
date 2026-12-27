@@ -3,6 +3,7 @@ import { Button, Checkbox, FileText, notify, SectionCard } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
+import { notifyMailError } from '../shared/Mailbox';
 
 /**
  * Kundenbericht am Kontakt (Reiny 20.12.2026, Regel 80): einschalten (Lauf am 25.) und Abschnitte wählen, sofort
@@ -31,7 +32,7 @@ export function ContactReportCard({ contactId, ro }: { contactId: string; ro: bo
       const r = await api.contacts.sendReport(contactId);
       notify.success('Kundenbericht gesendet', `An ${r.sentTo}; liegt auch in Dateien → Kundenberichte. Der Bericht am 25. kommt trotzdem.`);
     } catch (e) {
-      notify.error('Kundenbericht nicht gesendet', errorMessage(e));
+      notifyMailError('Kundenbericht nicht gesendet', e, true);
     } finally {
       setSending(false);
     }

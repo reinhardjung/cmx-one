@@ -16,6 +16,7 @@ import {
   type BankAccount,
   type Contact,
   type Receipt,
+  MAILBOX_PLACE,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -96,7 +97,7 @@ export async function agreementSendTarget(tx: Tx, contactId: string, actor: Acto
   const to = contact ? (contactChannels(contact).find((c) => c.type === 'email' && c.value.trim())?.value.trim() ?? '') : '';
   if (!to) return 'Beim Kunden ist keine E-Mail-Adresse erfasst';
   const s = (await tx.query("SELECT version, from_address FROM mail_settings WHERE user_id = $1 AND smtp_host <> '' AND from_address <> ''", [actor.user.id])).rows[0];
-  if (!s) return `${actor.user.displayName} hat den E-Mail-Versand noch nicht eingerichtet (Einstellungen → Belege)`;
+  if (!s) return `${actor.user.displayName} hat noch kein Postfach eingetragen (${MAILBOX_PLACE})`;
   return { to, settingsVersion: Number(s.version), fromAddress: String(s.from_address) };
 }
 

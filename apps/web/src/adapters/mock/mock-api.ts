@@ -373,6 +373,8 @@ import {
   wholeMonths,
   receiptInboxIssues,
   type ReceiptInbox,
+  NO_MAILBOX,
+  NO_SYSTEM_MAILBOX,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
 import { mockDisplayTiles } from './display-tiles';
@@ -1714,7 +1716,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return { ...m, configured: !!(m.smtpHost && m.fromAddress) };
   };
   const requireMail = () => {
-    if (!mailSettingsOf(user().id).configured) throw new ApiError('validation', 'Zuerst den persönlichen E-Mail-Versand einrichten (Einstellungen → Belege).');
+    if (!mailSettingsOf(user().id).configured) throw new ApiError('validation', NO_MAILBOX);
   };
   const deliveryTarget = (receiptId: Id, version: number) => {
     const r = db.state.collections.receipts.find((x) => x.id === receiptId && !x.deletedAt);
@@ -2468,6 +2470,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async sendReport() {
         await gate('contacts.read', 'read');
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        if (!mailSettingsOf(user().id).configured) throw new ApiError('unavailable', `Bericht nicht gesendet: ${NO_SYSTEM_MAILBOX}`);
         throw new ApiError('unavailable', 'Berichte entstehen nur mit dem echten Server.');
       },
       async setReportSettings(id, input) {

@@ -21,6 +21,7 @@ import {
   type MeetingInput,
   type MeetingInviteInput,
   type Note,
+  NO_MAILBOX,
 } from '@cmx/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
@@ -314,7 +315,7 @@ export function registerMeetingRoutes(r: Router, { db, config }: AppDeps): void 
     const m = await own(db, actor, id);
     if (m.state === 'ended') throw new ApiError('validation', 'Das Meeting ist bereits beendet.');
     const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [actor.user.id])).rows[0];
-    if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', 'Zuerst den persönlichen E-Mail-Versand einrichten (Einstellungen → Belege).');
+    if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', NO_MAILBOX);
     if (!actor.keys?.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
     const password = s.smtp_password ? decField(await actor.keys.userKey(db, actor.user.id), 'mail_settings', 'smtp_password', actor.user.id, s.smtp_password) : '';
     const cfg: SmtpConfig = { host: s.smtp_host, port: s.smtp_port, tls: s.smtp_tls, user: s.smtp_user, password };

@@ -8,7 +8,7 @@
  * „Kundenbericht“ am Kontakt, dort auch die Abschnitte), nicht die eigene Firma, nicht archiviert, mit Daten im Zeitraum. Ablage: Business → Dateien, Ordner „Kundenberichte“, dem Kontakt zugeordnet; Versand an die
  * Standard-E-Mail des Kontakts (SMTP-Konto der Alarme). Ohne E-Mail wird der Bericht nur abgelegt.
  */
-import { regionNumber, regionTimeZone, lightPreview, ApiError, CONTACT_REPORT_DEFAULT_SECTIONS, CONTACT_REPORT_SECTIONS, SECURITY_NOTICE_KIND_TEXT, type ContactReportSection, type SecurityNotice, type ContactReportSettings } from '@cmx/contracts';
+import { regionNumber, regionTimeZone, lightPreview, ApiError, CONTACT_REPORT_DEFAULT_SECTIONS, CONTACT_REPORT_SECTIONS, SECURITY_NOTICE_KIND_TEXT, type ContactReportSection, type SecurityNotice, type ContactReportSettings, NO_SYSTEM_MAILBOX } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -513,7 +513,7 @@ export async function createContactReport(db: Db, config: ServerConfig, contactI
 /** Bericht per E-Mail (SMTP-Konto der Alarme); gibt den Fehler zurück, null = gesendet */
 async function mailReport(db: Db, config: ServerConfig, d: ContactReportData, period: Period, name: string, content: Buffer, to: string): Promise<string | null> {
   const smtp = await systemSmtp(db, new KeyRing(config.instanceKey)).catch(() => null);
-  if (!smtp) return 'Kein SMTP-Konto für Systemnachrichten (Absender der Alarme).';
+  if (!smtp) return NO_SYSTEM_MAILBOX;
   const parts = [d.instances.length ? 'Websites' : '', d.servers.length ? 'Server' : '', on(d, 'tickets') ? 'Tickets' : '', d.time.minutes ? 'geleistete Stunden' : '', d.devices.length ? 'Geräte' : '', d.warnings.length ? 'aktuelle Warnungen' : ''].filter(Boolean);
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} und ${parts[parts.length - 1]}` : (parts[0] ?? 'Übersicht');
   try {
