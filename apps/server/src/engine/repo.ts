@@ -452,6 +452,9 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   }
   const data = (await resolvePendingLookups(tx, actor, cmd.data, cmd.pendingLookups)) as unknown as Record<string, unknown>;
   const kept = new Set((def.children ?? []).filter((cd) => cd.keepIfMissing && (data[cd.f] === undefined || data[cd.f] === null)).map((cd) => cd.f));
+  const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
+  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId), manual: !!opts.manual };
+  await def.complete?.(data as Partial<I>, existing, ctx);
   fillDefaults(def.cols, def.children, def.sets, data);
   def.normalize?.(data as I);
 
@@ -462,8 +465,6 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   const setValues = (def.sets ?? []).map((sd) => [sd, convertSet(sd, data[sd.f], sd.f, errs, refs)] as const);
   if (def.customFieldsModule) await writeCustomFields(tx, def.customFieldsModule, '00000000-0000-0000-0000-000000000000', data.customFields, errs, true, actor);
   errs.push(...(await checkLookupTypes(tx, refs)));
-  const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
-  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId), manual: !!opts.manual };
   if (!errs.length && def.validate) errs.push(...(await def.validate(data as I, existing, ctx)));
   if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
 

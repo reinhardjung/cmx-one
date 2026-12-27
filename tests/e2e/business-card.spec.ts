@@ -77,7 +77,7 @@ test('Visitenkarte am eigenen Kontakt: einschalten, Sichtbares wählen, Adresse 
   await tile(page).getByRole('tab', { name: 'Karte' }).click();
   await expect(preview.locator('.firm')).toHaveCount(0);
 
-  // neue Adresse erst nach Rückfrage; Enter speichert hier nicht den Kontakt
+  // neue zweite Adresse erst nach Rückfrage; Enter speichert hier nicht den Kontakt
   await tile(page).getByRole('tab', { name: 'QR-Code' }).click();
   const first = await page.getByTestId('card-url').innerText();
   await page.getByTestId('card-slug').fill('Toni Muster');
@@ -85,7 +85,11 @@ test('Visitenkarte am eigenen Kontakt: einschalten, Sichtbares wählen, Adresse 
   await page.getByTestId('card-slug').press('Enter');
   await expect(page.getByTestId('card-url')).toHaveText(first);
   await page.getByRole('button', { name: 'Adresse ändern' }).click();
-  await expect(page.getByTestId('card-url')).toHaveText(/\/toni-muster$/);
+  await expect(page.getByTestId('card-renew')).toBeVisible();
+  await expect(page.getByTestId('card-slug')).toHaveValue('toni-muster');
+  // der Link mit dem Anzeigenamen bleibt
+  await expect(page.getByTestId('card-url')).toHaveText(first);
+  expect(first).toMatch(/\/user\/[a-z0-9-]+$/);
 
   const url = await page.getByTestId('card-url').innerText();
   const [qr] = await Promise.all([page.waitForEvent('download'), page.getByTestId('card-qr-download').click()]);
@@ -161,4 +165,58 @@ test('Auf dem Handy öffnet „QR-Code laden“ das Teilen-Menü für die Fotos'
   await expect.poll(() => page.evaluate(() => (window as unknown as { shared?: string[] }).shared)).toEqual([expect.stringMatching(/^image\/png Visitenkarte .* iPhone\.png$/)]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await ctx.close();
+});
+
+test('Fenster „Visitenkarte“: Symbol oben am Kontakt, Karte, QR-Code, Link und Versand per E-Mail', async ({ page }) => {
+  await boot(page, 'dashboard?module=start');
+  await openOwn(page);
+  await page.getByTestId('show-card').click();
+  const box = page.getByTestId('business-card-dialog');
+  await expect(box.getByTestId('card-preview')).toBeVisible();
+  // aus: weder Link noch QR-Code noch Versand, aber derselbe Schalter wie in der Kachel
+  await expect(box.getByTestId('card-off')).toBeVisible();
+  await expect(box.getByTestId('card-link')).toHaveCount(0);
+  await box.getByText('Öffentlich, ohne Anmeldung').click();
+  await expect(box.getByTestId('card-qr')).toBeVisible();
+  const link = box.getByTestId('card-link');
+  await expect(link).toHaveAttribute('href', /\/user\/[a-z0-9-]+$/);
+  await expect(link).toHaveAttribute('target', '_blank');
+
+  // ohne Postfach: Hinweis mit Link zu den Einstellungen
+  await expect(box.getByTestId('send-not-configured')).toContainText('Visitenkarten');
+  await expect(box.getByTestId('card-mail-to')).toHaveCount(0);
+  if (BACKEND) {
+    const [tab] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+    await expect(tab.getByRole('link', { name: 'Kontakt speichern' })).toBeVisible();
+    return; // Versand gegen den Server: tests/server/business-card.test.ts
+  }
+  await box.getByTestId('open-mail-settings').click();
+  await page.getByTestId('smtp-host').fill('smtp.example.ch');
+  await page.getByTestId('smtp-from').fill('ich@example.ch');
+  await page.getByTestId('smtp-save').click();
+  await expect(box.getByTestId('card-mail-to')).toBeAttached();
+  await page.getByRole('button', { name: 'Schliessen', exact: true }).click();
+
+  const field = box.getByTestId('card-mail-to').getByRole('combobox');
+  await box.getByTestId('card-mail-send').click();
+  await expect(box.getByRole('alert')).toContainText('gültige E-Mail-Adresse');
+  // tippen, direkt senden
+  await field.fill('gast@example.ch');
+  await box.getByTestId('card-mail-send').click();
+  await expect(page.getByText('An gast@example.ch')).toBeVisible();
+  // Kontakt wählen: seine Adresse steht im Feld
+  await field.click();
+  const first = box.getByRole('option').first();
+  const email = (await first.locator('span span').innerText()).trim();
+  await first.click();
+  await expect(box.getByTestId('creatable-value')).toHaveText(email);
+  await box.getByTestId('card-mail-send').click();
+  await expect(page.getByText(`An ${email}`)).toBeVisible();
+});
+
+test('Kunden haben oben kein Symbol für die Visitenkarte', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'contacts/00000000-0003-4000-8000-000000000001?module=start');
+  await expect(page.getByTestId('export-vcard')).toBeVisible();
+  await expect(page.getByTestId('show-card')).toHaveCount(0);
 });

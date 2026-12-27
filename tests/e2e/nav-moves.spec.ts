@@ -6,7 +6,7 @@ test('Alarme: im Bereich Tickets unter Kontakte, nicht mehr unter Monitor; alter
   mockOnly();
   await boot(page, 'monitoring/alarms?module=monitoring');
   const nav = page.getByRole('navigation', { name: 'Tickets Navigation' });
-  await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme', 'Server', 'Instanzen']);
+  await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Tickets', 'Wissen', 'Fernwartung', 'Kontakte', 'Alarme', 'Server', 'Instanzen', 'Dateien']);
   await expect(nav.getByRole('link', { name: 'Alarme' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('navigation', { name: 'Brotkrumen' })).toHaveText(/Tickets.*Alarme/);
   await expect(page.getByTestId('monitor-facts')).toBeVisible();
@@ -43,6 +43,24 @@ test('Server und Instanzen: im Bereich Tickets unter Alarme, dieselben Seiten; i
   await page.getByTestId('rail-server').click();
   await expect(page.getByRole('navigation', { name: 'Server Navigation' }).getByRole('link')).toContainText(['Dashboard', 'Server', 'Instanzen']);
 });
+
+for (const [key, label, start] of [['projects', 'Projekte', 'projects'], ['tickets', 'Tickets', 'support']] as const) {
+  test(`Dateien: im Bereich ${label} der letzte Menüpunkt, dieselbe Seite; der Bereich bleibt aktiv (Reiny 27.12.2026)`, async ({ page }) => {
+    mockOnly();
+    await boot(page, `${start}?module=${key}`);
+    const nav = page.getByRole('navigation', { name: `${label} Navigation` });
+    const link = nav.getByRole('link', { name: 'Dateien', exact: true });
+    await expect(nav.getByRole('link').last()).toHaveText('Dateien');
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`#/files\\?module=${key}$`));
+    await expect(link).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: 'Brotkrumen' })).toHaveText(new RegExp(`${label}.*Dateien`));
+    await expect(page.getByRole('heading', { level: 1, name: 'Dateien' })).toBeVisible();
+    await page.getByTestId('row').first().getByRole('link').first().click();
+    await expect(page.getByTestId('file-panel')).toBeVisible();
+    await expect(link).toHaveAttribute('aria-current', 'page');
+  });
+}
 
 test('Alarme bleiben gefüllt, wenn der Bereich Monitor ausgeblendet ist', async ({ page }) => {
   mockOnly();

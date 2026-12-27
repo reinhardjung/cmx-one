@@ -144,6 +144,8 @@ export const MODULES: ModuleDef[] = [
       calendar,
       { key: 'time', label: 'Zeiterfassung', icon: Timer, path: 'time', perm: 'tasks' },
       contacts,
+      // Dateien zuletzt, auch in Tickets (Reiny 27.12.2026, Regel 101), dieselbe Seite wie in Business
+      files,
     ],
   },
   // Bereich „Inventar“ (17.12.2026, vorher Reiter unter Business): Geräte, Sets, wer hat was, Übergaben, Scanner
@@ -181,9 +183,10 @@ export const MODULES: ModuleDef[] = [
       // Server und Instanzen direkt unter Alarme (Reiny 25.12.2026, Regel 101), dieselben Seiten wie im Bereich Server
       servers,
       instances,
+      files,
     ],
   },
-  // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien stehen in Business und Office, Tresor, Zugangsdaten und Newsletter in Office (22.12.2026)
+  // Bereich „Dateien“ aufgelöst (16.12.2026): Dateien stehen in Business, Projekte, Tickets und Office, Tresor, Zugangsdaten und Newsletter in Office (22.12.2026)
   // „Office“ (15.12.2026): Mail, Meetings und die Kommunikation; Schlüssel bleibt „meeting“ (Lesezeichen, Dashboard-Einstellungen)
   {
     key: 'meeting',
@@ -273,6 +276,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   contacts: { title: 'Kontakte', subtitle: 'Menschen und Organisationen an einem Ort.' },
   'address-books': { title: 'Adressbücher', subtitle: 'Wer einen Kontakt sieht, und der Abgleich mit Stalwart.' },
   'ticket-inboxes': { title: 'E-Mail-Eingänge', subtitle: 'Support-Postfächer, aus denen Tickets entstehen.' },
+  senders: { title: 'E-Mail-Absender', subtitle: 'Konten, von denen CMX One Berichte, Alarme, Shop-Mails und den Newsletter verschickt.' },
   'receipt-inboxes': { title: 'Belegeingang', subtitle: 'Postfächer, aus denen Lieferantenbelege übernommen werden.' },
   articles: { title: 'Artikel', subtitle: 'Dein Artikelstamm, übersichtlich und schnell zur Hand.' },
   receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },

@@ -5,6 +5,7 @@
  * unveränderten Beispieldaten von Listmonk (samples.ts, Regel 143).
  * Jede Abfrage mit Zeitgrenze, ohne Weiterleitungen, mit begrenzter Antwortgrösse.
  */
+import { isSesHost, type NewsletterSending } from '@cmx/contracts';
 import type { NewsletterCampaign, NewsletterHistoryItem, NewsletterList, NewsletterSubscriberStatus, NewsletterSubscriptionStatus } from '@cmx/contracts';
 import type { ListmonkConfig } from '../config';
 
@@ -46,6 +47,24 @@ export interface ListmonkSubscriber {
 
 /** E-Mail für einen SQL-Ausdruck der Listmonk-Suche (nur geprüfte Adressen; Hochkomma verdoppelt) */
 export const sqlEmail = (email: string) => `subscribers.email = '${email.toLowerCase().replace(/'/g, "''")}'`;
+
+/**
+ * Name des Versandwegs, den CMX in Listmonk setzt (Listmonk stellt „email-“ voran). Daran erkennt ihn auch
+ * deploy/services/newsletter/listmonk.py und lässt ihn stehen.
+ */
+const CMX_SMTP = 'cmx-absender';
+const isCmxSmtp = (s: Row) => str(s.name).replace(/^email-/, '') === CMX_SMTP;
+/** Listmonk liefert Passwörter als „••••“ und speichert genau das, wenn man es zurückschickt; leer = unverändert */
+function unmask(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(unmask);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unmask(x)]));
+  return typeof v === 'string' && /^•+$/.test(v) ? '' : v;
+}
+const smtpBlocks = (s: Row) => (Array.isArray(s.smtp) ? (s.smtp as Row[]) : []);
+function sendingOf(s: Row): NewsletterSending {
+  const on = smtpBlocks(s).find((b) => b.enabled === true && isSesHost(str(b.host, 253)));
+  return { state: on ? 'on' : 'off', from: str(s['app.from_email'], 500), existing: smtpBlocks(s).some((b) => !isCmxSmtp(b) && isSesHost(str(b.host, 253))) };
+}
 
 export class ListmonkClient {
   constructor(private readonly c: ListmonkConfig) {}
@@ -139,6 +158,41 @@ export class ListmonkClient {
       if (!results.length || out.length >= total) break;
     }
     return out.slice(0, max);
+  }
+
+  /* ---- Versand (Regel 146) */
+  private async settings(): Promise<Row> {
+    const d = await this.request('GET', '/settings');
+    if (!d || typeof d !== 'object' || !Array.isArray((d as Row).smtp)) throw new ListmonkFailure('invalid_response');
+    return unmask(d) as Row;
+  }
+  async sending(): Promise<NewsletterSending> {
+    return sendingOf(await this.settings());
+  }
+  async campaignRunning(): Promise<boolean> {
+    return (await this.results('/campaigns?per_page=1&status=running&no_body=true')).total > 0;
+  }
+  /**
+   * Konto von CMX als einzigen Versandweg setzen; die bisherigen bleiben ausgeschaltet stehen. Ohne Konto gilt wieder
+   * Amazon SES aus der Einrichtung auf dem Server, sonst wird nichts versendet. Listmonk verlangt einen eingeschalteten
+   * Weg, darum zeigt er dann auf eine nie auflösbare Adresse (wie in listmonk.py). `fromBefore` = früherer Absender.
+   */
+  async setSender(box: { cfg: { host: string; port: number; tls: 'starttls' | 'smtps'; user: string; password: string }; from: { address: string; name: string } } | null, fromBefore: string): Promise<NewsletterSending> {
+    const s = await this.settings();
+    const rest = smtpBlocks(s).filter((b) => !isCmxSmtp(b)).map((b): Row => ({ ...b, enabled: false }));
+    const base = { hello_hostname: str(smtpBlocks(s)[0]?.hello_hostname, 253), max_conns: 5, max_msg_retries: 2, msg_retry_delay: '5s', idle_timeout: '15s', wait_timeout: '5s', email_headers: [], tls_skip_verify: false, enabled: true };
+    if (box) {
+      s.smtp = [{ ...base, name: CMX_SMTP, host: box.cfg.host, port: box.cfg.port, auth_protocol: 'login', username: box.cfg.user, password: box.cfg.password, tls_type: box.cfg.tls === 'smtps' ? 'TLS' : 'STARTTLS' }, ...rest];
+      s['app.from_email'] = `${box.from.name.replace(/[<>"]/g, '').trim() || 'Newsletter'} <${box.from.address}>`;
+    } else {
+      const own = rest.find((b) => isSesHost(str(b.host, 253))) ?? rest.find((b) => str(b.host, 253).endsWith('.invalid'));
+      if (own) own.enabled = true;
+      else rest.unshift({ ...base, name: 'Kein Versand (Amazon SES fehlt)', host: 'ses-nicht-eingerichtet.invalid', port: 25, auth_protocol: 'none', username: '', password: '', tls_type: 'none' });
+      s.smtp = rest;
+      if (fromBefore) s['app.from_email'] = fromBefore;
+    }
+    await this.request('PUT', '/settings', s);
+    return sendingOf(s);
   }
 
   /* ---- Rohdaten und Löschen, nur für die Beispieldaten (samples.ts) */

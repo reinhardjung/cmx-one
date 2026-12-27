@@ -2,6 +2,9 @@ import {
   regionNumber,
   recipientBlock,
   defaultVariant,
+  buildMaterialListPdf,
+  hasParts,
+  positionParts,
   defaultReceiptOrigin,
   RECEIPT_ORIGIN_TEXT,
   moduleDefaultCurrency,
@@ -13,6 +16,9 @@ import {
   RECEIPT_RENUMBER_STATUS,
   ADDRESS_KIND_LABEL,
   pickBillingAddress,
+  receiptRecipient,
+  recipientForNewKind,
+  usesDeliveryAddress,
   quickDueDate,
   receiptTotals,
   positionHasAmount,
@@ -377,16 +383,16 @@ export function ReceiptEditor({ id }: { id: string }) {
     if (!isNew || edStatus !== 'ready' || !articleParam || articleApplied.current === articleParam) return;
     articleApplied.current = articleParam;
     api.articles.get(articleParam).then(
-      (a) => {
+      async (a) => {
         const v = defaultVariant(a);
+        const parts = new Map((await Promise.all((a.parts ?? []).map((p) => api.articles.get(p.articleId!)))).map((x) => [x.id, x]));
         edUpdate({
           subject: route.params.get('subject') || a.title,
           currency: a.currency,
-          positions: [{ ...newPosition('article'), title: a.title, articleId: a.id, variantId: v?.id ?? null, unitPrice: v?.salesPrice ?? null, vatPercent: a.vatPercent ?? DEFAULT_VAT_PERCENT, note: v?.receiptDescription ?? '' }],
+          positions: [{ ...newPosition('article'), ...positionParts(a, (id) => parts.get(id), newId), title: a.title, articleId: a.id, variantId: v?.id ?? null, unitPrice: v?.salesPrice ?? null, vatPercent: a.vatPercent ?? DEFAULT_VAT_PERCENT, note: v?.receiptDescription ?? '' }],
         } as Partial<ReceiptInput>);
       },
-      (e) => notify.error('Artikel nicht übernommen', errorMessage(e)),
-    );
+    ).catch((e) => notify.error('Artikel nicht übernommen', errorMessage(e)));
   }, [api, isNew, edStatus, articleParam, edUpdate, route.params]);
   const loadChoices = useCallback(() => {
     api.servers.list({ page: 1, pageSize: 500 }).then((r) => setServers(r.items), () => undefined);
@@ -450,12 +456,17 @@ export function ReceiptEditor({ id }: { id: string }) {
   const contact = contacts.find((c) => c.value === d.contactId)?.contact ?? null;
   const selectedBank = banks.find((b) => b.id === d.bankAccountId) ?? null;
 
-  /** R07: Postanschrift aus Rechnungsadresse des Kontakts ableiten. */
+  /** R07: Postanschrift aus dem Kontakt ableiten: Rechnungsadresse, beim Lieferschein Lieferadresse (Regel 141). */
   const applyContact = (cid: string | null) => {
     const c = contacts.find((x) => x.value === cid)?.contact ?? null;
     if (!c) return set({ contactId: cid, billingAddressId: null, postalAddress: '' });
-    const addr = pickBillingAddress(c.addresses);
-    set({ contactId: cid, billingAddressId: addr?.id ?? null, postalAddress: recipientBlock(c, contacts.map((x) => x.contact), lookupLabel).join('\n') });
+    set({ contactId: cid, ...receiptRecipient(d, c, contacts.map((x) => x.contact), lookupLabel) });
+  };
+  /** Belegtyp oder Geschäftsbereich wechseln: Lieferschein und Rechnung brauchen je ihre eigene Adresse */
+  const setKind = (patch: Partial<ReceiptInput>) => {
+    const next = contact ? recipientForNewKind(d, { ...d, ...patch }, contact, contacts.map((x) => x.contact), lookupLabel) : null;
+    set({ ...patch, ...next?.recipient });
+    if (next?.edited) notify.info('Postanschrift ersetzt', 'Die Anschrift war von Hand geändert. Bitte prüfen.');
   };
   /** E-Mail-Versand: PDF des gespeicherten Belegs (signiert, wenn eingeschaltet – sonst kein Versand) */
   const mailPdf = async () => {
@@ -472,6 +483,11 @@ export function ReceiptEditor({ id }: { id: string }) {
   const amountRates = Array.from(new Set(d.positions.filter((p) => positionHasAmount(p.kind)).map((p) => p.vatPercent ?? DEFAULT_VAT_PERCENT)));
   const currentRate = amountRates.length === 1 ? amountRates[0]! : amountRates.length === 0 ? DEFAULT_VAT_PERCENT : null;
   const rateOptions = Array.from(new Set([...vatRates.options.map((o) => o.value), DEFAULT_VAT_PERCENT, ...amountRates])).sort((a, b) => a - b);
+  /** Stückliste des Artikels für eine Position; kennt die Auswahl ein Teil nicht (archiviert), ergänzt sie der Server */
+  const partsOf = (articleId: string | null): Partial<ReceiptPosition> => {
+    const byId = (id: string) => articles.find((x) => x.id === id);
+    return positionParts(articleId && d.area !== 'purchase' ? byId(articleId) : undefined, byId, newId) ?? { parts: undefined, showParts: undefined, partsCalculated: undefined };
+  };
   const insert = (added: ReceiptPosition[], afterId?: string) => {
     set({ positions: insertPositions(d.positions, added, afterId) });
     if (afterId) revealPosition(added[0]?.id);
@@ -502,6 +518,11 @@ export function ReceiptEditor({ id }: { id: string }) {
     if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
     if (paymentError && !dunning) notify.error('Ohne Zahlungs-QR erstellt', paymentError);
     deliverPdf(renderReceiptPdf(data), fileName);
+  };
+  const materialList = () => {
+    const { data, missingIssuer, fileName } = buildMaterialListPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, instances, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null });
+    if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
+    openPdf(renderReceiptPdf(data), fileName);
   };
   const shortcut = (label: string, onPress: () => void) => (
     <button key={label} type="button" className="text-xs font-medium text-[var(--foreground)] hover:text-[var(--accent)] px-1" onClick={onPress}>
@@ -552,6 +573,7 @@ export function ReceiptEditor({ id }: { id: string }) {
             exports={
               <>
                 {canDun(d, todayIso()) ? <IconButton icon={AlertTriangle} label="Mahnung als PDF herunterladen" onPress={() => pdf(true)} data-testid="receipt-dunning-pdf" /> : null}
+                {d.positions.some(hasParts) ? <IconButton icon={ClipboardList} label="Materialliste als PDF" onPress={materialList} data-testid="receipt-material" /> : null}
                 <IconButton icon={FileText} label="Beleg als PDF herunterladen" onPress={() => pdf()} data-testid="receipt-pdf" />
               </>
             }
@@ -568,8 +590,8 @@ export function ReceiptEditor({ id }: { id: string }) {
       <section className="cmx-card p-4 md:p-6 mb-4" aria-label="Beleg" data-testid="receipt-head">
         <IntakeHints receipt={ed.record} />
         <div className="flex flex-wrap gap-x-14 gap-y-4">
-          <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => set({ area: v, origin: defaultReceiptOrigin(v), ...(defaultReceiptOrigin(v) === 'created' ? { originalFileId: null } : {}) })} options={AREAS} isDisabled={ro} />
-          <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => set({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
+          <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => setKind({ area: v, origin: defaultReceiptOrigin(v), ...(defaultReceiptOrigin(v) === 'created' ? { originalFileId: null } : {}) })} options={AREAS} isDisabled={ro} />
+          <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => setKind({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
         </div>
         <div className="grid gap-3 mt-4 md:grid-cols-[minmax(0,1fr)_320px]">
           <TextField label="Betreff" placeholder={d.number ? `Leer = ${(RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number}` : 'Leer = Belegnummer'} value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
@@ -601,7 +623,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 const a = articles.find((x) => x.id === aid);
                 const v = a?.variants.find((x) => x.id === vid);
                 // G13: MWST-Satz des Artikels, danach änderbar
-                setP(p.id, { articleId: aid, variantId: vid, title: a?.title ?? '', unitPrice: v?.salesPrice ?? p.unitPrice, vatPercent: a?.vatPercent ?? p.vatPercent, note: v?.receiptDescription || p.note, unitId: v?.unitId ?? null });
+                setP(p.id, { ...partsOf(aid), articleId: aid, variantId: vid, title: a?.title ?? '', unitPrice: v?.salesPrice ?? p.unitPrice, vatPercent: a?.vatPercent ?? p.vatPercent, note: v?.receiptDescription || p.note, unitId: v?.unitId ?? null });
                 if (a && !d.currency) set({ currency: a.currency });
               }}
             />
@@ -640,7 +662,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               {contact && contact.addresses.length > 1 ? (
                 <SelectField
                   searchable
-                  label="Rechnungsadresse"
+                  label={usesDeliveryAddress(d) ? 'Lieferadresse' : 'Rechnungsadresse'}
                   error={ed.fieldErrors.billingAddressId}
                   className="mt-3"
                   value={d.billingAddressId}
@@ -648,7 +670,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                     const a = contact.addresses.find((x) => x.id === aid) ?? null;
                     set({ billingAddressId: aid, postalAddress: recipientBlock(contact, contacts.map((x) => x.contact), lookupLabel, a).join('\n') });
                   }}
-                  options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || ADDRESS_KIND_LABEL[a.kind]}${a.label && a.kind === 'billing' ? ' (Rechnung)' : ''} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}` }))}
+                  options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || ADDRESS_KIND_LABEL[a.kind]}${a.label && (a.kind === 'billing' || a.kind === 'delivery') ? ` (${ADDRESS_KIND_LABEL[a.kind]})` : ''} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}` }))}
                   isDisabled={ro}
                 />
               ) : null}
@@ -844,7 +866,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
         </EditorAside>
       </div>
-      {servicesFor ? <ServicesDialog receipt={d} receiptId={ed.record?.id ?? null} onClose={() => setServicesFor(null)} onAdd={(positions) => (insert(positions, servicesFor.afterId), setServicesFor(null))} /> : null}
+      {servicesFor ? <ServicesDialog receipt={d} receiptId={ed.record?.id ?? null} onClose={() => setServicesFor(null)} onAdd={(positions) => (insert(positions.map((p) => ({ ...p, ...partsOf(p.articleId) })), servicesFor.afterId), setServicesFor(null))} /> : null}
       {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}
     </div>
   );

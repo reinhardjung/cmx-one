@@ -48,7 +48,7 @@ export interface AlarmSettings {
   email: string;
   /** Alarmempfänger SMS (internationales Format, leer = keine SMS) */
   phone: string;
-  /** E-Mail-Alarme laufen über das persönliche SMTP-Konto dieser Person (zuletzt gespeichert von) */
+  /** Berichte und Alarme gehen vom Postfach dieser Person aus (`systemSender`); null = niemand hat eines eingetragen */
   mailSenderName: string | null;
   version: number;
 }

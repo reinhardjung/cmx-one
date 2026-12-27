@@ -74,6 +74,15 @@ export function pickBillingAddress(addresses: Address[]): Address | null {
   return addresses.find((a) => a.kind === 'billing') ?? pickMainAddress(addresses);
 }
 
+/** Lieferscheine an Kunden gehen an die Lieferadresse; Lieferscheine von Lieferanten zeigen deren gewohnte Adresse. */
+export const usesDeliveryAddress = (r: { area: Receipt['area']; type: ReceiptType }): boolean => r.type === 'delivery_note' && r.area !== 'purchase';
+
+/** Adresse im Beleg (Regel 141): beim Lieferschein Art „Lieferung“, sonst „Auch Lieferadresse“; sonst die Rechnungsadresse. */
+export function pickReceiptAddress(r: { area: Receipt['area']; type: ReceiptType }, addresses: Address[]): Address | null {
+  const delivery = usesDeliveryAddress(r) ? addresses.find((a) => a.kind === 'delivery') ?? addresses.find((a) => a.isDelivery) : undefined;
+  return delivery ?? pickBillingAddress(addresses);
+}
+
 /**
  * R07: Anschriftszeilen für das Beleg-PDF.
  * Ortszeile mit Ländercode und Bindestrich („CH-8049 Zürich“, Entscheid 14.12.2026), keine separate Länderzeile,
@@ -250,6 +259,9 @@ export function inventoryCodeFromScan(raw: string): string {
       return m[1]!.trim();
     }
   }
+  // Etikett mit Kundenseite (Regel 148): https://…/geraet/INV-00012-<Schlüssel>
+  const page = /\/geraet\/(INV-\d{5,8})-[0-9a-f]{12}(?:[?#/]|$)/i.exec(t);
+  if (page) return page[1]!.toUpperCase();
   const inv = /^INV[-\s]?(\d{1,8})$/i.exec(t);
   if (inv) return `INV-${inv[1]!.padStart(5, '0')}`;
   const dv = /^DV[-\s]*(\d{2})[-\s]*(\d{1,4})$/i.exec(t);

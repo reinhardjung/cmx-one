@@ -453,7 +453,9 @@ export function SimulatedBadge({ children = 'Simulierte Schnittstelle' }: { chil
 
 export const notify = {
   success: (msg: ReactNode, description?: ReactNode) => heroToast.success(msg, { description }),
-  error: (msg: ReactNode, description?: ReactNode) => heroToast.danger(msg, { description, timeout: 7000 }),
+  /** `timeout: 0` = bleibt stehen, bis man sie schliesst (z. B. mit Link in der Meldung) */
+  error: (msg: ReactNode, description?: ReactNode, { timeout = 7000 }: { timeout?: number } = {}) => heroToast.danger(msg, { description, timeout }),
+  close: (id: string) => heroToast.close(id),
   info: (msg: ReactNode, description?: ReactNode) => heroToast.info(msg, { description }),
   warning: (msg: ReactNode, description?: ReactNode) => heroToast.warning(msg, { description }),
 };

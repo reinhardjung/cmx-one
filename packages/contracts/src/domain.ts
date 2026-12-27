@@ -142,6 +142,8 @@ export interface ContactPerson {
   /** „Ansprache“, z. B. „Liebe Ada“. */
   greeting: string;
   birthday: IsoDate | null;
+  /** „Kurzinfo“, wie bei der Adresse */
+  label: string;
   channels: CommunicationChannel[];
 }
 
@@ -171,6 +173,7 @@ export interface Address {
   /** ISO-3166-1 alpha-2, z. B. CH, DE, EE (R19). */
   countryCode: string;
   region: string;
+  /** „Kurzinfo“ */
   label: string;
   /** 1.4 Kartenpunkt (WGS84) aus der Adresssuche; wird bei Änderung von Strasse/Nummer/PLZ/Ort/Land verworfen */
   latitude: number | null;
@@ -311,6 +314,23 @@ export interface ArticleSupplier {
   note: string;
 }
 
+/** Teil einer Stückliste (Regel 147): anderer Artikel mit Menge je Stück; ohne Variante gilt dessen Standardvariante */
+export interface ArticlePart {
+  id: Id;
+  articleId: Id | null;
+  variantId: Id | null;
+  quantity: number | null;
+}
+/** Verkaufspreis eines Artikels mit Stückliste: Summe der Teile oder von Hand */
+export type PartsPrice = 'calculated' | 'fixed';
+/** Link am Artikel (Handbuch, Video …); public = auf der Kundenseite sichtbar (Regel 148) */
+export interface ArticleLink {
+  id: Id;
+  title: string;
+  url: string;
+  public: boolean;
+}
+
 export interface Article extends RecordMeta {
   title: string;
   number: string;
@@ -335,8 +355,15 @@ export interface Article extends RecordMeta {
   /** SLAs (20.12.2026): Service-Level bei Abo-Artikeln (Nachschlagetabelle „Service-Level“, Tickets) */
   slaLevelId?: Id | null;
   variants: ArticleVariant[];
+  /** Stückliste (Regel 147); EK, Aufwand und bei `calculated` auch der VK der Varianten folgen aus den Teilen */
+  parts?: ArticlePart[];
+  partsPrice?: PartsPrice;
   suppliers: ArticleSupplier[];
   fileIds: Id[];
+  /** Kundenseite (Regel 148): eingeschaltet, dort sichtbare Dateien (Teil von fileIds) und Links */
+  pageEnabled?: boolean;
+  publicFileIds?: Id[];
+  links?: ArticleLink[];
   notes: Note[];
   customFields: CustomFieldValue[];
   responsibleUserId: Id | null;
@@ -354,6 +381,25 @@ export type PaymentStatus = 'not_recorded' | 'open' | 'partial' | 'paid' | 'over
 
 /** Positionstypen. Server- und Instanzposition haben KEIN Titelfeld (R06). */
 export type PositionKind = 'section' | 'article' | 'server' | 'instance' | 'text';
+
+export type PartGroup = 'material' | 'work' | 'service';
+/** Teil einer Belegposition (Regel 147): Kopie aus der Stückliste des Artikels, spätere Änderungen am Artikel wirken nicht */
+export interface ReceiptPart {
+  id: Id;
+  articleId: Id | null;
+  variantId: Id | null;
+  title: string;
+  number: string;
+  /** Menge je Stück der Position, nur für diesen Beleg änderbar */
+  quantity: number | null;
+  /** Menge laut Stückliste des Artikels beim Übernehmen */
+  baseQuantity: number | null;
+  unitId: Id | null;
+  group: PartGroup;
+  /** Selbstkosten und Verkaufspreis je Einheit */
+  cost: number | null;
+  salesPrice: number | null;
+}
 
 export interface ReceiptPosition {
   id: Id;
@@ -379,6 +425,12 @@ export interface ReceiptPosition {
   timeEntryId?: Id | null;
   workItemId?: Id | null;
   fixedProjectId?: Id | null;
+  /** Stückliste (Regel 147), nur intern sichtbar */
+  parts?: ReceiptPart[];
+  /** Teile ohne Preise auf dem Beleg aufführen */
+  showParts?: boolean;
+  /** Einzelpreis stammt aus den Teilen und folgt geänderten Mengen */
+  partsCalculated?: boolean;
 }
 
 export interface PartialPayment {
@@ -619,8 +671,12 @@ export interface InventoryItem extends RecordMeta {
   ipAddress: string;
   /** Zugehöriges Gerät (Zusammenstellung), falls Komponente. */
   deviceId: Id | null;
+  /** Artikel, dessen Kundenseite das QR-Etikett zeigt (Regel 148) */
+  articleId?: Id | null;
+  /** Nicht erratbarer Teil der Adresse auf dem QR-Etikett; vergibt der Server */
+  pageKey?: string;
 }
-export type InventoryItemInput = Omit<InventoryItem, keyof RecordMeta | 'inventoryNumber'>;
+export type InventoryItemInput = Omit<InventoryItem, keyof RecordMeta | 'inventoryNumber' | 'pageKey'>;
 
 /** Set (bis 16.12.2026 „Gerät“): mehrere Geräte, die zusammen ausgegeben werden, z. B. ein Arbeitsplatz. */
 export interface InventoryDevice extends RecordMeta {

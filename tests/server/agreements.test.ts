@@ -112,7 +112,7 @@ describe('Verträge', () => {
     let rec = await api.receipts.get(inv[0]!.receiptId);
     expect(rec).toMatchObject({ status: 'draft', receiptDate: '2027-03-20', dueDate: '2027-04-01', serviceFrom: '2027-04-01', serviceTo: '2027-04-30' });
     const note = (await s.db.query("SELECT body FROM notification WHERE title LIKE $1 ORDER BY created_at DESC LIMIT 1", [`Vertrag ${a.number}%`])).rows[0];
-    expect(note.body).toMatch(/Nicht automatisch versendet: .*E-Mail-Versand noch nicht eingerichtet/);
+    expect(note.body).toMatch(/Nicht automatisch versendet: .*noch kein Postfach eingetragen/);
     // mit Versandeinstellungen: versendet, PDF in der Warteschlange
     const uid = (await s.db.query('SELECT created_by FROM agreement WHERE id = $1', [a.id])).rows[0].created_by;
     await s.db.query("INSERT INTO mail_settings (user_id, smtp_host, from_address, timezone) VALUES ($1, 'smtp.example.invalid', 'rechnung@example.invalid', 'Europe/Zurich')", [uid]);

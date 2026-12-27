@@ -740,6 +740,51 @@ test('Adressart über den Kartentitel wählen (feste Werte, kein Feld „Art“)
   await expect(page.getByTestId('address-card').first().getByTestId('addr-kind')).toContainText('Lieferung');
 });
 
+test('Regel 141: „Kurzinfo“ an jeder Adresse und jedem Ansprechpartner, über die Suche auffindbar', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  const persons = page.getByTestId('person-card');
+  const addresses = page.getByTestId('address-card');
+  await expect(addresses).toHaveCount(2);
+  await expect(addresses.getByLabel('Kurzinfo')).toHaveCount(2);
+  await expect(addresses.getByText('Bezeichnung', { exact: true })).toHaveCount(0);
+  await page.getByLabel('Ansprechpartner hinzufügen').click();
+  await expect(persons).toHaveCount(1);
+  await expect(persons.getByLabel('Kurzinfo')).toHaveCount(1);
+  await persons.first().getByLabel('Kurzinfo').fill('Nur vormittags erreichbar');
+  await addresses.first().getByLabel('Kurzinfo').fill('Rampe Nord');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(persons.first().getByLabel('Kurzinfo')).toHaveValue('Nur vormittags erreichbar');
+  await expect(addresses.first().getByLabel('Kurzinfo')).toHaveValue('Rampe Nord');
+  await page.getByTestId('global-search').fill('vormittags');
+  await expect(page.getByRole('option').filter({ hasText: 'Bergwerk Studio' }).first()).toBeVisible();
+});
+
+test('Regel 141: Karte des Ansprechpartners heisst wie die Person, ohne Name „Ansprechpartner 1“', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  const cards = page.getByTestId('person-card');
+  await page.getByLabel('Ansprechpartner hinzufügen').click();
+  await expect(cards.nth(0)).toContainText('Ansprechpartner 1');
+  await cards.nth(0).getByLabel('Nachname').fill('Jung');
+  await expect(cards.nth(0).getByText('Jung', { exact: true })).toBeVisible();
+  await cards.nth(0).getByLabel('Vorname').fill('Reinhard');
+  await expect(cards.nth(0).getByText('Reinhard Jung', { exact: true })).toBeVisible();
+  await expect(cards.nth(0)).not.toContainText('Ansprechpartner');
+  await expect(cards.nth(0).getByText('Standard', { exact: true })).toBeVisible();
+  // langer Name wird gekürzt, „als Standard“ und Papierkorb bleiben in der Karte
+  await page.getByLabel('Ansprechpartner hinzufügen').click();
+  await expect(cards.nth(1)).toContainText('Ansprechpartner 2');
+  await cards.nth(1).getByLabel('Vorname').fill('Maximiliane Alexandra Theodora');
+  await cards.nth(1).getByLabel('Nachname').fill('von Hohenstein-Wittelsbacher');
+  const title = cards.nth(1).getByText('Maximiliane Alexandra Theodora von Hohenstein-Wittelsbacher', { exact: true });
+  expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  const card = (await cards.nth(1).boundingBox())!;
+  const bin = (await cards.nth(1).getByRole('button', { name: 'Entfernen' }).last().boundingBox())!;
+  expect(bin.x + bin.width).toBeLessThanOrEqual(card.x + card.width);
+  await expect(cards.nth(1).getByRole('button', { name: 'als Standard' })).toBeVisible();
+});
+
 test('Regel 141: Die Adressart bestimmt die Rechnungsadresse; „+“ neben einer Adresse fügt direkt darunter ein', async ({ page }) => {
   await boot(page, `contacts/${BERGWERK}?module=start`);
   const cards = page.getByTestId('address-card');
@@ -782,10 +827,26 @@ test('Regel 141: Die Adressart bestimmt die Rechnungsadresse; „+“ neben eine
   await expect(box(2)).not.toBeChecked();
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  const ramp = await cards.nth(0).getByTestId('addr-street').inputValue();
   // zwei Adressen der Art „Rechnung“: Der Beleg nimmt die oberste
   await page.goto('/#/receipts/new?module=business');
   await selectOption(page, 'field-receipt-contact', 'Bergwerk Studio');
-  await expect(page.getByTestId('field-postal')).toHaveValue('Bergwerk Studio AG\nNeugasse\nCH-8005 Zürich');
+  const postal = page.getByTestId('field-postal');
+  await expect(postal).toHaveValue('Bergwerk Studio AG\nNeugasse\nCH-8005 Zürich');
+  // Lieferschein: Lieferadresse, zurück zur Rechnung wieder die Rechnungsadresse
+  const kind = (name: string) => page.getByTestId('receipt-head').getByText(name, { exact: true }).click();
+  await kind('Lieferschein');
+  await expect(postal).toHaveValue(new RegExp(`\n${ramp} `));
+  await expect(page.getByText('Lieferadresse', { exact: true })).toBeVisible();
+  await kind('Rechnung');
+  await expect(postal).toHaveValue('Bergwerk Studio AG\nNeugasse\nCH-8005 Zürich');
+  // von Hand geändert: bleibt beim gleichen Typ stehen, beim Wechsel wird sie mit Hinweis ersetzt
+  await postal.fill('Bergwerk Studio AG\nzuhanden Buchhaltung');
+  await kind('Offerte');
+  await expect(postal).toHaveValue('Bergwerk Studio AG\nzuhanden Buchhaltung');
+  await kind('Lieferschein');
+  await expect(postal).toHaveValue(new RegExp(`\n${ramp} `));
+  await expect(page.getByText('Postanschrift ersetzt')).toBeVisible();
 });
 
 test('Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld; „Neuer Wert“ nicht abgeschnitten', async ({ page }) => {
@@ -2159,7 +2220,8 @@ test('Integration 1.13: Videokonferenz aus dem Kontakt planen, Gäste einladen, 
   await dlg.getByTestId('meeting-invite-send').click();
   if (BACKEND) {
     // ohne persönlichen E-Mail-Versand wird nichts verschickt – ehrliche Meldung
-    await expect(page.getByText(/persönlichen E-Mail-Versand einrichten/).first()).toBeVisible();
+    await expect(dlg.getByTestId('send-not-configured')).toBeVisible();
+    await expect(page.getByText(/noch nicht, von welchem Postfach/).first()).toBeVisible();
     await dlg.getByRole('button', { name: 'Abbrechen' }).click();
   } else {
     await expect(page.getByText('Einladung versandt').first()).toBeVisible();
@@ -2596,7 +2658,6 @@ test('Snippet-Liste: Inhalt nur mit den ersten 30 Zeichen, einzeilig; Filter und
   await page.getByRole('textbox', { name: /Inhalt/ }).fill('ganz am Ende');
   await expect(page.locator('tbody code')).toHaveCount(1);
   await expect(row).toBeVisible();
-  await page.screenshot({ path: process.env.SHOT ?? test.info().outputPath('liste.png') });
   await row.getByRole('link', { name: 'Langes Skript' }).click();
   await expect(page.getByTestId('snippet-content')).toHaveValue(content);
 });
@@ -2659,11 +2720,9 @@ test('Server: mehrere Snippets in gewählter Reihenfolge ausführen, bei Fehler 
   for (const n of ['Speicherplatz prüfen', 'Schritt A', 'Schritt B', 'Dienststatus']) await picker.getByText(n, { exact: true }).click();
   await expect(picker.getByRole('listitem').filter({ hasText: 'Speicherplatz prüfen' }).getByTestId('snippet-position')).toHaveText('1');
   await expect(picker.getByRole('listitem').filter({ hasText: 'Dienststatus' }).getByTestId('snippet-position')).toHaveText('4');
-  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/1-kachel.png` });
   await picker.getByTestId('snippet-picker-run').click();
   const dlg = page.getByTestId('snippet-approve');
   await expect(dlg.getByTestId('snippet-approve-item')).toContainText(['1. Speicherplatz prüfen', '2. Schritt A', '3. Schritt B', '4. Dienststatus']);
-  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/2-freigabe.png` });
   await dlg.getByTestId('snippet-approve-run').click();
   const steps = page.getByTestId('terminal-steps').getByRole('listitem');
   await expect(steps).toHaveText([/Speicherplatz prüfen\s*Beendet/, /Schritt A\s*Beendet/, /Schritt B\s*Fehlgeschlagen/, /Dienststatus\s*Nicht ausgeführt/]);
@@ -2671,7 +2730,6 @@ test('Server: mehrere Snippets in gewählter Reihenfolge ausführen, bei Fehler 
   // Ausgabe eines früheren Schritts ansehen
   await steps.nth(0).getByRole('button').click();
   await expect(page.getByTestId('terminal-execution-status')).toContainText('Speicherplatz prüfen');
-  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/3-ablauf.png` });
   await page.getByTestId('terminal-session').getByRole('button', { name: 'Schliessen' }).last().click();
   await expect(page.getByTestId('snippet-executions').getByRole('listitem')).toContainText(['Schritt B', 'Schritt A', 'Speicherplatz prüfen']);
   await expect(page.getByTestId('snippet-executions')).not.toContainText('Dienststatus');

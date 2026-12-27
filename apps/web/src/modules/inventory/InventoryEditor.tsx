@@ -30,31 +30,33 @@ import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from '../projects/boards';
-import { ContactField, LookupField, LookupTagsField, useContactOptions, UserField } from '../shared/fields';
+import { ArticleField, ContactField, LookupField, LookupTagsField, useContactOptions, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
-import { LabelSheet, QrSvg, labelUrl } from './InventoryLabels';
+import { LabelSheet, QrSvg, itemUrl } from './InventoryLabels';
 import { PART_STATUS, KIND_TONE, itemLabel, warrantyState, handoverHref } from './inventoryCommon';
 import { NotesCard } from '../shared/NotesCard';
 import { LightTextField } from '../shared/RichTextField';
 
 /** Rechte Spalte im Geräte-Editor: QR-Etikett mit Druck */
-function ItemLabelCard({ item }: { item: InventoryItem }) {
+function ItemLabelCard({ item, articleId, onArticle, error, disabled }: { item: InventoryItem; articleId: string | null; onArticle: (id: string | null) => void; error?: string; disabled: boolean }) {
   const label = useLookupLabel();
   const [open, setOpen] = useState(false);
   return (
     <SectionCard title="QR-Etikett" icon={QrCode} actions={<Button size="sm" icon={Printer} onPress={() => setOpen(true)} data-testid="inv-label-print">Drucken</Button>}>
       <div className="flex items-center gap-3">
         <div className="rounded-md border border-[var(--border)] p-1 bg-white shrink-0">
-          <QrSvg text={labelUrl(item.inventoryNumber)} size={88} />
+          <QrSvg text={itemUrl(item)} size={88} />
         </div>
         <div className="min-w-0 text-sm">
           <div className="font-semibold tracking-wide">{item.inventoryNumber}</div>
           <div className="text-[var(--muted)] text-xs mt-1">Mit der Handykamera scannen öffnet dieses Gerät; im Scanner landet es im Korb.</div>
         </div>
       </div>
+      {/* Regel 148: Wer nicht angemeldet ist, sieht beim Scannen die Kundenseite dieses Artikels */}
+      <ArticleField label="Kundenseite von Artikel" className="mt-3" value={articleId} onChange={onArticle} disabled={disabled} error={error} testId="inv-article" />
       <LabelSheet open={open} labels={[itemLabel(item, label)]} onClose={() => setOpen(false)} />
     </SectionCard>
   );
@@ -245,7 +247,7 @@ export function InventoryEditor({ id }: { id: string }) {
             </SectionCard>
           </AsideCard>
           {/* G21: Kaufbeleg, Fotos, Handbücher */}
-          {ed.record ? <ItemLabelCard item={ed.record} /> : null}
+          {ed.record ? <ItemLabelCard item={ed.record} articleId={d.articleId ?? null} onArticle={(articleId) => set({ articleId })} error={ed.fieldErrors.articleId} disabled={ro} /> : null}
           <RecordFiles fileIds={d.fileIds ?? []} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `inventory:${ed.record.id}` : undefined} disabled={ro} />
       </EditorAside>
       </div>

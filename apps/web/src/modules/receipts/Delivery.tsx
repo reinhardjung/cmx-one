@@ -24,6 +24,7 @@ import { Button, Checkbox, Clock, DateField, Dialog, FormGrid, IconButton, Mail,
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { MailSetupHint, takeMailboxScroll } from '../shared/Mailbox';
 import { LightTextField } from '../shared/RichTextField';
 
 /**
@@ -66,32 +67,10 @@ function useMailSettingsSaved(set: (s: MailSettings) => void) {
   }, [set]);
 }
 
-/** Die Einstellungen legen sich über das offene Fenster und zeigen gleich das Postfach; Angefangenes bleibt stehen. */
-let scrollToMailbox = false;
-const openMailSettings = () => {
-  scrollToMailbox = true;
-  window.dispatchEvent(new CustomEvent('cmx:open-settings', { detail: 'receipts' }));
-};
-export function MailSettingsLink({ children }: { children: string }) {
-  return (
-    <button type="button" className="text-[var(--accent)] underline cursor-pointer" onClick={openMailSettings} data-testid="open-mail-settings">
-      {children}
-    </button>
-  );
-}
-/** Hinweis, solange kein Postfach eingetragen ist (Reiny 27.12.2026) */
-export function MailSetupHint({ what }: { what: 'Belege' | 'Einladungen' }) {
-  return (
-    <p className="rounded-lg bg-[var(--surface-secondary)] p-3 text-sm mb-3" data-testid="send-not-configured">
-      Damit CMX One {what} verschicken kann, braucht es einmalig dein Postfach. <MailSettingsLink>Trage es in den Einstellungen unter „Belege“ ein.</MailSettingsLink> Danach machst du hier weiter.
-    </p>
-  );
-}
-
 /* ------------------------------------------------------------------------------- Einstellungen */
 /** Persönlicher E-Mail-Versand (Einstellungen → Belege). Passwort wird verschlüsselt gespeichert und nie angezeigt. */
 export function MailSettingsPanel() {
-  const { api } = useApp();
+  const { api, session } = useApp();
   const can = useCan();
   const ro = !can('receipts.write');
   const [saved, setSaved] = useState<MailSettings | null>(null);
@@ -111,8 +90,7 @@ export function MailSettingsPanel() {
   const loaded = !!draft;
   useEffect(() => {
     const el = section.current;
-    if (!el || !scrollToMailbox) return;
-    scrollToMailbox = false;
+    if (!el || !takeMailboxScroll()) return;
     // Die Bereiche darüber laden noch und verschieben die Stelle: kurz nachführen
     const watch = new ResizeObserver(() => el.scrollIntoView({ block: 'start' }));
     watch.observe(el.parentElement!);
@@ -146,7 +124,7 @@ export function MailSettingsPanel() {
         <Mail size={18} className="text-[var(--accent)]" aria-hidden /> Persönlicher E-Mail-Versand
       </h3>
       <p className="text-sm text-[var(--muted)]">
-        Von diesem Postfach verschickt CMX One deine Belege und Einladungen. Du trägst es nur einmal ein. Die Angaben stehen bei deinem E-Mail-Anbieter, meist in der Anleitung für E-Mail-Programme unter „Postausgang“ oder „SMTP“.
+        Von diesem Postfach verschickt CMX One deine Belege und Einladungen. Du trägst es nur einmal ein.{session.user.role === 'admin' ? ' Berichte und Alarme gehen auch davon aus, solange unter „E-Mail-Absender“ kein anderes Konto gewählt ist.' : ''} Die Angaben stehen bei deinem E-Mail-Anbieter, meist in der Anleitung für E-Mail-Programme unter „Postausgang“ oder „SMTP“.
       </p>
       <FormGrid cols={2}>
         <TextField label="SMTP-Server" value={draft.smtpHost} onChange={(v) => set({ smtpHost: v })} disabled={ro} error={fieldError(err, 'smtpHost')} data-testid="smtp-host" placeholder="z. B. mail.example.ch" hint="Adresse des Postausgangs bei deinem Anbieter." />

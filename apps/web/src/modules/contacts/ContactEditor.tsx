@@ -36,6 +36,7 @@ import { DateField,
   LoadingState,
   Mail,
   MapPin,
+  namePaste,
   newId,
   notify,
   NumberField,
@@ -53,6 +54,7 @@ import { DateField,
   Tags,
   FolderKanban,
   ChoiceMenu,
+  IdCard,
   MessageSquare,
   Network,
   Phone,
@@ -74,7 +76,8 @@ import { saveBlob } from '../files/FileContent';
 import { EditorActions } from '../shared/EditorActions';
 import { MailHistoryCard } from '../mail/MailHistory';
 import { NewsletterCard } from '../newsletter/Newsletter';
-import { BusinessCardCard } from './BusinessCardCard';
+import { BusinessCardCard, useBusinessCard } from './BusinessCardCard';
+import { BusinessCardDialog } from './BusinessCardDialog';
 import { ContactReportCard } from './ContactReportCard';
 import { FleetCard } from './ContactFleet';
 import { AddressMap, AddressStreetField, lookupCountries, useGeoInfo } from './AddressGeo';
@@ -105,6 +108,7 @@ const newPerson = (isDefault: boolean): ContactPerson => ({
   role: '',
   greeting: '',
   birthday: null,
+  label: '',
   channels: [],
 });
 const newAddress = (countryCode = 'CH'): Address => ({
@@ -192,6 +196,7 @@ export function ContactEditor({ id }: { id: string }) {
   const { books } = useAddressBooks();
   const [mergeOpen, setMergeOpen] = useState(false);
   const [smsOpen, setSmsOpen] = useState(false);
+  const [cardOpen, setCardOpen] = useState(false);
   const netscanInput = useRef<HTMLInputElement>(null);
   const [netscanBusy, setNetscanBusy] = useState(false);
   const [meetingOpen, setMeetingOpen] = useState(false);
@@ -199,6 +204,8 @@ export function ContactEditor({ id }: { id: string }) {
   // Tätigkeit „SMS“ erst nach dem Schliessen des Dialogs nachladen (Neuladen würde den Dialog neu aufbauen)
   const smsSent = useRef(false);
   const d = ed.draft;
+  // Regel 116: nur beim Kontakt eines Benutzers, für ihn selbst und die Administration
+  const businessCard = useBusinessCard(ed.record?.kind === 'person' ? ed.record.id : undefined, ed.record?.version);
   // Altversion: Länderauswahl der Kontakte; gespeicherte Länder ausserhalb der Auswahl bleiben erhalten
   const countryOptions = useCountryOptions('contacts', (ed.record?.addresses ?? []).map((a) => a.countryCode));
   const levelText = d.levelId ? lookups.find((l) => l.id === d.levelId)?.description ?? '' : '';
@@ -381,6 +388,7 @@ export function ContactEditor({ id }: { id: string }) {
                   />
                 )}
                 <IconButton icon={MessageSquare} label="SMS oder WhatsApp senden" isDisabled={ed.isNew || ro} onPress={() => setSmsOpen(true)} data-testid="send-sms" />
+                {businessCard ? <IconButton icon={IdCard} label="Visitenkarte zeigen und senden" onPress={() => setCardOpen(true)} data-testid="show-card" /> : null}
                 <IconButton
                   icon={Network}
                   label={netscanBusy ? 'Netzwerkdokumentation wird erstellt …' : 'Netzwerkdokumentation aus cmx-netscan (ZIP) erstellen'}
@@ -458,8 +466,8 @@ export function ContactEditor({ id }: { id: string }) {
               />
               {d.kind === 'person' ? (
                 <>
-                  <TextField label="Vorname" value={d.firstName} onChange={(v) => set({ firstName: v })} disabled={ro} data-testid="field-firstName" />
-                  <TextField label="Nachname" value={d.lastName} onChange={(v) => set({ lastName: v })} disabled={ro} data-testid="field-lastName" />
+                  <TextField label="Vorname" value={d.firstName} onChange={(v) => set({ firstName: v })} disabled={ro} {...namePaste('first')} data-testid="field-firstName" />
+                  <TextField label="Nachname" value={d.lastName} onChange={(v) => set({ lastName: v })} disabled={ro} {...namePaste('last')} data-testid="field-lastName" />
                 </>
               ) : (
                 <>
@@ -528,16 +536,16 @@ export function ContactEditor({ id }: { id: string }) {
                 <SubCard
                   key={p.id}
                   testId="person-card"
-                  title={`Ansprechpartner ${i + 1}${p.firstName ? ` · ${p.firstName}` : ''}`}
+                  title={[p.firstName, p.lastName].map((x) => x.trim()).filter(Boolean).join(' ') || `Ansprechpartner ${i + 1}`}
                   icon={User}
                   isDefault={p.isDefault}
                   onRemove={ro ? undefined : () => setPersons(d.persons.filter((x) => x.id !== p.id))}
-                  actions={!p.isDefault && !ro ? <button type="button" className="text-xs text-[var(--accent)] font-normal" onClick={() => setPersons(d.persons.map((x) => ({ ...x, isDefault: x.id === p.id })))}>als Standard</button> : null}
+                  actions={!p.isDefault && !ro ? <button type="button" className="shrink-0 whitespace-nowrap text-xs text-[var(--accent)] font-normal" onClick={() => setPersons(d.persons.map((x) => ({ ...x, isDefault: x.id === p.id })))}>als Standard</button> : null}
                 >
                   <FormGrid cols={3}>
                     <LookupField label="Anrede" type="contact.salutation" value={p.salutationId} onChange={(v) => up({ salutationId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
-                    <TextField label="Vorname" value={p.firstName} onChange={(v) => up({ firstName: v })} disabled={ro} />
-                    <TextField label="Nachname" value={p.lastName} onChange={(v) => up({ lastName: v })} disabled={ro} />
+                    <TextField label="Vorname" value={p.firstName} onChange={(v) => up({ firstName: v })} disabled={ro} {...namePaste('first')} />
+                    <TextField label="Nachname" value={p.lastName} onChange={(v) => up({ lastName: v })} disabled={ro} {...namePaste('last')} />
                     <TextField label="Berufsbezeichnung" value={p.jobTitle} onChange={(v) => up({ jobTitle: v })} disabled={ro} />
                     <TextField label="Abteilung" value={p.department} onChange={(v) => up({ department: v })} disabled={ro} />
                     <TextField label="Funktion" value={p.role} onChange={(v) => up({ role: v })} disabled={ro} />
@@ -546,6 +554,7 @@ export function ContactEditor({ id }: { id: string }) {
                     <TextField label="Ansprache" value={p.greeting} onChange={(v) => up({ greeting: v })} disabled={ro} />
                     <DateField label="Geburtsdatum" value={p.birthday ?? ''} onChange={(v) => up({ birthday: v || null })} disabled={ro} />
                   </FormGrid>
+                  <TextField label="Kurzinfo" className="mt-3" value={p.label} onChange={(v) => up({ label: v })} disabled={ro} data-testid="person-info" />
                   <div className="mt-3">{channelEditor(p.channels, (channels) => up({ channels }), (j) => err(`persons.${i}.channels.${j}`))}</div>
                 </SubCard>
               );
@@ -604,7 +613,7 @@ export function ContactEditor({ id }: { id: string }) {
                     )}
                   </div>
                   {/* Adressart wird über den Kartentitel gewählt (feste Werte, keine Nachschlagetabelle) */}
-                  <TextField label="Bezeichnung" className="mt-3" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />
+                  <TextField label="Kurzinfo" className="mt-3" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} data-testid="addr-info" />
                   <AddressMap address={a} label={a.label || `Adresse ${i + 1}`} info={geo} />
                   {/* Regel 141: nur wählbar, solange es keine andere Lieferadresse gibt */}
                   {a.kind !== 'delivery' ? (
@@ -624,8 +633,7 @@ export function ContactEditor({ id }: { id: string }) {
             <UserField value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `contact:${ed.record.id}` : undefined} disabled={ro} />
-          {/* Regel 116: nur beim Kontakt eines Benutzers, für ihn selbst und die Administration */}
-          {ed.record?.kind === 'person' ? <BusinessCardCard contactId={ed.record.id} version={ed.record.version} /> : null}
+          {businessCard ? <BusinessCardCard value={businessCard} /> : null}
           {/* Entscheid 07.12.2026: verknüpfte Ansprechpartner in der rechten Spalte, Adressen neben der Kommunikation */}
           {d.kind === 'organization' && ed.record ? <ContactPeopleCard orgId={ed.record.id} mod={mod} ro={ro} /> : null}
           {/* Entscheid 14.12.2026: Kategorien und Stufe oberhalb des Adressbuchs */}
@@ -753,6 +761,7 @@ export function ContactEditor({ id }: { id: string }) {
         Erstellt {ed.record ? fmt.dateTime(ed.record.createdAt) : '–'} · Geändert {ed.record ? fmt.dateTime(ed.record.updatedAt) : '–'}
       </p>
       {meetingOpen && ed.record ? <MeetingInviteDialog contact={ed.record} onClose={() => setMeetingOpen(false)} returnTo={{ path: `contacts/${ed.record.id}`, module: mod }} /> : null}
+      {cardOpen && businessCard && ed.record ? <BusinessCardDialog contactId={ed.record.id} value={businessCard} onClose={() => setCardOpen(false)} /> : null}
       {smsOpen && ed.record ? <SmsDialog open contactId={ed.record.id} channels={contactChannels(d)} onClose={() => (setSmsOpen(false), smsSent.current && !ed.dirty && void ed.reload(), (smsSent.current = false))} onSent={() => (smsSent.current = true)} /> : null}
       {mergeOpen && ed.record ? <ContactMergeDialog open aId={ed.record.id} onClose={() => setMergeOpen(false)} onMerged={() => ed.reload()} /> : null}
     </div>

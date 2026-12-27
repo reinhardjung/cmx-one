@@ -1,7 +1,9 @@
 import { buildPaymentPart, groupIban, partyFromAddress, type PaymentPart } from './payment';
 import { payrexxAmount, payrexxVposUrl } from './payrexx';
 import type { ReceiptPdfData, ReceiptPdfLogo, ReceiptPdfRow } from './receipt-pdf';
-import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, positionHasAmount, positionTotal, receiptPrintFor, receiptTotals, swissNumber } from '../rules';
+import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, pickReceiptAddress, positionHasAmount, positionTotal, receiptPrintFor, receiptTotals, swissNumber } from '../rules';
+import { escapeHtml } from '../light-text';
+import { receiptPartLines } from '../parts';
 import { servicePeriodText } from '../service-period';
 import { contactChannels, type Article, type BankAccount, type Contact, type Instance, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
 
@@ -132,7 +134,8 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     const inst = p.kind === 'instance' ? ctx.instances.find((x) => x.id === p.instanceId) : undefined;
     const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.kind === 'instance' ? `Instanz ${inst?.name ?? ''}`.trim() : p.title || art?.title || '';
     const attrs = variant ? [variant.size.trim() ? `Grösse: ${variant.size.trim()}` : '', variant.color.trim() ? `Farbe: ${variant.color.trim()}` : ''].filter(Boolean).join('   ') : '';
-    const details = [...(srv?.hostname ? [srv.hostname] : []), ...(inst?.domain && inst.domain !== inst.name ? [inst.domain] : []), ...(variant?.receiptDescription.trim() ? [variant.receiptDescription] : []), ...(attrs ? [attrs] : []), ...(p.note.trim() ? [p.note] : [])];
+    const partLines = p.showParts ? receiptPartLines(p, ctx.lookupLabel) : [];
+    const details = [...(srv?.hostname ? [srv.hostname] : []), ...(inst?.domain && inst.domain !== inst.name ? [inst.domain] : []), ...(variant?.receiptDescription.trim() ? [variant.receiptDescription] : []), ...(attrs ? [attrs] : []), ...(partLines.length ? [`<ul>${partLines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`] : []), ...(p.note.trim() ? [p.note] : [])];
     const gross = (p.quantity ?? 0) * (p.unitPrice ?? 0);
     const total = positionTotal(p);
     const discount = gross - total > 0.004 ? swissNumber(gross - total) : '';
@@ -249,15 +252,39 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
 }
 
 
-/** Postanschrift des Empfängers (Firma bzw. Firma + Person, Rechnungsadresse); auch für den Rechnungslauf der Abos. */
-export function recipientBlock(c: Contact, all: Contact[], lookupLabel: (id: string | null) => string, addrOverride?: Contact['addresses'][number] | null): string[] {
-  const addr = addrOverride ?? pickBillingAddress(c.addresses);
+/** Postanschrift des Empfängers (Firma bzw. Firma + Person; `pick` = Wahl der Adresse, sonst Rechnungsadresse); auch für den Rechnungslauf der Abos. */
+export function recipientBlock(c: Contact, all: Contact[], lookupLabel: (id: string | null) => string, addrOverride?: Contact['addresses'][number] | null, pick = pickBillingAddress): string[] {
+  const addr = addrOverride ?? pick(c.addresses);
   let names: string[];
   if (c.kind === 'organization') names = [companyNameWithLegalForm(c.companyName || c.displayName, lookupLabel(c.legalFormId))];
   else {
     const org = all.find((x) => x.id === c.organizationId);
     names = [...(org ? [companyNameWithLegalForm(org.companyName || org.displayName, lookupLabel(org.legalFormId))] : []), contactListName(c)];
-    if (!addr && org) return formatPostalAddress(names, pickBillingAddress(org.addresses));
+    if (!addr && org) return formatPostalAddress(names, pick(org.addresses));
   }
   return formatPostalAddress(names, addr);
+}
+
+type ReceiptKind = Pick<ReceiptInput, 'area' | 'type'>;
+type ReceiptRecipient = Pick<ReceiptInput, 'billingAddressId' | 'postalAddress'>;
+
+/** Adresse und Postanschrift eines Belegs aus dem Kontakt, passend zum Belegtyp (Regel 141) */
+export function receiptRecipient(r: ReceiptKind, c: Contact, all: Contact[], lookupLabel: (id: string | null) => string): ReceiptRecipient {
+  const pick = (list: Contact['addresses']) => pickReceiptAddress(r, list);
+  return { billingAddressId: pick(c.addresses)?.id ?? null, postalAddress: recipientBlock(c, all, lookupLabel, null, pick).join('\n') };
+}
+
+/**
+ * Wechsel von Belegtyp oder Geschäftsbereich (z. B. Lieferschein → Rechnung): neue Anschrift, wenn für den neuen Typ eine
+ * andere Adresse gilt; sonst null. Eine im Beleg selbst gewählte Adresse bleibt. `edited` = ersetzte Anschrift war von Hand geändert.
+ */
+export function recipientForNewKind(r: ReceiptKind & ReceiptRecipient, next: ReceiptKind, c: Contact, all: Contact[], lookupLabel: (id: string | null) => string): { recipient: ReceiptRecipient; edited: boolean } | null {
+  const from = receiptRecipient(r, c, all, lookupLabel);
+  const to = receiptRecipient(next, c, all, lookupLabel);
+  if (from.billingAddressId === to.billingAddressId && from.postalAddress === to.postalAddress) return null;
+  if (r.billingAddressId !== from.billingAddressId) return null;
+  const edited = r.postalAddress.trim() !== from.postalAddress.trim();
+  // ohne eigene Adresse am Kontakt gibt es nur den Text: von Hand Geschriebenes bleibt
+  if (edited && !from.billingAddressId) return null;
+  return { recipient: to, edited };
 }

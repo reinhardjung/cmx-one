@@ -8,6 +8,7 @@ import { useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { OverviewLockButton } from '../../app/dashboard-config';
+import { SendersLink } from '../shared/Mailbox';
 import { KpiTiles } from '../shared/ModuleOverview';
 
 const TONE: Record<NewsletterSubscriptionStatus, 'success' | 'warning' | 'neutral'> = { confirmed: 'success', unconfirmed: 'warning', unsubscribed: 'neutral' };
@@ -47,6 +48,11 @@ export function NewsletterPage() {
       {o && !o.configured && !o.simulated ? (
         <p role="status" className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--muted)]" data-testid="newsletter-not-connected">
           Listmonk ist nicht angebunden. Die Installation richtet es mit dem Dienst „newsletter“ ein (services/setup.sh).
+        </p>
+      ) : null}
+      {o?.sending === false ? (
+        <p role="status" className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm" data-testid="newsletter-off">
+          Der Versand ist ausgeschaltet: Der Newsletter braucht ein eigenes Konto bei Amazon SES, über deinen Mailserver geht er nie. <SendersLink>Wähle es in den Einstellungen unter „E-Mail-Absender“.</SendersLink>
         </p>
       ) : null}
       {o && (o.configured || o.simulated) ? (

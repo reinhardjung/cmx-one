@@ -23,6 +23,7 @@ export function EditorActions({
   onDuplicate,
   onArchive,
   onRemove,
+  onRemoveFailed,
   onDuplicated,
   onDone,
   archiveHint,
@@ -44,6 +45,8 @@ export function EditorActions({
   /** fehlt → kein Archiv-Symbol */
   onArchive?: (id: string, archived: boolean) => Promise<unknown>;
   onRemove: (id: string, version?: number) => Promise<unknown>;
+  /** eigene Reaktion auf eine Ablehnung (z. B. zur Fundstelle führen); liefert die Fehler zurück, die wie üblich gemeldet werden */
+  onRemoveFailed?: (errors: unknown[]) => unknown[];
   /** Duplikat öffnen */
   onDuplicated: (id: string) => void;
   /** nach Archivieren und Papierkorb (zurück zur Liste) */
@@ -57,13 +60,13 @@ export function EditorActions({
   const [askRemove, setAskRemove] = useState(false);
   const archived = !!record?.archived;
   const tid = (k: string) => (testIdPrefix ? `${testIdPrefix}-${k}` : `editor-${k}`);
-  const run = async (fn: () => Promise<unknown>, ok: string, fail: string) => {
+  const run = async (fn: () => Promise<unknown>, ok: string, fail: string, onFailed?: (errors: unknown[]) => unknown[]) => {
     try {
       await fn();
       notify.success(ok);
       return true;
     } catch (e) {
-      notify.error(fail, errorMessage(e));
+      if (!onFailed || onFailed([e]).length) notify.error(fail, errorMessage(e));
       return false;
     }
   };
@@ -98,7 +101,7 @@ export function EditorActions({
           isDisabled={!record || dirty}
           onPress={async () => {
             if (permanent) return setAskRemove(true);
-            if (await run(() => onRemove(record!.id, record!.version), 'In den Papierkorb verschoben', 'Nicht verschoben')) onDone();
+            if (await run(() => onRemove(record!.id, record!.version), 'In den Papierkorb verschoben', 'Nicht verschoben', onRemoveFailed)) onDone();
           }}
           data-testid={tid('trash')}
         />

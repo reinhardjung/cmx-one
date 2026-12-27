@@ -77,7 +77,7 @@ export function ContactMergeDialog({ open, onClose, aId, bId, onMerged }: { open
   const listSummary = (c: Contact, k: ListKey): string => {
     switch (k) {
       case 'persons':
-        return c.persons.map((p) => [p.firstName, p.lastName].filter(Boolean).join(' ') || p.channels.map((ch) => ch.value).filter(Boolean).slice(0, 2).join(', ')).filter(Boolean).join(' · ');
+        return c.persons.map((p) => [p.firstName, p.lastName].filter(Boolean).join(' ') || p.channels.map((ch) => ch.value).filter(Boolean).slice(0, 2).join(', ') || p.label).filter(Boolean).join(' · ');
       case 'addresses':
         return c.addresses.map((x) => [x.street, x.houseNumber, x.postalCode, x.city].filter(Boolean).join(' ')).join(' · ');
       case 'relations':

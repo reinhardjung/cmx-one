@@ -4,7 +4,7 @@
  * Kontakt) und der Instanz (wp_report). Ist an der Instanz eine E-Mail-Adresse eingetragen, geht der Bericht als
  * Anhang dorthin (SMTP-Konto der Alarme). Läuft am 1. jedes Monats für den Vormonat; je Instanz und Monat einmal.
  */
-import { regionTimeZone, ApiError, WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, type WpRunState, type WpSeverity } from '@cmx/contracts';
+import { regionTimeZone, ApiError, WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, type WpRunState, type WpSeverity, NO_SYSTEM_MAILBOX } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,7 +15,8 @@ import { withTx, type Db } from '../db/pool';
 import { enqueueText, notifyText } from '../documents/worker';
 import { sendMail } from '../mail/smtp';
 import { PdfDoc, wrap, type Rgb } from '../pdf/simple-pdf';
-import { alarmHooks, systemSmtp } from '../routes/alarms';
+import { alarmHooks } from '../routes/alarms';
+import { systemMailbox } from '../mail/senders';
 import { objectPath } from '../routes/files';
 
 export const REPORT_FOLDER = 'Website-Berichte';
@@ -242,8 +243,8 @@ export async function createReport(db: Db, config: ServerConfig, instanceId: str
   const to = (await db.query('SELECT report_email FROM wp_site WHERE instance_id = $1', [instanceId])).rows[0]?.report_email as string | undefined;
   if (send && to) {
     let error: string | null = null;
-    const smtp = await systemSmtp(db, new KeyRing(config.instanceKey)).catch(() => null);
-    if (!smtp) error = 'Kein SMTP-Konto für Systemnachrichten (Absender der Alarme).';
+    const smtp = await systemMailbox(db, new KeyRing(config.instanceKey), 'reports').catch(() => null);
+    if (!smtp) error = NO_SYSTEM_MAILBOX;
     else {
       try {
         await (alarmHooks.transport ?? sendMail)(smtp.cfg, {

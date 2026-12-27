@@ -1,23 +1,28 @@
 /**
  * Digitale Visitenkarte (22.12.2026, Reiny, Regel 116), Kachel am eigenen Kontakt („Das bin ich“).
  * - /api/v1/contacts/<ID>/business-card: lesen und speichern, nur die Person selbst und die Administration
+ * - /api/v1/contacts/<ID>/business-card/send: Karte an eine E-Mail-Adresse, über das Postfach der angemeldeten Person
+ * - /user/<Anzeigename>[/foto|/logo|/kontakt.vcf]: Hauptadresse der Karte (27.12.2026), öffentlich wie /api/v1/card/…;
+ *   der Caddy von one.<Domain> gibt nur diese vier Wege weiter, auch bei aktiver NetBird-Sperre
  * - /api/v1/card/<Adresse>[/foto|/logo|/kontakt.vcf]: öffentlich ohne Anmeldung, nur lesend. karte.<Domain> gibt genau
  *   diese vier Wege weiter (deploy/services/karte). Nur eingeschaltete Karten aktiver Benutzer, solange ihr eigener
  *   Kontakt besteht, sonst 404. Name, Nummern usw. kommen immer frisch aus dem Kontakt; öffentlich ist nur, was in
  *   shown steht.
  */
 import {
-  ApiError, businessCardIssues, CARD_PHOTO_MAX_BYTES, cardData, cardGoneHtml, cardName, cardPageHtml, CARD_SLUG_RE, cardVCard, cardView, newBusinessCard,
-  type BusinessCard, type BusinessCardInput, type CardCenter, type CardData, type CardSource,
+  ApiError, businessCardIssues, CARD_PHOTO_MAX_BYTES, cardData, cardGoneHtml, cardMail, cardMailIssues, cardName, cardNameBase, CARD_NAME_RE, cardNameSlug, cardPageHtml, CARD_SLUG_RE, cardVCard, cardView, newBusinessCard, NO_MAILBOX,
+  type BusinessCard, type BusinessCardInput, type CardCenter, type CardData, type CardSource, type CardView,
 } from '@cmx/contracts';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
+import { decField } from '../auth/keys';
 import { withTx, type Queryable } from '../db/pool';
 import { requirePerm } from '../engine/repo';
+import { sendMail, SmtpError, type MailMessage, type SmtpConfig } from '../mail/smtp';
 import type { Actor } from '../engine/types';
-import { UUID_RE } from '../engine/values';
+import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, type Req, type Router } from '../http/http';
 import { objectPath } from './files';
 
@@ -70,20 +75,57 @@ async function ownerOf(q: Queryable, actor: Actor, contactId: string): Promise<s
   return c.user_id && (admin || c.user_id === actor.user.id) ? c.user_id : null;
 }
 
+/**
+ * Name in der Adresse /user/<Name>: folgt dem Anzeigenamen des Kontakts. Einmal vergebene Namen bleiben der Person, auch
+ * nach einer Umbenennung; bei gleichen Anzeigenamen erhält die nächste Person name-2, name-3 …
+ */
+async function nameOf(q: Queryable, userId: string, contactId: string): Promise<string> {
+  const c = (await q.query('SELECT display_name, first_name, last_name FROM contact WHERE id = $1', [contactId])).rows[0];
+  const base = cardNameBase({ displayName: c.display_name, firstName: c.first_name, lastName: c.last_name });
+  const own = (await q.query("SELECT name FROM business_card_name WHERE user_id = $1 AND (name = $2 OR name ~ ('^' || $2 || '-[0-9]+$')) ORDER BY (name = $2) DESC, created_at LIMIT 1", [userId, base])).rows[0];
+  if (own) return own.name;
+  for (let i = 1; ; i++) {
+    const name = i === 1 ? base : `${base}-${i}`;
+    if ((await q.query('INSERT INTO business_card_name (name, user_id) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING', [name, userId])).rowCount) return name;
+  }
+}
+
 async function cardOf(q: Queryable, config: AppDeps['config'], userId: string, contactId: string): Promise<BusinessCard> {
   const { data, photoFileId, logoFileId } = await dataOf(q, userId, contactId);
   const r = (await q.query('SELECT * FROM business_card WHERE user_id = $1', [userId])).rows[0] as Row | undefined;
   // anderer Kontakt als beim letzten Speichern: neuer Vorschlag, ausgeschaltet, unter derselben Adresse
   const saved = r?.contact_id === contactId;
   const { enabled, slug, shown, color, center } = r && saved ? r : newBusinessCard(data, r?.slug);
-  return { enabled, slug, shown, color, center, saved, data, baseUrl: cardBaseUrl(config), photoFileId, logoFileId, photoCurrent: !saved || r!.photo_file_id === photoFileId, version: r?.version ?? 0 };
+  return { enabled, slug, shown, color, center, saved, data, baseUrl: cardBaseUrl(config), url: `${config.publicOrigin}/user/${await nameOf(q, userId, contactId)}`, photoFileId, logoFileId, photoCurrent: !saved || r!.photo_file_id === photoFileId, version: r?.version ?? 0 };
 }
 
 /* ------------------------------------------------------------------------------- Bremse gegen Erraten */
 const misses = new Map<string, number[]>();
 const WINDOW = 15 * 60_000;
+/** zufällige Adressen; Namen sind erratbar, darum dort weniger Versuche */
+const MAX_MISSES = 60;
+const MAX_NAME_MISSES = 20;
 const recent = (ip: string) => (misses.get(ip) ?? []).filter((t) => Date.now() - t < WINDOW);
-export const resetCardThrottle = () => misses.clear();
+/* ------------------------------------------------------------------------------- Versand per E-Mail */
+const sent = new Map<string, number[]>();
+const MAIL_WINDOW = 60 * 60_000;
+export const MAX_CARD_MAILS = 20;
+/** nur Tests: Versand ersetzen */
+export const cardHooks: { transport?: (cfg: SmtpConfig, msg: MailMessage) => Promise<{ messageId: string }> } = {};
+export const resetCardThrottle = () => (misses.clear(), sent.clear());
+
+/** eingeschaltete Karte eines aktiven Benutzers, solange sein eigener Kontakt besteht */
+const LIVE = `SELECT b.* FROM business_card b
+  JOIN app_user u ON u.id = b.user_id AND u.active
+  JOIN user_self_contact s ON s.user_id = b.user_id AND s.contact_id = b.contact_id
+  JOIN contact c ON c.id = b.contact_id AND c.deleted_at IS NULL
+ WHERE b.enabled AND `;
+
+const viewOf = (data: CardData, row: Row): CardView => {
+  const v = cardView(data, row);
+  return { ...v, photo: v.photo && !!row.photo };
+};
+const vcardOf = (view: CardView, row: Row) => Buffer.from(cardVCard(view, { uid: `cmx-${row.user_id}`, photo: row.photo?.toString('base64'), rev: new Date(row.updated_at).toISOString().replace(/\.\d{3}/, '') }), 'utf8');
 
 export function registerBusinessCardRoutes(r: Router, { db, config }: AppDeps): void {
   r.get('/api/v1/contacts/:id/business-card', async (req) => {
@@ -120,26 +162,59 @@ export function registerBusinessCardRoutes(r: Router, { db, config }: AppDeps): 
     });
   });
 
+  r.post('/api/v1/contacts/:id/business-card/send', async (req) => {
+    const actor = actorOf(req);
+    const id = req.params.id!;
+    const b = await req.body();
+    const to = isRecord(b) && typeof b.to === 'string' ? b.to.trim() : '';
+    const issues = cardMailIssues(to);
+    if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+    const owner = await ownerOf(db, actor, id);
+    if (!owner) throw new ApiError('forbidden', 'Die Visitenkarte gehört einer anderen Person.');
+    const row = (await db.query(`${LIVE} b.user_id = $1 AND b.contact_id = $2`, [owner, id])).rows[0] as Row | undefined;
+    if (!row) throw new ApiError('validation', 'Die Visitenkarte ist nicht öffentlich.');
+    const s = (await db.query('SELECT * FROM mail_settings WHERE user_id = $1', [actor.user.id])).rows[0];
+    if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', NO_MAILBOX);
+    if (!actor.keys?.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+    const password = s.smtp_password ? decField(await actor.keys.userKey(db, actor.user.id), 'mail_settings', 'smtp_password', actor.user.id, s.smtp_password) : '';
+    const { data } = await dataOf(db, owner, id);
+    const view = viewOf(data, row);
+    const url = `${config.publicOrigin}/user/${await nameOf(db, owner, id)}`;
+    const sender = s.from_name || actor.user.displayName;
+    // Bremse erst unmittelbar vor dem Versand, ohne Wartezeit dazwischen: auch gleichzeitige Aufträge zählen
+    const list = (sent.get(actor.user.id) ?? []).filter((t) => Date.now() - t < MAIL_WINDOW);
+    if (list.length >= MAX_CARD_MAILS) throw new ApiError('validation', `Höchstens ${MAX_CARD_MAILS} Visitenkarten pro Stunde. Bitte später erneut versuchen.`);
+    sent.set(actor.user.id, [...list, Date.now()]);
+    try {
+      await (cardHooks.transport ?? sendMail)(
+        { host: s.smtp_host, port: s.smtp_port, tls: s.smtp_tls, user: s.smtp_user, password },
+        {
+          from: { address: s.from_address, name: sender },
+          to,
+          ...cardMail(view, { url, own: owner === actor.user.id, sender }),
+          attachments: [{ name: `${cardName(view).replace(/[\\/:*?"<>|\r\n]+/g, ' ') || 'Kontakt'}.vcf`, mime: 'text/vcard', content: vcardOf(view, row) }],
+        },
+      );
+    } catch (e) {
+      if (e instanceof SmtpError && e.phase === 'after_data') throw new ApiError('unavailable', 'Unklar, ob die E-Mail angekommen ist. Bitte zuerst nachfragen, bevor du sie noch einmal sendest.');
+      throw new ApiError('unavailable', `Das Postfach hat die E-Mail nicht angenommen: ${((e as Error).message || 'Versand fehlgeschlagen').slice(0, 200)}`);
+    }
+    await audit(db, actor, 'contact', id, 'export', `Visitenkarte per E-Mail an ${to}`);
+  });
+
   /* ------------------------------------------------------------ öffentlich */
   const ROBOTS = { 'X-Robots-Tag': 'noindex, nofollow, noarchive' };
   const PAGE = { ...ROBOTS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
-  /** eingeschaltete Karte zur Adresse; viele Fehlversuche je IP sperren (15 Minuten), Treffer sind nicht begrenzt (viele Gäste im selben WLAN) */
+  /** Karte zur Adresse; viele Fehlversuche je IP sperren (15 Minuten), Treffer sind nicht begrenzt (viele Gäste im selben WLAN) */
   const find = async (req: Req) => {
     const ip = req.ip ?? '-';
     const list = recent(ip);
-    if (list.length >= 60) return null;
-    const slug = (req.params.slug ?? '').toLowerCase();
-    const row = CARD_SLUG_RE.test(slug)
-      ? ((
-          await db.query(
-            `SELECT b.* FROM business_card b
-               JOIN app_user u ON u.id = b.user_id AND u.active
-               JOIN user_self_contact s ON s.user_id = b.user_id AND s.contact_id = b.contact_id
-               JOIN contact c ON c.id = b.contact_id AND c.deleted_at IS NULL
-              WHERE b.slug = $1 AND b.enabled`,
-            [slug],
-          )
-        ).rows[0] as Row | undefined)
+    const byName = req.params.name !== undefined;
+    if (list.length >= (byName ? MAX_NAME_MISSES : MAX_MISSES)) return null;
+    // von Hand getippt geht auch „Jürg.Müller“
+    const slug = byName ? cardNameSlug(req.params.name!) : (req.params.slug ?? '').toLowerCase();
+    const row = (byName ? CARD_NAME_RE : CARD_SLUG_RE).test(slug)
+      ? ((await db.query(LIVE + (byName ? 'b.user_id = (SELECT user_id FROM business_card_name WHERE name = $1)' : 'b.slug = $1'), [slug])).rows[0] as Row | undefined)
       : undefined;
     if (!row) {
       if (misses.size > 5000) misses.clear();
@@ -147,33 +222,33 @@ export function registerBusinessCardRoutes(r: Router, { db, config }: AppDeps): 
       return null;
     }
     const { data, logo } = await dataOf(db, row.user_id, row.contact_id);
-    const v = cardView(data, row);
-    const view = { ...v, photo: v.photo && !!row.photo };
-    return { slug, row, view, logo };
+    return { slug, row, view: viewOf(data, row), logo };
   };
   const gone = () => new RawResponse(404, PAGE, cardGoneHtml());
 
-  r.get('/api/v1/card/:slug', async (req) => {
-    const c = await find(req);
-    // relative Adressen: gelten unter karte.<Domain>/<Adresse> ebenso wie direkt an der API; v hält das Bild nach Änderungen frisch
-    return c ? new RawResponse(200, PAGE, cardPageHtml(c.view, { photo: `${c.slug}/foto?v=${c.row.version}`, logo: `${c.slug}/logo`, vcf: `${c.slug}/kontakt.vcf` })) : gone();
-  }, { public: true });
-  r.get('/api/v1/card/:slug/foto', async (req) => {
-    const c = await find(req);
-    return c?.view.photo ? new RawResponse(200, { ...ROBOTS, 'Content-Type': 'image/jpeg', 'Content-Length': String(c.row.photo!.length) }, c.row.photo) : gone();
-  }, { public: true });
-  r.get('/api/v1/card/:slug/logo', async (req) => {
-    const c = await find(req);
-    if (!c?.view.logo || !c.logo) return gone();
-    const path = objectPath(config.storageDir, c.logo.storage_key);
-    const st = await stat(path).catch(() => null);
-    return st ? new RawResponse(200, { ...ROBOTS, 'Content-Type': c.logo.mime_type, 'Content-Length': String(st.size) }, createReadStream(path)) : gone();
-  }, { public: true });
-  r.get('/api/v1/card/:slug/kontakt.vcf', async (req) => {
-    const c = await find(req);
-    if (!c) return gone();
-    const body = Buffer.from(cardVCard(c.view, { uid: `cmx-${c.row.user_id}`, photo: c.row.photo?.toString('base64'), rev: new Date(c.row.updated_at).toISOString().replace(/\.\d{3}/, '') }), 'utf8');
-    // inline: das iPhone zeigt den Kontakt sofort zum Sichern an, Android lädt ihn und öffnet die Kontakte-App
-    return new RawResponse(200, { ...ROBOTS, 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Length': String(body.length), 'Content-Disposition': `inline; filename="kontakt.vcf"; filename*=UTF-8''${encodeURIComponent(cardName(c.view))}.vcf` }, body);
-  }, { public: true });
+  for (const base of ['/user/:name', '/api/v1/card/:slug']) {
+    r.get(base, async (req) => {
+      const c = await find(req);
+      // relative Adressen: gelten unter /user/<Name>, karte.<Domain>/<Adresse> und direkt an der API; v hält das Bild nach Änderungen frisch
+      return c ? new RawResponse(200, PAGE, cardPageHtml(c.view, { photo: `${c.slug}/foto?v=${c.row.version}`, logo: `${c.slug}/logo`, vcf: `${c.slug}/kontakt.vcf` })) : gone();
+    }, { public: true });
+    r.get(`${base}/foto`, async (req) => {
+      const c = await find(req);
+      return c?.view.photo ? new RawResponse(200, { ...ROBOTS, 'Content-Type': 'image/jpeg', 'Content-Length': String(c.row.photo!.length) }, c.row.photo) : gone();
+    }, { public: true });
+    r.get(`${base}/logo`, async (req) => {
+      const c = await find(req);
+      if (!c?.view.logo || !c.logo) return gone();
+      const path = objectPath(config.storageDir, c.logo.storage_key);
+      const st = await stat(path).catch(() => null);
+      return st ? new RawResponse(200, { ...ROBOTS, 'Content-Type': c.logo.mime_type, 'Content-Length': String(st.size) }, createReadStream(path)) : gone();
+    }, { public: true });
+    r.get(`${base}/kontakt.vcf`, async (req) => {
+      const c = await find(req);
+      if (!c) return gone();
+      const body = vcardOf(c.view, c.row);
+      // inline: das iPhone zeigt den Kontakt sofort zum Sichern an, Android lädt ihn und öffnet die Kontakte-App
+      return new RawResponse(200, { ...ROBOTS, 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Length': String(body.length), 'Content-Disposition': `inline; filename="kontakt.vcf"; filename*=UTF-8''${encodeURIComponent(cardName(c.view))}.vcf` }, body);
+    }, { public: true });
+  }
 }
