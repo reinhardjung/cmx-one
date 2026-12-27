@@ -406,6 +406,36 @@ haertung_ensure() {
   CMX_NO_HAERTUNG="${CMX_NO_HAERTUNG:-0}" timeout 300 bash hosting/cmx-haertung </dev/null || true
 }
 
+# Alle Container starten. Scheitert ein einziger (z. B. Abbild defekt), bricht Compose den Start aller übrigen ab, auch von
+# Web und App (27.12.2026). Dann einzeln starten: nur der betroffene bleibt aus. Rückgabe 1, wenn einer fehlt.
+start_all() {
+  CMX_TAG="$(version)" compose up -d --no-build && return 0
+  echo "Nicht alle Container gestartet – jetzt einzeln …" >&2
+  local s rc=0
+  for s in $(compose config --services); do
+    compose up -d --no-build "$s" </dev/null >/dev/null 2>&1 || { echo "✗ $s startet nicht (sudo $PWD/cmx.sh logs $s)" >&2; rc=1; }
+  done
+  return $rc
+}
+
+# Antwort einer Adresse für „doctor“, direkt gegen diesen Server (kein veralteter DNS-Zwischenspeicher); das Zertifikat wird
+# dabei voll geprüft. Formulare und Visitenkarten haben absichtlich keine Startseite: dort eine erfundene Adresse anfragen,
+# die bis zur App geht. Ausgabe: HTTP-Code, bei den zweien zusätzlich „app“, wenn die App selbst geantwortet hat.
+site_code() {
+  local args=(-s -m 10 --resolve "$1:443:$2")
+  case "$1" in
+    forms.*) curl "${args[@]}" -o - -w '\n%{http_code}' -X POST -H 'Accept: application/json' "https://$1/f/cmx-doctor-pruefung-0000" | awk '/"ok":false/{a=" app"} {c=$0} END{print c a}' || true ;;
+    karte.*) curl "${args[@]}" -o /dev/null -w '%{http_code} %header{content-security-policy}' "https://$1/cmx-doctor-pruefung" | awk '{print $1 (NF > 1 ? " app" : "")}' || true ;;
+    *) curl "${args[@]}" -o /dev/null -w '%{http_code}' "https://$1/" || true ;;
+  esac
+}
+site_ok() {
+  case "$1" in
+    forms|karte) [[ "$2" == "404 app" ]] ;;
+    *) [[ "$2" =~ ^(2|3|401|403) ]] ;;
+  esac
+}
+
 compose() {
   own_secrets
   update_dirs
@@ -684,7 +714,7 @@ case "${1:-}" in
       "$0" pull-images || true
       # Vorbereitung der Zusatzdienste für die Version, die gleich startet (z. B. Pocket ID 3: Datenbesitzer 65532)
       [[ -f update-services.py ]] && { python3 update-services.py prestart || echo "WARNUNG: Vorbereitung der Zusatzdienste unvollständig." >&2; }
-      CMX_TAG="$(version)" compose up -d --no-build
+      up_rc=0; start_all || up_rc=1
       update_service
       hostsec_service
       crowdsec_ensure || true
@@ -707,6 +737,7 @@ case "${1:-}" in
       CMX_TAG="$(version)" compose up -d --build
     fi
     compose ps
+    [[ "${up_rc:-0}" == 0 ]] || exit 1
     ;;
   update)
     load_env
@@ -1028,20 +1059,27 @@ for n,s in json.load(sys.stdin)["services"].items():
     # mit TLS (Caddy auf 443) über die öffentliche Adresse, sonst über den lokalen Port
     if curl -fsS -o /dev/null -m 10 "https://${CMX_PUBLIC_HOST:-one.$base}/api/v1/health" 2>/dev/null || curl -fsS -o /dev/null -m 5 "http://${CMX_BIND:-127.0.0.1}:${CMX_HTTP_PORT:-8088}/api/v1/health" 2>/dev/null; then pass "Gesundheitsprüfung"; else fail "Gesundheitsprüfung"; hint "sudo $PWD/cmx.sh logs app"; fi
     stopped="$(compose ps -a --format '{{.Service}} {{.State}}' 2>/dev/null | awk '$2 != "running" {print $1" ("$2")"}')"
-    if [[ -z "$stopped" ]]; then pass "Alle Container laufen"; else fail "Container nicht aktiv: $(echo "$stopped" | tr '\n' ' ')"; hint "sudo $PWD/cmx.sh up"; fi
+    if [[ -z "$stopped" ]]; then pass "Alle Container laufen"; else
+      fail "Container nicht aktiv: $(echo "$stopped" | tr '\n' ' ')"
+      # startet ein Container ständig neu, fehlt ihm meist etwas aus der Einrichtung – „up“ allein ändert daran nichts
+      if [[ "$stopped" == *"(restarting)"* && -n "${CMX_SERVICES:-}" ]]; then hint "cd $PWD && sudo services/setup.sh"; else hint "sudo $PWD/cmx.sh up"; fi
+    fi
     echo; echo "DNS und HTTPS"
     hosts="one login"
     # Bei gewählten Paketen gilt nur, was dazugehört; alles andere ist kein Mangel (Regel 136)
     soll=''; [[ -z "${CMX_PACKAGES:-}" ]] || soll=" $(pakete_dienste) "
     [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
-    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help|karte|forms) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
+    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help|karte|forms|vpn) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
     dns_missing=0; https_bad=0
+    web_c="$(compose ps -q web 2>/dev/null | head -1 || true)"
+    web_ready=$(($(date -d "$(docker inspect -f '{{.State.StartedAt}}' "$web_c" 2>/dev/null)" +%s 2>/dev/null || echo 0) + 240))
     for h in $hosts; do
       a="$(dns_a "$h.$base")"
       if [[ "$a" != "$ip" ]]; then fail "$h.$base zeigt ${a:-nirgends hin} (erwartet $ip)"; dns_missing=1; continue; fi
-      # direkt gegen diesen Server (kein veralteter DNS-Zwischenspeicher); Zertifikat wird dabei voll geprüft
-      code="$(curl -s -o /dev/null -m 10 -w '%{http_code}' --resolve "$h.$base:443:$ip" "https://$h.$base/" || true)"
-      if [[ "$code" =~ ^(2|3|401|403) ]]; then pass "$h.$base (HTTPS $code)"; else fail "$h.$base antwortet nicht richtig (HTTPS ${code:-–})"; https_bad=1; fi
+      code="$(site_code "$h.$base" "$ip")"
+      # Kurz nach dem (Neu-)Start holt Caddy die Zertifikate und die Dienste fahren hoch: bis 4 Minuten danach nochmals fragen
+      while ! site_ok "$h" "$code" && (($(date +%s) < web_ready)); do sleep 5; code="$(site_code "$h.$base" "$ip")"; done
+      if site_ok "$h" "$code"; then pass "$h.$base (HTTPS $code)"; else fail "$h.$base antwortet nicht richtig (HTTPS ${code:-–})"; https_bad=1; fi
     done
     if [[ -z "${CMX_SERVICES:-}" ]]; then
       for h in $(if [[ -n "$soll" ]]; then echo karte; else echo uptime git meet; fi); do a="$(dns_a "$h.$base")"; [[ "$a" == "$ip" ]] || { fail "$h.$base zeigt ${a:-nirgends hin} (für die Zusatzdienste nötig)"; dns_missing=1; }; done
@@ -1051,7 +1089,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     echo; echo "Dienste (Container)"
     # je Zusatzdienst: nicht eingerichtet, Abbild fehlt, Container gestoppt, ungesund oder OK – mit passendem Befehl
     cfg="$(compose config --format json 2>/dev/null || echo '{}')"
-    for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git shop help karte forms; do
+    for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git gitrunner vpn shop help karte forms; do
       [[ -f "services/$sv/compose.yaml" ]] || continue
       if [[ " ${CMX_SERVICES:-} " != *" $sv "* ]]; then
         [[ -z "$soll" || "$soll" == *" $sv "* ]] || continue
@@ -1067,6 +1105,7 @@ for n,s in json.load(sys.stdin)["services"].items():
         case "$st" in
           "running unhealthy"*) problem="$unit ungesund"; cmd="sudo $PWD/cmx.sh logs $unit"; break ;;
           running*) ;;
+          restarting*) problem="$unit startet ständig neu"; cmd="cd $PWD && sudo services/setup.sh   (Ursache: sudo $PWD/cmx.sh logs $unit)"; break ;;
           *) problem="$unit gestoppt (${st% *})"; cmd="sudo $PWD/cmx.sh up   (Ursache: sudo $PWD/cmx.sh logs $unit)"; break ;;
         esac
       done
@@ -1074,7 +1113,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     done
     echo; echo "Dienste eingerichtet"
     if [[ -z "${CMX_SERVICES:-}" ]]; then fail "Zusatzdienste noch nie eingerichtet"; hint "cd $PWD && sudo services/setup.sh"; fi
-    chk() { if [[ -s "secrets/$2" ]]; then pass "$1"; else fail "$1 nicht eingerichtet"; hint "$3"; fi; }
+    chk() { if grep -q '[^[:space:]]' "secrets/$2" 2>/dev/null; then pass "$1"; else fail "$1 nicht eingerichtet"; hint "$3"; fi; }
     if [[ "${CMX_TERMIX:-0}" == "1" ]]; then
       chk "Termix-Anbindung (Connector)" termix.json "cd $PWD && sudo services/setup.sh"
       if [[ "${CMX_POCKETID:-0}" == "1" ]]; then
@@ -1092,8 +1131,8 @@ for n,s in json.load(sys.stdin)["services"].items():
     fi
     [[ " ${CMX_SERVICES:-} " == *" newsletter "* ]] && chk "Newsletter (Listmonk, Token für CMX)" listmonk_api_token "cd $PWD && sudo bash services/newsletter/bootstrap.sh"
     [[ " ${CMX_SERVICES:-} " == *" fleet "* ]] && chk "FleetDM (Geräte pro Kunde, Token für CMX)" fleet_api_token "cd $PWD && sudo bash services/fleet/reader.sh && sudo ./cmx.sh up"
-    [[ " ${CMX_SERVICES:-} " == *" beszel "* ]] && chk "Beszel" beszel.env "cd $PWD && sudo services/setup.sh"
-    [[ " ${CMX_SERVICES:-} " == *" patchmon "* ]] && chk "PatchMon" patchmon.env "cd $PWD && sudo services/setup.sh"
+    [[ " ${CMX_SERVICES:-} " == *" beszel "* ]] && chk "Beszel (Agent dieses Servers)" beszel-agent.env "cd $PWD && sudo services/setup.sh"
+    [[ " ${CMX_SERVICES:-} " == *" patchmon "* ]] && chk "PatchMon (Administrator, Anmeldung der Agenten)" patchmon_enroll "cd $PWD && sudo services/setup.sh"
     if [[ " ${CMX_SERVICES:-} " == *" meet "* ]]; then [[ -n "${CMX_MEET_URL:-}" ]] && pass "MiroTalk ($CMX_MEET_URL)" || { fail "MiroTalk-Adresse fehlt"; hint "cd $PWD && sudo services/setup.sh"; }; fi
     [[ -s secrets/oidc_client_secret ]] && pass "Pocket ID (Anmeldung CMX One)" || { fail "Pocket ID nicht eingerichtet"; hint "sudo $PWD/cmx.sh pocket-setup"; }
     echo

@@ -500,7 +500,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     portability: {
       exportCsv: (r, scope) => call("POST", `/export/${SERVER_RESOURCE[r] ?? r}.csv`, scope ?? {}),
       existing: (r, ids) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/existing`, { ids }),
-      importRecords: (r, records, mode) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/import`, { records, mode }), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
+      importRecords: (r, records, mode, lookups) => call('POST', `/portability/${SERVER_RESOURCE[r] ?? r}/import`, { records, mode, lookups }), importCsv: (r, content) => call('POST', `/import/${r}.csv`, { content }) },
     systemData: {
       summary: () => call('GET', '/system/data/summary'),
       exportZip: () => zipDownload('/system/data/export', 'cmx-daten.zip'),

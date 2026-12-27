@@ -1,4 +1,5 @@
 import type { AiSize, PackageKey } from './packages';
+import type { PortableLookup } from './portability/lookups';
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
@@ -757,8 +758,11 @@ export interface CmxApi {
     importCsv(resource: string, content: string): Promise<{ created: number; skipped: number; errors: string[] }>;
     /** G37: welche der IDs existieren bereits (auch im Papierkorb) – für die Rückfrage vor dem Import */
     existing(resource: string, ids: Id[]): Promise<{ id: Id; title: string; deleted: boolean }[]>;
-    /** G37: Datensätze mit ihren IDs anlegen; vorhandene überschreiben (aus dem Papierkorb geholt) oder überspringen */
-    importRecords(resource: string, records: unknown[], mode: 'overwrite' | 'skip'): Promise<{ created: number; updated: number; skipped: number; errors: string[] }>;
+    /**
+     * G37: Datensätze mit ihren IDs anlegen; vorhandene überschreiben (aus dem Papierkorb geholt) oder überspringen.
+     * `lookups`: Auswahlwerte der Herkunft – was es hier unter anderer ID gibt, wird über den Namen zugeordnet, Fehlendes angelegt.
+     */
+    importRecords(resource: string, records: unknown[], mode: 'overwrite' | 'skip', lookups?: PortableLookup[]): Promise<{ created: number; updated: number; skipped: number; errors: string[] }>;
   };
   /** System → Daten (nur Administration): alle Arbeitsdaten als ZIP sichern, löschen, wieder einspielen */
   systemData: {

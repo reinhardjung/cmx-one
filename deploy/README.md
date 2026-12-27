@@ -95,6 +95,8 @@ Ablauf und Robustheit von `services/setup.sh`:
 - **Zusammenfassung** am Ende: OK, übersprungen, Fehler oder abgewählt je Dienst. Exit 1, wenn etwas fehlt.
 - **Optionale Dienste abwählen:** `CMX_SERVICES_OFF="video fleet display meet"` in `deploy/.env`. Das wirkt nur bei
   Diensten, die noch keinen Container haben; bestehende Installationen verlieren also keinen Dienst.
+- **Ersteinrichtung nur von CMX:** Die Wege, über die sich der erste Administrator anlegen lässt, sind bei PatchMon, FleetDM
+  und NetBird von aussen gesperrt (404 in `site.caddy`); die Einrichtung ruft sie im internen Netz auf.
 - `./cmx.sh doctor` zeigt je Dienst „nicht eingerichtet“, „Abbild fehlt“, „gestoppt“, „ungesund“ oder ✓, jeweils mit
   dem passenden Befehl.
 
