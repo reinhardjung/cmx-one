@@ -2,7 +2,7 @@ import type { IsoDate } from './common';
 import type { ReceiptInput } from './domain';
 
 /**
- * Leistungszeitraum immer als Monat und Jahr (27.12.2026, Reiny, Regel 137): „Dezember 2026“, über mehrere Monate
+ * Leistungszeitraum immer als Monat und Jahr (27.12.2026, Reiny, Regel 138): „Dezember 2026“, über mehrere Monate
  * „Oktober bis Dezember 2026“ bzw. „November 2026 bis Januar 2027“. Gespeichert bleiben Tage (von/bis).
  */
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];

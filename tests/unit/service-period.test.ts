@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 const text = (serviceFrom: string | null, serviceTo: string | null, servicePeriod = '') => servicePeriodText({ serviceFrom, serviceTo, servicePeriod });
 
-describe('Leistungszeitraum als Monat und Jahr (Regel 137)', () => {
+describe('Leistungszeitraum als Monat und Jahr (Regel 138)', () => {
   it('ein Monat, Quartal, Jahr, über den Jahreswechsel', () => {
     expect(monthRangeText('2026-12-01', '2026-12-31')).toBe('Dezember 2026');
     expect(monthRangeText('2026-10-01', '2026-12-31')).toBe('Oktober bis Dezember 2026');

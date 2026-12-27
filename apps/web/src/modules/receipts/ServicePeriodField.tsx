@@ -7,7 +7,7 @@ type Value = Pick<ReceiptInput, 'servicePeriod' | 'serviceFrom' | 'serviceTo'>;
 const LINK = 'px-1 text-xs font-medium text-[var(--foreground)] hover:text-[var(--accent)]';
 
 /**
- * Leistungszeitraum, immer als „Dezember 2026“ (Regel 137). Das Monatsfeld des Browsers zeigt je nach Browser und
+ * Leistungszeitraum, immer als „Dezember 2026“ (Regel 138). Das Monatsfeld des Browsers zeigt je nach Browser und
  * Sprache „2026-12“, darum Text; geändert wird der Wert nur durch eine Eingabe, nie durch blosses Verlassen.
  */
 export function ServicePeriodField({ value, onChange, error, disabled }: { value: Value; onChange: (v: Value) => void; error?: string | null; disabled?: boolean }) {
