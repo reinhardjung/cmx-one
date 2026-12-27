@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { boot, FIXED_NOW } from './helpers';
 
 const addPart = async (page: Page, article: string, quantity: string) => {
-  await page.locator('[data-section="Stückliste"]').getByRole('button', { name: 'Teil hinzufügen' }).first().click();
+  await page.getByRole('button', { name: 'Komponente hinzufügen' }).first().click();
   const row = page.getByTestId('article-part').last();
   await row.getByRole('combobox').click();
   await page.getByRole('option', { name: article }).click();
@@ -13,15 +13,18 @@ const addPart = async (page: Page, article: string, quantity: string) => {
 test('Stückliste: Artikel aus Teilen, im Beleg aufklappen und anpassen, Materialliste', async ({ page }) => {
   await boot(page, 'articles/new?module=business');
   await page.getByTestId('field-title').fill('Arbeitsplatz einrichten');
-  await page.getByRole('button', { name: 'Variante hinzufügen' }).first().click();
-  await page.getByTestId('variant-number').fill('A-200');
+  await page.getByText('Mit Stückliste', { exact: true }).click();
+  await expect(page.locator('[data-section="Stückliste"]')).not.toContainText('Variante');
+  await page.getByTestId('field-article-number').fill('A-200');
+  // ohne Komponente lässt sich nicht speichern, der Grund steht in der Karte
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('article-parts-error')).toBeVisible();
   await addPart(page, 'A-110 · Managed Hosting', '1');
   await addPart(page, 'A-100 · Support-Stunde', '2');
   // 49 + 2 × 140; die Preisfelder füllen sich und sind gesperrt
   await expect(page.getByTestId('article-parts-sum')).toContainText('329.00');
   await expect(page.getByTestId('variant-vk')).toHaveValue('329');
   await expect(page.getByTestId('variant-vk')).toHaveAttribute('readonly', '');
-  await expect(page.getByTestId('variant-ek')).toHaveAttribute('readonly', '');
 
   // Reihenfolge mit der Tastatur
   await page.getByTestId('part-handle').nth(1).focus();
@@ -37,8 +40,11 @@ test('Stückliste: Artikel aus Teilen, im Beleg aufklappen und anpassen, Materia
   await page.getByTestId('editor-save').click();
   await expect(page).toHaveURL(/articles\/[0-9a-f-]{36}/);
 
-  // ein Artikel mit Stückliste steht nicht zur Wahl
-  await page.locator('[data-section="Stückliste"]').getByRole('button', { name: 'Teil hinzufügen' }).first().click();
+  await expect(page.getByTestId('article-shape')).toHaveText('Stückliste');
+  await expect(page.getByTestId('article-structure')).toHaveCount(0);
+
+  // der Artikel selbst steht nicht zur Wahl (Kreis)
+  await page.getByRole('button', { name: 'Komponente hinzufügen' }).first().click();
   await page.getByTestId('article-part').last().getByRole('combobox').click();
   await expect(page.getByRole('option').first()).toBeVisible();
   await expect(page.getByRole('option', { name: /Arbeitsplatz einrichten/ })).toHaveCount(0);
@@ -79,7 +85,7 @@ test('Stückliste: Artikel aus Teilen, im Beleg aufklappen und anpassen, Materia
 
 test('Stückliste: «Beleg erstellen» übernimmt die Teile; leere Zeile meldet sich beim Speichern', async ({ page }) => {
   await boot(page, 'articles/00000000-0004-4000-8000-000000000003?module=business');
-  await page.locator('[data-section="Stückliste"]').getByRole('button', { name: 'Teil hinzufügen' }).first().click();
+  await page.getByRole('button', { name: 'Komponente hinzufügen' }).first().click();
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Bitte einen Artikel aus der Liste wählen.').first()).toBeVisible();
   await page.getByTestId('part-remove').click();

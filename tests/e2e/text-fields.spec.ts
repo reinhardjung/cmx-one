@@ -43,7 +43,6 @@ test('Nachschlagetabellen: Vorlage formatiert erfassen, die Formatierung kommt i
 
 test('Hintergrund: Leiste durchsichtig, Schreibfeld überall gleich, hell und dunkel', async ({ page }) => {
   await boot(page, 'articles/new?module=business');
-  await page.getByLabel('Variante hinzufügen').click();
   const look = (f: Locator) =>
     f.evaluate((el) => {
       const s = getComputedStyle(el);
@@ -54,7 +53,7 @@ test('Hintergrund: Leiste durchsichtig, Schreibfeld überall gleich, hell und du
   for (const theme of ['hell', 'dunkel']) {
     if (theme === 'dunkel') await page.getByTestId('theme-toggle').click();
     const card = page.getByRole('textbox', { name: 'Beschreibung', exact: true }).first();
-    const sub = page.getByRole('textbox', { name: 'Variantenbezeichnung' }).first();
+    const sub = page.getByRole('textbox', { name: 'Text auf dem Beleg' }).first();
     await sub.scrollIntoViewIfNeeded();
     await page.mouse.move(0, 0);
     // Farbwechsel ist animiert

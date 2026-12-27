@@ -189,7 +189,7 @@ export function ReceiptPositions({
         open={!!asking}
         onClose={() => setAsking(null)}
         title="Preis der neuen Variante übernehmen?"
-        size="sm"
+        size="md"
         testId="variant-switch"
         footer={
           <>

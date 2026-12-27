@@ -4,7 +4,8 @@ import { boot, waitList } from './helpers';
 /** Beträge und Standardspalten der Artikelliste (Regel 119) */
 const DEFAULT = [
   ['title', 240],
-  ['number', 170],
+  ['number', 130],
+  ['structure', 130],
   ['kind', 130],
   ['brand', 150],
   ['category', 190],
@@ -55,10 +56,10 @@ test('Artikelliste: Standardspalten, „Standard“ stellt sie her, eigene Auswa
   for (const [key, width] of DEFAULT) expect(await page.locator('thead th').filter({ has: page.getByTestId(`col-drag-${key}`) }).evaluate((x) => (x as HTMLElement).style.minWidth), key).toBe(`${width}px`);
 
   await page.getByTestId('tb-columns').click();
-  await expect(page.getByTestId('column-config')).toContainText('8 von 17 Spalten sichtbar');
+  await expect(page.getByTestId('column-config')).toContainText('9 von 18 Spalten sichtbar');
   await page.getByTestId('column-config-all').click();
   await page.getByTestId('column-config-save').click();
-  await expect.poll(async () => (await shownColumns(page)).length).toBe(17);
+  await expect.poll(async () => (await shownColumns(page)).length).toBe(18);
   // Bestand-Filter wirkt weiter, sobald die Spalte eingeblendet ist
   await expect(page.getByTestId('filter-__stock')).toBeVisible();
   await expectAligned(page, ['EK', 'VK', 'Kosten', 'Deckungsbeitrag']);
@@ -68,7 +69,7 @@ test('Artikelliste: Standardspalten, „Standard“ stellt sie her, eigene Auswa
   await waitList(page);
   await page.goto('/#/articles?module=business');
   await waitList(page);
-  await expect.poll(async () => (await shownColumns(page)).length).toBe(17);
+  await expect.poll(async () => (await shownColumns(page)).length).toBe(18);
 
   await page.getByTestId('tb-columns').click();
   await page.getByTestId('column-config-default').click();

@@ -86,8 +86,8 @@ export function ArticleStructureCards(p: Props) {
   };
   const choose = (s: ArticleStructure) => (s === structure ? undefined : s === 'variants' ? set({ structure: s }) : losesInput(variants) ? setAsk(true) : toParts());
 
-  const partsOf = (v: ArticleVariant, i: number, card = false, children?: ReactNode) => (
-    <ArticleParts id={record?.id ?? null} currency={d.currency} variant={v} index={i} articles={articles} onParts={(parts) => priced(v, { parts })} onPrice={(x) => setPrice(v, x)} removing={removing?.id} errors={errors} ro={ro} card={card}>
+  const partsOf = (v: ArticleVariant, i: number, card = false, children?: ReactNode, after?: ReactNode) => (
+    <ArticleParts id={record?.id ?? null} currency={d.currency} variant={v} index={i} articles={articles} onParts={(parts) => priced(v, { parts })} onPrice={(x) => setPrice(v, x)} removing={removing?.id} errors={errors} ro={ro} card={card} after={after}>
       {children}
     </ArticleParts>
   );
@@ -130,7 +130,9 @@ export function ArticleStructureCards(p: Props) {
               <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={only.salesPrice} onChange={(x) => setV(only.id, { salesPrice: x })} error={errors['variants.0.salesPrice']} disabled={ro} readOnly={hasParts(only) && only.partsPrice !== 'fixed'} data-testid="variant-vk" />
               <StatusField v={only} i={0} setV={setV} errors={errors} ro={ro} />
             </FormGrid>
-            <LightTextField label="Text auf dem Beleg" className="mt-3" rows={2} value={only.receiptDescription} onChange={(x) => setV(only.id, { receiptDescription: x })} error={errors['variants.0.receiptDescription']} disabled={ro} data-testid="variant-description" />
+          </div>,
+          <div className="mt-4 border-t border-[var(--separator)] pt-4">
+            <LightTextField label="Text auf dem Beleg" rows={2} value={only.receiptDescription} onChange={(x) => setV(only.id, { receiptDescription: x })} error={errors['variants.0.receiptDescription']} disabled={ro} data-testid="variant-description" />
             <div className="mt-3">
               <Checkbox label="Online-Shop" checked={only.onlineShop} onChange={(x) => setV(only.id, { onlineShop: x })} isDisabled={ro} />
             </div>

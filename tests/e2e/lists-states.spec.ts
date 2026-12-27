@@ -100,7 +100,6 @@ test('Zustand: Speichern schlägt fehl, Eingaben bleiben erhalten', async ({ pag
 test('Zustand: Speichern mit Eingabefehler nennt das Feld, zeigt den Grund und springt hin (Issue 11)', async ({ page }) => {
   mockOnly();
   await boot(page, 'articles/new?module=business');
-  await page.getByLabel('Variante hinzufügen').click();
   await page.getByTestId('variant-description').first().fill('Bleibt erhalten');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Bitte prüfen: Titel.').first()).toBeVisible();

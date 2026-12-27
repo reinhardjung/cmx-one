@@ -43,7 +43,7 @@ export const partChoices = (articles: PartArticles, id: Id | null, currency: str
  * Stückliste einer Variante (Regel 147): Komponenten mit Menge je Stück, EK und VK für diese Menge, Summe und Herkunft des
  * Verkaufspreises. `card`: eigene Karte beim Artikel «Mit Stückliste», sonst ein aufklappbarer Bereich in der Variante.
  */
-export function ArticleParts({ id, currency, variant: v, index, articles, onParts, onPrice, removing, errors, ro, card, children }: { id: Id | null; currency: string; variant: ArticleVariant; index: number; articles: PartArticles; onParts: (parts: ArticlePart[]) => void; onPrice: (v: PartsPrice) => void; /** Komponente, die hier entfernt werden soll, damit sie sich löschen lässt (Artikel oder Variante) */ removing?: Id | null; errors: Record<string, string | undefined>; ro: boolean; card?: boolean; children?: ReactNode }) {
+export function ArticleParts({ id, currency, variant: v, index, articles, onParts, onPrice, removing, errors, ro, card, children, after }: { id: Id | null; currency: string; variant: ArticleVariant; index: number; articles: PartArticles; onParts: (parts: ArticlePart[]) => void; onPrice: (v: PartsPrice) => void; /** Komponente, die hier entfernt werden soll, damit sie sich löschen lässt (Artikel oder Variante) */ removing?: Id | null; errors: Record<string, string | undefined>; ro: boolean; card?: boolean; /** in der Karte über und unter den Komponenten */ children?: ReactNode; after?: ReactNode }) {
   const lookupLabel = useLookupLabel();
   const addInTab = useAddInTab();
   const [opened, setOpened] = useState(false);
@@ -135,6 +135,7 @@ export function ArticleParts({ id, currency, variant: v, index, articles, onPart
       <SectionCard title="Stückliste" icon={ListOrdered} onAdd={ro ? undefined : add} addLabel="Komponente hinzufügen">
         {children}
         {list}
+        {after}
       </SectionCard>
     );
   const Chevron = open ? ChevronDown : ChevronRight;

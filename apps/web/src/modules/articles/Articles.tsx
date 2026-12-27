@@ -346,8 +346,7 @@ export function ArticleEditor({ id }: { id: string }) {
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px] items-start">
                   <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="field-title" />
                   <TextField
-                    label="Artikel-Nummer"
-                    aria-label={single ? 'Artikel-Nummer' : 'Hauptartikelnummer'}
+                    label={single ? 'Artikel-Nummer' : 'Hauptartikelnummer'}
                     placeholder={NUMBER_PLACEHOLDER}
                     value={shownNumber(d)}
                     onChange={(v) => set(withNumber(d, v))}
