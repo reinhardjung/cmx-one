@@ -52,7 +52,39 @@ export function useMailSettings() {
   useEffect(() => {
     api.mail.settings().then(setValue, () => setValue(null));
   }, [api]);
+  useMailSettingsSaved(setValue);
   return value;
+}
+/** Postfach gespeichert: offene Fenster übernehmen es ohne Neuladen */
+const MAIL_SETTINGS_SAVED = 'cmx:mail-settings-saved';
+function useMailSettingsSaved(set: (s: MailSettings) => void) {
+  useEffect(() => {
+    const saved = (e: Event) => set((e as CustomEvent<MailSettings>).detail);
+    window.addEventListener(MAIL_SETTINGS_SAVED, saved);
+    return () => window.removeEventListener(MAIL_SETTINGS_SAVED, saved);
+  }, [set]);
+}
+
+/** Die Einstellungen legen sich über das offene Fenster und zeigen gleich das Postfach; Angefangenes bleibt stehen. */
+let scrollToMailbox = false;
+const openMailSettings = () => {
+  scrollToMailbox = true;
+  window.dispatchEvent(new CustomEvent('cmx:open-settings', { detail: 'receipts' }));
+};
+export function MailSettingsLink({ children }: { children: string }) {
+  return (
+    <button type="button" className="text-[var(--accent)] underline cursor-pointer" onClick={openMailSettings} data-testid="open-mail-settings">
+      {children}
+    </button>
+  );
+}
+/** Hinweis, solange kein Postfach eingetragen ist (Reiny 27.12.2026) */
+export function MailSetupHint({ what }: { what: 'Belege' | 'Einladungen' }) {
+  return (
+    <p className="rounded-lg bg-[var(--surface-secondary)] p-3 text-sm mb-3" data-testid="send-not-configured">
+      Damit CMX One {what} verschicken kann, braucht es einmalig dein Postfach. <MailSettingsLink>Trage es in den Einstellungen unter „Belege“ ein.</MailSettingsLink> Danach machst du hier weiter.
+    </p>
+  );
 }
 
 /* ------------------------------------------------------------------------------- Einstellungen */
@@ -74,6 +106,18 @@ export function MailSettingsPanel() {
     );
   }, [api]);
   const zoneOptions = useMemo(() => zones(draft?.timezone ?? ''), [draft?.timezone]);
+  const section = useRef<HTMLElement>(null);
+  const loaded = !!draft;
+  useEffect(() => {
+    const el = section.current;
+    if (!el || !scrollToMailbox) return;
+    scrollToMailbox = false;
+    // Die Bereiche darüber laden noch und verschieben die Stelle: kurz nachführen
+    const watch = new ResizeObserver(() => el.scrollIntoView({ block: 'start' }));
+    watch.observe(el.parentElement!);
+    const end = setTimeout(() => watch.disconnect(), 1500);
+    return () => (clearTimeout(end), watch.disconnect());
+  }, [loaded]);
   if (!draft || !saved) return null;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved) || password !== '' || clear;
   const set = (p: Partial<MailSettings>) => setDraft({ ...draft, ...p });
@@ -86,6 +130,7 @@ export function MailSettingsPanel() {
       setDraft(s);
       setPassword('');
       setClear(false);
+      window.dispatchEvent(new CustomEvent(MAIL_SETTINGS_SAVED, { detail: s }));
       notify.success('Versandeinstellungen gespeichert', 'Keine Test-E-Mail versendet.');
     } catch (e) {
       setErr(e);
@@ -95,13 +140,16 @@ export function MailSettingsPanel() {
     }
   };
   return (
-    <section className="space-y-3" data-testid="mail-settings">
+    <section ref={section} className="space-y-3" data-testid="mail-settings">
       <h3 className="font-semibold flex items-center gap-2">
         <Mail size={18} className="text-[var(--accent)]" aria-hidden /> Persönlicher E-Mail-Versand
       </h3>
+      <p className="text-sm text-[var(--muted)]">
+        Von diesem Postfach verschickt CMX One deine Belege und Einladungen. Du trägst es nur einmal ein. Die Angaben stehen bei deinem E-Mail-Anbieter, meist in der Anleitung für E-Mail-Programme unter „Postausgang“ oder „SMTP“.
+      </p>
       <FormGrid cols={2}>
-        <TextField label="SMTP-Server" value={draft.smtpHost} onChange={(v) => set({ smtpHost: v })} disabled={ro} error={fieldError(err, 'smtpHost')} data-testid="smtp-host" placeholder="z. B. mail.example.ch" />
-        <TextField label="SMTP-Port" type="number" value={String(draft.smtpPort)} onChange={(v) => set({ smtpPort: Number(v) })} disabled={ro} error={fieldError(err, 'smtpPort')} data-testid="smtp-port" />
+        <TextField label="SMTP-Server" value={draft.smtpHost} onChange={(v) => set({ smtpHost: v })} disabled={ro} error={fieldError(err, 'smtpHost')} data-testid="smtp-host" placeholder="z. B. mail.example.ch" hint="Adresse des Postausgangs bei deinem Anbieter." />
+        <TextField label="SMTP-Port" type="number" value={String(draft.smtpPort)} onChange={(v) => set({ smtpPort: Number(v) })} disabled={ro} error={fieldError(err, 'smtpPort')} data-testid="smtp-port" hint="Meist 587 bei STARTTLS, 465 bei SMTPS (auch „SSL/TLS“ genannt)." />
         <SelectField<SmtpTls>
           label="SMTP-Verschlüsselung"
           value={draft.smtpTls}
@@ -113,7 +161,7 @@ export function MailSettingsPanel() {
           isDisabled={ro}
           data-testid="smtp-tls"
         />
-        <TextField label="SMTP-Benutzername" value={draft.smtpUser} onChange={(v) => set({ smtpUser: v })} disabled={ro} autoComplete="off" data-testid="smtp-user" />
+        <TextField label="SMTP-Benutzername" value={draft.smtpUser} onChange={(v) => set({ smtpUser: v })} disabled={ro} autoComplete="off" data-testid="smtp-user" hint="Meist deine ganze E-Mail-Adresse." />
         <TextField
           label="SMTP-Passwort"
           type="password"
@@ -123,12 +171,13 @@ export function MailSettingsPanel() {
           disabled={ro || clear}
           placeholder={draft.passwordConfigured ? 'Gespeichert – leer lassen zum Beibehalten' : ''}
           data-testid="smtp-password"
+          hint="Das Passwort dieses Postfachs. Manche Anbieter verlangen ein App-Passwort."
         />
         <div className="flex items-end pb-2">
           <Checkbox label="Gespeichertes SMTP-Passwort ausdrücklich löschen" checked={clear} onChange={(v) => (setClear(v), setPassword(''))} isDisabled={ro || !draft.passwordConfigured} />
         </div>
-        <TextField label="Absender-E-Mail" type="email" value={draft.fromAddress} onChange={(v) => set({ fromAddress: v })} disabled={ro} error={fieldError(err, 'fromAddress')} data-testid="smtp-from" />
-        <TextField label="Absendername" value={draft.fromName} onChange={(v) => set({ fromName: v })} disabled={ro} data-testid="smtp-name" />
+        <TextField label="Absender-E-Mail" type="email" value={draft.fromAddress} onChange={(v) => set({ fromAddress: v })} disabled={ro} error={fieldError(err, 'fromAddress')} data-testid="smtp-from" hint="Diese Adresse sehen deine Kunden." />
+        <TextField label="Absendername" value={draft.fromName} onChange={(v) => set({ fromName: v })} disabled={ro} data-testid="smtp-name" hint="Dein Name oder deine Firma." />
         <SelectField label="Zeitzone für Versandtermine" value={draft.timezone} onChange={(v) => v && set({ timezone: v })} options={zoneOptions} isDisabled={ro} data-testid="smtp-timezone" />
       </FormGrid>
       <p className="text-xs text-[var(--muted)]">
@@ -146,6 +195,9 @@ export function MailSettingsPanel() {
 }
 
 /* ------------------------------------------------------------------------------- Versanddialog */
+/** Empfänger im Satz des Bestätigungs-Häkchens: die eingetragene Adresse, solange sie fehlt „den Empfänger“ */
+const recipientText = (to: string) => to.trim() || 'den Empfänger';
+
 function History({ items, onCancel }: { items: ReceiptDelivery[]; onCancel?: (d: ReceiptDelivery) => void }) {
   const fmt = useFormat();
   if (!items.length) return null;
@@ -269,9 +321,7 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf }: {
       }
     >
       {settings && !settings.configured ? (
-        <p className="rounded-lg bg-[var(--warning-soft,var(--surface-secondary))] p-3 text-sm mb-3" data-testid="send-not-configured">
-          Zuerst den persönlichen E-Mail-Versand einrichten: Einstellungen → Belege → Persönlicher E-Mail-Versand.
-        </p>
+        <MailSetupHint what="Belege" />
       ) : null}
       {err && !uncertain ? (
         <p role="alert" className="rounded-lg border border-[var(--danger)] p-3 text-sm text-[var(--danger)] mb-3" data-testid="send-error">
@@ -341,7 +391,7 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf }: {
         </ul>
         {fieldError(err, 'attachments') ? <p className="text-xs text-[var(--danger)]">{fieldError(err, 'attachments')}</p> : null}
       </div>
-      <Checkbox className="mt-3" label="Empfänger, Inhalt, PDF und Anhänge geprüft; diesen Versand ausdrücklich beauftragen." checked={confirmed} onChange={setConfirmed} isDisabled={disabled} data-testid="send-confirm" />
+      <Checkbox className="mt-3 [overflow-wrap:anywhere]" label={`Ja, alles geprüft: Beleg ${scheduled ? 'zum gewählten Termin' : 'jetzt'} an ${recipientText(to)} senden.`} checked={confirmed} onChange={setConfirmed} isDisabled={disabled} data-testid="send-confirm" />
       <History items={history} onCancel={cancel} />
     </Dialog>
   );
@@ -361,6 +411,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
   const { api, session } = useApp();
   const fmt = useFormat();
   const [settings, setSettings] = useState<MailSettings | null>(null);
+  useMailSettingsSaved(setSettings);
   const [rule, setRule] = useState<DeliveryRule | null | undefined>(undefined);
   const [draft, setDraft] = useState<Omit<DeliveryRule, 'id' | 'nextAt' | 'lastAt' | 'state' | 'lastError' | 'pdfSha256' | 'attachments' | 'runs'> | null>(null);
   const isInvoice = receipt.area === 'sales' && receipt.type === 'invoice';
@@ -484,7 +535,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
             </>
           }
         >
-          {settings && !settings.configured ? <p className="rounded-lg bg-[var(--surface-secondary)] p-3 text-sm mb-3">Zuerst den persönlichen E-Mail-Versand einrichten: Einstellungen → Belege.</p> : null}
+          {settings && !settings.configured ? <MailSetupHint what="Belege" /> : null}
           {err ? (
             <p role="alert" className="rounded-lg border border-[var(--danger)] p-3 text-sm text-[var(--danger)] mb-3" data-testid="rule-error">
               {errorMessage(err)}
@@ -501,7 +552,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
           </FormGrid>
           <TextField label="Betreff" className="mt-3" value={draft.subject} onChange={(v) => set({ subject: v })} maxLength={500} error={fieldError(err, 'subject')} />
           <LightTextField label="Nachricht" className="mt-3" rows={4} value={draft.body} onChange={(v) => set({ body: v })} error={fieldError(err, 'body')} />
-          <Checkbox className="mt-3" label={draft.mode === 'invoice' ? 'Wiederkehrende Rechnungen an diesen Empfänger ausdrücklich beauftragen.' : 'Dauerhaften erneuten Versand desselben PDFs an diesen Empfänger ausdrücklich beauftragen.'} checked={confirmed} onChange={setConfirmed} data-testid="rule-confirm" />
+          <Checkbox className="mt-3 [overflow-wrap:anywhere]" label={`Ja, ${draft.mode === 'invoice' ? 'diese Rechnungen' : 'dieses PDF immer wieder'} automatisch an ${recipientText(draft.to)} senden.`} checked={confirmed} onChange={setConfirmed} data-testid="rule-confirm" />
         </Dialog>
       ) : null}
     </SectionCard>

@@ -43,6 +43,7 @@ import {
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
+import { MailSettingsLink, MailSetupHint, useMailSettings } from '../receipts/Delivery';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { primaryChannel } from '../contacts/ContactsList';
@@ -325,6 +326,7 @@ export function ParticipantsCard({ ids, onChange, disabled, locked = [] }: { ids
 export function InviteDialog({ meeting, open, onClose, onSent }: { meeting: Meeting; open: boolean; onClose: () => void; onSent: (m: Meeting) => void }) {
   const { api } = useApp();
   const opts = useContactOptions();
+  const mail = useMailSettings();
   const [to, setTo] = useState('');
   const [message, setMessage] = useState('');
   const [err, setErr] = useState<unknown>(null);
@@ -385,7 +387,8 @@ export function InviteDialog({ meeting, open, onClose, onSent }: { meeting: Meet
       <div className="space-y-3">
         <TextArea label="Empfänger (je Zeile, „Name <adresse>“ oder nur Adresse)" required rows={4} value={to} onChange={setTo} error={err instanceof ApiError ? err.fieldErrors.find((f) => f.field.startsWith('recipients'))?.message : undefined} data-testid="meeting-invite-to" />
         <LightTextField label="Persönliche Nachricht (optional)" rows={3} value={message} onChange={setMessage} data-testid="meeting-invite-message" />
-        <p className="text-sm text-[var(--muted)]">Versand über deinen persönlichen E-Mail-Versand (Einstellungen → Belege). Die Einladung enthält den Link zum Raum; Gäste brauchen kein Konto.</p>
+        {mail && !mail.configured ? <MailSetupHint what="Einladungen" /> : null}
+        <p className="text-sm text-[var(--muted)]">Verschickt wird von <MailSettingsLink>deinem Postfach.</MailSettingsLink> Die Einladung enthält den Link zum Raum; Gäste brauchen kein Konto.</p>
       </div>
     </Dialog>
   );

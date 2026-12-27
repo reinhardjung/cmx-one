@@ -1600,10 +1600,14 @@ test('Altversion: Beleg-PDF mit eigenem Zertifikat signiert (Einstellungen → B
 test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigter Auftrag, Historie, Versandplan)', async ({ page }) => {
   await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
+  // Ohne Postfach: Der Hinweis im Versandplan führt direkt zur richtigen Stelle, Angefangenes bleibt (Reiny 27.12.2026)
+  await page.getByTestId('delivery-rule-edit').click();
+  const plan = page.getByTestId('rule-dialog');
+  await plan.getByTestId('rule-to').fill('angefangen@example.invalid');
+  await plan.getByTestId('open-mail-settings').click();
   // Einstellungen → Belege → Persönlicher E-Mail-Versand (Passwort wird nie angezeigt)
-  await page.getByTestId('open-settings').click();
-  await page.getByRole('tab', { name: 'Belege' }).click();
   const box = page.getByTestId('mail-settings');
+  await expect(box.getByRole('heading')).toBeInViewport();
   await box.getByLabel('SMTP-Server').fill('mail.example.invalid');
   await box.getByLabel('Absender-E-Mail').fill('buchhaltung@example.invalid');
   await box.getByLabel('SMTP-Benutzername').fill('buchhaltung');
@@ -1613,6 +1617,9 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await expect(box.getByTestId('smtp-password')).toHaveValue('');
   await expect(box.getByTestId('smtp-password')).toHaveAttribute('placeholder', /Gespeichert/);
   await page.getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(plan.getByTestId('rule-to')).toHaveValue('angefangen@example.invalid');
+  await expect(plan.getByTestId('send-not-configured')).toHaveCount(0);
+  await plan.getByRole('button', { name: 'Abbrechen' }).click();
 
   // Versand: genau ein Empfänger, ausdrückliche Bestätigung, zusätzlicher Anhang
   await page.getByTestId('receipt-send').click();
@@ -1622,7 +1629,7 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await expect(dlg.getByTestId('send-submit')).toBeDisabled();
   await dlg.getByTestId('send-attach-input').setInputFiles({ name: 'AGB.txt', mimeType: 'text/plain', buffer: Buffer.from('AGB') });
   await expect(dlg.getByTestId('send-attachment')).toHaveText(/AGB\.txt/);
-  await dlg.getByText('Empfänger, Inhalt, PDF und Anhänge geprüft').click();
+  await dlg.getByText('Ja, alles geprüft: Beleg jetzt an kunde@example.invalid senden.').click();
   await dlg.getByTestId('send-submit').click();
   await expect(dlg.getByTestId('send-result')).toHaveText(/An SMTP übergeben|Eingeplant/);
   const item = dlg.getByTestId('delivery-item').first();
@@ -1638,7 +1645,7 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   // Rechnung: Vorgabe „Jedes Mal neue Rechnung“ (22.12.2026); hier das gleiche PDF erneut
   await rd.getByLabel('Was wird versendet').click();
   await page.getByRole('option', { name: 'Gleiches PDF erneut (keine neue Rechnung)' }).click();
-  await rd.getByText('Dauerhaften erneuten Versand desselben PDFs').click();
+  await rd.getByText('Ja, dieses PDF immer wieder automatisch an kunde@example.invalid senden.').click();
   await rd.getByTestId('rule-save').click();
   await expect(page.getByTestId('delivery-rule-summary')).toContainText('Monatlich · 09:00');
   await expect(page.getByTestId('delivery-rule-summary')).toContainText('kunde@example.invalid');
@@ -1653,7 +1660,11 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await rd.getByLabel('Versandrhythmus').click();
   await expect(page.getByRole('option', { name: /Alle 5 Minuten \(Test\), endet nach 12/ })).toBeVisible();
   await page.getByRole('option', { name: 'Halbjährlich' }).click();
-  await rd.getByText('Wiederkehrende Rechnungen an diesen Empfänger').click();
+  // Häkchen nennt die Adresse aus „Empfänger“, ohne Adresse „den Empfänger“ (Reiny 27.12.2026)
+  await rd.getByTestId('rule-to').fill('');
+  await expect(rd.getByTestId('rule-confirm')).toContainText('Ja, diese Rechnungen automatisch an den Empfänger senden.');
+  await rd.getByTestId('rule-to').fill('kunde@example.invalid');
+  await rd.getByText('Ja, diese Rechnungen automatisch an kunde@example.invalid senden.').click();
   await rd.getByTestId('rule-save').click();
   await expect(page.getByTestId('delivery-rule-summary')).toContainText('Halbjährlich · 09:00');
   await expect(page.getByTestId('delivery-rule')).toContainText('Jedes Mal neue Rechnung (neue Nummer): Dieser Beleg ist die Vorlage.');
