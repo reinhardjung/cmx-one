@@ -3,6 +3,10 @@
  * Ausschliesslich für isolierte Entwicklung und Tests. Simulierte Schnittstellen sind in der UI gekennzeichnet.
  */
 import {
+  countryTimeZone,
+  REGION_COUNTRIES,
+  withHomeCountry,
+  regionTimeZone,
   billsServices,
   claimIssue,
   fixedShareOf,
@@ -380,7 +384,7 @@ const selectedAll = (sel: Partial<Record<'contacts' | 'articles' | 'receipts', s
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
 /** Heutiges Datum in Zürich (wie Backend) */
-const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
+const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone() }).format(new Date());
 const uuid = () => crypto.randomUUID();
 const norm = (s: unknown) => (typeof s === 'string' ? lightToPlain(s) : String(s ?? '')).toLocaleLowerCase('de-CH');
 
@@ -4242,6 +4246,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         for (const [m, cur] of Object.entries(patch.moduleCurrencies ?? {})) {
           if ((m !== 'articles' && m !== 'receipts') || !currenciesFor(selectedCountries(db.state.settings.moduleCountries, m)).includes(cur))
             throw new ApiError('validation', 'Die Standardwährung muss zu einem Land der Länderauswahl gehören.', [{ field: `moduleCurrencies.${m}`, message: 'Währung nicht in der Länderauswahl.' }]);
+        }
+        const home = patch.defaultCountry;
+        if (home !== undefined && !REGION_COUNTRIES.includes(home)) throw new ApiError('validation', 'Unbekanntes Land.', [{ field: 'defaultCountry', message: 'Bitte ein Land aus der Liste wählen.' }]);
+        if (home !== undefined && home !== db.state.settings.defaultCountry) {
+          const { currency, defaultCountries, moduleCountries } = withHomeCountry(home, db.state.settings.defaultCountries, selectedAll(db.state.settings.moduleCountries));
+          patch = { defaultCurrency: currency, defaultCountries, moduleCountries, moduleCurrencies: { articles: currency, receipts: currency }, ...patch, timeZone: countryTimeZone(home) };
         }
         return db.transaction(() => {
           if (patch.moduleCurrencies) patch = { ...patch, moduleCurrencies: { ...{ articles: 'CHF', receipts: 'CHF' }, ...db.state.settings.moduleCurrencies, ...patch.moduleCurrencies } };

@@ -1,4 +1,5 @@
 import {
+  regionNumber,
   ApiError,
   DEFAULT_WEATHER_PLACE,
   isWeatherCode,
@@ -230,7 +231,7 @@ const fmtBytes = (n: number) => {
     n /= 1024;
     i++;
   }
-  return `${n.toLocaleString('de-CH', { maximumFractionDigits: i ? 1 : 0 })} ${u[i]}`;
+  return `${regionNumber(n, { maximumFractionDigits: i ? 1 : 0 })} ${u[i]}`;
 };
 const ago = (d: Date) => {
   const min = Math.round((now() - d.getTime()) / 60_000);
@@ -281,7 +282,7 @@ async function systemStatus(db: Db, actor: Actor, storageDir: string): Promise<S
   await safe('load', 'Prozessorlast', async () => {
     const cpus = Math.max(1, os.cpus().length);
     const load = os.loadavg()[0] ?? 0;
-    return { key: 'load', label: 'Prozessorlast', state: load / cpus > 2 ? 'warning' : 'healthy', detail: `${load.toLocaleString('de-CH', { maximumFractionDigits: 2 })} (1 Min.) bei ${cpus} ${cpus === 1 ? 'Kern' : 'Kernen'}` };
+    return { key: 'load', label: 'Prozessorlast', state: load / cpus > 2 ? 'warning' : 'healthy', detail: `${regionNumber(load, { maximumFractionDigits: 2 })} (1 Min.) bei ${cpus} ${cpus === 1 ? 'Kern' : 'Kernen'}` };
   });
   checks.push(
     actor.keys?.available

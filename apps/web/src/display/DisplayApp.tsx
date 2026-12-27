@@ -6,6 +6,8 @@
  * fällt das Netz aus, bleibt der letzte Stand mit Uhrzeit stehen. „Neu laden“ aus CMX lädt die Seite neu.
  */
 import {
+  regionTimeZone,
+  setRegion,
   DISPLAY_REFRESH_SECONDS,
   DISPLAY_ROTATION_SECONDS,
   displayScreenTitle,
@@ -31,7 +33,6 @@ type Ready = Extract<DisplayView, { state: 'ready' }>;
 const SECRET_KEY = 'cmx.display.secret';
 const PAIR_POLL_MS = 5_000;
 const CAMERA_REFRESH_SECONDS = 30;
-const TZ = 'Europe/Zurich';
 
 const readSecret = () => {
   try {
@@ -91,6 +92,7 @@ function useDisplay(): State {
         }
         if (reloadToken.current !== null && reloadToken.current !== v.reloadToken) return window.location.reload();
         reloadToken.current = v.reloadToken;
+        setRegion(v.region.country, v.region.timeZone);
         setState({ kind: 'ready', view: v, at: Date.now(), offline: false });
         // Kamerabilder altern schnell
         const camera = v.templates.some((t) => t.tiles.some((x) => x.view.type === 'camera'));
@@ -132,7 +134,7 @@ function useLayout() {
   return p;
 }
 
-const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('de-CH', { timeZone: TZ, ...o }).format(d);
+const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('de-CH', { timeZone: regionTimeZone(), ...o }).format(d);
 const hhmm = (d: Date) => fmt(d, { hour: '2-digit', minute: '2-digit' });
 const dayLong = (d: Date) => fmt(d, { weekday: 'long', day: 'numeric', month: 'long' });
 

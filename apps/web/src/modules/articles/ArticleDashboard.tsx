@@ -1,4 +1,4 @@
-import { contactListName, type Article, type Contact } from '@cmx/contracts';
+import { regionNumber, contactListName, type Article, type Contact } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { formatMoney, Package, TrendingUp, Users, type LucideIcon } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -46,7 +46,7 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
                 <button type="button" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`articles/${t.articleId}`, 'business'))}>
                   {title(t.articleId)}
                 </button>
-                <span className="ml-auto text-[var(--muted)] tabular-nums shrink-0">{t.quantity.toLocaleString('de-CH')} ×</span>
+                <span className="ml-auto text-[var(--muted)] tabular-nums shrink-0">{regionNumber(t.quantity)} ×</span>
                 <span className="tabular-nums shrink-0 w-28 text-right">{formatMoney(t.revenue, t.currency)}</span>
               </li>
             ))}

@@ -4,6 +4,7 @@
  * ihm unter Display einen Namen und einen Bildschirm. Alle Datenbildschirme haben dieselbe Form: Kopf, Kacheln (Ampel,
  * grosse Zahl, kurze Angabe), höchstens eine Tabelle.
  */
+import type { RegionInfo } from './region';
 import type { IsoDateTime } from './common';
 import type { Note } from './domain';
 import type { Weather } from './dashboard-info';
@@ -165,6 +166,7 @@ export type DisplayView =
       /** ein Feed, bei „IT-Lage im Wechsel“ mehrere */
       feeds: DisplayFeed[];
       weather: Weather | null;
+      region: RegionInfo;
       /** eigene Vorlagen, sonst leer */
       templates: TemplateView[];
       /** ändert sich bei „Neu laden“ → Seite lädt neu */

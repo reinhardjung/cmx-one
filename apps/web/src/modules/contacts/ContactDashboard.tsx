@@ -1,4 +1,4 @@
-import { contactListName, receiptTotals, type Contact, type Instance, type PaymentStatus, type Receipt, type Server } from '@cmx/contracts';
+import { regionTimeZone, contactListName, receiptTotals, type Contact, type Instance, type PaymentStatus, type Receipt, type Server } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { ContactLink } from '../shared/fields';
 import { Boxes, CalendarDays, formatMoney, Receipt as ReceiptIcon, Server as ServerIcon, StatusChip, useFormat, type Tone, type LucideIcon } from '@cmx/core';
@@ -64,7 +64,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, key]);
 
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' });
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: regionTimeZone() });
   const events = data ? contactEvents(data.contacts, today).slice(0, 6) : [];
   const name = (id: string | null) => data?.contacts.find((c) => c.id === id);
   const state = (loading: string, empty: string, n: number) => (error ? <Empty>Derzeit nicht verfügbar: {error}</Empty> : !data ? <Empty>{loading}</Empty> : !n ? <Empty>{empty}</Empty> : null);

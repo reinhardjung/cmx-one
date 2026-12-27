@@ -6,6 +6,7 @@
  * Zuordnung: Beszel-System ↔ Server über Hostname, IP-Adresse oder Name; Uptime-Kuma-Monitor ↔ Instanz über die
  * Domain der überwachten Adresse oder den Namen (jeweils ohne Gross-/Kleinschreibung).
  */
+import { regionTimeZone } from '@cmx/contracts';
 import type { MonitoringConfig } from '../config';
 import type { Db } from '../db/pool';
 
@@ -193,7 +194,7 @@ export async function pollKuma(db: Db, c: NonNullable<MonitoringConfig['uptimeKu
       // Verfügbarkeit je Tag (Monatsbericht der Websites)
       if (mon.state !== 'unknown')
         await db.query(
-          `INSERT INTO instance_uptime_day (instance_id, day, up, total) VALUES ($1, (now() AT TIME ZONE 'Europe/Zurich')::date, $2, 1)
+          `INSERT INTO instance_uptime_day (instance_id, day, up, total) VALUES ($1, (now() AT TIME ZONE '${regionTimeZone()}')::date, $2, 1)
            ON CONFLICT (instance_id, day) DO UPDATE SET up = instance_uptime_day.up + $2, total = instance_uptime_day.total + 1`,
           [i.id, mon.state === 'up' ? 1 : 0],
         );

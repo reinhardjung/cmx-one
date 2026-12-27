@@ -1,4 +1,5 @@
 import {
+  regionTimeZone,
   ApiError,
   bytesToBase64,
   DELIVERY_FREQUENCY_TEXT,
@@ -377,7 +378,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
     // aktueller Stand (Einstellungen können seit dem Öffnen des Belegs geändert worden sein)
     const st = await api.mail.settings().catch(() => null);
     setSettings(st);
-    const tz = rule?.timezone || st?.timezone || 'Europe/Zurich';
+    const tz = rule?.timezone || st?.timezone || regionTimeZone();
     setDraft(
       rule && rule.frequency !== 'never'
         ? { ...rule, mode: rule.mode ?? 'resend', receiptVersion: receipt.version }

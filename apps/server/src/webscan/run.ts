@@ -3,7 +3,7 @@
  * einem gewählten Scanner (remote.ts). webscan_doku.py macht daraus den Bericht (HTML), Chromium druckt das PDF. PDF und
  * ZIP (JSON, CSV) liegen danach in Dateien → „WebScans“. Der Scan läuft im Hintergrund, höchstens einer gleichzeitig.
  */
-import { ApiError, isIpv4, WEBSCAN_MAX_ENTRIES, type WebscanCandidate, type WebscanCheck, type WebscanInput, type WebscanOverview, type WebscanRun } from '@cmx/contracts';
+import { regionTimeZone, ApiError, isIpv4, WEBSCAN_MAX_ENTRIES, type WebscanCandidate, type WebscanCheck, type WebscanInput, type WebscanOverview, type WebscanRun } from '@cmx/contracts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -222,7 +222,7 @@ async function scan(db: Db, config: Pick<ServerConfig, 'storageDir' | 'termix'>,
     if (d.code !== 0) throw new Error(`Bericht: ${d.stderr.slice(-500)}`);
     const n = JSON.parse(d.stdout) as { ports: number; hinweise: number; dringend: number; gesperrt: boolean };
     const pdf = await druckePdf(await readFile(html, 'utf8'));
-    const title = `WebScan ${name.replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim() || 'Netz'} ${new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' })}`;
+    const title = `WebScan ${name.replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim() || 'Netz'} ${new Date().toLocaleDateString('sv-SE', { timeZone: regionTimeZone() })}`;
     const counts = `${n.ports} offene Ports, ${n.hinweise} Hinweise`;
     const report = await legeAb(db, config, actor, null, { folder: WEBSCAN_FOLDER, name: `${title}.pdf`, mime: 'application/pdf', content: pdf, summary: `${title}.pdf erstellt (${counts})` });
     const data = await legeAb(db, config, actor, null, { folder: WEBSCAN_FOLDER, name: `${title}.zip`, mime: 'application/zip', content: await readFile(join(dir, zip)), summary: `${title}.zip erstellt (Rohdaten)` });

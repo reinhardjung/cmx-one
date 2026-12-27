@@ -1,4 +1,5 @@
 export * from './common';
+export * from './region';
 export * from './identity';
 export * from './domain';
 export * from './api';

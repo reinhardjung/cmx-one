@@ -9,6 +9,7 @@
  * Administration: Liste, Gerät anmelden (Code + Name + Bildschirm), ändern, neu laden, abmelden.
  */
 import {
+  regionInfo,
   ApiError,
   DISPLAY_CODE_RE,
   DISPLAY_OFFLINE_MINUTES,
@@ -185,6 +186,7 @@ export function registerDisplayDeviceRoutes(r: Router, { db, config }: AppDeps):
         company,
         feeds,
         weather,
+        region: regionInfo(),
         templates,
         reloadToken: dev.reload_token as string,
         serverTime: new Date().toISOString(),

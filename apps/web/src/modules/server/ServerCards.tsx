@@ -2,7 +2,7 @@
  * G32 Server-/Instanz-Editor: Überwachung nur lesend (Beszel bzw. Uptime Kuma, bis Phase 6 simuliert), Instanzen auf
  * dem Server, Zugangsdaten, Tickets und SSH-Schlüssel („nur zugeordnete“ + „Schlüssel zuordnen“).
  */
-import { formatUptime, REACHABILITY_TEXT, TICKET_STATUS_TEXT, type Credential, type Instance, type SiteBackupHealth, type SshPublicKey, type Ticket } from '@cmx/contracts';
+import { regionNumber, formatUptime, REACHABILITY_TEXT, TICKET_STATUS_TEXT, type Credential, type Instance, type SiteBackupHealth, type SshPublicKey, type Ticket } from '@cmx/contracts';
 import { Activity, Button, Cpu, DatabaseBackup, HardDrive, IconButton, KeyRound, Layers, LockKeyhole, MemoryStick, SectionCard, SelectField, SimulatedBadge, StatusChip, Ticket as TicketIcon, Trash2, useFormat, type LucideIcon } from '@cmx/core';
 import type { ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -110,7 +110,7 @@ export function ReachabilityCard({ instanceId }: { instanceId: string }) {
             <Dl
               items={[
                 ['Antwortzeit', value.responseMs != null ? `${value.responseMs} ms` : '—', 'reach-response'],
-                ['Verfügbarkeit 24 h', value.uptimePercent24h != null ? `${value.uptimePercent24h.toLocaleString('de-CH')} %` : '—', 'reach-uptime'],
+                ['Verfügbarkeit 24 h', value.uptimePercent24h != null ? `${regionNumber(value.uptimePercent24h)} %` : '—', 'reach-uptime'],
                 ['Zuletzt geprüft', value.checkedAt ? fmt.dateTime(value.checkedAt) : 'Noch keine Prüfung', 'reach-checked'],
               ]}
             />

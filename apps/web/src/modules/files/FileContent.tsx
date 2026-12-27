@@ -1,4 +1,4 @@
-import { DAV_FOLDERS, isOfficeFile, PLAYABLE_VIDEO, PROCESSING_LABEL, textFormat, type FileProcessing, type FileRecord, type FileRevision } from '@cmx/contracts';
+import { regionNumber, DAV_FOLDERS, isOfficeFile, PLAYABLE_VIDEO, PROCESSING_LABEL, textFormat, type FileProcessing, type FileRecord, type FileRevision } from '@cmx/contracts';
 import { Button, Download, formatBytes, notify, RotateCcw, Upload, useFormat } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -258,7 +258,7 @@ export function FileProcessingStatus({ file }: { file: FileRecord }) {
         <>
           <p className="text-sm" data-testid="file-processing-status" data-status={state.status}>
             {PROCESSING_LABEL[state.status]}
-            {state.status === 'done' || state.status === 'not_needed' ? ` · ${state.chars ? `${state.chars.toLocaleString('de-CH')} Zeichen durchsuchbar` : 'kein Text gefunden'}` : ''}
+            {state.status === 'done' || state.status === 'not_needed' ? ` · ${state.chars ? `${regionNumber(state.chars)} Zeichen durchsuchbar` : 'kein Text gefunden'}` : ''}
           </p>
           {state.attempts > 1 ? <p className="text-xs text-[var(--muted)]">Verarbeitungsversuche: {state.attempts}</p> : null}
           {state.error ? (

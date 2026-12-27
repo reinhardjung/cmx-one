@@ -3,6 +3,7 @@
  * lesende Prüfaufträge mit Vorschau, Prüfabläufe, begrenzter Supportzugang und Plattformnachweise.
  */
 import {
+  regionNumber,
   PLATFORM_RESULT_TEXT,
   PLATFORM_STATE_TEXT,
   SUPPORT_GRANT_MINUTES,
@@ -443,7 +444,7 @@ function Evidence({ tick }: { tick: number }) {
                 <td>{i.succeeded}</td>
                 <td>{i.failed}</td>
                 <td>{i.supportChecks}</td>
-                <td>{i.meanSeconds === null ? 'Nicht gemessen' : `${i.meanSeconds.toLocaleString('de-CH')} s`}</td>
+                <td>{i.meanSeconds === null ? 'Nicht gemessen' : `${regionNumber(i.meanSeconds)} s`}</td>
                 <td>{PLATFORM_STATE_TEXT[i.state]}</td>
               </tr>
             ))}

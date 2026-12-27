@@ -1,4 +1,4 @@
-import { COUNTRY_CATALOG, COUNTRY_MODULES, countryName, currenciesFor, currencyLabel, normalizeLookupLabel, selectedCountries, type CountryModule } from '@cmx/contracts';
+import { countryDetails, COUNTRY_CATALOG, COUNTRY_MODULES, countryName, currenciesFor, currencyLabel, normalizeLookupLabel, selectedCountries, type CountryModule } from '@cmx/contracts';
 import { ArrowDown, ArrowUp, IconButton, notify, Plus, Search, StatusChip, Trash2 } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../app/context';
@@ -121,7 +121,7 @@ export function CountrySelection({ module }: { module: CountryModule }) {
             ) : null}
             <span className="w-8 text-xs font-semibold text-[var(--muted)]">{code}</span>
             <span className="flex-1 text-sm">{countryName(code)}</span>
-            <span className="text-xs text-[var(--muted)]">{COUNTRY_CATALOG.find((c) => c.code === code)?.currencies.join(', ')}</span>
+            <span className="text-xs text-[var(--muted)]">{countryDetails(code)}</span>
             {write ? (
               <IconButton
                 icon={Trash2}

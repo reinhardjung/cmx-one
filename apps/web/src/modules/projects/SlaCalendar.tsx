@@ -1,4 +1,4 @@
-import { SLA_HOLIDAYS, SLA_WEEKDAYS, slaCalendarIssues, slaDayMinutes, type SlaCalendar, type SlaHolidayKey } from '@cmx/contracts';
+import { regionNumber, SLA_HOLIDAYS, SLA_WEEKDAYS, slaCalendarIssues, slaDayMinutes, type SlaCalendar, type SlaHolidayKey } from '@cmx/contracts';
 import { Button, Checkbox, notify, TextField, Timer } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -59,7 +59,7 @@ export function SlaCalendarPanel({ manage }: { manage: boolean }) {
         <TextField label="Beginn" value={c.start} onChange={(v) => setC({ ...c, start: v.trim() })} placeholder="08:00" disabled={!manage} data-testid="sla-start" />
         <TextField label="Ende" value={c.end} onChange={(v) => setC({ ...c, end: v.trim() })} placeholder="17:00" disabled={!manage} data-testid="sla-end" />
       </div>
-      {hours !== null ? <p className="text-xs text-[var(--muted)]">Ein Arbeitstag zählt {hours.toLocaleString('de-CH')} Bürostunden.</p> : null}
+      {hours !== null ? <p className="text-xs text-[var(--muted)]">Ein Arbeitstag zählt {regionNumber(hours)} Bürostunden.</p> : null}
       <h4 className="pt-2 text-sm font-semibold">Feiertage (Uhr steht)</h4>
       <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1" role="group" aria-label="Feiertage">
         {SLA_HOLIDAYS.map((h) => (
