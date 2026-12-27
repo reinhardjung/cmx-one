@@ -536,11 +536,11 @@ export function ContactEditor({ id }: { id: string }) {
                 <SubCard
                   key={p.id}
                   testId="person-card"
-                  title={`Ansprechpartner ${i + 1}${p.firstName ? ` · ${p.firstName}` : ''}`}
+                  title={[p.firstName, p.lastName].map((x) => x.trim()).filter(Boolean).join(' ') || `Ansprechpartner ${i + 1}`}
                   icon={User}
                   isDefault={p.isDefault}
                   onRemove={ro ? undefined : () => setPersons(d.persons.filter((x) => x.id !== p.id))}
-                  actions={!p.isDefault && !ro ? <button type="button" className="text-xs text-[var(--accent)] font-normal" onClick={() => setPersons(d.persons.map((x) => ({ ...x, isDefault: x.id === p.id })))}>als Standard</button> : null}
+                  actions={!p.isDefault && !ro ? <button type="button" className="shrink-0 whitespace-nowrap text-xs text-[var(--accent)] font-normal" onClick={() => setPersons(d.persons.map((x) => ({ ...x, isDefault: x.id === p.id })))}>als Standard</button> : null}
                 >
                   <FormGrid cols={3}>
                     <LookupField label="Anrede" type="contact.salutation" value={p.salutationId} onChange={(v) => up({ salutationId: v as string | null })} pending={ed.pending} setPending={ed.setPending} disabled={ro} />
