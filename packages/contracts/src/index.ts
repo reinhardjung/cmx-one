@@ -41,6 +41,8 @@ export * from './vcard';
 export * from './regions';
 export * from './countries';
 export * from './pricing';
+export * from './parts';
+export * from './pdf/material-list';
 export * from './custom-fields';
 export * from './rich-text';
 export * from './light-text';

@@ -5,8 +5,9 @@ import { useMemo } from 'react';
 /**
  * Artikelauswahl „Artikelnummer“ in Belegpositionen und bei erfassten Leistungen: alle Varianten der übergebenen
  * Artikel, auch ohne Nummer. Eintrag „Nummer · Titel · Variante“; im Feld steht danach die Nummer, ohne Nummer der Titel.
+ * `inTable`: in einer Tabelle mit eigenem Spaltenkopf, ohne Beschriftung; im Feld steht der Titel.
  */
-export function ArticleVariantSelect({ articles, value, onChange, error, disabled, className, testId, action, 'aria-label': ariaLabel }: { articles: Article[]; value: string | null; onChange: (articleId: string | null, variantId: string | null) => void; error?: string; disabled?: boolean; className?: string; testId?: string; action?: { label: string; onAction: (query: string) => void }; 'aria-label'?: string }) {
+export function ArticleVariantSelect({ articles, value, onChange, error, disabled, className, testId, action, inTable, 'aria-label': ariaLabel }: { articles: Article[]; value: string | null; onChange: (articleId: string | null, variantId: string | null) => void; error?: string; disabled?: boolean; className?: string; testId?: string; action?: { label: string; onAction: (query: string) => void }; inTable?: boolean; 'aria-label'?: string }) {
   const options = useMemo(
     () =>
       articles
@@ -23,13 +24,13 @@ export function ArticleVariantSelect({ articles, value, onChange, error, disable
   const selected = options.find((o) => o.value === value);
   return (
     <SearchSelect
-      label="Artikelnummer"
+      label={inTable ? undefined : 'Artikelnummer'}
       aria-label={ariaLabel}
       className={className}
       value={value}
       onChange={(id) => onChange(options.find((o) => o.value === id)?.articleId ?? null, id)}
       options={options}
-      displayLabel={(l) => selected?.short ?? l}
+      displayLabel={(l) => (inTable ? selected?.name : selected?.short) ?? l}
       error={error}
       isDisabled={disabled}
       action={action}

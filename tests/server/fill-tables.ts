@@ -15,6 +15,8 @@ const FIXED: Record<string, unknown> = {
   'ai_employee.id': 1,
   'ai_employee.name': 'Cemi Ü',
   'ai_employee.ready_at': '06:00',
+  'article_part.article_id': 'sql:SELECT id FROM article ORDER BY id LIMIT 1',
+  'article_part.part_article_id': 'sql:SELECT id FROM article ORDER BY id DESC LIMIT 1',
   'contact_relation.contact_id': 'sql:SELECT id FROM contact ORDER BY id LIMIT 1',
   'contact_relation.related_contact_id': 'sql:SELECT id FROM contact ORDER BY id DESC LIMIT 1',
   'custom_field_definition.module': 'contacts',

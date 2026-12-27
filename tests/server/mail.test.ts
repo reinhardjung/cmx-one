@@ -341,7 +341,9 @@ describe('Versandaufträge (API + Worker)', () => {
       const inst = (await srv.db.query("UPDATE instance SET name = 'Portal-Instanz' WHERE id = (SELECT id FROM instance ORDER BY id LIMIT 1) RETURNING id::text")).rows[0].id as string;
       const { id: tid, version: tver, ...tdata } = tpl;
       const line = { title: '', articleId: null, variantId: null, serverId: null, instanceId: null, quantity: 1, unitPrice: 10, discountPercent: null, vatPercent: 8.1, note: '' };
-      tpl = await api.receipts.save({ id: tid, expectedVersion: tver, data: { ...tdata, positions: [...tdata.positions, { ...line, id: randomUUID(), kind: 'instance', instanceId: inst }] } });
+      // Regel 147: die Teile der Vorlage gehen samt angepasster Menge mit
+      const set = { ...line, id: randomUUID(), kind: 'article' as const, title: 'Arbeitsplatz', articleId: '00000000-0004-4000-8000-000000000002', showParts: true, parts: [{ id: randomUUID(), articleId: null, variantId: null, title: 'Notebook', number: '', quantity: 2.5, baseQuantity: 2, unitId: null, group: 'material' as const, cost: 1, salesPrice: 4 }] };
+      tpl = await api.receipts.save({ id: tid, expectedVersion: tver, data: { ...tdata, positions: [...tdata.positions, set, { ...line, id: randomUUID(), kind: 'instance', instanceId: inst }] } });
       const base = { receiptVersion: tpl.version, startDate: '2026-01-05', endDate: null, sendTime: '09:00', timezone: 'Europe/Zurich', to: 'kunde@example.ch', subject: tpl.subject, body: 'Hallo', pdf: { name: 'Beleg.pdf', content: pdf }, attachments: [], confirmed: true, expectedVersion: 0 };
       const rule = await api.deliveries.saveRule(tpl.id, { ...base, frequency: 'every5min', mode: 'invoice' });
       expect(rule).toMatchObject({ mode: 'invoice', frequency: 'every5min', runs: 0, state: 'active' });
@@ -363,6 +365,7 @@ describe('Versandaufträge (API + Worker)', () => {
       expect(sent.toString('latin1')).toContain(`/api/v1/pay/${made[0].id}/`);
       const got = await api.receipts.get(made[0].id);
       expect(got.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId: inst });
+      expect(got.positions.at(-2)).toMatchObject({ showParts: true, parts: [{ title: 'Notebook', quantity: 2.5, baseQuantity: 2 }] });
       expect(got.templateReceiptId).toBe(tpl.id);
       expect(got.subject).toBe(got.number);
       expect(smtp.received).toHaveLength(1);

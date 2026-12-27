@@ -159,6 +159,10 @@ import {
   type CustomFieldValue,
   ticketTiming,
   withVariantCost,
+  variantsWithParts,
+  partIssues,
+  positionParts,
+  hasParts,
   checkCountrySelection,
   COUNTRY_MODULES,
   countryName,
@@ -1307,6 +1311,26 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   });
 
   /* ------------------------------------------------------------------ übrige Ressourcen */
+  const liveArticle = (st: DbState) => (id: Id) => st.collections.articles.find((x) => x.id === id && !x.deletedAt);
+  /** Artikel, in deren Stückliste dieser Artikel steht */
+  const partOwners = (st: DbState, id: Id) => st.collections.articles.filter((x) => !x.deletedAt && x.parts?.some((p) => p.articleId === id));
+  const articlePartIssues = (st: DbState, a: Pick<Article, 'currency' | 'parts'>, id: Id | null): FieldError[] => {
+    const owners = id ? partOwners(st, id) : [];
+    const other = owners.find((x) => x.currency !== a.currency);
+    return [
+      ...partIssues(a, id, liveArticle(st), owners.map((x) => x.title)),
+      ...(other ? [{ field: 'currency', message: `Dieser Artikel ist Teil der Stückliste von «${other.title}» in ${other.currency}.` }] : []),
+    ];
+  };
+  /** Positionen ohne Angabe zu den Teilen erhalten die Stückliste des Artikels (wie Backend fillPositionParts) */
+  const withPositionParts = (st: DbState, r: Pick<Receipt, 'area' | 'positions'>, existing: Receipt | null): ReceiptPosition[] =>
+    r.positions.map((p) => {
+      if (p.parts) return p;
+      const old = existing?.positions.find((x) => x.id === p.id && x.articleId === p.articleId);
+      const article = r.area !== 'purchase' && p.kind === 'article' && p.articleId ? liveArticle(st)(p.articleId) : undefined;
+      const { parts = [], showParts = false, partsCalculated = false } = old ?? positionParts(article, liveArticle(st), uuid) ?? {};
+      return { ...p, parts, showParts: p.showParts ?? showParts, partsCalculated: p.partsCalculated ?? partsCalculated };
+    });
   const articles = resource<Article, ArticleInput>({
     entity: 'article',
     coll: 'articles',
@@ -1323,8 +1347,23 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         : [{ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` }]),
       ...(sanitizeRichText(a.description).length > RICH_TEXT_MAX ? [{ field: 'description', message: 'Beschreibung ist zu lang.' }] : []),
       ...(a.vatPercent != null && !(a.vatPercent >= 0 && a.vatPercent <= 100) ? [{ field: 'vatPercent', message: 'MWST muss zwischen 0 und 100 % liegen.' }] : []),
+      ...articlePartIssues(st, { ...a, parts: a.parts ?? existing?.parts }, existing?.id ?? null),
     ],
-    prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', variants: a.variants.map(withVariantCost), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a) }),
+    prepare: (a, existing, st) => {
+      const parts = a.parts ?? existing?.parts ?? [];
+      const partsPrice = a.partsPrice || existing?.partsPrice || 'calculated';
+      return { number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '', parts, partsPrice, variants: variantsWithParts({ variants: a.variants.map(withVariantCost), parts, partsPrice }, liveArticle(st)), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a) };
+    },
+    // Teil mit neuen Preisen: Artikel mit diesem Teil nachführen (wie Backend refreshPartOwners)
+    after: (a, st) => {
+      for (const o of partOwners(st, a.id)) o.variants = variantsWithParts(o, liveArticle(st));
+    },
+    afterTouch: (a, st) => {
+      const [owner] = a.deletedAt ? partOwners(st, a.id) : [];
+      if (owner) throw new ApiError('conflict', `«${a.title}» ist Teil der Stückliste von «${owner.title}». Bitte zuerst dort entfernen.`);
+      const [issue] = !a.deletedAt && hasParts(a) ? articlePartIssues(st, a, a.id) : [];
+      if (issue) throw new ApiError('conflict', `Stückliste: ${issue.message}`);
+    },
   });
 
   /** Zugeordnete Bankzahlungen eines Belegs (wie Backend decorate; Zahlungen im Papierkorb zählen nicht). */
@@ -1378,6 +1417,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (r.contactId && !st.collections.contacts.some((c) => c.id === r.contactId && !c.deletedAt)) errs.push({ field: 'contactId', message: 'Kontakt existiert nicht.' });
       r.positions.forEach((p, i) => {
         if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
+        p.parts?.forEach((x, k) => x.quantity! < 0 && errs.push({ field: `positions.${i}.parts.${k}.quantity`, message: 'Menge darf nicht negativ sein.' }));
       });
       // G03: manuell gewählter QR-Standard muss zu Bankverbindung und Währung passen (wie Server)
       if (r.qrStandard === 'swiss' || r.qrStandard === 'epc') {
@@ -1391,7 +1431,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return errs;
     },
     prepare: (r, existing, st) => {
-      const qr = { qrStandard: r.qrStandard || 'auto' } as Partial<Receipt>; // ältere Sicherungen ohne Feld
+      const qr = { qrStandard: r.qrStandard || 'auto', positions: withPositionParts(st, r, existing) } as Partial<Receipt>; // ältere Sicherungen ohne Feld
       // Betreff leer → Belegnummer (wie Backend)
       const subj = (n: string) => (r.subject.trim() ? {} : { subject: n });
       if (existing?.number) {
