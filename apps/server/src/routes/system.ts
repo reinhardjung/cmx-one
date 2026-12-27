@@ -43,8 +43,8 @@ import { actorOf, type AppDeps } from '../app';
 import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
 import { loadModuleCountries } from '../engine/countries';
-import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
-import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecord, saveRecordTx, searchKeysOf } from '../engine/repo';
+import { cleanLabel, resolveImportedLookups, rowToLookup, upsertLookup } from '../engine/lookups';
+import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecordTx, searchKeysOf, type SaveOpts } from '../engine/repo';
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
@@ -711,8 +711,13 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     const b = await req.body();
     if (!isRecord(b) || !Array.isArray(b.records) || (b.mode !== 'overwrite' && b.mode !== 'skip')) throw new ApiError('validation', 'Erwartet { records, mode }.');
     if (b.records.length > 10_000) throw new ApiError('validation', 'Höchstens 10 000 Datensätze je Import.');
+    // Auswahlwerte der Herkunft (andere Installation = andere IDs); ältere Dateien haben keine
+    const lookups = new Map((Array.isArray(b.lookups) ? b.lookups : []).filter(isRecord).map((l) => [String(l.id).toLowerCase(), l]));
     const META = ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived', 'isMe'];
     const res = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
+    // Zuordnung und Datensatz in einer Transaktion: scheitert der Datensatz, bleibt kein neuer Auswahlwert zurück
+    const save = (data: Record<string, unknown>, cmd: { id?: string }, opts: SaveOpts) =>
+      withTx(db, async (tx) => saveRecordTx(tx, def as never, { ...cmd, data: await resolveImportedLookups(tx, actor, data, lookups), pendingLookups: [] } as never, actor, opts));
     let pending = (b.records as unknown[]).filter(isRecord);
     // Mehrere Durchgänge: Bezüge innerhalb derselben Sicherung (z. B. Person → Organisation) lösen sich auf
     for (let pass = 0; pass < 3 && pending.length; pass++) {
@@ -731,10 +736,10 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           }
           if (ex) {
             if (ex.deleted) await restoreRecord(db, def as never, id!, actor);
-            await saveRecord(db, def as never, { id: id!, data, pendingLookups: [] }, actor, { takeover: true });
+            await save(data, { id: id! }, { takeover: true });
             res.updated++;
           } else {
-            await saveRecord(db, def as never, { data, pendingLookups: [] }, actor, { createId: id ?? undefined, createValues: await importedValues(def, rec), takeover: true });
+            await save(data, {}, { createId: id ?? undefined, createValues: await importedValues(def, rec), takeover: true });
             res.created++;
           }
         } catch (e) {

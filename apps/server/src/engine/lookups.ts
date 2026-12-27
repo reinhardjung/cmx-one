@@ -1,4 +1,4 @@
-import { ApiError, can, isStatusLookup, LOOKUP_TYPES, normalizeLookupLabel, SLA_DEFAULT_TIMES, type LookupType, type LookupValue, type PendingLookup } from '@cmx/contracts';
+import { ApiError, can, HOURLY_RATE_RE, isKindLookup, isStatusLookup, LOOKUP_DESCRIBED, LOOKUP_KIND_TEXT, LOOKUP_TYPES, normalizeLookupLabel, SLA_DEFAULT_TIMES, SLA_PRIORITIES, slaTimesIssues, STATUS_CATEGORY_TEXT, type LookupType, type LookupValue, type PendingLookup, type SlaTime } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
 import type { Queryable, Tx } from '../db/pool';
@@ -53,6 +53,46 @@ export async function resolvePendingLookups<I>(tx: Tx, actor: Actor, data: I, pe
   }
   if (json.includes('"tmp:')) throw new ApiError('validation', 'Unaufgelöster vorgemerkter Auswahlwert.');
   return JSON.parse(json) as I;
+}
+
+const UUID_G = /"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"/gi;
+
+/**
+ * Import einer Listen-ZIP von einer anderen Installation: IDs der mitgelieferten Auswahlwerte durch die hiesigen ersetzen.
+ * Reihenfolge: gleiche ID und Typ → gleicher Name (samt Typ) → neu anlegen (nur mit Recht `lookups.write`, sonst meldet
+ * die Prüfung des Datensatzes den fehlenden Wert). Bestehende Werte bleiben unverändert.
+ */
+export async function resolveImportedLookups<I>(tx: Tx, actor: Actor, data: I, lookups: Map<string, Record<string, unknown>>): Promise<I> {
+  if (!lookups.size) return data;
+  const map = new Map<string, string>();
+  const resolve = async (id: string): Promise<string | null> => {
+    if (map.has(id)) return map.get(id)!;
+    const l = lookups.get(id);
+    if (!l || typeof l.type !== 'string' || !(l.type in LOOKUP_TYPES) || typeof l.label !== 'string' || !cleanLabel(l.label)) return null;
+    const type = l.type as LookupType;
+    const label = cleanLabel(l.label);
+    const found = (await tx.query('SELECT id::text FROM lookup_value WHERE type = $2 AND (id = $1 OR normalized = $3) ORDER BY (id = $1) DESC LIMIT 1', [id, type, normalizeLookupLabel(label)])).rows[0];
+    let target = found?.id as string | undefined;
+    if (!target) {
+      if (!can(actor.user, 'lookups.write')) return null;
+      const kinds: Record<string, string> | null = isStatusLookup(type) ? STATUS_CATEGORY_TEXT[type] : isKindLookup(type) ? LOOKUP_KIND_TEXT[type] : null;
+      const category = kinds && typeof l.category === 'string' && l.category in kinds ? l.category : null;
+      if ((isStatusLookup(type) && !category) || (type === 'time.hourlyRate' && !HOURLY_RATE_RE.test(label))) return null;
+      target = (await upsertLookup(tx, actor, type, label, category)).value.id;
+      if (LOOKUP_DESCRIBED.includes(type) && typeof l.description === 'string' && l.description.trim()) await tx.query('UPDATE lookup_value SET description = $2 WHERE id = $1', [target, l.description.trim().slice(0, 4000)]);
+      if (type === 'inventory.subcategory' && typeof l.parentId === 'string') {
+        const parent = await resolve(l.parentId.toLowerCase());
+        if (parent) await tx.query("UPDATE lookup_value SET parent_id = $2 WHERE id = $1 AND EXISTS (SELECT 1 FROM lookup_value WHERE id = $2 AND type = 'inventory.category')", [target, parent]);
+      }
+      if (type === 'ticket.slaLevel' && Array.isArray(l.slaTimes) && l.slaTimes.length === SLA_PRIORITIES.length && !slaTimesIssues(l.slaTimes).length)
+        for (const t of l.slaTimes as SlaTime[]) await tx.query('UPDATE ticket_sla_time SET response_minutes = $3, resolve_minutes = $4 WHERE level_id = $1 AND priority = $2', [target, t.priority, t.responseMinutes, t.resolveMinutes]);
+    }
+    map.set(id, target);
+    return target;
+  };
+  const json = JSON.stringify(data);
+  for (const id of new Set([...json.matchAll(UUID_G)].map((m) => m[1]!.toLowerCase()))) await resolve(id);
+  return JSON.parse(json.replace(UUID_G, (all, id: string) => (map.has(id.toLowerCase()) ? JSON.stringify(map.get(id.toLowerCase())) : all))) as I;
 }
 
 /** Prüft, dass Nachschlage-IDs existieren und zum erwarteten Typ gehören. */
