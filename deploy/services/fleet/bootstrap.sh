@@ -16,7 +16,7 @@ P="$(cat secrets/fleet_admin_password)"; E="${CMX_ADMIN_EMAIL:?CMX_ADMIN_EMAIL f
 body=$(python3 -c 'import json,sys;e,p,u=sys.argv[1:];print(json.dumps({"admin":{"admin":True,"email":e,"name":"CMX Administrator","password":p,"password_confirmation":p},"org_info":{"org_name":"CMX One"},"server_url":u}))' "$E" "$P" "$H")
 ic -s -o /dev/null -X POST "$I/api/v1/setup" -H 'Content-Type: application/json' -d "$body"
 TOK=$(ic -s -X POST "$I/api/v1/fleet/login" -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys;print(json.dumps({"email":sys.argv[1],"password":sys.argv[2]}))' "$E" "$P")" | js 'd.get("token","")')
-[[ -n "$TOK" ]] || { echo "✗ FleetDM: Anmeldung des Administrators fehlgeschlagen"; exit 0; }
+[[ -n "$TOK" ]] || { echo "✗ FleetDM: Anmeldung des Administrators fehlgeschlagen"; exit 1; }
 S=$(ic -s "$I/api/v1/fleet/spec/enroll_secret" -H "Authorization: Bearer $TOK" | js '(d.get("spec",{}).get("secrets") or [{}])[0].get("secret","")')
 if [[ -z "$S" ]]; then
   S=$(openssl rand -hex 24)
@@ -58,7 +58,7 @@ if systemctl is-active --quiet orbit; then echo "✓ FleetDM: Agent läuft schon
 D=$(mktemp -d); chmod 755 "$D"
 docker run --rm -v "$D:/pkg" -w /pkg fleetdm/fleetctl:v5.0.1 package --type=deb --fleet-url="$H" --enroll-secret="$S" </dev/null >/dev/null 2>&1
 f=$(ls "$D"/*.deb "$D"/build/*.deb 2>/dev/null | head -1)
-[[ -n "$f" ]] || { echo "✗ FleetDM: Agent-Paket nicht gebaut"; rm -rf "$D"; exit 0; }
+[[ -n "$f" ]] || { echo "✗ FleetDM: Agent-Paket nicht gebaut"; rm -rf "$D"; exit 1; }
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$f" >/dev/null 2>&1; rm -rf "$D"
 sleep 20
-systemctl is-active --quiet orbit && echo "✓ FleetDM: Agent (fleetd) auf $(hostname -f) läuft" || echo "✗ FleetDM: Agent startet nicht (journalctl -u orbit)"
+systemctl is-active --quiet orbit && echo "✓ FleetDM: Agent (fleetd) auf $(hostname -f) läuft" || { echo "✗ FleetDM: Agent startet nicht (journalctl -u orbit)"; exit 1; }

@@ -1,4 +1,4 @@
-import { parseCsv, readZip, recordsToTables, tablesToRecords, toCsv, writeZip, type ExportScope, type FileRecord, type ListQuery, type ListResult, type RecordMeta, type ResourceService } from '@cmx/contracts';
+import { normalizeLookupLabel, parseCsv, readZip, recordsToTables, tablesToRecords, toCsv, toPortableLookups, usedLookups, writeZip, type ExportScope, type FileRecord, type ListQuery, type ListResult, type PortableLookup, type RecordMeta, type ResourceService } from '@cmx/contracts';
 import { Button, FileDrop, notify, RadioGroup, StatusChip } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
@@ -6,7 +6,8 @@ import { errorMessage } from '../../app/hooks';
 
 /**
  * Datensicherung je Modul (G37/G38): ZIP mit Haupttabelle, Teiltabellen und verknüpften Dateien.
- * Aufbau:  manifest.csv · <ressource>.csv · <ressource>.<teil>.csv · files.csv · files/<id>/<name>
+ * Aufbau:  manifest.csv · <ressource>.csv · <ressource>.<teil>.csv · lookups.csv · files.csv · files/<id>/<name>
+ * lookups.csv: Namen der verwendeten Auswahlwerte, damit die Datei auch auf einem anderen CMX One passt.
  * Gepackt und entpackt wird im Browser; der Server prüft Rechte, Validierung und schreibt mit Audit.
  */
 
@@ -73,6 +74,9 @@ export function useBackupExport() {
     }
     const tables = recordsToTables(resource, records as never);
     const fileTables = fileRecs.length ? recordsToTables('files', JSON.parse(JSON.stringify(fileRecs)) as never, ['previewUrl']) : [];
+    const [values, times] = await Promise.all([api.lookups.all(), api.slaTimes.list()]);
+    const lookups = usedLookups([records, fileRecs], toPortableLookups(values, times));
+    const lookupTables = lookups.length ? recordsToTables('lookups', lookups.map((l) => ({ ...l, slaTimes: l.slaTimes ? JSON.stringify(l.slaTimes) : null })) as never) : [];
     const manifest = toCsv(['schluessel', 'wert'], [
       ['format', FORMAT],
       ['ressource', resource],
@@ -82,7 +86,7 @@ export function useBackupExport() {
       ['dateien', String(fileRecs.length - missingFiles)],
       ['umfang', scope && 'ids' in scope ? 'markierte' : scope ? 'gefilterte' : 'alle'],
     ]);
-    const zip = await writeZip([{ name: 'manifest.csv', data: enc.encode(manifest) }, ...[...tables, ...fileTables].map((t) => ({ name: `${t.name}.csv`, data: enc.encode(toCsv(t.header, t.rows)) })), ...entries]);
+    const zip = await writeZip([{ name: 'manifest.csv', data: enc.encode(manifest) }, ...[...tables, ...lookupTables, ...fileTables].map((t) => ({ name: `${t.name}.csv`, data: enc.encode(toCsv(t.header, t.rows)) })), ...entries]);
     const fileName = `cmx-${resource}-${new Date().toISOString().slice(0, 10)}.zip`;
     const url = URL.createObjectURL(new Blob([zip as BlobPart], { type: 'application/zip' }));
     const a = document.createElement('a');
@@ -99,6 +103,7 @@ export function useBackupExport() {
 interface Prepared {
   fileName: string;
   records: Record<string, unknown>[];
+  lookups: PortableLookup[];
   files: { meta: Record<string, unknown>; data: Uint8Array | null }[];
   existing: { id: string; title: string; deleted: boolean }[];
 }
@@ -133,16 +138,33 @@ export function BackupImportPanel({ resource, perm, csvResource, onDone, onClose
       if (manifest.get('ressource') !== resource) throw new Error(`Diese Sicherung gehört zu „${manifest.get('ressource')}“ und passt nicht zu dieser Liste.`);
       const records = tablesToRecords(resource, (n) => text(`${n}.csv`));
       const fileRecs = text('files.csv') ? tablesToRecords('files', (n) => text(`${n}.csv`)) : [];
+      const lookups = (text('lookups.csv') ? tablesToRecords('lookups', (n) => text(`${n}.csv`)) : []).map((l) => ({ ...l, slaTimes: typeof l.slaTimes === 'string' ? JSON.parse(l.slaTimes) : null })) as unknown as PortableLookup[];
       const fileData = (id: string) => entries.find((e) => e.name.startsWith(`files/${id}/`))?.data ?? null;
       const ids = records.map((r) => String(r.id));
       const existing: Prepared['existing'] = [];
       for (let i = 0; i < ids.length; i += 5000) existing.push(...(await api.portability.existing(resource, ids.slice(i, i + 5000)))); // Server: höchstens 10 000 je Anfrage
-      setPrep({ fileName: file.name, records: records as never, files: fileRecs.map((m) => ({ meta: m as never, data: fileData(String((m as { id: unknown }).id)) })), existing });
+      setPrep({ fileName: file.name, records: records as never, lookups, files: fileRecs.map((m) => ({ meta: m as never, data: fileData(String((m as { id: unknown }).id)) })), existing });
     } catch (e) {
       setErr(errorMessage(e));
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Datei von einer anderen Installation: Tags über den Namen zuordnen (fehlende anlegen); ein Ordner, den es hier nicht gibt, entfällt. */
+  async function localPlace(m: { area: FileRecord['area']; folderId: string | null; tagIds: string[] }) {
+    const folderId = m.folderId && (await api.folders.list(m.area)).some((f) => f.id === m.folderId) ? m.folderId : null;
+    const tagIds: string[] = [];
+    if (m.tagIds.length) {
+      const own = await api.lookups.all();
+      for (const id of m.tagIds) {
+        const from = prep!.lookups.find((l) => l.id === id);
+        const hit = own.find((l) => l.id === id) ?? own.find((l) => from && l.type === 'file.tag' && l.normalized === normalizeLookupLabel(from.label));
+        if (hit) tagIds.push(hit.id);
+        else if (from && session.user.permissions.includes('lookups.write')) tagIds.push((await api.lookups.create('file.tag', from.label)).id);
+      }
+    }
+    return { folderId, tagIds: [...new Set(tagIds)] };
   }
 
   async function run() {
@@ -155,6 +177,7 @@ export function BackupImportPanel({ resource, perm, csvResource, onDone, onClose
         if (!f.data) continue;
         const m = f.meta as { id: string; name: string; mimeType: string; area: FileRecord['area']; folderId: string | null; tagIds: string[]; links: string[] };
         try {
+          Object.assign(m, await localPlace(m));
           await api.files.upload(new File([f.data as BlobPart], m.name, { type: m.mimeType }), { id: m.id, area: m.area, folderId: m.folderId, tagIds: m.tagIds, links: m.links });
           filesOk++;
         } catch {
@@ -175,7 +198,7 @@ export function BackupImportPanel({ resource, perm, csvResource, onDone, onClose
       }
       const r = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
       for (const b of batches) {
-        const x = await api.portability.importRecords(resource, b, mode);
+        const x = await api.portability.importRecords(resource, b, mode, usedLookups(b, prep.lookups));
         r.created += x.created;
         r.updated += x.updated;
         r.skipped += x.skipped;
@@ -185,7 +208,7 @@ export function BackupImportPanel({ resource, perm, csvResource, onDone, onClose
         // Bezüge über Paketgrenzen: Fehlgeschlagene erneut; bereits Importierte werden dabei übersprungen
         const retry = { created: 0, errors: [] as string[] };
         for (const b of batches) {
-          const x = await api.portability.importRecords(resource, b, 'skip');
+          const x = await api.portability.importRecords(resource, b, 'skip', usedLookups(b, prep.lookups));
           retry.created += x.created;
           retry.errors.push(...x.errors);
         }

@@ -202,4 +202,52 @@ describe('System → Daten: Export und Import', () => {
     await api.portability.importRecords('tickets', [twin] as never, 'skip');
     expect((await s.db.query('SELECT count(*)::int AS n, count(DISTINCT number)::int AS d FROM ticket')).rows[0]).toEqual({ n: tickets.length + 1, d: tickets.length + 1 });
   });
+
+  it('Datensicherung je Liste von einer anderen Installation: Auswahlwerte über den Namen zugeordnet, fehlende angelegt, keine Dubletten', async () => {
+    const { api } = await boot();
+    const all = { page: 1, pageSize: 1000, includeArchived: true };
+    const articles = JSON.parse(JSON.stringify((await api.articles.list(all)).items)) as Record<string, unknown>[];
+    const own = await api.lookups.all();
+    const id = (type: string, label: string) => own.find((l) => l.type === type && l.label === label)!.id;
+    const [f, fUnit, fNew, fSla, fBad] = Array.from({ length: 5 }, () => crypto.randomUUID());
+    const base = { category: null, description: '', parentId: null, slaTimes: null };
+    const times = [['low', 900, 9000], ['normal', 400, 4000], ['high', 200, 2000], ['urgent', 30, 300]].map(([priority, responseMinutes, resolveMinutes]) => ({ priority, responseMinutes, resolveMinutes }));
+    const lookups = [
+      { ...base, id: f, type: 'article.category', label: ' support ', category: 'service' },
+      { ...base, id: fUnit, type: 'article.unit', label: 'Monat' },
+      { ...base, id: fNew, type: 'article.category', label: 'Nur drüben', category: 'service' },
+      { ...base, id: fSla, type: 'ticket.slaLevel', label: 'Anwesen', slaTimes: times },
+      { ...base, id: fBad, type: 'article.category', label: 'Bleibt weg' },
+    ] as never[];
+    const make = (title: string, categoryIds: unknown[], more = {}) => {
+      const a = structuredClone(articles[0]!);
+      const v = { ...(a.variants as Record<string, unknown>[])[0]!, id: crypto.randomUUID(), unitId: fUnit, number: '' };
+      return { ...a, id: crypto.randomUUID(), title, number: '', kind: 'service', categoryIds, slaLevelId: fSla, variants: [v], suppliers: [], fileIds: [], notes: [], ...more };
+    };
+    const recs = [make('Fremd 1', [f, fNew]), make('Fremd 2', [fNew])];
+
+    // ohne lookups.csv (ältere Datei): wie bisher abgelehnt
+    const old = await api.portability.importRecords('articles', recs, 'skip');
+    expect(old).toMatchObject({ created: 0 });
+    expect(old.errors[0]).toContain('Ungültiger Auswahlwert');
+    // scheiternder Datensatz hinterlässt keinen neuen Auswahlwert
+    expect((await api.portability.importRecords('articles', [make('', [fBad])], 'skip', lookups)).errors).toHaveLength(1);
+    expect((await api.lookups.all()).some((l) => l.label === 'Bleibt weg')).toBe(false);
+
+    expect(await api.portability.importRecords('articles', recs, 'skip', lookups)).toMatchObject({ created: 2, errors: [] });
+    const now = await api.lookups.all();
+    expect(now.length).toBe(own.length + 2);
+    const added = now.find((l) => l.label === 'Nur drüben')!;
+    const sla = now.find((l) => l.type === 'ticket.slaLevel' && l.label === 'Anwesen')!;
+    expect(added.category).toBe('service');
+    const a = await api.articles.get(recs[0]!.id as string);
+    expect([...a.categoryIds].sort()).toEqual([id('article.category', 'Support'), added.id].sort());
+    expect(a).toMatchObject({ slaLevelId: sla.id });
+    expect(a.variants[0]!.unitId).toBe(id('article.unit', 'Monat'));
+    expect((await api.slaTimes.list()).find((x) => x.levelId === sla.id)!.times).toEqual(expect.arrayContaining(times));
+
+    // zweiter Lauf, auch überschreibend: nichts verdoppelt
+    expect(await api.portability.importRecords('articles', recs, 'overwrite', lookups)).toMatchObject({ created: 0, updated: 2, errors: [] });
+    expect((await api.lookups.all()).length).toBe(now.length);
+  });
 });
