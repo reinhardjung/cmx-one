@@ -93,6 +93,7 @@ import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
 import { insertPositions, revealPosition } from './PositionCard';
 import { ReceiptPositions } from './ReceiptPositions';
+import { ServicePeriodField } from './ServicePeriodField';
 import { ServicesDialog } from '../projects/Services';
 import { LightTextField } from '../shared/RichTextField';
 
@@ -492,11 +493,6 @@ export function ReceiptEditor({ id }: { id: string }) {
       ]}
     />
   );
-  const monthEndOf = (ym: string) => {
-    const [y, m] = ym.split('-').map(Number) as [number, number];
-    return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-  };
-  const setServiceMonth = (ym: string) => set({ servicePeriod: ym, serviceFrom: ym ? `${ym}-01` : null, serviceTo: ym ? monthEndOf(ym) : null });
   const areaText: Record<string, string> = { sales: 'Geschäftsvorgang mit einem Kunden', purchase: 'Geschäftsvorgang mit einem Lieferanten', other: 'Allgemeiner Geschäftsvorgang' };
   const pdf = (dunning?: boolean) => {
     const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, instances, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(payLink?.api ? { payrexxUrl: ed.record ? payLink.url : null } : {}), ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
@@ -714,15 +710,11 @@ export function ReceiptEditor({ id }: { id: string }) {
                 }
               />
               {d.type === 'quote' ? <DateField label="Gültig bis" value={d.validUntil ?? ''} onChange={(v) => set({ validUntil: v || null })} error={ed.fieldErrors.validUntil} disabled={ro} /> : null}
-              <TextField
-                label="Leistungszeitraum"
-                type="month"
-                value={d.servicePeriod || d.serviceFrom?.slice(0, 7) || ''}
-                onChange={setServiceMonth}
-                error={ed.fieldErrors.serviceTo}
+              <ServicePeriodField
+                value={d}
+                onChange={set}
+                error={ed.fieldErrors.servicePeriod ?? ed.fieldErrors.serviceTo}
                 disabled={ro}
-                labelAction={ro ? undefined : shortcut('Dieser Monat', () => setServiceMonth(todayIso().slice(0, 7)))}
-                data-testid="field-service-period"
               />
               <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} error={ed.fieldErrors.currency} isDisabled={ro} data-testid="field-currency" />
               <div>

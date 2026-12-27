@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPaymentPart, creditorReference, DEFAULT_RECEIPT_PRINT, isQrIban, isValidBic, isValidCreditorReference, isValidIban, isValidQrReference, mod10Recursive, qrReference, qrStandardOptions, receiptPrintFor, receiptTotals, renderReceiptPdf, resolveQrStandard, round5Rappen, servicePeriodLabel, swissNumber, textWidth, wrapText, type ReceiptPdfData, type ReceiptPdfRow } from '@cmx/contracts';
+import { buildPaymentPart, creditorReference, DEFAULT_RECEIPT_PRINT, isQrIban, isValidBic, isValidCreditorReference, isValidIban, isValidQrReference, mod10Recursive, qrReference, qrStandardOptions, receiptPrintFor, receiptTotals, renderReceiptPdf, resolveQrStandard, round5Rappen, swissNumber, textWidth, wrapText, type ReceiptPdfData, type ReceiptPdfRow } from '@cmx/contracts';
 
 const ascii = (b: Uint8Array) => Array.from(b, (c) => String.fromCharCode(c)).join('');
 
@@ -61,7 +61,7 @@ describe('PDF-Erzeuger', () => {
   });
   it('Textbreite und Umbruch', () => {
     expect(textWidth('0000', 10)).toBeCloseTo(22.24, 2);
-    // Mittelpunkt im Positionstext der Verträge („Hosting · 1.4.2027–30.4.2027“): 278/1000 em statt Ersatzzeichen „?“
+    // Mittelpunkt im Positionstext der Verträge („Hosting · April 2027“): 278/1000 em statt Ersatzzeichen „?“
     expect(textWidth('·', 10)).toBeCloseTo(2.78, 2);
     expect(textWidth('Ä', 10, 'bold')).toBeCloseTo(textWidth('A', 10, 'bold'), 5);
     const lines = wrapText('Ein sehr langer Satz der umgebrochen werden muss', 60, 10);
@@ -175,9 +175,7 @@ describe('Belegregeln G40', () => {
     expect(receiptTotals({ positions: [{ ...pos, vatPercent: 0 }], partialPayments: [], currency: 'CHF' }).gross).toBe(10.01);
     expect(round5Rappen(10.825)).toBe(10.85);
   });
-  it('Leistungsmonat und Fusstext-Rückfall', () => {
-    expect(servicePeriodLabel('2026-11', '2026-11-27')).toBe('November');
-    expect(servicePeriodLabel('2025-12', '2026-01-05')).toBe('Dezember 2025');
+  it('Fusstext-Rückfall', () => {
     expect(receiptPrintFor(undefined, 'order_confirmation').footer).toBe(DEFAULT_RECEIPT_PRINT.types.invoice.footer);
     expect(receiptPrintFor({ ...DEFAULT_RECEIPT_PRINT, types: { ...DEFAULT_RECEIPT_PRINT.types, quote: { profile: 'c5_right', footer: 'Danke' } } }, 'quote')).toMatchObject({ profile: 'c5_right', footer: 'Danke' });
   });
