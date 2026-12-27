@@ -10,6 +10,7 @@ import {
   RECEIPT_TYPE_TEXT,
   retypeReceiptNumber,
   RECEIPT_RENUMBER_STATUS,
+  ADDRESS_KIND_LABEL,
   pickBillingAddress,
   quickDueDate,
   receiptTotals,
@@ -635,7 +636,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                     const a = contact.addresses.find((x) => x.id === aid) ?? null;
                     set({ billingAddressId: aid, postalAddress: recipientBlock(contact, contacts.map((x) => x.contact), lookupLabel, a).join('\n') });
                   }}
-                  options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || a.kind} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}${a.isBilling ? ' (Rechnung)' : ''}` }))}
+                  options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || ADDRESS_KIND_LABEL[a.kind]}${a.label && a.kind === 'billing' ? ' (Rechnung)' : ''} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}` }))}
                   isDisabled={ro}
                 />
               ) : null}

@@ -3,7 +3,7 @@
  * Reine Funktionen ohne Seiteneffekte – mit Unit-Tests abgesichert.
  */
 import type { FieldError } from './common';
-import type { Address, Contact, LetterProfile, PaymentStatus, PaymentTransaction, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
+import type { Address, AddressKind, Contact, LetterProfile, PaymentStatus, PaymentTransaction, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
 
 export const POSITION_KIND_LABEL: Record<PositionKind, string> = {
   section: 'Abschnitt',
@@ -50,9 +50,26 @@ export function companyNameWithLegalForm(companyName: string, legalForm: string 
   return `${name} ${lf}`;
 }
 
-/** R07: Rechnungsadresse wählen – explizit markierte Rechnungsadresse, sonst Standardadresse, sonst erste. */
+export const ADDRESS_KIND_LABEL: Record<AddressKind, string> = { business: 'Geschäftlich', billing: 'Rechnung', delivery: 'Lieferung', private: 'Privat', other: 'Andere' };
+
+/** Hauptadresse (Regel 141): Art „Geschäftlich“, sonst die erste. Bei mehreren derselben Art gilt die oberste. */
+export function pickMainAddress<T extends Pick<Address, 'kind'>>(addresses: T[]): T | null {
+  return addresses.find((a) => a.kind === 'business') ?? addresses[0] ?? null;
+}
+
+/** „Auch Lieferadresse“ (Regel 141): fällt weg, sobald es eine Adresse der Art „Lieferung“ gibt; sonst gilt es bei der obersten. */
+export function normalizeDeliveryFlag(addresses: Address[]): Address[] {
+  let taken = addresses.some((a) => a.kind === 'delivery');
+  return addresses.map((a) => {
+    const isDelivery = !taken && a.isDelivery === true;
+    if (isDelivery) taken = true;
+    return a.isDelivery === isDelivery ? a : { ...a, isDelivery };
+  });
+}
+
+/** R07: Rechnungsadresse (Regel 141): Art „Rechnung“, sonst die Hauptadresse. */
 export function pickBillingAddress(addresses: Address[]): Address | null {
-  return addresses.find((a) => a.isBilling) ?? addresses.find((a) => a.isDefault) ?? addresses[0] ?? null;
+  return addresses.find((a) => a.kind === 'billing') ?? pickMainAddress(addresses);
 }
 
 /**

@@ -14,6 +14,8 @@ import {
   withoutSource,
   workItemIssues,
   pickBillingAddress,
+  pickMainAddress,
+  normalizeDeliveryFlag,
   round2,
   type IsoDate,
   type OpenServices,
@@ -1266,7 +1268,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       });
       return errs;
     },
-    prepare: (c) => ({ displayName: c.displayName.trim() || contactListName({ ...c, displayName: '' }), addressBookId: c.addressBookId || DEFAULT_ADDRESS_BOOK_ID }) as Partial<Contact>,
+    prepare: (c) => ({ addresses: normalizeDeliveryFlag(c.addresses), displayName: c.displayName.trim() || contactListName({ ...c, displayName: '' }), addressBookId: c.addressBookId || DEFAULT_ADDRESS_BOOK_ID }) as Partial<Contact>,
     // 1.12 Sichtbarkeit über das Adressbuch (wie Backend book_visible)
     access: (c, st) => (bookVisible(st, c.addressBookId) ? 'manage' : null),
     decorate: (c, st) => {
@@ -4008,7 +4010,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const spki = new Uint8Array(await subtle.exportKey('spki', pair.publicKey));
         const own = db.state.collections.contacts.find((c) => c.isOwnCompany && !c.deletedAt);
         const cn = own ? contactListName(own) : 'CMX One';
-        const country = own?.addresses.find((a) => a.isDefault)?.countryCode ?? own?.addresses[0]?.countryCode;
+        const country = pickMainAddress(own?.addresses ?? [])?.countryCode;
         const serial = globalThis.crypto.getRandomValues(new Uint8Array(16));
         serial[0] = serial[0]! & 0x7f;
         const notBefore = new Date(Date.now() - 60_000);

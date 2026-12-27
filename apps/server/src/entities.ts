@@ -11,6 +11,7 @@ import {
   currenciesFor,
   ApiError,
   contactListName,
+  normalizeDeliveryFlag,
   HEALTH_TEXT,
   HANDOVER_KIND_TEXT,
   INVENTORY_PART_STATUSES,
@@ -245,7 +246,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       table: 'address',
       fk: 'contact_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['business', 'billing', 'delivery', 'private', 'other']), bool('isDefault', 'is_default'), bool('isBilling', 'is_billing'), text('street', 'street'), text('houseNumber', 'house_number'), text('addition', 'addition'), text('poBox', 'po_box'), text('postalCode', 'postal_code'), text('city', 'city'), text('countryCode', 'country_code'), text('region', 'region'), text('label', 'label'), { f: 'latitude', c: 'latitude', t: 'num', nullable: true }, { f: 'longitude', c: 'longitude', t: 'num', nullable: true }],
+      cols: [ID, oneOf('kind', 'kind', ['business', 'billing', 'delivery', 'private', 'other']), bool('isDelivery', 'is_delivery'), text('street', 'street'), text('houseNumber', 'house_number'), text('addition', 'addition'), text('poBox', 'po_box'), text('postalCode', 'postal_code'), text('city', 'city'), text('countryCode', 'country_code'), text('region', 'region'), text('label', 'label'), { f: 'latitude', c: 'latitude', t: 'num', nullable: true }, { f: 'longitude', c: 'longitude', t: 'num', nullable: true }],
     },
     { f: 'relations', table: 'contact_relation', fk: 'contact_id', position: 'position', cols: [ID, { f: 'relatedContactId', c: 'related_contact_id', t: 'uuid' }, ref('relationTypeId', 'relation_type_id', { lookup: 'contact.relationType' }), text('note', 'note')] },
     {
@@ -284,6 +285,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   rowAccess: (actor) => `book_visible(t.address_book_id, $UID, ${actor.user.role === 'admin'})`,
   normalize: (c) => {
     if (!c.addressBookId) c.addressBookId = DEFAULT_ADDRESS_BOOK_ID;
+    if (Array.isArray(c.addresses)) c.addresses = normalizeDeliveryFlag(c.addresses);
   },
   async decorate(recs, { tx, actor }) {
     const r = await tx.query('SELECT contact_id FROM user_self_contact WHERE user_id = $1', [actor.user.id]);
@@ -329,7 +331,6 @@ export const contacts: EntityDef<Contact, ContactInput> = {
         errs.push({ field: `addresses.${i}.countryCode`, message: `${countryName(a.countryCode)} ist nicht in der Länderauswahl der Kontakte.` });
       errs.push(...addressPointIssues(a, `addresses.${i}.`));
     });
-    if ((c.addresses ?? []).filter((a) => a.isBilling).length > 1) errs.push({ field: 'addresses', message: 'Nur eine Adresse darf als Rechnungsadresse markiert sein.' });
     (c.relations ?? []).forEach((r, i) => {
       if (existing && r.relatedContactId === existing.id) errs.push({ field: `relations.${i}.relatedContactId`, message: 'Ein Kontakt kann nicht mit sich selbst verknüpft werden.' });
     });

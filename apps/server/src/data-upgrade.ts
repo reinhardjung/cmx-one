@@ -12,6 +12,7 @@ import type { Queryable } from './db/pool';
 type Row = Record<string, unknown>;
 const AGREEMENTS = 'data/agreement.json';
 const POSITIONS = 'data/agreement_position.json';
+const ADDRESSES = 'data/address.json';
 const DEVICES = 'data/display_device.json';
 
 /** Hell oder Dunkel je Display (25.12.2026, Migration 0155): Vorher stand es an der Vorlage, es gilt das der ersten */
@@ -24,12 +25,21 @@ function deviceDesigns(entries: ZipEntry[], read: (name: string) => Row[] | null
   return entries.map((e) => (e.name === DEVICES ? { ...e, data: new TextEncoder().encode(JSON.stringify(next)) } : e));
 }
 
+/** Art der Adresse statt Häkchen „Standard“ und „Rechnungsadresse“ (27.12.2026, Migration 0161): dieselbe Übernahme wie dort */
+async function addressKinds(q: Queryable, entries: ZipEntry[], read: (name: string) => Row[] | null): Promise<ZipEntry[]> {
+  const rows = read(ADDRESSES);
+  if (!rows?.some((a) => a.is_billing !== undefined)) return entries;
+  const changed = new Map((await q.query('SELECT id::text, position, kind, label, is_delivery FROM address_kinds_from_flags($1::json)', [JSON.stringify(rows)])).rows.map((r) => [r.id as string, r as Row]));
+  const next = rows.map((a) => ({ ...a, is_delivery: false, ...changed.get(String(a.id)) }));
+  return entries.map((e) => (e.name === ADDRESSES ? { ...e, data: new TextEncoder().encode(JSON.stringify(next)) } : e));
+}
+
 export async function upgradeEntries(q: Queryable, entries: ZipEntry[], mode: 'replace' | 'merge'): Promise<ZipEntry[]> {
   const read = (name: string): Row[] | null => {
     const e = entries.find((x) => x.name === name);
     return e ? (JSON.parse(new TextDecoder().decode(e.data)) as Row[]) : null;
   };
-  entries = deviceDesigns(entries, read);
+  entries = await addressKinds(q, deviceDesigns(entries, read), read);
   let positions =
     read(POSITIONS) ??
     (read(AGREEMENTS) ?? [])

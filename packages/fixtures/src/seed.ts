@@ -128,8 +128,7 @@ for (const [sub, cat] of [['Arbeitsplatz', 'Notebook'], ['Mobil', 'Notebook'], [
 const addr = (n: number, p: Partial<Address>): Address => ({
   id: sid(31, n),
   kind: 'business',
-  isDefault: true,
-  isBilling: false,
+  isDelivery: false,
   street: '',
   houseNumber: '',
   addition: '',
@@ -271,9 +270,9 @@ export const contacts: Contact[] = [
             ]
           : [],
       addresses: [
-        addr(i * 2 + 1, { street, houseNumber: no, postalCode: plz, city, isDefault: true, label: 'Hauptsitz' }),
+        addr(i * 2 + 1, { street, houseNumber: no, postalCode: plz, city, label: 'Hauptsitz' }),
         ...(id === ORG.bergwerk
-          ? [addr(i * 2 + 2, { kind: 'billing', street: 'Postgasse', houseNumber: '7', postalCode: '8049', city: 'Zürich', isDefault: false, isBilling: true, label: 'Buchhaltung' })]
+          ? [addr(i * 2 + 2, { kind: 'billing', street: 'Postgasse', houseNumber: '7', postalCode: '8049', city: 'Zürich', label: 'Buchhaltung' })]
           : []),
       ],
     };

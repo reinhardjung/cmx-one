@@ -1,4 +1,4 @@
-import { CONTACT_STATUS, contactChannels, contactListName, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
+import { CONTACT_STATUS, contactChannels, contactListName, pickMainAddress, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
 import { ActionMenu, Plug, Ban, CircleOff, Download, IconButton, notify, Pause, Play, Square, StatusChip, useFormat, type ColumnDef, type LucideIcon, Building2, User, Video } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
@@ -195,7 +195,7 @@ export function ContactsList() {
     { key: 'photo', label: 'Kontaktbild', width: 90, filter: 'none', sortable: false, render: (c) => (c.photoFileId ? <ContactAvatar fileId={c.photoFileId} kind={c.kind} size={32} /> : null) },
     { key: 'role', label: 'Funktion', width: 160, defaultVisible: false, filter: 'none', sortable: false, render: (c) => person(c)?.jobTitle ?? '' },
     { key: 'phone', label: 'Telefon', width: 170, render: (c) => <ChannelCell c={c} types={['phone', 'mobile']} kind="phone" /> },
-    { key: 'city', label: 'Ort', width: 150, defaultVisible: false, filter: 'none', sortable: false, render: (c) => c.addresses[0]?.city ?? '' },
+    { key: 'city', label: 'Ort', width: 150, defaultVisible: false, filter: 'none', sortable: false, render: (c) => pickMainAddress(c.addresses)?.city ?? '' },
     { key: 'updatedAt', label: 'Letzte Änderung', width: 185, defaultVisible: false, filter: 'none', render: (c) => fmt.dateTime(c.updatedAt) },
     { key: 'level', label: 'Stufe', width: 130, defaultVisible: false, render: (c) => (c.levelId ? <StatusChip tone="neutral">{lookupLabel(c.levelId)}</StatusChip> : '') },
     { key: 'birthday', label: 'Geburtstag', width: 190, defaultVisible: false, filter: 'text', render: (c) => fmt.date(c.persons[0]?.birthday) },

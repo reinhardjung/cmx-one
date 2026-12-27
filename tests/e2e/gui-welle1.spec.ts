@@ -694,6 +694,54 @@ test('Adressart über den Kartentitel wählen (feste Werte, kein Feld „Art“)
   await expect(page.getByTestId('address-card').first().getByTestId('addr-kind')).toContainText('Lieferung');
 });
 
+test('Regel 141: Die Adressart bestimmt die Rechnungsadresse; „+“ neben einer Adresse fügt direkt darunter ein', async ({ page }) => {
+  await boot(page, `contacts/${BERGWERK}?module=start`);
+  const cards = page.getByTestId('address-card');
+  await expect(cards).toHaveCount(2);
+  // statt „Standard“ und „Rechnungsadresse“ nur noch „Auch Lieferadresse“, kein Abzeichen mehr
+  await expect(cards.getByRole('checkbox')).toHaveCount(2);
+  await expect(cards.getByText('Rechnungsadresse', { exact: true })).toHaveCount(0);
+  await expect(cards.getByText('Standard', { exact: true })).toHaveCount(0);
+  // neue Adresse direkt unter der ersten, Reihenfolge bleibt gespeichert
+  await cards.nth(0).getByTestId('add-address-below').click();
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(1).getByTestId('addr-kind')).toContainText('Geschäftlich');
+  await cards.nth(1).getByTestId('addr-street').fill('Neugasse');
+  await cards.nth(1).getByTestId('addr-zip').fill('8005');
+  await cards.nth(1).getByTestId('addr-city').fill('Zürich');
+  await cards.nth(1).getByTestId('addr-kind').click();
+  await page.getByRole('menuitem', { name: 'Rechnung' }).click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(1).getByTestId('addr-street')).toHaveValue('Neugasse');
+  await expect(cards.nth(2).getByTestId('addr-street')).toHaveValue('Postgasse');
+  // „Auch Lieferadresse“: bei einer Adresse gesetzt = bei den anderen ausgegraut, dort abwählbar
+  const box = (i: number) => cards.nth(i).getByRole('checkbox', { name: 'Auch Lieferadresse' });
+  await cards.nth(2).getByTestId('addr-delivery').click();
+  await expect(box(2)).toBeChecked();
+  await expect(box(2)).toBeEnabled();
+  await expect(box(0)).toBeDisabled();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(box(2)).toBeChecked();
+  // eine Adresse der Art „Lieferung“ geht vor: Häkchen fällt weg, überall ausgegraut, bei ihr selbst gibt es keines
+  await cards.nth(0).getByTestId('addr-kind').click();
+  await page.getByRole('menuitem', { name: 'Lieferung' }).click();
+  await expect(cards.getByRole('checkbox')).toHaveCount(2);
+  await expect(box(1)).toBeDisabled();
+  await expect(box(2)).toBeDisabled();
+  await expect(box(2)).not.toBeChecked();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('editor-save')).toBeDisabled();
+  // zwei Adressen der Art „Rechnung“: Der Beleg nimmt die oberste
+  await page.goto('/#/receipts/new?module=business');
+  await selectOption(page, 'field-receipt-contact', 'Bergwerk Studio');
+  await expect(page.getByTestId('field-postal')).toHaveValue('Bergwerk Studio AG\nNeugasse\nCH-8005 Zürich');
+});
+
 test('Nachschlagetabellen öffnen beim zuletzt benutzten Nachschlagefeld; „Neuer Wert“ nicht abgeschnitten', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1000 });
   await boot(page, `contacts/${BERGWERK}?module=start`);

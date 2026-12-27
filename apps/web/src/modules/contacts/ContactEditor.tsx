@@ -1,4 +1,6 @@
 import {
+  ADDRESS_KIND_LABEL,
+  normalizeDeliveryFlag,
   ADDRESS_POINT_FIELDS,
   regionsFor,
   channelLabelLookup,
@@ -28,6 +30,7 @@ import { DateField,
   ForbiddenState,
   FormGrid,
   IconButton,
+  Plus,
   LoadingState,
   Mail,
   MapPin,
@@ -76,6 +79,7 @@ import { AddressMap, AddressStreetField, lookupCountries, useGeoInfo } from './A
 import { ContactPhoto } from './ContactPhoto';
 import { ContactMergeDialog } from './ContactMergeDialog';
 import { useEditor } from '../shared/useEditor';
+import { insertPositions, revealPosition } from '../receipts/PositionCard';
 import { ContactPeopleCard } from './ContactPeople';
 import { AiCard } from '../shared/AiCard';
 import { EditorAside } from '../shared/EditorAside';
@@ -101,11 +105,10 @@ const newPerson = (isDefault: boolean): ContactPerson => ({
   birthday: null,
   channels: [],
 });
-const newAddress = (isDefault: boolean, countryCode = 'CH'): Address => ({
+const newAddress = (countryCode = 'CH'): Address => ({
   id: newId(),
   kind: 'business',
-  isDefault,
-  isBilling: false,
+  isDelivery: false,
   street: '',
   houseNumber: '',
   addition: '',
@@ -155,13 +158,7 @@ const ADD_CHANNEL: { type: ChannelType; label: string; icon: typeof Mail }[] = [
   { type: 'social', label: 'Soziales Netzwerk', icon: Share2 },
   { type: 'website', label: 'Webseite', icon: Globe },
 ];
-const ADDRESS_KINDS: { value: AddressKind; label: string }[] = [
-  { value: 'business', label: 'Geschäftlich' },
-  { value: 'billing', label: 'Rechnung' },
-  { value: 'delivery', label: 'Lieferung' },
-  { value: 'private', label: 'Privat' },
-  { value: 'other', label: 'Andere' },
-];
+const ADDRESS_KINDS = (Object.keys(ADDRESS_KIND_LABEL) as AddressKind[]).map((value) => ({ value, label: ADDRESS_KIND_LABEL[value] }));
 
 export function ContactEditor({ id }: { id: string }) {
   const { api, session, lookups } = useApp();
@@ -290,7 +287,13 @@ export function ContactEditor({ id }: { id: string }) {
       ) : null}
     </div>
   );
-  const setAddresses = (addresses: Address[]) => set({ addresses });
+  const setAddresses = (addresses: Address[]) => set({ addresses: normalizeDeliveryFlag(addresses) });
+  /** „+“ oben fügt am Schluss an, „+“ neben einer Adresse direkt darunter (Regel 141) */
+  const addAddress = (afterId?: string) => {
+    const added = newAddress(countryOptions[0]?.value);
+    setAddresses(insertPositions(d.addresses, [added], afterId));
+    if (afterId) revealPosition(added.id);
+  };
 
   /** Altversion: „Diesen Kontakt als vCard herunterladen“ – gespeicherter Stand inkl. Kontaktbild. */
   /** Netzwerkdokumentation aus cmx-netscan: ZIP hochladen, PDF erzeugen, herunterladen, in Dateien ablegen */
@@ -561,7 +564,7 @@ export function ContactEditor({ id }: { id: string }) {
         </SectionCard>
 
         {/* Adressen (R19: nicht im Kommunikationsmenü) */}
-        <SectionCard title="Adressen" icon={MapPin} onAdd={ro ? undefined : () => setAddresses([...d.addresses, newAddress(d.addresses.length === 0, countryOptions[0]?.value)])} addLabel="Adresse hinzufügen">
+        <SectionCard title="Adressen" icon={MapPin} onAdd={ro ? undefined : () => addAddress()} addLabel="Adresse hinzufügen">
           {d.addresses.length === 0 ? <p className="text-sm text-[var(--muted)]">Noch keine Adressen.</p> : null}
           {/* Entscheid 07.12.2026: Adressen neben der Kommunikation – Adresskarten untereinander */}
           <div className="grid gap-3">
@@ -574,7 +577,8 @@ export function ContactEditor({ id }: { id: string }) {
                   ),
                 );
               return (
-                <SubCard key={a.id} testId="address-card" title={<ChoiceMenu label="Adressart" value={a.kind} options={ADDRESS_KINDS} onChange={(v) => up({ kind: v })} isDisabled={ro} testId="addr-kind" />} icon={Building2} isDefault={a.isDefault} onRemove={ro ? undefined : () => setAddresses(d.addresses.filter((x) => x.id !== a.id))}>
+                <div key={a.id} data-position-id={a.id}>
+                <SubCard testId="address-card" title={<ChoiceMenu label="Adressart" value={a.kind} options={ADDRESS_KINDS} onChange={(v) => up({ kind: v })} isDisabled={ro} testId="addr-kind" />} icon={Building2} actions={ro ? null : <IconButton icon={Plus} label={`Adresse unter Adresse ${i + 1} hinzufügen`} onPress={() => addAddress(a.id)} variant="outline" size="sm" data-testid="add-address-below" />} onRemove={ro ? undefined : () => setAddresses(d.addresses.filter((x) => x.id !== a.id))}>
                   <div className="grid gap-3 grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                     <AddressStreetField
                       address={a}
@@ -612,12 +616,12 @@ export function ContactEditor({ id }: { id: string }) {
                   {/* Adressart wird über den Kartentitel gewählt (feste Werte, keine Nachschlagetabelle) */}
                   <TextField label="Bezeichnung" className="mt-3" value={a.label} onChange={(v) => up({ label: v })} disabled={ro} />
                   <AddressMap address={a} label={a.label || `Adresse ${i + 1}`} info={geo} />
-                  <div className="mt-3 flex flex-wrap gap-4">
-                    <Checkbox label="Standard" checked={a.isDefault} onChange={(v) => setAddresses(d.addresses.map((x) => ({ ...x, isDefault: x.id === a.id ? v : v ? false : x.isDefault })))} isDisabled={ro} />
-                    {/* R07: diese Adresse für Belege verwenden */}
-                    <Checkbox label="Rechnungsadresse" checked={a.isBilling} onChange={(v) => setAddresses(d.addresses.map((x) => ({ ...x, isBilling: x.id === a.id ? v : v ? false : x.isBilling })))} isDisabled={ro} data-testid="addr-billing" />
-                  </div>
+                  {/* Regel 141: nur wählbar, solange es keine andere Lieferadresse gibt */}
+                  {a.kind !== 'delivery' ? (
+                    <Checkbox label="Auch Lieferadresse" className="mt-3" checked={a.isDelivery} onChange={(v) => up({ isDelivery: v })} isDisabled={ro || d.addresses.some((x) => x.id !== a.id && (x.kind === 'delivery' || x.isDelivery))} data-testid="addr-delivery" />
+                  ) : null}
                 </SubCard>
+                </div>
               );
             })}
           </div>

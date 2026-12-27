@@ -155,10 +155,10 @@ export type AddressKind = 'business' | 'billing' | 'delivery' | 'private' | 'oth
 
 export interface Address {
   id: Id;
+  /** bestimmt allein, wofür die Adresse gilt (Regel 141): `pickBillingAddress`, `pickMainAddress` */
   kind: AddressKind;
-  isDefault: boolean;
-  /** R07: Als Rechnungsadresse markiert → wird für Beleg-PDF verwendet. */
-  isBilling: boolean;
+  /** „Auch Lieferadresse“: höchstens eine je Kontakt und nur ohne Adresse der Art „Lieferung“ (`normalizeDeliveryFlag`) */
+  isDelivery: boolean;
   street: string;
   houseNumber: string;
   addition: string;
