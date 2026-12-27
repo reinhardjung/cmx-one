@@ -744,10 +744,12 @@ test('Regel 141: „Kurzinfo“ an jeder Adresse und jedem Ansprechpartner, übe
   await boot(page, `contacts/${BERGWERK}?module=start`);
   const persons = page.getByTestId('person-card');
   const addresses = page.getByTestId('address-card');
+  await expect(addresses).toHaveCount(2);
+  await expect(addresses.getByLabel('Kurzinfo')).toHaveCount(2);
   await expect(addresses.getByText('Bezeichnung', { exact: true })).toHaveCount(0);
-  await expect(addresses.getByLabel('Kurzinfo')).toHaveCount(await addresses.count());
   await page.getByLabel('Ansprechpartner hinzufügen').click();
-  await expect(persons.getByLabel('Kurzinfo')).toHaveCount(await persons.count());
+  await expect(persons).toHaveCount(1);
+  await expect(persons.getByLabel('Kurzinfo')).toHaveCount(1);
   await persons.first().getByLabel('Kurzinfo').fill('Nur vormittags erreichbar');
   await addresses.first().getByLabel('Kurzinfo').fill('Rampe Nord');
   await page.getByTestId('editor-save').click();
