@@ -107,6 +107,8 @@ test('Belegliste: PDF und E-Mail nur so breit wie die Klickfläche, Symbol im Ko
   await boot(page, 'receipts?module=business');
   const check = async () => {
     await expect(page.getByTestId('row').first()).toBeVisible();
+    // „Bestand“ ist im Standard ausgeblendet (27.12.2026)
+    await expect(page.getByTestId('filter-__stock')).toHaveCount(0);
     for (const [key, button] of [['pdf', 'row-pdf'], ['mail', 'row-mail']] as const) {
       const th = page.locator('thead th').filter({ has: page.getByTestId(`col-drag-${key}`) });
       expect((await th.boundingBox())!.width, key).toBeLessThanOrEqual(44);

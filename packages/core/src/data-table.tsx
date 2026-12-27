@@ -13,6 +13,8 @@ export interface FilterOption {
 }
 /** Vorschläge für Spalten, deren Filterwert gleich dem angezeigten Text ist (ohne Doppelte) */
 export const labelOptions = (labels: readonly string[]): FilterOption[] => [...new Set(labels.filter(Boolean))].map((l) => ({ value: l, label: l }));
+/** Auswahl fester Werte mit genauem Suchtext („Text Wert“), auch wenn ein Text in einem anderen steckt („Lieferbar“ in „Nicht lieferbar“) */
+export const exactOptions = (texts: Record<string, string>): FilterOption[] => Object.entries(texts).map(([value, label]) => ({ value, label, match: `${label} ${value}` }));
 
 export interface ColumnDef<T> {
   key: string;
@@ -898,6 +900,9 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
   useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-idx="${active}"]`)?.scrollIntoView?.({ block: 'nearest' });
   }, [active]);
+  // Liste am rechten Rand (letzte Spalten) nach links rücken, damit sie ganz im Fenster bleibt
+  const listWidth = Math.max(rect?.width ?? 0, 180);
+  const listLeft = Math.max(8, Math.min(rect?.left ?? 0, window.innerWidth - listWidth - 8));
   const pick = (o: { label: string; value: string }) => {
     onChange(o.value === '' ? '' : o.label);
     setOpen(false);
@@ -965,7 +970,7 @@ function SuggestFilter({ label, value, onChange, options, testId }: { label: str
           id={listId}
           role="listbox"
           className="fixed z-50 max-h-64 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 shadow-lg text-sm font-normal normal-case tracking-normal"
-          style={{ left: rect.left, top: rect.bottom + 4, minWidth: Math.max(rect.width, 180), maxWidth: Math.min(360, window.innerWidth - rect.left - 8) }}
+          style={{ left: listLeft, top: rect.bottom + 4, minWidth: listWidth, maxWidth: Math.min(360, window.innerWidth - listLeft - 8) }}
           data-testid={`${testId}-options`}
         >
           {items.map((o, i) => {
