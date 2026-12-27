@@ -9,8 +9,8 @@ const DEFAULT = [
   ['brand', 150],
   ['category', 190],
   ['status', 170],
-  ['purchase', 130],
-  ['price', 130],
+  ['purchase', 96],
+  ['price', 96],
 ] as const;
 
 const shownColumns = (page: Page) => page.locator('thead [data-testid^="col-drag-"]').evaluateAll((xs) => xs.map((x) => x.getAttribute('data-testid')!.replace('col-drag-', '')));
@@ -61,7 +61,7 @@ test('Artikelliste: Standardspalten, „Standard“ stellt sie her, eigene Auswa
   await expect.poll(async () => (await shownColumns(page)).length).toBe(17);
   // Bestand-Filter wirkt weiter, sobald die Spalte eingeblendet ist
   await expect(page.getByTestId('filter-__stock')).toBeVisible();
-  await expectAligned(page, ['Einkaufspreis', 'Verkaufspreis', 'Kosten', 'Deckungsbeitrag']);
+  await expectAligned(page, ['EK', 'VK', 'Kosten', 'Deckungsbeitrag']);
 
   // selbst gespeicherte Spalten überleben das Neuladen
   await page.goto('/#/contacts?module=start');
@@ -79,7 +79,7 @@ test('Artikelliste: Standardspalten, „Standard“ stellt sie her, eigene Auswa
 test('Beträge stehen in den Listen rechtsbündig unter dem Dezimalzeichen', async ({ page }) => {
   await boot(page, 'articles?module=business');
   await waitList(page);
-  const articles = await expectAligned(page, ['Einkaufspreis', 'Verkaufspreis']);
+  const articles = await expectAligned(page, ['EK', 'VK']);
   expect(articles[1]!.points.length).toBeGreaterThan(1);
   for (const [hash, labels] of [
     ['receipts?module=business', ['Gesamt']],

@@ -63,7 +63,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const contacts = useContactOptions((c) => c.kind === 'organization' || c.kind === 'person');
   const supplierNames = (a: Article) => a.suppliers.map((s) => contacts.find((c) => c.value === s.supplierContactId)?.label ?? '').filter(Boolean).join(', ');
   const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(Math.round(n * 100) / 100, 2));
-  // Standard (Regel 119, 22.12.2026): Titel, Varianten-SKU, Art, Marke, Kategorien, Status, Einkaufspreis, Verkaufspreis; weitere über die Spaltenauswahl
+  // Standard (Regel 119, 22.12.2026): Titel, Varianten-SKU, Art, Marke, Kategorien, Status, EK, VK (kurz und schmal, 27.12.2026); weitere über die Spaltenauswahl
   const [tick, setTick] = useState(0);
   const setStatus = async (a: Article, status: VariantStatus) => {
     try {
@@ -109,8 +109,8 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       },
     },
     { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, render: (a) => a.currency },
-    { key: 'purchase', label: 'Einkaufspreis', width: 130, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.purchasePrice) },
-    { key: 'price', label: 'Verkaufspreis', width: 130, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.salesPrice) },
+    { key: 'purchase', label: 'EK', width: 96, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.purchasePrice) },
+    { key: 'price', label: 'VK', width: 96, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.salesPrice) },
     { key: 'cost', label: 'Kosten', width: 120, filter: 'none', sortable: false, amount: true, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
     { key: 'contribution', label: 'Deckungsbeitrag', width: 150, filter: 'none', sortable: false, amount: true, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).contribution : null); } },
     { key: 'margin', label: 'Marge', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const m = (() => { const v = defaultVariant(a); return v ? variantPrices(v).margin : null; })(); return m == null ? '–' : `${m.toFixed(1)} %`; } },
