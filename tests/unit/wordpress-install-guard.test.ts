@@ -134,6 +134,8 @@ describe('cmx-instance create wordpress – installieren, bevor die Website onli
     expect(s.flagOf(`installed-${STAGE_CT}`)).toBe(`cmx-1a2b3c4d\n${PW}\n`);
     expect(r.out).toContain('"step":"admin","state":"ok"');
     expect(r.out + s.argv()).not.toContain(PW);
+    // Beispielbeitrag und -seite von WordPress sind weg (Regel 143)
+    expect(s.argv()).toContain('wp post delete 1 2 --force');
   });
   it('Installation scheitert: keine Site, klarer Fehler ohne Kennwort; Wiederholen klappt', () => {
     const s = server();
@@ -161,6 +163,7 @@ describe('cmx-instance create wordpress – installieren, bevor die Website onli
     expect(r.result).toMatchObject({ ok: true, existing: true });
     expect(s.flagOf(`installed-${STAGE_CT}`)).toBe('chefin\nanderes-kennwort\n');
     expect(s.events().filter((x) => x.startsWith('install'))).toHaveLength(1);
+    expect(s.argv().match(/wp post delete/g)).toHaveLength(1); // nie an einer bestehenden Website
     expect(r.out).toContain('"step":"admin","state":"warn"');
     expect(r.out + s.argv()).not.toContain(PW);
   });

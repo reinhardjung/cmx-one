@@ -103,6 +103,8 @@ describe('Reparaturen auf dem eigenen Server', () => {
   });
 });
 
+const count = async (s: { db: { query: (q: string) => Promise<{ rows: { n: number }[] }> } }, from: string) => (await s.db.query(`SELECT count(*)::int AS n FROM ${from}`)).rows[0]!.n;
+
 describe('Stündlicher Sicherheitsstatus mit System-Ticket (S1/S2)', () => {
   it('eigener Server: Problem → ein Ticket mit E-Mail-Regel, kein zweites; behoben → entstört', async () => {
     const { s, own } = await setup();
@@ -115,6 +117,12 @@ describe('Stündlicher Sicherheitsstatus mit System-Ticket (S1/S2)', () => {
     t = await tickets(s);
     expect(t).toHaveLength(2);
     expect((await s.db.query("SELECT count(*)::int AS n FROM record_comment WHERE text LIKE '[System] Erneut%'")).rows[0].n).toBe(0);
+    // Tickets gelöscht (eines auch endgültig), Problem besteht weiter: es kommen keine neuen (Regel 143)
+    await s.db.query("UPDATE ticket SET deleted_at = now() WHERE subject LIKE '[System]%'");
+    await s.db.query("DELETE FROM ticket WHERE subject LIKE '[System] Neustart%'");
+    await evaluateHostAlarms(s.db, s.config, own.id, OK, { ...OK, crowdsec: 'not_installed', rebootRequired: true });
+    expect(await count(s, "ticket WHERE subject LIKE '[System]%'")).toBe(1);
+    await s.db.query('UPDATE ticket SET deleted_at = NULL');
     // behoben
     await evaluateHostAlarms(s.db, s.config, own.id, { ...OK, crowdsec: 'not_installed' }, OK);
     const inc = (await s.db.query("SELECT incident_key, state FROM alarm_incident WHERE source = 'system' ORDER BY incident_key")).rows;
@@ -122,7 +130,10 @@ describe('Stündlicher Sicherheitsstatus mit System-Ticket (S1/S2)', () => {
       { incident_key: `hostsec:${own.id}:crowdsec`, state: 'resolved' },
       { incident_key: `hostsec:${own.id}:reboot`, state: 'resolved' },
     ]);
-    expect((await s.db.query("SELECT count(*)::int AS n FROM record_comment WHERE text LIKE '[System] Entstört%'")).rows[0].n).toBe(2);
+    expect((await s.db.query("SELECT count(*)::int AS n FROM record_comment WHERE text LIKE '[System] Entstört%'")).rows[0].n).toBe(1);
+    // tritt es danach erneut auf, gibt es ein neues Ticket
+    await evaluateHostAlarms(s.db, s.config, own.id, OK, { ...OK, crowdsec: 'not_installed' });
+    expect(await count(s, "ticket WHERE subject LIKE '[System]%'")).toBe(2);
   });
 
   it('anderer Server: erste Prüfung und Bekanntes melden nichts, neu Auftretendes schon; Neustart nie', async () => {
