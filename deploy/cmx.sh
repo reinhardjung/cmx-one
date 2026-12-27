@@ -1057,7 +1057,13 @@ for n,s in json.load(sys.stdin)["services"].items():
     echo "CMX One $(version) · $base · Server $ip"
     echo; echo "Anwendung"
     # mit TLS (Caddy auf 443) über die öffentliche Adresse, sonst über den lokalen Port
-    if curl -fsS -o /dev/null -m 10 "https://${CMX_PUBLIC_HOST:-one.$base}/api/v1/health" 2>/dev/null || curl -fsS -o /dev/null -m 5 "http://${CMX_BIND:-127.0.0.1}:${CMX_HTTP_PORT:-8088}/api/v1/health" 2>/dev/null; then pass "Gesundheitsprüfung"; else fail "Gesundheitsprüfung"; hint "sudo $PWD/cmx.sh logs app"; fi
+    # Direkt nach der Einrichtung startet die App gerade neu: bis zu einer Minute nachfragen statt Fehlalarm
+    for ((i = 0; i < 12; i++)); do
+      gesund=0
+      if curl -fsS -o /dev/null -m 10 "https://${CMX_PUBLIC_HOST:-one.$base}/api/v1/health" 2>/dev/null || curl -fsS -o /dev/null -m 5 "http://${CMX_BIND:-127.0.0.1}:${CMX_HTTP_PORT:-8088}/api/v1/health" 2>/dev/null; then gesund=1; break; fi
+      sleep 5
+    done
+    if ((gesund)); then pass "Gesundheitsprüfung"; else fail "Gesundheitsprüfung"; hint "sudo $PWD/cmx.sh logs app"; fi
     stopped="$(compose ps -a --format '{{.Service}} {{.State}}' 2>/dev/null | awk '$2 != "running" {print $1" ("$2")"}')"
     if [[ -z "$stopped" ]]; then pass "Alle Container laufen"; else
       fail "Container nicht aktiv: $(echo "$stopped" | tr '\n' ' ')"

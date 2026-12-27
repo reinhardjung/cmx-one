@@ -655,6 +655,10 @@ urteil() {  # → u1, u2: Vergleich der Auswahl mit diesem Server in ein bis zwe
     if alle_an; then u2="Besser sind $([[ "$ki" == klein ]] && echo 24 || echo 32) GB RAM, 8 Kerne und 250 GB."; fi
   fi
 }
+urteil_text() {  # → REPLY: dasselbe Urteil als ein Satz; der Hinweis auf die kleine KI nur, wo man sie wählen kann
+  urteil; REPLY="${u1#*●}"; REPLY="${REPLY#"$off"}"; REPLY="${REPLY# }"; REPLY="${REPLY%"$off"}."
+  if [[ -n "$u2" && ( $wahl -eq 1 || "$u2" != *KI* ) ]]; then REPLY+=" $u2"; fi
+}
 # Ein ganzes Bild auf dem Zweitbildschirm: Der bisherige Verlauf bleibt darunter stehen und kommt danach wieder
 bild_an() { ZWEIT=1; printf '\e[?1049h\e[?25l\e[2J'; }
 bild_aus() { cursor_on; }
@@ -799,7 +803,7 @@ ask_pakete() {
         if [[ "$REPLY" == 2 ]]; then versand=eigener; P_AN[1]=1; else versand=postfach; fi
       fi
       server_passt && break
-      urteil; warn "${u1#*●} $u2"; note "KI kann langsam sein, Dienste können abstürzen."
+      urteil_text; warn "$REPLY"; note "KI kann langsam sein, Dienste können abstürzen."
       menu "Zurück zur Auswahl" "Trotzdem weiter"; [[ "$REPLY" == 1 ]] || break
     done
   fi
@@ -884,7 +888,7 @@ if [[ $fresh -eq 1 ]]; then
   elif [[ -n "${CMX_PACKAGES:-}" ]]; then warn "Version $version kennt noch keine Pakete – installiert wird alles."; fi
 else pakete="$(env_line "$DIR/deploy/.env" CMX_PACKAGES | tr -d '"')"; pakete_lesen "${pakete:-alles}" || pakete_lesen alles; fi
 pakete_setzen
-if [[ $fresh -eq 1 && $wahl -eq 0 ]]; then urteil; ((u_ok)) || warn "${u1#*●} $u2"; fi
+if [[ $fresh -eq 1 && $wahl -eq 0 ]]; then urteil_text; ((u_ok)) || warn "$REPLY"; fi
 if [[ "$YES" == "1" ]]; then
   if [[ $fresh -eq 1 ]]; then
     step "Angaben"
