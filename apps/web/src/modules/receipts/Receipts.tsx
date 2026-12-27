@@ -1,4 +1,5 @@
 import {
+  regionNumber,
   recipientBlock,
   defaultVariant,
   defaultReceiptOrigin,
@@ -189,7 +190,7 @@ export function ReceiptsList() {
   const today = todayIso();
   // Original CMX One (ReceiptWorkspace): Betreff, Belegnummer, Belegart, Kontakt, Gesamt, Währung, Zahlungsstatus, Fälligkeit;
   // weitere Spalten über die Spaltenauswahl (ersetzt G16, Entscheid 06.12.2026)
-  const amount = (n: number) => n.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const amount = (n: number) => regionNumber(n, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const { users } = useApp();
   // Auswahl in den Spaltenfiltern mit festen Werten (27.12.2026, wie Marke und Kategorien bei den Artikeln)
   const valueOptions = (texts: Record<string, string>) => Object.entries(texts).map(([value, label]) => ({ value, label, match: `${label} ${value}` }));

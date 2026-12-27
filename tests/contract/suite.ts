@@ -173,6 +173,30 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(cur.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'CHF' });
       await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'CHF' } });
     });
+    it('Land der Installation (Regel 140): Währung, Zeitzone und erste Stelle folgen, bestehende Belege bleiben', async () => {
+      const s0 = await api.settings.get();
+      expect([s0.defaultCountry, s0.timeZone, s0.defaultCurrency]).toEqual(['CH', 'Europe/Zurich', 'CHF']);
+      expect(await code(api.settings.update({ defaultCountry: 'XX' }))).toBe('validation');
+      const before = await api.receipts.get(sid(5, 2));
+      try {
+        const s1 = await api.settings.update({ defaultCountry: 'EE' });
+        expect([s1.defaultCountry, s1.timeZone, s1.defaultCurrency]).toEqual(['EE', 'Europe/Tallinn', 'EUR']);
+        expect(s1.moduleCurrencies).toEqual({ articles: 'EUR', receipts: 'EUR' });
+        expect(Object.values(s1.moduleCountries).map((x) => x[0])).toEqual(['EE', 'EE', 'EE']);
+        expect([...s1.moduleCountries.receipts].sort()).toEqual([...s0.moduleCountries.receipts].sort());
+        expect((await api.settings.get()).defaultCountry).toBe('EE');
+        expect(await api.receipts.get(sid(5, 2))).toEqual(before);
+        // Listen mit „heute“ in der neuen Zeitzone laufen weiter
+        await api.agreements.list({ page: 1, pageSize: 10, sort: { field: 'state', direction: 'asc' } });
+        // eigene Vorgabe je Bereich bleibt möglich und übersteht erneutes Speichern desselben Landes
+        await api.settings.update({ moduleCurrencies: { articles: 'CHF', receipts: 'EUR' } });
+        expect((await api.settings.update({ defaultCountry: 'EE' })).moduleCurrencies.articles).toBe('CHF');
+      } finally {
+        await api.settings.update({ defaultCountry: 'CH' });
+      }
+      const s2 = await api.settings.get();
+      expect([s2.defaultCountry, s2.timeZone, s2.moduleCurrencies.receipts]).toEqual(['CH', 'Europe/Zurich', 'CHF']);
+    });
     it('G40 Druckvorlage: Standardtexte des Originals, Briefprofil/Fusstext je Belegart speicherbar, ungültige Werte abgewiesen', async () => {
       const s0 = await api.settings.get();
       expect(s0.receiptPrint.types.invoice).toEqual({ profile: 'dl_left', footer: '**Vielen Dank für den Auftrag und das Vertrauen in meine Dienstleistungen**' });

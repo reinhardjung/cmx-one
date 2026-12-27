@@ -1128,6 +1128,10 @@ export interface ReceiptPrintSettings {
 export interface SystemSettings {
   dateFormat: DateFormat;
   receiptPrint: ReceiptPrintSettings;
+  /** Land der Installation (Regel 140): Währung, Zahlenformat und Zeitzone folgen daraus */
+  defaultCountry: string;
+  /** Zeitzone dazu (nur lesen) */
+  timeZone: string;
   defaultCurrency: string;
   /** Standardländer (R19: inkl. Estland EE/EUR). */
   defaultCountries: { code: string; name: string; currency: string }[];

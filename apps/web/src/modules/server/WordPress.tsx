@@ -4,7 +4,7 @@
  * PHP-Fehler, Bildvergleich, Sicherungen, Monatsbericht). Aktionen in der Aktionsleiste des Editors:
  * Im WordPress anmelden, Sichere Updates …, Bericht als PDF.
  */
-import { WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, wpScanFindings, wpUpdateCount, type WpRun, type WpSeverity, type WpSite, type WpUpdateInput } from '@cmx/contracts';
+import { regionTimeZone, WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, wpScanFindings, wpUpdateCount, type WpRun, type WpSeverity, type WpSite, type WpUpdateInput } from '@cmx/contracts';
 import { AlertTriangle, Button, Checkbox, Dialog, FormGrid, Globe, IconButton, notify, RefreshCw, RotateCcw, Search, SectionCard, StatusChip, TextField, useFormat, type Tone } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -41,7 +41,7 @@ export async function openWordPressLogin(api: ReturnType<typeof useApp>['api'], 
 export async function downloadWordPressReport(api: ReturnType<typeof useApp>['api'], instanceId: string, domain: string) {
   try {
     const { fileId } = await api.wordpress.report(instanceId);
-    const month = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' }).slice(0, 7);
+    const month = new Date().toLocaleDateString('sv-SE', { timeZone: regionTimeZone() }).slice(0, 7);
     saveBlob(await api.files.content(fileId), `Website-Bericht ${domain} ${month}.pdf`);
     notify.success('Bericht erstellt', 'Er liegt auch in Dateien → Website-Berichte.');
   } catch (e) {

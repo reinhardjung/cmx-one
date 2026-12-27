@@ -2,6 +2,7 @@
  * Fachregeln, die UI, Mock-Adapter und späteres Backend identisch anwenden.
  * Reine Funktionen ohne Seiteneffekte – mit Unit-Tests abgesichert.
  */
+import { regionSeparators, regionTimeZone } from './region';
 import type { FieldError } from './common';
 import type { Address, Contact, LetterProfile, PaymentStatus, PaymentTransaction, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
 
@@ -22,12 +23,12 @@ export const positionHasTitleField = (kind: PositionKind): boolean => kind !== '
 
 /** Anzeigename im Listen: Personen „Vorname Nachname“, Organisationen Firmenname (R04). */
 /**
- * Kundennummer (Entscheid 14.12.2026): automatisch „KD-{YYMMDD}-{HHMMSS}“ nach Schweizer Zeit beim Anlegen,
+ * Kundennummer (Entscheid 14.12.2026): automatisch „KD-{YYMMDD}-{HHMMSS}“ nach Ortszeit (regionTimeZone) beim Anlegen,
  * im Kontakt überschreibbar. Beispiel: KD-261214-181310.
  */
 export function customerNumberFor(at: Date = new Date()): string {
   const p = Object.fromEntries(
-    new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+    new Intl.DateTimeFormat('de-CH', { timeZone: regionTimeZone(), year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
       .formatToParts(at)
       .map((x) => [x.type, x.value]),
   );
@@ -249,11 +250,11 @@ export const RECEIPT_PREFIX: Record<Receipt['type'], string> = {
 };
 
 /**
- * G18: Belegnummer = Typkürzel + JJMMTT + hhmmss der Erstellung (Zeit in Zürich), z. B. RE-261126-100000.
+ * G18: Belegnummer = Typkürzel + JJMMTT + hhmmss der Erstellung (Ortszeit), z. B. RE-261126-100000.
  * Vergabe beim Anlegen (auch Entwürfe), danach unveränderlich.
  */
 export function receiptNumberBase(type: Receipt['type'], at: Date): string {
-  const parts = new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(at);
+  const parts = new Intl.DateTimeFormat('de-CH', { timeZone: regionTimeZone(), year: '2-digit', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(at);
   const g = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value ?? '00';
   return `${RECEIPT_PREFIX[type]}-${g('year')}${g('month')}${g('day')}-${g('hour')}${g('minute')}${g('second')}`;
 }
@@ -351,12 +352,13 @@ export function receiptPrintFor(s: Partial<ReceiptPrintSettings> | null | undefi
 }
 
 /**
- * Zahl wie im Original-PDF: Tausender mit geradem Apostroph, Punkt als Dezimalzeichen,
+ * Zahl wie im Original-PDF: Tausender mit geradem Apostroph, Punkt als Dezimalzeichen (andere Länder: ihre Trennzeichen),
  * mindestens `min` Nachkommastellen, weitere nur wenn vorhanden (max. 4).
  */
 export function swissNumber(n: number, min = 2): string {
   const neg = n < 0;
   const [whole, frac = ''] = Math.abs(Math.round(n * 10000) / 10000).toFixed(4).split('.');
   const f = frac.replace(/0+$/, '').padEnd(min, '0');
-  return `${neg ? '-' : ''}${whole!.replace(/\B(?=(\d{3})+(?!\d))/g, "'")}${f ? `.${f}` : ''}`;
+  const { group, decimal } = regionSeparators();
+  return `${neg ? '-' : ''}${whole!.replace(/\B(?=(\d{3})+(?!\d))/g, group === '’' ? "'" : group)}${f ? `${decimal}${f}` : ''}`;
 }

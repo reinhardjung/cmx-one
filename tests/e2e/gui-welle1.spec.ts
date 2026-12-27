@@ -1209,6 +1209,28 @@ test('Altversion: Einstellungen · Artikel – Standardwährung aus der Ländera
   await expect(page.getByText('EUR – Euro').first()).toBeVisible();
 });
 
+test('Land der Installation (Regel 140): Währung, Zahlenformat und Vorgabe neuer Belege folgen dem Land', async ({ page }) => {
+  await boot(page, 'receipts?module=business');
+  await waitList(page);
+  await expect(page.locator('td.cmx-amount').filter({ hasText: /\.\d\d$/ }).first()).toBeVisible();
+  await page.goto('/#/contacts?module=start');
+  await page.getByTestId('open-settings').click();
+  const dlg = page.getByTestId('settings-dialog');
+  await dlg.getByRole('tab', { name: 'Allgemein' }).click();
+  await expect(dlg.getByTestId('home-country-details')).toContainText('CHF · Schweizer Franken');
+  await selectOption(page, 'home-country', 'DE – Deutschland');
+  await expect(dlg.getByTestId('home-country-details')).toHaveText('EUR (€) · Euro · 1.234,50 · Europe/Berlin');
+  await dlg.getByTestId('settings-save').click();
+  await expect(page.getByText('Einstellungen gespeichert')).toBeVisible();
+  await page.goto('/#/receipts?module=business');
+  // bestehende Belege: gleiche Währung, Beträge mit Komma
+  await expect(page.locator('td.cmx-amount').filter({ hasText: /,\d\d$/ }).first()).toBeVisible();
+  await expect(page.locator('td.cmx-amount').filter({ hasText: /\.\d\d$/ })).toHaveCount(0);
+  await expect(page.getByTestId('row').filter({ hasText: 'CHF' }).first()).toBeVisible();
+  await page.goto('/#/receipts/new?module=business');
+  await expect(page.getByText('EUR – Euro').first()).toBeVisible();
+});
+
 test('Altversion: Ticket mit Durchlaufzeit, Wartezeit und Statusverlauf', async ({ page }) => {
   await boot(page, 'tickets?module=tickets');
   await waitList(page);

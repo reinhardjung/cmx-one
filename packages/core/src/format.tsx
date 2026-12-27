@@ -51,9 +51,23 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${v < 10 ? v.toFixed(1).replace(/\.0$/, '') : v.toFixed(1).replace(/\.0$/, '')} ${units[i]}`;
 }
 
-export function formatMoney(value: number | null | undefined, currency = 'CHF'): string {
+type NumberFormatter = (n: number, options?: Intl.NumberFormatOptions) => string;
+let numbers: { format: NumberFormatter; currency: string } = { format: (n, options) => new Intl.NumberFormat('de-CH', options).format(n), currency: 'CHF' };
+/** Zahlenformat und Währung des Landes; setzt die App beim Laden der Einstellungen (Regel 140) */
+export const setNumberFormat = (next: typeof numbers): void => {
+  numbers = next;
+};
+export const formatNumber: NumberFormatter = (n, options) => numbers.format(n, options);
+/** Eingetippte Zahl lesen: Tausenderzeichen weg, Komma oder Punkt als Dezimalzeichen; null = leer, NaN = keine Zahl */
+export function parseNumberInput(text: string): number | null {
+  // Wo der Punkt das Dezimalzeichen und das Komma das Tausenderzeichen ist, darf „1,234“ nicht 1.234 werden
+  const t = (numbers.format(1000).includes(',') ? text.replace(/,/g, '') : text).replace(/['’]/g, '').replace(',', '.').trim();
+  return t === '' || t === '-' ? null : Number(t);
+}
+
+export function formatMoney(value: number | null | undefined, currency = numbers.currency): string {
   if (value == null || Number.isNaN(value)) return '–';
-  return new Intl.NumberFormat('de-CH', { style: 'currency', currency, minimumFractionDigits: 2 }).format(value);
+  return formatNumber(value, { style: 'currency', currency, minimumFractionDigits: 2 });
 }
 
 export const todayIso = (d = new Date()): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

@@ -38,6 +38,7 @@ import { startNewsletterSyncWorker } from './newsletter/sync';
 import { startCalendarSyncWorker } from './dav/calendar-sync';
 import { startTextWorker } from './documents/worker';
 import { startSystemDocuments } from './pdf/system-docs';
+import { applyRegion, loadSettings } from './routes/system';
 
 /**
  * Start: `node dist/main.js` (Server) bzw. `node dist/main.js migrate` (nur Migrationen).
@@ -62,6 +63,7 @@ async function main(): Promise<void> {
     await db.end();
     return;
   }
+  applyRegion(await loadSettings(db));
   // Fehlt etwas an den Vorlagen, soll der Server trotzdem starten; der nächste Start versucht es wieder
   await seedReadyTemplates(db).then(
     (n) => n && console.log(`[display] ${n} mitgelieferte Vorlagen angelegt`),

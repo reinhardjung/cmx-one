@@ -8,7 +8,7 @@
  * „Kundenbericht“ am Kontakt, dort auch die Abschnitte), nicht die eigene Firma, nicht archiviert, mit Daten im Zeitraum. Ablage: Business → Dateien, Ordner „Kundenberichte“, dem Kontakt zugeordnet; Versand an die
  * Standard-E-Mail des Kontakts (SMTP-Konto der Alarme). Ohne E-Mail wird der Bericht nur abgelegt.
  */
-import { lightPreview, ApiError, CONTACT_REPORT_DEFAULT_SECTIONS, CONTACT_REPORT_SECTIONS, SECURITY_NOTICE_KIND_TEXT, type ContactReportSection, type SecurityNotice, type ContactReportSettings } from '@cmx/contracts';
+import { regionNumber, regionTimeZone, lightPreview, ApiError, CONTACT_REPORT_DEFAULT_SECTIONS, CONTACT_REPORT_SECTIONS, SECURITY_NOTICE_KIND_TEXT, type ContactReportSection, type SecurityNotice, type ContactReportSettings } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -26,7 +26,6 @@ import { objectPath } from '../routes/files';
 export const CONTACT_REPORT_FOLDER = 'Kundenberichte';
 /** Stichtag im Monat (Rechnungen am 20., Bericht am 25.) */
 export const REPORT_DAY = 25;
-const TZ = 'Europe/Zurich';
 
 const NAVY: Rgb = [0.06, 0.12, 0.25];
 const ACCENT: Rgb = [0.18, 0.55, 0.95];
@@ -36,7 +35,7 @@ const OK: Rgb = [0.13, 0.6, 0.33];
 const WARN: Rgb = [0.95, 0.6, 0.1];
 const BAD: Rgb = [0.86, 0.2, 0.22];
 
-const ymd = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: TZ });
+const ymd = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: regionTimeZone() });
 const dmy = (d: Date | string) => {
   const s = typeof d === 'string' ? d : ymd(d);
   return `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}`;
@@ -127,7 +126,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
   const p = [contactId, period.start, period.end];
   const want = (x: ContactReportSection) => sections.includes(x);
   const none = { rows: [] as Record<string, any>[] };
-  const inPeriod = (col: string) => `(${col} AT TIME ZONE '${TZ}')::date >= $2 AND (${col} AT TIME ZONE '${TZ}')::date < $3`;
+  const inPeriod = (col: string) => `(${col} AT TIME ZONE '${regionTimeZone()}')::date >= $2 AND (${col} AT TIME ZONE '${regionTimeZone()}')::date < $3`;
 
   const instances = (
     !want('websites') ? none : await db.query(
@@ -392,7 +391,7 @@ export function buildContactReportPdf(d: ContactReportData, now: Date): Buffer {
 
   if (d.mailscan) {
     const m = d.mailscan;
-    const n = (v: number) => v.toLocaleString('de-CH');
+    const n = (v: number) => regionNumber(v);
     heading('MailScan: Spam und Phishing');
     row(m.mailboxes === 1 ? 'Geschütztes Postfach' : 'Geschützte Postfächer', String(m.mailboxes));
     row('Geprüfte Mails', n(m.checked));

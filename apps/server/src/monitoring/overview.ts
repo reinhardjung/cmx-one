@@ -9,7 +9,7 @@
  * CMX-Alarme (alarm_incident) und die Erreichbarkeit der übrigen Dienste (FleetDM, Frigate, …).
  */
 import { listMailboxes, loadMailProvision } from '../mail/provision';
-import { meetingJoinUrl } from '@cmx/contracts';
+import { regionTimeZone, meetingJoinUrl } from '@cmx/contracts';
 import {
   ALERT_RULES,
   ApiError,
@@ -87,8 +87,8 @@ function base(key: MonitorSourceKey, cfg: Cfg): MonitorTile {
 const off = (t: MonitorTile, note: string): Built => ({ tile: { ...t, health: 'off', headline: 'Nicht eingerichtet', caption: 'Nicht eingerichtet', note }, facts: [], tables: [] });
 const failed = (t: MonitorTile, e: unknown): Built => ({ tile: { ...t, health: 'critical', headline: 'Keine Verbindung', caption: 'Keine Verbindung', note: errText(e), detail: true }, facts: [], tables: [] });
 const fmtPct = (v: number | null) => (v == null ? '—' : `${Math.round(v)} %`);
-const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-CH', { timeZone: process.env.TZ || 'Europe/Zurich', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
-const fmtShort = (iso: string) => new Date(iso).toLocaleString('de-CH', { timeZone: process.env.TZ || 'Europe/Zurich', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-CH', { timeZone: regionTimeZone(), day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+const fmtShort = (iso: string) => new Date(iso).toLocaleString('de-CH', { timeZone: regionTimeZone(), day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 function duration(sec: number | null): string {
   if (sec == null) return '—';
   const d = Math.floor(sec / 86400);

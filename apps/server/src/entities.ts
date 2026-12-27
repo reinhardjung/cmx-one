@@ -3,6 +3,7 @@
  */
 import { loadModuleCountries } from './engine/countries';
 import {
+  regionTimeZone,
   cleanLight,
   addressPointIssues,
   allowedOrUnchanged,
@@ -528,7 +529,10 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     // G16: Typ und Zahlungsstatus als Text (Filter, Sortierung)
     type: labelExpr('t.type', RECEIPT_TYPE_TEXT),
     // wie in der Liste angezeigt: eine unbezahlte Rechnung nach ihrer Fälligkeit ist überfällig (isReceiptOverdue)
-    paymentStatus: `(CASE WHEN t.type = 'invoice' AND t.status <> 'cancelled' AND t.payment_status <> 'paid' AND t.due_date < (now() AT TIME ZONE 'Europe/Zurich')::date THEN ${sqlLit(`${PAYMENT_STATUS_TEXT.overdue} overdue`)} ELSE ${labelExpr('t.payment_status', PAYMENT_STATUS_TEXT)} END)`,
+    // erst beim Abfragen: „heute“ richtet sich nach der Zeitzone des Landes
+    get paymentStatus() {
+      return `(CASE WHEN t.type = 'invoice' AND t.status <> 'cancelled' AND t.payment_status <> 'paid' AND t.due_date < (now() AT TIME ZONE '${regionTimeZone()}')::date THEN ${sqlLit(`${PAYMENT_STATUS_TEXT.overdue} overdue`)} ELSE ${labelExpr('t.payment_status', PAYMENT_STATUS_TEXT)} END)`;
+    },
     origin: labelExpr('t.origin', RECEIPT_ORIGIN_TEXT),
     receiptDate: 't.receipt_date::text',
     dueDate: 't.due_date::text',
@@ -1395,8 +1399,8 @@ export const workItems: EntityDef<WorkItem, WorkItemInput> = {
 
 /* ================================================================== Verträge und Abos (20.12.2026) */
 
-const zurichToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
-const AG_STATE = `(CASE WHEN t.end_date IS NOT NULL AND t.end_date < (now() AT TIME ZONE 'Europe/Zurich')::date THEN 'ended' WHEN t.end_date IS NOT NULL OR t.cancelled_on IS NOT NULL THEN 'cancelled' ELSE 'active' END)`;
+const zurichToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone() }).format(new Date());
+const agState = () => `(CASE WHEN t.end_date IS NOT NULL AND t.end_date < (now() AT TIME ZONE '${regionTimeZone()}')::date THEN 'ended' WHEN t.end_date IS NOT NULL OR t.cancelled_on IS NOT NULL THEN 'cancelled' ELSE 'active' END)`;
 
 export const agreements: EntityDef<Agreement, AgreementInput> = {
   resource: 'agreements',
@@ -1435,7 +1439,10 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
     contact: contactNameOf('t.contact_id'),
     article: `(SELECT string_agg(concat_ws(' ', nullif(p.title, ''), a.title), ', ' ORDER BY p.position) FROM agreement_position p LEFT JOIN article a ON a.id = p.article_id WHERE p.agreement_id = t.id)`,
     responsible: userNameOf('t.responsible_user_id'),
-    state: `(CASE ${AG_STATE} ${Object.entries(AGREEMENT_STATE_TEXT).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`,
+    // erst beim Abfragen: „heute“ richtet sich nach der Zeitzone des Landes
+    get state() {
+      return `(CASE ${agState()} ${Object.entries(AGREEMENT_STATE_TEXT).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`;
+    },
     interval: labelExpr('t.interval', AGREEMENT_INTERVAL_TEXT),
     periodAmount: `lpad((SELECT coalesce(sum(round(p.quantity * p.monthly_price * (CASE WHEN t.interval = 'year' THEN 12 - t.free_months ELSE 1 END) * (1 - (CASE WHEN t.interval = 'year' THEN t.discount_percent ELSE 0 END) / 100), 2)), 0) FROM agreement_position p WHERE p.agreement_id = t.id)::text, 14, '0')`,
   },

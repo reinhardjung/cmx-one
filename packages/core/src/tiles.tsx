@@ -2,6 +2,7 @@
  * Kacheln aller Dashboards und Übersichten (Regel 112): Symbol und Themenfarbe, dazu der Zustand als Schild mit Symbol
  * und Wort. Die Farben kommen aus styles.css (Klasse cmx-dash-tile, Tokens --t-*) und passen sich Hell und Dunkel an.
  */
+import { formatNumber } from './format';
 import type { ReactNode } from 'react';
 import { Sparkline } from './charts';
 import type { Tone } from './feedback';
@@ -120,7 +121,7 @@ export function TrendBadge({ delta, unit = '', goodUp = true }: { delta: number;
   return (
     <TileBadge state={n > 0 === goodUp ? 'ok' : 'crit'} icon={n > 0 ? ArrowUp : ArrowDown}>
       <span className="sr-only">{n > 0 ? 'plus ' : 'minus '}</span>
-      {Math.abs(n).toLocaleString('de-CH')}
+      {formatNumber(Math.abs(n))}
       {unit}
     </TileBadge>
   );

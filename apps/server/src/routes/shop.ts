@@ -12,6 +12,7 @@
  * Einstellungen (nur Administration) unter /api/v1/shop-settings – bewusst ausserhalb von /api/v1/shop/.
  */
 import {
+  regionInfo,
   ApiError,
   DEFAULT_VAT_PERCENT,
   moduleDefaultCurrency,
@@ -408,6 +409,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
         name: (own?.company_name || own?.display_name || 'Online-Shop') as string,
         hasLogo: !!(own?.logo_file_id ?? own?.photo_file_id),
         currency: moduleDefaultCurrency(settings, 'receipts'),
+        region: regionInfo(),
         payments,
         customer: c ? customerDto(c) : null,
       };

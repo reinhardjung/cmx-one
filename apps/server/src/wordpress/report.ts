@@ -4,7 +4,7 @@
  * Kontakt) und der Instanz (wp_report). Ist an der Instanz eine E-Mail-Adresse eingetragen, geht der Bericht als
  * Anhang dorthin (SMTP-Konto der Alarme). Läuft am 1. jedes Monats für den Vormonat; je Instanz und Monat einmal.
  */
-import { ApiError, WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, type WpRunState, type WpSeverity } from '@cmx/contracts';
+import { regionTimeZone, ApiError, WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, type WpRunState, type WpSeverity } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,7 +19,6 @@ import { alarmHooks, systemSmtp } from '../routes/alarms';
 import { objectPath } from '../routes/files';
 
 export const REPORT_FOLDER = 'Website-Berichte';
-const TZ = 'Europe/Zurich';
 
 const NAVY: Rgb = [0.06, 0.12, 0.25];
 const ACCENT: Rgb = [0.18, 0.55, 0.95];
@@ -32,13 +31,13 @@ const BAD: Rgb = [0.86, 0.2, 0.22];
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 export const monthLabel = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 const dmy = (d: Date | string) => {
-  const s = typeof d === 'string' ? d : d.toLocaleDateString('sv-SE', { timeZone: TZ });
+  const s = typeof d === 'string' ? d : d.toLocaleDateString('sv-SE', { timeZone: regionTimeZone() });
   return `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}`;
 };
 
 /** Monatsbeginn (YYYY-MM-01) des Vormonats bzw. des angegebenen Monats */
 export function previousMonth(now: Date): string {
-  const [y, m] = now.toLocaleDateString('sv-SE', { timeZone: TZ }).split('-').map(Number) as [number, number];
+  const [y, m] = now.toLocaleDateString('sv-SE', { timeZone: regionTimeZone() }).split('-').map(Number) as [number, number];
   const py = m === 1 ? y - 1 : y;
   const pm = m === 1 ? 12 : m - 1;
   return `${py}-${String(pm).padStart(2, '0')}-01`;
@@ -79,11 +78,11 @@ export async function reportData(db: Db, config: Pick<ServerConfig, 'publicOrigi
   const runs = (
     await db.query(
       `SELECT started_at, summary, state FROM wp_run WHERE instance_id = $1 AND kind IN ('update','restore') AND state <> 'running'
-       AND (started_at AT TIME ZONE '${TZ}')::date >= $2 AND (started_at AT TIME ZONE '${TZ}')::date < $3 ORDER BY started_at`,
+       AND (started_at AT TIME ZONE '${regionTimeZone()}')::date >= $2 AND (started_at AT TIME ZONE '${regionTimeZone()}')::date < $3 ORDER BY started_at`,
       [instanceId, month, end],
     )
   ).rows;
-  const snapshots = Number((await db.query("SELECT count(*) FROM wp_run WHERE instance_id = $1 AND snapshot IS NOT NULL AND (started_at AT TIME ZONE 'Europe/Zurich')::date >= $2 AND (started_at AT TIME ZONE 'Europe/Zurich')::date < $3", [instanceId, month, end])).rows[0].count);
+  const snapshots = Number((await db.query(`SELECT count(*) FROM wp_run WHERE instance_id = $1 AND snapshot IS NOT NULL AND (started_at AT TIME ZONE '${regionTimeZone()}')::date >= $2 AND (started_at AT TIME ZONE '${regionTimeZone()}')::date < $3`, [instanceId, month, end])).rows[0].count);
   const vulns = (await db.query("SELECT v.*, coalesce(c.name, v.slug) AS cname FROM wp_vuln v LEFT JOIN wp_component c ON c.instance_id = v.instance_id AND c.kind = v.kind AND c.slug = v.slug WHERE v.instance_id = $1 ORDER BY v.cvss DESC NULLS LAST", [instanceId])).rows;
   const scan = (await db.query('SELECT * FROM wp_scan WHERE instance_id = $1', [instanceId])).rows[0];
   const n = (a: unknown) => (Array.isArray(a) ? a.length : 0);

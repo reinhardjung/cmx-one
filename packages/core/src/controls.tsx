@@ -1,3 +1,4 @@
+import { parseNumberInput } from './format';
 import {
   Button as HButton,
   Checkbox as HCheckbox,
@@ -260,10 +261,8 @@ export function NumberField({ value, onChange, step = 0.01, ...rest }: NumberFie
       step={step}
       value={value == null ? '' : String(value)}
       onChange={(v) => {
-        const t = v.replace(/'/g, '').replace(',', '.').trim();
-        if (t === '' || t === '-') return onChange(null);
-        const n = Number(t);
-        if (!Number.isNaN(n)) onChange(n);
+        const n = parseNumberInput(v);
+        if (n === null || !Number.isNaN(n)) onChange(n);
       }}
     />
   );

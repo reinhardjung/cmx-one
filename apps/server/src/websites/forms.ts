@@ -8,7 +8,7 @@
  * unsichtbares Fallenfeld „_falle“, Mindestzeit über „_t“ (Millisekunden seit dem Laden der Seite, setzt ein kleines Skript beim
  * Absenden – unabhängig von der Uhr des Besuchers; fehlt er oder sind es weniger als 3 Sekunden, wird nichts gesendet) und höchstens 5 Einsendungen je IP in 10 Minuten.
  */
-import { ApiError, isEmail, websiteFormsIssues, type WebsiteForms, type WebsiteFormsInput } from '@cmx/contracts';
+import { regionTimeZone, ApiError, isEmail, websiteFormsIssues, type WebsiteForms, type WebsiteFormsInput } from '@cmx/contracts';
 import { randomBytes } from 'node:crypto';
 import { audit } from '../audit';
 import { decField, encField, type KeyRing } from '../auth/keys';
@@ -346,7 +346,7 @@ export async function handleFormPost(db: Db, config: ServerConfig, req: Req): Pr
   const replyTo = fields.find(([k, v]) => /^(e-?mail|mail)$/i.test(k) && isEmail(v.trim()) && /^[\x21-\x7e]+$/.test(v.trim()))?.[1].trim();
   const subjectField = (form.get('_betreff') ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 150);
   const source = referer ? `${referer.host}${referer.pathname}` : origin!.host;
-  const when = new Intl.DateTimeFormat('de-CH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Zurich' }).format(new Date());
+  const when = new Intl.DateTimeFormat('de-CH', { dateStyle: 'medium', timeStyle: 'short', timeZone: regionTimeZone() }).format(new Date());
   const text = [`Eingegangen über das Formular auf ${source} am ${when}.`, '', ...fields.map(([k, v]) => (v.includes('\n') ? `${k}:\n${v}\n` : `${k}: ${v}`))].join('\n');
   const subject = subjectField ? `${subjectField} (${r.domain})` : `Formular von ${source}`;
   try {

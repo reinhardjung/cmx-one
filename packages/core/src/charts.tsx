@@ -2,13 +2,14 @@
  * Diagramme für Kacheln (Regel 112): Säulen, Ring, Balken, kleiner Verlauf. Farben nur über die --t-*-Tokens, damit sie
  * in Hell und Dunkel stimmen. Jede Farbe hat eine Beschriftung; Vorleseprogramme bekommen die Werte als Tabelle.
  */
+import { formatNumber } from './format';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cx } from './util';
 
 /** Farbe einer Datenreihe = Name eines --t-*-Tokens */
 export type ChartColor = 's1' | 's2' | 's3' | 's4' | 's5' | 's6' | 'in' | 'out' | 'now' | 'prev' | 'fill-ok' | 'fill-warn' | 'fill-crit';
 const fill = (c: ChartColor) => `var(--t-${c})`;
-const num = (v: number) => v.toLocaleString('de-CH');
+const num = (v: number) => formatNumber(v);
 
 /** Runde Achsenschritte, die alle Werte und 0 einschliessen */
 export function axisTicks(min: number, max: number, count = 4): number[] {

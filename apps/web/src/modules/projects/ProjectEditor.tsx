@@ -1,4 +1,4 @@
-import { PROJECT_BILLING_TEXT, type ProjectBillingMode, type Priority, type Project, type ProjectInput, type ProjectStatus, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
+import { regionCurrency, PROJECT_BILLING_TEXT, type ProjectBillingMode, type Priority, type Project, type ProjectInput, type ProjectStatus, formatWorkMinutes, receiptTotals, type Receipt } from '@cmx/contracts';
 import {
   DateField,
   PercentField,
@@ -235,7 +235,7 @@ function ProjectReceiptsCard({ projectId, contactId, canWrite }: { projectId: st
   const { api } = useApp();
   const { value } = useLoad(() => listAll<Receipt>(api.receipts, { projectId }), [api, projectId]);
   const invoices = (value ?? []).filter((r) => r.type === 'invoice' && r.area === 'sales' && r.status !== 'cancelled');
-  const currency = invoices[0]?.currency ?? value?.[0]?.currency ?? 'CHF';
+  const currency = invoices[0]?.currency ?? value?.[0]?.currency ?? regionCurrency();
   const sameCurrency = invoices.filter((r) => r.currency === currency);
   const gross = sameCurrency.reduce((s2, r) => s2 + receiptTotals(r).gross, 0);
   const openSum = sameCurrency.filter((r) => r.paymentStatus !== 'paid').reduce((s2, r) => s2 + receiptTotals(r).open, 0);

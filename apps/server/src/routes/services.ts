@@ -2,7 +2,7 @@
  * Leistungen abrechnen (22.12.2026): offene Leistungen eines Tickets, einer Aufgabe, eines Projekts oder eines Kunden
  * auflisten und als Rechnungsentwurf übernehmen. Verbucht werden sie beim Speichern des Belegs (service-claims.ts).
  */
-import { ApiError, can, DEFAULT_VAT_PERCENT, moduleDefaultCurrency, NO_SERVICE_PERIOD, openServices, servicePickIssues, servicePositions, wholeMonths, type Id, type IsoDate, type OpenServices, type OpenServicesQuery, type Receipt, type ReceiptInput, type ReceiptPosition, type ServicePick, type ServiceProject, type TimeEntry, type WorkItem } from '@cmx/contracts';
+import { ApiError, can, DEFAULT_VAT_PERCENT, moduleDefaultCurrency, NO_SERVICE_PERIOD, openServices, servicePickIssues, servicePositions, wholeMonths, type Id, type IsoDate, type OpenServices, type OpenServicesQuery, type Receipt, type ReceiptInput, type ReceiptPosition, type ServicePick, type ServiceProject, type TimeEntry, type WorkItem, regionTimeZone } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { recipient } from '../agreements';
 import { actorOf, type AppDeps } from '../app';
@@ -36,7 +36,7 @@ function targetOf(v: unknown): Target {
 export async function draftInvoice(tx: Tx, actor: Actor, o: { subject: string; projectId: Id | null; contactId: Id | null; positions: ReceiptPosition[]; dates: IsoDate[] }): Promise<Receipt> {
   const currency = moduleDefaultCurrency(await loadSettings(tx), 'receipts');
   const bank = (await tx.query('SELECT id::text FROM bank_account WHERE is_default AND active AND deleted_at IS NULL AND currency = $1 LIMIT 1', [currency])).rows[0]?.id ?? null;
-  const today = (await tx.query(`SELECT (now() AT TIME ZONE 'Europe/Zurich')::date::text AS d`)).rows[0].d as string;
+  const today = (await tx.query(`SELECT (now() AT TIME ZONE '${regionTimeZone()}')::date::text AS d`)).rows[0].d as string;
   const to = o.contactId ? await recipient(tx, o.contactId, actor) : null;
   const dates = [...o.dates].sort();
   const input: ReceiptInput = {
