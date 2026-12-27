@@ -285,3 +285,11 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - Das gewählte Bild wird kopiert wie beim Hochladen: Wird die Datei später gelöscht, bleibt das Kontaktbild.
     - Die Auswahl braucht das Recht, Dateien zu lesen und hochzuladen; sonst ist das Bild nicht anklickbar.
     - Im Code: `ImagePicker` (`apps/web/src/modules/files/ImagePicker.tsx`).
+
+147. **Stücklisten für Artikel** (27.12.2026, Reiny: „Ja“ zum Entwurf in Bildern): Ein Artikel kann aus anderen Artikeln bestehen, etwa „Arbeitsplatz einrichten“ aus Notebook, Lizenz und zwei Stunden Arbeitszeit.
+    - **Im Artikel** steht unter den Varianten die Karte „Stückliste“ mit Artikel, Menge, Einheit, EK und VK sowie der Summe. Teile werden nur ausgewählt, nie frei eingetippt. Arbeitszeit ist ein Artikel mit der Einheit Stunde. Mit Teilen füllen sich EK und Aufwand der Varianten von selbst und sind gesperrt; der Verkaufspreis ist „Aus den Teilen gerechnet“ oder ein „Fester Preis“. Fehlt bei einem Teil der VK, wird keiner gerechnet („fehlt“).
+    - **Eine Stufe:** Ein Artikel mit Stückliste kann nicht selbst Teil einer anderen sein. Alle Teile haben dieselbe Währung. Ein Artikel, der in einer Stückliste steht, lässt sich nicht löschen.
+    - **Im Beleg** bleibt es eine Position mit einem MWST-Satz. Die Teile sind aufklappbar und nur intern sichtbar; die Mengen lassen sich für diesen Beleg ändern, der gerechnete Einzelpreis folgt, ein von Hand gesetzter nicht. Mit „Teile auf dem Beleg aufführen (ohne Preise)“ sieht sie auch der Kunde, nie mit Einzelpreisen.
+    - **Bestehende Belege bleiben unverändert:** Die Teile werden samt Preisen in den Beleg kopiert, auch bei Kopien, Verträgen und wiederkehrenden Rechnungen. Belege im Einkauf erhalten keine Teile.
+    - **Materialliste:** eigenes PDF ohne Preise über das Symbol im Beleg. Ein Lagerbestand wird nicht abgebucht.
+    - **Im Code:** Rechnen nur mit `packages/contracts/src/parts.ts`; Server `article-parts.ts`, Karte `ArticleParts.tsx`, Beleg `PositionParts.tsx`, PDF `pdf/material-list.ts`.

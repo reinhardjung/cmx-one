@@ -2,6 +2,8 @@ import { buildPaymentPart, groupIban, partyFromAddress, type PaymentPart } from 
 import { payrexxAmount, payrexxVposUrl } from './payrexx';
 import type { ReceiptPdfData, ReceiptPdfLogo, ReceiptPdfRow } from './receipt-pdf';
 import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, positionHasAmount, positionTotal, receiptPrintFor, receiptTotals, swissNumber } from '../rules';
+import { escapeHtml } from '../light-text';
+import { receiptPartLines } from '../parts';
 import { servicePeriodText } from '../service-period';
 import { contactChannels, type Article, type BankAccount, type Contact, type Instance, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
 
@@ -132,7 +134,8 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     const inst = p.kind === 'instance' ? ctx.instances.find((x) => x.id === p.instanceId) : undefined;
     const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.kind === 'instance' ? `Instanz ${inst?.name ?? ''}`.trim() : p.title || art?.title || '';
     const attrs = variant ? [variant.size.trim() ? `Grösse: ${variant.size.trim()}` : '', variant.color.trim() ? `Farbe: ${variant.color.trim()}` : ''].filter(Boolean).join('   ') : '';
-    const details = [...(srv?.hostname ? [srv.hostname] : []), ...(inst?.domain && inst.domain !== inst.name ? [inst.domain] : []), ...(variant?.receiptDescription.trim() ? [variant.receiptDescription] : []), ...(attrs ? [attrs] : []), ...(p.note.trim() ? [p.note] : [])];
+    const partLines = p.showParts ? receiptPartLines(p, ctx.lookupLabel) : [];
+    const details = [...(srv?.hostname ? [srv.hostname] : []), ...(inst?.domain && inst.domain !== inst.name ? [inst.domain] : []), ...(variant?.receiptDescription.trim() ? [variant.receiptDescription] : []), ...(attrs ? [attrs] : []), ...(partLines.length ? [`<ul>${partLines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`] : []), ...(p.note.trim() ? [p.note] : [])];
     const gross = (p.quantity ?? 0) * (p.unitPrice ?? 0);
     const total = positionTotal(p);
     const discount = gross - total > 0.004 ? swissNumber(gross - total) : '';

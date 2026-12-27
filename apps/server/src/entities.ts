@@ -93,6 +93,7 @@ import {
   type AppointmentInput,
   type TimeEntry,
   type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+import { applyPartPrices, articlePartIssues, checkPartsOnTouch, fillPositionParts, refreshPartOwners } from './article-parts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
 import { createHash, randomUUID } from 'node:crypto';
@@ -368,7 +369,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), oneOf('partsPrice', 'parts_price', ['calculated', 'fixed']), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
@@ -377,6 +378,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
       position: 'position',
       cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop')],
     },
+    { f: 'parts', table: 'article_part', fk: 'article_id', position: 'position', cols: [ID, ref('articleId', 'part_article_id'), ref('variantId', 'part_variant_id'), num('quantity', 'quantity')] },
     { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), light('note', 'note')] },
     noteChild('article'),
   ],
@@ -402,8 +404,10 @@ export const articles: EntityDef<Article, ArticleInput> = {
   titleExpr: 't.title',
   title: (a) => a.title,
   href: (id) => `#/articles/${id}?module=business`,
-  validate: async (a, existing, { tx }) => {
+  complete: (a, existing, { tx, actor }) => applyPartPrices(tx, articles as never, a, existing, actor),
+  validate: async (a, existing, { tx, actor, recordId }) => {
     const e = required(!!a.title.trim(), 'title', 'Titel ist erforderlich.');
+    e.push(...(await articlePartIssues(tx, articles as never, a, recordId, actor)));
     if (!/^[A-Z]{3}$/.test(a.currency)) e.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
     else if (!allowedOrUnchanged(a.currency, currenciesFor((await loadModuleCountries(tx)).articles), existing ? [existing.currency] : []))
       e.push({ field: 'currency', message: `Währung ${a.currency} gehört zu keinem Land der Artikel-Länderauswahl.` });
@@ -415,6 +419,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   },
   // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text
   normalize: (a) => {
+    a.partsPrice ||= 'calculated'; // ältere Clients/Sicherungen ohne Feld
     a.variants = a.variants.map(withVariantCost);
     Object.assign(a, normalizeArticleBilling(a));
     // Versand nur bei Produkten, die nicht digital sind (Online-Shop 20.12.2026)
@@ -425,6 +430,8 @@ export const articles: EntityDef<Article, ArticleInput> = {
     if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);
   },
   prepare: (a) => ({ number: a.number || a.variants.find((v) => v.isDefault)?.number || a.variants[0]?.number || '' }),
+  after: (rec, _input, _existing, { tx, actor }) => refreshPartOwners(tx, articles as never, rec.id, actor),
+  afterTouch: (rec, action, { tx, actor }) => checkPartsOnTouch(tx, articles as never, rec, action, actor),
 };
 
 /* ================================================================== Freigaben je Eintrag (Altversion) */
@@ -499,7 +506,16 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'instance', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), ref('instanceId', 'instance_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id')],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'instance', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), ref('instanceId', 'instance_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id'), bool('showParts', 'show_parts'), bool('partsCalculated', 'parts_calculated')],
+      children: [
+        {
+          f: 'parts',
+          table: 'receipt_position_part',
+          fk: 'receipt_position_id',
+          position: 'position',
+          cols: [ID, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), text('title', 'title'), text('number', 'number'), num('quantity', 'quantity', false), num('baseQuantity', 'base_quantity'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), oneOf('group', 'part_group', ['material', 'work', 'service']), num('cost', 'cost'), num('salesPrice', 'sales_price')],
+        },
+      ],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
     noteChild('receipt'),
@@ -553,6 +569,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
   href: (id) => `#/receipts/${id}?module=business`,
+  complete: (r, existing, { tx, actor, takeover }) => fillPositionParts(tx, articles as never, r, existing, actor, takeover),
   async validate(r, existing, { tx, manual }) {
     // Betreff leer → Belegnummer (prepare, Entscheid 14.12.2026)
     const errs: FieldError[] = manual ? positionIssues(r.positions, existing?.positions) : [];
@@ -590,6 +607,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       if (p.vatPercent != null && (p.vatPercent < 0 || p.vatPercent > 100)) errs.push({ field: `positions.${i}.vatPercent`, message: 'MWST muss zwischen 0 und 100 % liegen.' });
       if (p.discountPercent != null && (p.discountPercent < 0 || p.discountPercent > 100)) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt muss zwischen 0 und 100 % liegen.' });
       if (p.discountAmount != null && p.discountAmount < 0) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt darf nicht negativ sein.' });
+      p.parts?.forEach((x, k) => x.quantity! < 0 && errs.push({ field: `positions.${i}.parts.${k}.quantity`, message: 'Menge darf nicht negativ sein.' }));
       if (p.discountAmount != null && p.discountPercent != null) errs.push({ field: `positions.${i}.discountPercent`, message: 'Rabatt entweder als Betrag oder in %, nicht beides.' });
     });
     return errs;
@@ -600,6 +618,10 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     for (const p of Array.isArray(r.positions) ? r.positions : []) {
       if (p && typeof p === 'object' && (p.kind === 'server' || p.kind === 'instance')) p.title = '';
       if (p && typeof p === 'object' && (p.kind === 'section' || p.kind === 'text')) p.vatPercent = null;
+      if (!p || typeof p !== 'object') continue;
+      p.showParts ??= false;
+      p.partsCalculated ??= false;
+      for (const x of Array.isArray(p.parts) ? p.parts : []) if (x && typeof x === 'object') Object.assign(x, { quantity: x.quantity ?? 0, group: x.group || 'material' });
     }
   },
   /**

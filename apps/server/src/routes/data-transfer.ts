@@ -221,12 +221,17 @@ async function mergeRules(q: Queryable): Promise<(t: string) => { where: string;
   const info = new Map(rows.map((r) => [r.t, r]));
   // Belege mit Positionen gelten als vorhanden: Eine seither entfernte Position darf nicht wieder auftauchen
   await q.query('CREATE TEMP TABLE imp_receipt ON COMMIT DROP AS SELECT DISTINCT receipt_id FROM receipt_position');
+  // Teile gehören zu ihrem Artikel bzw. ihrer Position und kommen nur zusammen mit ihnen neu dazu
+  await q.query('CREATE TEMP TABLE imp_article ON COMMIT DROP AS SELECT id FROM article');
+  await q.query('CREATE TEMP TABLE imp_position ON COMMIT DROP AS SELECT id FROM receipt_position');
   return (t) => {
     const { deferrable, pk } = info.get(t)!;
     const where: string[] = [];
     if (!pk) where.push(`NOT EXISTS (SELECT 1 FROM ${qi(t)} cmx_row WHERE cmx_row::text = r::text)`);
     else if (deferrable) where.push(`NOT EXISTS (SELECT 1 FROM ${qi(t)} x WHERE ${pk.map((c) => `x.${qi(c)} = r.${qi(c)}`).join(' AND ')})`);
     if (t === 'receipt_position') where.push('NOT EXISTS (SELECT 1 FROM imp_receipt i WHERE i.receipt_id = r.receipt_id)');
+    if (t === 'article_part') where.push('NOT EXISTS (SELECT 1 FROM imp_article i WHERE i.id = r.article_id)');
+    if (t === 'receipt_position_part') where.push('EXISTS (SELECT 1 FROM receipt_position p WHERE p.id = r.receipt_position_id) AND NOT EXISTS (SELECT 1 FROM imp_position i WHERE i.id = r.receipt_position_id)');
     return { where: where.length ? ` WHERE ${where.join(' AND ')}` : '', conflict: deferrable ? '' : ' ON CONFLICT DO NOTHING' };
   };
 }

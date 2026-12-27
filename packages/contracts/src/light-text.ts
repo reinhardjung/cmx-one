@@ -13,7 +13,7 @@ const START = /^<(?:p|ul|ol|blockquote|pre)>/;
 export const LIGHT_HTML_SQL = '^<(p|ul|ol|blockquote|pre)>';
 const FORMATTED = /<(?:strong|em|ul|ol|li|a|blockquote|pre|code)\b/;
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
 const decode = (s: string) =>
   s.replace(/&(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]+);/gi, (all, e: string) => {

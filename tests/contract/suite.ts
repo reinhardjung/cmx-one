@@ -2,7 +2,7 @@
  * Vertragstests (Phase 4): identische Fälle gegen Mock-Adapter und HTTP-Adapter + Backend + PostgreSQL.
  * Grundlage sind die synthetischen Daten aus @cmx/fixtures.
  */
-import { type Note, type RecordMeta, type ResourceService, allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
+import { type Article, type Note, type RecordMeta, type ResourceService, allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
 import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -1422,6 +1422,78 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(byProject.items.map((x) => x.title)).toEqual(expect.arrayContaining(['Abnahme', 'Kick-off Kundenportal']));
     });
   });
+  describe('Regel 147: Stücklisten', () => {
+    const newArticle = async (title: string, prices: Record<string, unknown>, over: Record<string, unknown> = {}) => {
+      const { id: _i, version: _v, ...base } = await api.articles.get(sid(4, 2));
+      return api.articles.save({ data: { ...base, title, number: '', kind: 'product', billing: 'once', billingUnit: null, variants: [{ ...base.variants[0]!, id: crypto.randomUUID(), number: '', purchasePrice: null, effort: null, salesPrice: null, ...prices }], ...over } as never });
+    };
+    const part = (articleId: string, quantity: number) => ({ id: crypto.randomUUID(), articleId, variantId: null, quantity });
+    const setup = async () => {
+      const notebook = await newArticle('Notebook', { purchasePrice: 980, salesPrice: 1190 });
+      const work = await newArticle('Arbeitszeit', { effort: 65, salesPrice: 140 }, { kind: 'service', billing: 'effort' });
+      const set = await newArticle('Arbeitsplatz', { salesPrice: 1 }, { parts: [part(notebook.id, 1), part(work.id, 2)] });
+      return { notebook, work, set };
+    };
+    const change = async (id: string, patch: (a: Article) => Partial<Article>) => {
+      const { id: aid, version, ...data } = await api.articles.get(id);
+      return api.articles.save({ id: aid, expectedVersion: version, data: { ...data, ...patch({ id: aid, version, ...data } as Article) } as never });
+    };
+
+    it('Preise folgen den Teilen, auch nach einer Preisänderung am Teil; ein fester Preis bleibt', async () => {
+      const { notebook, set } = await setup();
+      expect(set).toMatchObject({ partsPrice: 'calculated', parts: [{ articleId: notebook.id, quantity: 1 }, { quantity: 2 }] });
+      expect(set.variants[0]).toMatchObject({ purchasePrice: 980, effort: 130, costPrice: 1110, salesPrice: 1470 });
+      await change(notebook.id, (a) => ({ variants: [{ ...a.variants[0]!, purchasePrice: 1000, salesPrice: 1200 }] }));
+      expect((await api.articles.get(set.id)).variants[0]).toMatchObject({ purchasePrice: 1000, salesPrice: 1480 });
+      await change(set.id, (a) => ({ partsPrice: 'fixed', variants: [{ ...a.variants[0]!, salesPrice: 1450 }] }));
+      await change(notebook.id, (a) => ({ variants: [{ ...a.variants[0]!, purchasePrice: 900, salesPrice: 1100 }] }));
+      expect((await api.articles.get(set.id)).variants[0]).toMatchObject({ purchasePrice: 900, salesPrice: 1450 });
+      // ältere Oberflächen kennen das Feld nicht: fehlt es, bleibt die Stückliste
+      expect((await change(set.id, () => ({ parts: undefined, partsPrice: undefined }))).parts).toHaveLength(2);
+      expect((await change(set.id, () => ({ parts: [] }))).parts).toEqual([]);
+    });
+
+    it('keine Kreise, keine zweite Ebene; ein gebrauchtes Teil lässt sich nicht löschen', async () => {
+      const { notebook, work, set } = await setup();
+      expect(await code(change(notebook.id, () => ({ parts: [part(notebook.id, 1)] })))).toBe('validation');
+      expect(await code(change(notebook.id, () => ({ parts: [part(set.id, 1)] })))).toBe('validation');
+      expect(await code(change(notebook.id, () => ({ parts: [part(work.id, 1)] })))).toBe('validation');
+      expect(await code(change(set.id, () => ({ parts: [part(notebook.id, 0)] })))).toBe('validation');
+      expect(await code(change(set.id, () => ({ parts: [{ ...part(notebook.id, 1), articleId: null }] })))).toBe('validation');
+      expect(await code(api.articles.remove(notebook.id))).toBe('conflict');
+      expect((await api.articles.get(notebook.id)).deletedAt).toBeNull();
+      await api.articles.remove(set.id);
+      await api.articles.remove(notebook.id);
+      expect(await code(api.articles.restore(set.id))).toBe('conflict');
+      await api.articles.restore(notebook.id);
+      expect((await api.articles.restore(set.id)).id).toBe(set.id);
+    });
+
+    it('Beleg erhält eine Kopie der Teile; spätere Änderungen am Artikel wirken nicht, Duplikate nehmen sie mit', async () => {
+      const { notebook, work, set } = await setup();
+      const { id: _i, version: _v, ...base } = await api.receipts.get(sid(5, 1));
+      const position = { id: crypto.randomUUID(), kind: 'article', title: set.title, articleId: set.id, variantId: set.variants[0]!.id, serverId: null, instanceId: null, quantity: 3, unitPrice: 1470, discountPercent: null, vatPercent: 8.1, note: '' };
+      const create = (over: Record<string, unknown>, p: Record<string, unknown> = {}) => api.receipts.save({ data: { ...base, number: '', type: 'quote', partialPayments: [], positions: [{ ...position, id: crypto.randomUUID(), ...p }], ...over } as never });
+      const r = await create({});
+      const parts = r.positions[0]!.parts!;
+      expect(r.positions[0]).toMatchObject({ showParts: false, partsCalculated: true, unitPrice: 1470 });
+      expect(parts).toMatchObject([{ articleId: notebook.id, title: 'Notebook', quantity: 1, baseQuantity: 1, group: 'material', cost: 980, salesPrice: 1190 }, { articleId: work.id, quantity: 2, group: 'work', cost: 65, salesPrice: 140 }]);
+      const saved = await api.receipts.save({ id: r.id, expectedVersion: r.version, data: { ...r, positions: [{ ...r.positions[0]!, showParts: true, unitPrice: 1540, parts: [parts[0]!, { ...parts[1]!, quantity: 2.5 }] }] } as never });
+      await change(notebook.id, (a) => ({ title: 'Notebook neu', variants: [{ ...a.variants[0]!, purchasePrice: 1, salesPrice: 2 }] }));
+      await change(set.id, () => ({ parts: [part(work.id, 9)] }));
+      const again = await api.receipts.get(r.id);
+      expect(again.positions).toEqual(saved.positions);
+      expect(again.positions[0]!.parts).toMatchObject([{ title: 'Notebook', salesPrice: 1190 }, { quantity: 2.5, baseQuantity: 2 }]);
+      const copy = (await api.receipts.duplicate(r.id)).positions[0]!;
+      expect(copy).toMatchObject({ showParts: true, unitPrice: 1540, parts: [{ title: 'Notebook' }, { quantity: 2.5 }] });
+      expect(copy.parts![0]!.id).not.toBe(parts[0]!.id);
+      expect(await code(api.receipts.save({ id: r.id, expectedVersion: again.version, data: { ...again, positions: [{ ...again.positions[0]!, parts: [{ ...parts[0]!, quantity: -1 }] }] } as never }))).toBe('validation');
+      // Einkauf und bewusst leere Listen bleiben ohne Teile
+      expect((await create({ area: 'purchase' })).positions[0]!.parts).toEqual([]);
+      expect((await create({}, { parts: [] })).positions[0]!.parts).toEqual([]);
+    });
+  });
+
   describe('Welle 5: Papierkorb (G33) und Ticketverlauf (G28)', () => {
     it('Papierkorb nennt die 90-Tage-Frist; „leeren“ nur für Admins', async () => {
       await api.contacts.remove(sid(3, 2));

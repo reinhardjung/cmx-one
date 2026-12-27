@@ -1,5 +1,5 @@
 import { sourceHref } from './source-href';
-import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
+import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, hasParts, variantsWithParts, type PartsPrice, type Article, type ArticleInput, type ArticleSupplier, type ArticleVariant, type VariantStatus, type LookupType } from '@cmx/contracts';
 import {
   ActionMenu,
   EditorHeader,
@@ -31,6 +31,7 @@ import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, Lo
 import { LightTextField, RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { ArticleParts, usePartArticles } from './ArticleParts';
 import { ArticleImage } from './ArticleImage';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { useState } from 'react';
@@ -178,6 +179,7 @@ export function ArticleEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const units = useLookups('article.unit');
+  const partArticles = usePartArticles();
   const ed = useEditor<Article, ArticleInput>(api.articles, id, () => ({
     // „Artikel hinzufügen“ aus dem Beleg bringt den eingetippten Namen mit
     title: route.params.get('name') ?? '',
@@ -199,6 +201,8 @@ export function ArticleEditor({ id }: { id: string }) {
     shippingCost: null,
     // Entscheid 07.12.2026: wie Kommunikation/Adressen zu Beginn leer, jede Variante löschbar
     variants: [],
+    parts: [],
+    partsPrice: 'calculated',
     suppliers: [],
     fileIds: [],
     notes: [],
@@ -225,6 +229,15 @@ export function ArticleEditor({ id }: { id: string }) {
     const next = { ...v, ...p };
     const cost = variantPrices(next).cost;
     setV(v.id, { ...p, costPrice: cost, ...(v.salesPrice == null || v.salesPrice === before ? { salesPrice: cost } : {}) });
+  };
+  // Stückliste (Regel 147): EK, Aufwand und gerechneter VK folgen aus den Teilen
+  const composite = hasParts(d);
+  const priced = (p: Partial<Pick<ArticleInput, 'variants' | 'parts' | 'partsPrice'>>) => set({ ...p, variants: variantsWithParts({ ...d, ...p }, partArticles.byId) });
+  const setPartsPrice = (partsPrice: PartsPrice) => {
+    // zurück zum festen Preis: der gespeicherte von Hand erfasste Preis gilt wieder
+    const saved = ed.record && !(hasParts(ed.record) && ed.record.partsPrice !== 'fixed') ? ed.record.variants : [];
+    const variants = partsPrice === 'fixed' ? d.variants.map((v) => ({ ...v, salesPrice: saved.find((x) => x.id === v.id)?.salesPrice ?? v.salesPrice })) : d.variants;
+    priced({ partsPrice, variants });
   };
   const fmtPrice = (n: number | null) => (n == null ? '' : n.toFixed(2));
   // Feldfehler in Varianten, Lieferanten und Notizen (Pfad wie vom Server, z. B. variants.0.unitId; Regel 86)
@@ -283,7 +296,7 @@ export function ArticleEditor({ id }: { id: string }) {
               </div>
             </div>
           </SectionCard>
-          <SectionCard title="Varianten" icon={Layers} onAdd={ro ? undefined : () => set({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
+          <SectionCard title="Varianten" icon={Layers} onAdd={ro ? undefined : () => priced({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
             {d.variants.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Varianten.</p> : null}
             <div className="space-y-3">
               {d.variants.map((v, vi) => (
@@ -301,9 +314,9 @@ export function ArticleEditor({ id }: { id: string }) {
                     <TextField label="Artikel-Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} error={fe(`variants.${vi}.number`)} disabled={ro} data-testid="variant-number" />
                     <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} error={fe(`variants.${vi}.quantity`)} disabled={ro} />
                     <LookupField label="Einheit" type="article.unit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x as string | null })} error={fe(`variants.${vi}.unitId`)} disabled={ro} />
-                    <NumberField label="EK" aria-label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} error={fe(`variants.${vi}.purchasePrice`)} disabled={ro} data-testid="variant-ek" />
-                    <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} error={fe(`variants.${vi}.effort`)} disabled={ro} data-testid="variant-effort" />
-                    <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} error={fe(`variants.${vi}.salesPrice`)} disabled={ro} data-testid="variant-vk" />
+                    <NumberField label="EK" aria-label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} error={fe(`variants.${vi}.purchasePrice`)} disabled={ro} readOnly={composite} data-testid="variant-ek" />
+                    <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} error={fe(`variants.${vi}.effort`)} disabled={ro} readOnly={composite} data-testid="variant-effort" />
+                    <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} error={fe(`variants.${vi}.salesPrice`)} disabled={ro} readOnly={composite && d.partsPrice !== 'fixed'} data-testid="variant-vk" />
                     <TextField label="SK" aria-label="Selbstkosten (SK = EK + Aufwand)" value={fmtPrice(variantPrices(v).cost)} onChange={() => undefined} readOnly data-testid="variant-sk" />
                     <TextField label="DB" aria-label="Deckungsbeitrag (DB = VK − SK)" value={fmtPrice(variantPrices(v).contribution)} onChange={() => undefined} readOnly data-testid="variant-db" />
                     <TextField label="Marge" aria-label="Marge in % vom Verkaufspreis" value={variantPrices(v).margin == null ? '' : `${variantPrices(v).margin!.toFixed(1)} %`} onChange={() => undefined} readOnly data-testid="variant-margin" />
@@ -329,6 +342,7 @@ export function ArticleEditor({ id }: { id: string }) {
               ))}
             </div>
           </SectionCard>
+          <ArticleParts id={ed.record?.id ?? null} draft={d} articles={partArticles} onParts={(parts) => priced({ parts })} onPrice={setPartsPrice} errors={ed.fieldErrors} ro={ro} />
           <SectionCard title="Lieferanten" icon={Truck} onAdd={ro ? undefined : () => set({ suppliers: [...d.suppliers, newSupplier()] })} addLabel="Lieferant hinzufügen">
             {d.suppliers.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Lieferanten.</p> : null}
             <div className="space-y-3">
