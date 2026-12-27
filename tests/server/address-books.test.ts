@@ -29,6 +29,7 @@ const person = (bookId: string, first: string, last: string, email = ''): Contac
       role: '',
       greeting: '',
       birthday: null,
+      label: 'Entscheiderin',
       channels: email ? [{ id: crypto.randomUUID(), type: 'email', value: email, isDefault: true, label: 'Geschäftlich' }] : [],
     },
   ],

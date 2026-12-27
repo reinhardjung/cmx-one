@@ -872,7 +872,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           organizationId: null,
           // G11: bei Organisationen allgemeine Kontaktdaten, bei Personen Kanäle des Ansprechpartners
           channels: isPerson ? [] : chans(),
-          persons: isPerson ? [{ id: randomUUID(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: chans() }] : [],
+          persons: isPerson ? [{ id: randomUUID(), isDefault: true, salutationId: null, firstName: first, lastName: last, jobTitle: '', department: '', role: '', greeting: '', birthday: null, label: '', channels: chans() }] : [],
           addresses: [],
           relations: [],
           categoryIds: [],

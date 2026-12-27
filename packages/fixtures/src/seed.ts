@@ -154,6 +154,7 @@ const person = (n: number, p: Partial<ContactPerson>): ContactPerson => ({
   role: '',
   greeting: '',
   birthday: null,
+  label: '',
   channels: [],
   ...p,
 });

@@ -105,6 +105,7 @@ describe('Adressbücher: Abgleich', () => {
           role: '',
           greeting: 'Liebe Anna',
           birthday: null,
+          label: 'Entscheiderin',
           channels: [
             { id: 'c-mail', type: 'email', value: 'anna@example.invalid', isDefault: true, label: 'Geschäftlich' },
             { id: 'c-other', type: 'other', value: 'intern', isDefault: true, label: '' },
@@ -127,7 +128,7 @@ describe('Adressbücher: Abgleich', () => {
     expect(ch.find((c) => c.type === 'mobile')!.value).toBe('+41 79 111 11 11');
     expect(data.addresses).toHaveLength(1);
     expect(data.addresses[0]).toMatchObject({ id: 'a1', kind: 'billing', isDelivery: true, label: 'Büro', latitude: 47.37, region: 'ZH' });
-    expect(data.persons[0]!.greeting).toBe('Liebe Anna');
+    expect(data.persons[0]).toMatchObject({ greeting: 'Liebe Anna', label: 'Entscheiderin' });
     expect(data.customerNumber).toBe('K-1');
     expect(data.categoryIds[0]).toBe('cat-kunde');
     expect(pending.map((p) => [p.type, p.label])).toEqual([

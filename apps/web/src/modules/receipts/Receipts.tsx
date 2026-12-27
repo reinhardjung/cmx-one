@@ -13,6 +13,9 @@ import {
   RECEIPT_RENUMBER_STATUS,
   ADDRESS_KIND_LABEL,
   pickBillingAddress,
+  receiptRecipient,
+  recipientForNewKind,
+  usesDeliveryAddress,
   quickDueDate,
   receiptTotals,
   positionHasAmount,
@@ -450,12 +453,17 @@ export function ReceiptEditor({ id }: { id: string }) {
   const contact = contacts.find((c) => c.value === d.contactId)?.contact ?? null;
   const selectedBank = banks.find((b) => b.id === d.bankAccountId) ?? null;
 
-  /** R07: Postanschrift aus Rechnungsadresse des Kontakts ableiten. */
+  /** R07: Postanschrift aus dem Kontakt ableiten: Rechnungsadresse, beim Lieferschein Lieferadresse (Regel 141). */
   const applyContact = (cid: string | null) => {
     const c = contacts.find((x) => x.value === cid)?.contact ?? null;
     if (!c) return set({ contactId: cid, billingAddressId: null, postalAddress: '' });
-    const addr = pickBillingAddress(c.addresses);
-    set({ contactId: cid, billingAddressId: addr?.id ?? null, postalAddress: recipientBlock(c, contacts.map((x) => x.contact), lookupLabel).join('\n') });
+    set({ contactId: cid, ...receiptRecipient(d, c, contacts.map((x) => x.contact), lookupLabel) });
+  };
+  /** Belegtyp oder Geschäftsbereich wechseln: Lieferschein und Rechnung brauchen je ihre eigene Adresse */
+  const setKind = (patch: Partial<ReceiptInput>) => {
+    const next = contact ? recipientForNewKind(d, { ...d, ...patch }, contact, contacts.map((x) => x.contact), lookupLabel) : null;
+    set({ ...patch, ...next?.recipient });
+    if (next?.edited) notify.info('Postanschrift ersetzt', 'Die Anschrift war von Hand geändert. Bitte prüfen.');
   };
   /** E-Mail-Versand: PDF des gespeicherten Belegs (signiert, wenn eingeschaltet – sonst kein Versand) */
   const mailPdf = async () => {
@@ -568,8 +576,8 @@ export function ReceiptEditor({ id }: { id: string }) {
       <section className="cmx-card p-4 md:p-6 mb-4" aria-label="Beleg" data-testid="receipt-head">
         <IntakeHints receipt={ed.record} />
         <div className="flex flex-wrap gap-x-14 gap-y-4">
-          <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => set({ area: v, origin: defaultReceiptOrigin(v), ...(defaultReceiptOrigin(v) === 'created' ? { originalFileId: null } : {}) })} options={AREAS} isDisabled={ro} />
-          <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => set({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
+          <RadioGroup label="Geschäftsbereich" value={d.area} onChange={(v) => setKind({ area: v, origin: defaultReceiptOrigin(v), ...(defaultReceiptOrigin(v) === 'created' ? { originalFileId: null } : {}) })} options={AREAS} isDisabled={ro} />
+          <RadioGroup label="Belegtyp" value={d.type} onChange={(v) => setKind({ type: v })} options={RECEIPT_TYPES} isDisabled={ro} />
         </div>
         <div className="grid gap-3 mt-4 md:grid-cols-[minmax(0,1fr)_320px]">
           <TextField label="Betreff" placeholder={d.number ? `Leer = ${(RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number}` : 'Leer = Belegnummer'} value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
@@ -640,7 +648,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               {contact && contact.addresses.length > 1 ? (
                 <SelectField
                   searchable
-                  label="Rechnungsadresse"
+                  label={usesDeliveryAddress(d) ? 'Lieferadresse' : 'Rechnungsadresse'}
                   error={ed.fieldErrors.billingAddressId}
                   className="mt-3"
                   value={d.billingAddressId}
@@ -648,7 +656,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                     const a = contact.addresses.find((x) => x.id === aid) ?? null;
                     set({ billingAddressId: aid, postalAddress: recipientBlock(contact, contacts.map((x) => x.contact), lookupLabel, a).join('\n') });
                   }}
-                  options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || ADDRESS_KIND_LABEL[a.kind]}${a.label && a.kind === 'billing' ? ' (Rechnung)' : ''} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}` }))}
+                  options={contact.addresses.map((a) => ({ value: a.id, label: `${a.label || ADDRESS_KIND_LABEL[a.kind]}${a.label && (a.kind === 'billing' || a.kind === 'delivery') ? ` (${ADDRESS_KIND_LABEL[a.kind]})` : ''} – ${a.street} ${a.houseNumber}, ${a.postalCode} ${a.city}` }))}
                   isDisabled={ro}
                 />
               ) : null}

@@ -240,7 +240,7 @@ export const contacts: EntityDef<Contact, ContactInput> = {
       table: 'contact_person',
       fk: 'contact_id',
       position: 'position',
-      cols: [ID, bool('isDefault', 'is_default'), ref('salutationId', 'salutation_id', { lookup: 'contact.salutation' }), text('firstName', 'first_name'), text('lastName', 'last_name'), text('jobTitle', 'job_title'), text('department', 'department'), text('role', 'role'), text('greeting', 'greeting'), date('birthday', 'birthday')],
+      cols: [ID, bool('isDefault', 'is_default'), ref('salutationId', 'salutation_id', { lookup: 'contact.salutation' }), text('firstName', 'first_name'), text('lastName', 'last_name'), text('jobTitle', 'job_title'), text('department', 'department'), text('role', 'role'), text('greeting', 'greeting'), date('birthday', 'birthday'), text('label', 'label')],
       children: [{ f: 'channels', table: 'communication_channel', fk: 'contact_person_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label')] }],
     },
     {
@@ -275,11 +275,13 @@ export const contacts: EntityDef<Contact, ContactInput> = {
     phone: `COALESCE((SELECT value FROM contact_channel WHERE contact_id = t.id AND type IN ('phone','mobile') AND btrim(value) <> '' ORDER BY is_default DESC, position LIMIT 1), (SELECT ch.value FROM (SELECT id FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1) p JOIN communication_channel ch ON ch.contact_person_id = p.id WHERE ch.type IN ('phone','mobile') ORDER BY ch.position LIMIT 1))`,
     categories: lookupSetLabels('contact_category', 'contact_id'),
     birthday: `(SELECT birthday::text FROM contact_person WHERE contact_id = t.id ORDER BY is_default DESC, position LIMIT 1)`,
+    // Kurzinfo aller Ansprechpartner und Adressen, nur für die Suche
+    info: `(SELECT string_agg(x.label, ' ') FROM (SELECT label FROM contact_person WHERE contact_id = t.id UNION ALL SELECT label FROM address WHERE contact_id = t.id) x WHERE x.label <> '')`,
     kind: `(CASE WHEN t.kind = 'person' THEN 'person' ELSE 'organisation' END)`,
     status: labelExpr('t.status', Object.fromEntries(Object.entries(CONTACT_STATUS).map(([k, v]) => [k, v.label]))),
     level: lookupLabelOf('t.level_id'),
   },
-  searchKeys: ['name', 'organization', 'email', 'phone'],
+  searchKeys: ['name', 'organization', 'email', 'phone', 'info'],
   titleExpr: contactNameSql('t'),
   title: (c) => contactListName(c),
   href: (id) => `#/contacts/${id}?module=start`,
@@ -569,7 +571,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     }
     if (r.billingAddressId) {
       const a = await tx.query('SELECT 1 FROM address WHERE id = $1 AND contact_id = $2', [r.billingAddressId, r.contactId]);
-      if (!a.rowCount) errs.push({ field: 'billingAddressId', message: 'Die Rechnungsadresse gehört nicht zum gewählten Kontakt.' });
+      if (!a.rowCount) errs.push({ field: 'billingAddressId', message: 'Die Adresse gehört nicht zum gewählten Kontakt.' });
     }
     if (!/^[A-Z]{3}$/.test(r.currency)) errs.push({ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' });
     else if (!allowedOrUnchanged(r.currency, currenciesFor((await loadModuleCountries(tx)).receipts), existing ? [existing.currency] : []))

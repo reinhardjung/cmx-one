@@ -296,7 +296,7 @@ export interface ApplyContext {
 
 /**
  * Stalwart-Stand auf einen bestehenden Kontakt anwenden: nur gemeinsame Standardfelder werden ersetzt.
- * Unveränderte Kanäle und Adressen behalten ihre ID (Verweise, Kartenpunkt, Rechnungsadresse, Bezeichnung),
+ * Unveränderte Kanäle und Adressen behalten ihre ID (Verweise, Kartenpunkt, Rechnungsadresse, Kurzinfo),
  * CMX-eigene Felder (Kundennummer, Tätigkeiten, Notizen, Zusatzfelder, Kanäle „Sonstige“ …) bleiben erhalten.
  */
 export function applyRemoteCard(existing: ContactInput, imp: ImportedVCardContact, ctx: ApplyContext): { data: ContactInput; pending: PendingLookup[] } {
@@ -336,7 +336,7 @@ export function applyRemoteCard(existing: ContactInput, imp: ImportedVCardContac
   let main = persons.find((p) => p.isDefault) ?? persons[0];
   const personData = !!(imp.firstName || imp.lastName || imp.salutation || imp.jobTitle || imp.department || imp.role || imp.birthday);
   if (!main && (!isOrg || personData)) {
-    main = { id: ctx.newId(), isDefault: true, salutationId: null, firstName: '', lastName: '', jobTitle: '', department: '', role: '', greeting: '', birthday: null, channels: [] };
+    main = { id: ctx.newId(), isDefault: true, salutationId: null, firstName: '', lastName: '', jobTitle: '', department: '', role: '', greeting: '', birthday: null, label: '', channels: [] };
     persons.push(main);
   }
   for (const r of remote.filter((x) => !x.used)) {
@@ -356,7 +356,7 @@ export function applyRemoteCard(existing: ContactInput, imp: ImportedVCardContac
   data.channels = orgChannels;
   data.persons = persons;
 
-  // Adressen: gleiche Adresse behält Art, Bezeichnung und Kartenpunkt
+  // Adressen: gleiche Adresse behält Art, Kurzinfo und Kartenpunkt
   const key = (a: Pick<Address, 'street' | 'houseNumber' | 'addition' | 'poBox' | 'postalCode' | 'city' | 'countryCode'>, fallback: string) =>
     [a.street, a.houseNumber, a.addition, a.poBox, a.postalCode, a.city, a.countryCode || fallback].map(lc).join('|');
   const left = [...data.addresses];
