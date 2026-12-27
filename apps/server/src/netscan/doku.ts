@@ -659,7 +659,7 @@ export function baueDoku(daten: Inventur, fallbackName = 'Netz', vergleich?: Ver
   const web = daten.luecken;
   const lueckenInfo =
     (web ? `<br>Weboberflächen auf Lücken getestet: ${web.geprueft?.length ?? 0}${web.fehler ? ' (unvollständig)' : ''}` : '') +
-    (vergleich ? `<br>Versionen mit der Lücken-Datenbank NVD verglichen: ${vergleich.geprueft}${vergleich.offen ? `, ${vergleich.offen} ohne Antwort` : ''}. Der Bericht nutzt Daten der NVD-Schnittstelle, ist aber nicht von der NVD geprüft oder bestätigt.` : '');
+    (vergleich ? `<br>Versionen mit der Lücken-Datenbank NVD verglichen: ${vergleich.geprueft}${vergleich.offen ? `, ${vergleich.offen} ohne Antwort` : ''}. Viele Geräte zeigen ihre Version nicht, dort am Gerät nachsehen. Der Bericht nutzt Daten der NVD-Schnittstelle, ist aber nicht von der NVD geprüft oder bestätigt.` : '');
   fseiten.forEach((teil, i) => {
     let fh = teil.map((f) => `<div class="fund ${f.stufe === 'EMPFOHLEN' ? 'emp' : 'pr'}"><span class="st">${f.stufe}</span><h3>${e(f.titel)}</h3><p>${e(f.text)}</p><p class="tun"><b>Was tun:</b> ${e(f.tun)}</p></div>`).join('');
     if (!funde.length) fh = '<div class="fund pr" style="grid-column:1/3"><span class="st">OK</span><h3>Keine auffälligen Punkte</h3><p>Der Scan hat keine der geprüften Schwachstellen gefunden.</p></div>';
