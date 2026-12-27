@@ -126,6 +126,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   noArchive?: boolean;
   /** Löschen ist endgültig (kein Papierkorb), Texte entsprechend */
   permanentDelete?: boolean;
+  /** eigene Reaktion auf abgelehntes Löschen (z. B. zur Fundstelle führen); liefert die Fehler zurück, die wie üblich gemeldet werden */
+  onRemoveFailed?: (errors: unknown[]) => unknown[];
 }
 
 export interface ListExtraViewContext {
@@ -302,21 +304,28 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   /** Markierte (auch über mehrere Seiten) einzeln in den Papierkorb; Teilfehler werden gemeldet, Erfolgreiche bleiben verschoben. */
   async function bulkRemove(ids: string[]) {
     setBusy(true);
-    const failedIds: string[] = [];
-    let firstError = '';
-    for (const id of ids) {
-      try {
-        await svc.remove(id);
-      } catch (e) {
-        failedIds.push(id);
-        firstError ||= errorMessage(e);
+    let failedIds: string[] = [];
+    let errors: unknown[] = [];
+    // hing ein Eintrag nur an einem anderen, der eben mit verschoben wurde, gelingt er im nächsten Anlauf
+    for (let open = ids; ; open = failedIds) {
+      failedIds = [];
+      errors = [];
+      for (const id of open) {
+        try {
+          await svc.remove(id);
+        } catch (e) {
+          failedIds.push(id);
+          errors.push(e);
+        }
       }
+      if (!p.onRemoveFailed || !failedIds.length || failedIds.length === open.length) break;
     }
     setBusy(false);
     const ok = ids.length - failedIds.length;
     setSelected(failedIds); // nicht Verschobene bleiben markiert
     if (ok) notify.success(ok === 1 ? `1 Eintrag ${gone}` : `${ok} Einträge ${gone}`);
-    if (failedIds.length) notify.error(`${failedIds.length} nicht ${p.permanentDelete ? 'gelöscht' : 'verschoben'} (bleiben markiert)`, firstError);
+    const rest = p.onRemoveFailed && errors.length ? p.onRemoveFailed(errors) : errors;
+    if (rest.length) notify.error(`${rest.length} nicht ${p.permanentDelete ? 'gelöscht' : 'verschoben'} (bleiben markiert)`, errorMessage(rest[0]));
     reload();
   }
 
@@ -334,14 +343,14 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const exportScope = async (): Promise<ExportScope | undefined> => (tile.on && !selected.length ? { ids: (await tile.matching(listQuery)).map((r) => r.id) } : scopeNow);
   const exportWhat = selected.length ? `${selected.length} markierte` : hasFilter ? 'gefilterte' : 'alle';
 
-  async function run(fn: () => Promise<unknown>, ok: string) {
+  async function run(fn: () => Promise<unknown>, ok: string, onFailed?: (errors: unknown[]) => unknown[]) {
     setBusy(true);
     try {
       await fn();
       notify.success(ok);
       reload();
     } catch (e) {
-      notify.error('Aktion fehlgeschlagen', errorMessage(e));
+      if (!onFailed || onFailed([e]).length) notify.error('Aktion fehlgeschlagen', errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -527,7 +536,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         onConfirm={() => {
           const r = confirm!;
           setConfirm(null);
-          void run(() => svc.remove(r.id, r.version), p.permanentDelete ? 'Endgültig gelöscht' : 'In den Papierkorb verschoben');
+          void run(() => svc.remove(r.id, r.version), p.permanentDelete ? 'Endgültig gelöscht' : 'In den Papierkorb verschoben', p.onRemoveFailed);
         }}
       />
       <HistoryDialog open={historyOpen} onClose={() => setHistoryOpen(false)} entity={p.entity} fmt={fmt.dateTime} />

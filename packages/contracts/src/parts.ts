@@ -1,4 +1,4 @@
-import type { FieldError, Id } from './common';
+import { ApiError, isApiError, type FieldError, type Id } from './common';
 import type { Article, ArticlePart, ArticleVariant, PartGroup, ReceiptPart, ReceiptPosition } from './domain';
 import { defaultVariant, variantPrices, withVariantCost } from './pricing';
 import { round2, swissNumber } from './rules';
@@ -160,4 +160,25 @@ export function materialRows(positions: ReceiptPosition[], byId: ArticleById): M
     add(a.id, v?.id ?? null, { group: groupOf(a), number: v?.number || a.number, title: [a.title, v?.name].filter(Boolean).join(' · '), unitId: p.unitId ?? v?.unitId ?? null, quantity: p.quantity ?? 0 });
   }
   return [...rows.values()];
+}
+
+/** Löschen gesperrt: Der Artikel steckt noch in Stücklisten. Teil und Fundstellen reisen als `fieldErrors` mit, damit das UI dorthin führen kann. */
+export const partInUseError = (part: { id: Id; title: string }, owners: readonly { id: Id; title: string }[]): ApiError =>
+  new ApiError('conflict', `«${part.title}» ist Teil der Stückliste von ${owners.map((o) => `«${o.title}»`).join(', ')}. Bitte zuerst dort entfernen.`, [
+    { field: `part.${part.id}`, message: part.title },
+    ...owners.map((o) => ({ field: `partOf.${o.id}`, message: o.title })),
+  ]);
+
+export interface PartInUse {
+  part: { id: Id; title: string };
+  owners: { id: Id; title: string }[];
+}
+
+/** Gegenstück zu `partInUseError`; null bei jedem anderen Fehler */
+export function partInUse(e: unknown): PartInUse | null {
+  if (!isApiError(e)) return null;
+  const pick = (prefix: string) => e.fieldErrors.filter((f) => f.field.startsWith(prefix)).map((f) => ({ id: f.field.slice(prefix.length), title: f.message }));
+  const [part] = pick('part.');
+  const owners = pick('partOf.');
+  return part && owners.length ? { part, owners } : null;
 }

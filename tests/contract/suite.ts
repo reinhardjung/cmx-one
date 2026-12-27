@@ -2,7 +2,7 @@
  * Vertragstests (Phase 4): identische Fälle gegen Mock-Adapter und HTTP-Adapter + Backend + PostgreSQL.
  * Grundlage sind die synthetischen Daten aus @cmx/fixtures.
  */
-import { type Article, type Note, type RecordMeta, type ResourceService, allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
+import { partInUse, type Article, type Note, type RecordMeta, type ResourceService, allocationSummary, ApiError, createE2EVault, decryptE2EBytes, decryptE2EText, E2EPassphraseError, encryptE2EBytes, encryptE2EText, PdfDocument, pdfSignatureParts, rewrapE2EVault, unlockE2EVault, receiptTotals, recordsToTables, transactionState, type PaymentTransaction, type PaymentTransactionInput, tablesToRecords, toCsv, type CmxApi, type Role } from '@cmx/contracts';
 import { ORG, sid } from '@cmx/fixtures';
 import { camt053 } from '@cmx/fixtures/camt';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -1487,7 +1487,10 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(await code(change(notebook.id, () => ({ parts: [part(work.id, 1)] })))).toBe('validation');
       expect(await code(change(set.id, () => ({ parts: [part(notebook.id, 0)] })))).toBe('validation');
       expect(await code(change(set.id, () => ({ parts: [{ ...part(notebook.id, 1), articleId: null }] })))).toBe('validation');
-      expect(await code(api.articles.remove(notebook.id))).toBe('conflict');
+      // die Ablehnung nennt Teil und Fundstelle, damit die Oberfläche dorthin führen kann
+      const refused = await api.articles.remove(notebook.id).catch((e: unknown) => e);
+      expect(await code(Promise.reject(refused))).toBe('conflict');
+      expect(partInUse(refused)).toEqual({ part: { id: notebook.id, title: notebook.title }, owners: [{ id: set.id, title: set.title }] });
       expect((await api.articles.get(notebook.id)).deletedAt).toBeNull();
       await api.articles.remove(set.id);
       await api.articles.remove(notebook.id);

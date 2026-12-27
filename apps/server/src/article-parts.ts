@@ -1,7 +1,7 @@
 /**
  * Stücklisten (Regel 147): lädt die Teile und wendet die gemeinsamen Rechenregeln aus `@cmx/contracts` an.
  */
-import { ApiError, hasParts, partIssues, positionParts, variantsWithParts, type Article, type FieldError, type Id, type Receipt } from '@cmx/contracts';
+import { ApiError, hasParts, partInUseError, partIssues, positionParts, variantsWithParts, type Article, type FieldError, type Id, type Receipt } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db/pool';
 import { loadRecords } from './engine/repo';
@@ -55,8 +55,8 @@ export async function refreshPartOwners(tx: Tx, def: Def, id: Id, actor: Actor):
 /** Papierkorb: Ein Teil bleibt, solange eine Stückliste es braucht; beim Wiederherstellen müssen die Teile noch da sein. */
 export async function checkPartsOnTouch(tx: Tx, def: Def, a: Article, action: 'delete' | 'restore' | 'archive', actor: Actor): Promise<void> {
   if (action === 'delete') {
-    const [owner] = await usedIn(tx, a.id);
-    if (owner) throw new ApiError('conflict', `«${a.title}» ist Teil der Stückliste von «${owner.title}». Bitte zuerst dort entfernen.`);
+    const owners = await usedIn(tx, a.id);
+    if (owners.length) throw partInUseError(a, owners);
   }
   if (action === 'restore' && hasParts(a)) {
     const [issue] = await articlePartIssues(tx, def, a, a.id, actor);

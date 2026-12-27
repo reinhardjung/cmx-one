@@ -32,6 +32,7 @@ import { LightTextField, RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { ArticleParts, usePartArticles } from './ArticleParts';
+import { usePartInUse } from './PartInUse';
 import { ArticleImage } from './ArticleImage';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
 import { useState } from 'react';
@@ -70,6 +71,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   // Standard (Regel 119, 22.12.2026): Titel, Varianten-SKU, Art, Marke, Kategorien, Status, EK, VK (kurz und schmal, 27.12.2026); weitere über die Spaltenauswahl
   const [tick, setTick] = useState(0);
   const [stickers, setStickers] = useState<Article[] | null>(null);
+  const inUse = usePartInUse(mod);
   const setStatus = async (a: Article, status: VariantStatus) => {
     try {
       const { id: _id, version, createdAt: _c, updatedAt: _u, createdBy: _cb, updatedBy: _ub, deletedAt: _d, archived: _ar, ...rest } = a;
@@ -139,6 +141,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       defaultSort={{ field: 'title', direction: 'asc' }}
       onOpen={(a) => navigate(href(`articles/${a.id}`, mod))}
       onNew={() => navigate(href('articles/new', mod))}
+      onRemoveFailed={inUse.onRemoveFailed}
       reloadKey={tick}
       above={shopOnly || !dash.any ? undefined : (ctx) => <ArticleDashboard reloadKey={ctx.reloadKey} show={dash.show} hide={dash.hide} />}
       headerIcon={shopOnly ? undefined : <DashboardMenu d={dash} />}
@@ -158,6 +161,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       }
     />
     <ArticleStickerDialog articles={stickers} onClose={() => setStickers(null)} />
+    {inUse.dialog}
     </>
   );
 }
@@ -236,7 +240,11 @@ export function ArticleEditor({ id }: { id: string }) {
   const pageUrl = ed.record ? (codes?.find((c) => c.id === ed.record!.id)?.url ?? null) : null;
   const [stickers, setStickers] = useState(false);
   const ro = !can('articles.write');
-  const back = () => navigate(href('articles', mod));
+  // vom gesperrten Löschen her (?part=…): zurück geht es zu diesem Artikel
+  const partId = route.params.get('part');
+  const partHref = partId ? href(`articles/${partId}`, mod) : null;
+  const back = () => navigate(partHref ?? href('articles', mod));
+  const inUse = usePartInUse(mod);
   if (ed.status === 'loading') return <LoadingState rows={8} />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Artikel" />;
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
@@ -272,6 +280,7 @@ export function ArticleEditor({ id }: { id: string }) {
 
   return (
     <div className="pb-6" data-testid="article-editor">
+      {inUse.dialog}
       <EditorHeader
         title={d.title || 'Neuer Artikel'}
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('articles/new', mod), { force: true })}
@@ -308,6 +317,7 @@ export function ArticleEditor({ id }: { id: string }) {
             onDuplicate={(rid) => api.articles.duplicate(rid)}
             onArchive={(rid, a) => api.articles.setArchived(rid, a).then(() => invalidateArticleCache())}
             onRemove={(rid, v) => api.articles.remove(rid, v).then(() => invalidateArticleCache())}
+            onRemoveFailed={inUse.onRemoveFailed}
             onDuplicated={(nid) => (invalidateArticleCache(), navigate(href(`articles/${nid}`, mod)))}
             onDone={back}
             testIdPrefix="article"
@@ -374,7 +384,7 @@ export function ArticleEditor({ id }: { id: string }) {
               ))}
             </div>
           </SectionCard>
-          <ArticleParts id={ed.record?.id ?? null} draft={d} articles={partArticles} onParts={(parts) => priced({ parts })} onPrice={setPartsPrice} errors={ed.fieldErrors} ro={ro} />
+          <ArticleParts id={ed.record?.id ?? null} draft={d} articles={partArticles} onParts={(parts) => priced({ parts })} onPrice={setPartsPrice} removing={partId && partHref ? { id: partId, href: partHref, saved: !!ed.record && !ed.record.parts?.some((p) => p.articleId === partId) } : undefined} errors={ed.fieldErrors} ro={ro} />
           <SectionCard title="Lieferanten" icon={Truck} onAdd={ro ? undefined : () => set({ suppliers: [...d.suppliers, newSupplier()] })} addLabel="Lieferant hinzufügen">
             {d.suppliers.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Lieferanten.</p> : null}
             <div className="space-y-3">
