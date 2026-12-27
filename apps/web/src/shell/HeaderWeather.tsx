@@ -1,4 +1,4 @@
-import { forecastWindow, weatherKind, weatherText, type Weather, type WeatherKind } from '@cmx/contracts';
+import { regionNumber, forecastWindow, weatherKind, weatherText, type Weather, type WeatherKind } from '@cmx/contracts';
 import { Checkbox, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudOff, CloudRain, CloudSnow, CloudSun, IconButton, Moon, Sun, X, cx, type LucideIcon } from '@cmx/core';
 import { Popover } from '@heroui/react';
 import { useEffect, useState } from 'react';
@@ -24,7 +24,7 @@ export function weatherIcon(code: number | null, isDay: boolean | null) {
   return { Icon: isDay === false ? i.night : i.day, tone: i.tone, label: weatherText(code) };
 }
 
-const temp = (t: number) => `${t.toLocaleString('de-CH', { maximumFractionDigits: 1 })}°C`;
+const temp = (t: number) => `${regionNumber(t, { maximumFractionDigits: 1 })}°C`;
 
 /** Altversion Portal: Wetter neben der Uhr, Klick öffnet die stündliche Vorhersage (Heute/Morgen). */
 /**
@@ -196,7 +196,7 @@ export function HeaderWeather() {
                             '—'
                           )}
                         </td>
-                        <td className="px-4 py-1 text-right tabular-nums">{h.temperature === null ? '—' : h.temperature.toLocaleString('de-CH', { maximumFractionDigits: 1 })}</td>
+                        <td className="px-4 py-1 text-right tabular-nums">{h.temperature === null ? '—' : regionNumber(h.temperature, { maximumFractionDigits: 1 })}</td>
                       </tr>
                     );
                   })}

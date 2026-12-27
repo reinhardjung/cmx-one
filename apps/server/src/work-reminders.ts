@@ -2,11 +2,12 @@
  * G25: Terminerinnerungen als Benachrichtigung (Glocke) an die teilnehmenden Benutzer – ohne Teilnehmende an den
  * Ersteller. Jede Erinnerung genau einmal je Beginn und Vorlauf; ältere Termine (Beginn > 1 h vorbei) nicht rückwirkend.
  */
+import { regionTimeZone } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { withTx, type Db } from './db/pool';
 
 const KEY = `(a.start_date::text || ' ' || coalesce(to_char(a.start_time, 'HH24:MI'), 'ganztägig') || ' ' || a.reminder_minutes::text)`;
-const START = `((a.start_date + coalesce(a.start_time, '00:00'::time)) AT TIME ZONE 'Europe/Zurich')`;
+const start = () => `((a.start_date + coalesce(a.start_time, '00:00'::time)) AT TIME ZONE '${regionTimeZone()}')`;
 
 export async function runReminderTick(db: Db): Promise<number> {
   return withTx(db, async (tx) => {
@@ -15,10 +16,10 @@ export async function runReminderTick(db: Db): Promise<number> {
         `SELECT a.id::text, a.title, a.location, a.all_day, to_char(a.start_date, 'DD.MM.YYYY') AS day, to_char(a.start_time, 'HH24:MI') AS time, a.created_by::text, ${KEY} AS key
            FROM appointment a
           WHERE a.deleted_at IS NULL AND NOT a.archived AND a.reminder_minutes IS NOT NULL
-            AND ${START} - make_interval(mins => a.reminder_minutes) <= now()
-            AND ${START} > now() - interval '1 hour'
+            AND ${start()} - make_interval(mins => a.reminder_minutes) <= now()
+            AND ${start()} > now() - interval '1 hour'
             AND a.reminder_sent_key IS DISTINCT FROM ${KEY}
-          ORDER BY ${START}
+          ORDER BY ${start()}
           LIMIT 200
           FOR UPDATE SKIP LOCKED`,
       )

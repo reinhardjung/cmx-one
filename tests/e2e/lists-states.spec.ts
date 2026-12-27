@@ -37,7 +37,7 @@ test('Spaltenkonfiguration: ausblenden, verschieben, speichern', async ({ page }
   await waitList(page);
   await page.getByTestId('tb-columns').click();
   const dlg = page.getByTestId('column-config');
-  await expect(dlg).toContainText('8 von 17 Spalten sichtbar');
+  await expect(dlg).toContainText('7 von 17 Spalten sichtbar');
   await dlg.getByTestId('colcfg-email').getByText('E-Mail').click();
   await dlg.getByTestId('colcfg-birthday').getByText('Geburtstag').click();
   await dlg.getByRole('button', { name: 'Geburtstag nach oben' }).click();
@@ -288,7 +288,7 @@ test('Label „Verantwortlich“ öffnet den Kontakt bzw. die Kontaktliste in ne
   await expect(link).toHaveAttribute('tabindex', '-1');
 });
 
-test('Auswahlfeld mit Nachschlagetabelle: „„X“ neu anlegen“ legt den Wert an und wählt ihn; Tippen allein speichert nichts', async ({ page }) => {
+test('Auswahlfeld mit Nachschlagetabelle: „„X“ hinzufügen“ legt den Wert an und wählt ihn; Tippen allein speichert nichts', async ({ page }) => {
   await boot(page, 'servers/new?module=server');
   const field = page.getByTestId('field-provider');
   const input = field.getByRole('combobox');
@@ -297,13 +297,13 @@ test('Auswahlfeld mit Nachschlagetabelle: „„X“ neu anlegen“ legt den Wer
   await page.getByTestId('field-name').click();
   await expect(field.getByTestId('creatable-value')).toHaveCount(0);
   await input.fill('CONTABO');
-  await page.getByRole('option', { name: '„CONTABO“ neu anlegen' }).click();
+  await page.getByRole('option', { name: '„CONTABO“ hinzufügen' }).click();
   await expect(field.getByTestId('creatable-value')).toHaveText('CONTABO');
   // Wert steht jetzt in der Nachschlagetabelle: erneute Suche findet ihn
   await input.fill('conta');
   await expect(page.getByRole('option', { name: 'CONTABO', exact: true })).toBeVisible();
   await input.fill('contabo');
-  await expect(page.getByRole('option', { name: /neu anlegen/ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /hinzufügen/ })).toHaveCount(0);
 });
 
 test('Datumsfeld: Klick auf das Label trägt das heutige Datum ein; Status und Priorität stehen rechts (17.12.2026)', async ({ page }) => {

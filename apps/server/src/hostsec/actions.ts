@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { addSystemNote } from '../engine/repo';
-import { OWN_SERVER_NOTE } from '../platform/install-owner';
+import { ownServerId } from '../platform/install-owner';
 import { enqueueServerJob } from './jobs';
 import { hostingRebootReady } from './reboot';
 
@@ -23,10 +23,7 @@ const PICKUP_MS = 10 * 60_000;
 /** länger läuft keine Aktion (CrowdSec-Installation am längsten) */
 const RUN_MS = 45 * 60_000;
 
-/** der Server, den die Installation für sich selbst angelegt hat */
-export async function ownServerId(q: Queryable): Promise<string | null> {
-  return ((await q.query('SELECT id FROM server WHERE notes = $1 AND created_by IS NULL AND deleted_at IS NULL ORDER BY created_at LIMIT 1', [OWN_SERVER_NOTE])).rows[0]?.id as string | undefined) ?? null;
-}
+export { ownServerId };
 
 const exists = async (p: string) => {
   try {

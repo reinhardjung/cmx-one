@@ -3,6 +3,7 @@
  */
 import { loadModuleCountries } from './engine/countries';
 import {
+  regionTimeZone,
   cleanLight,
   addressPointIssues,
   allowedOrUnchanged,
@@ -66,7 +67,7 @@ import {
   type Ticket,
   type TicketInput,
   qrStandardOptions,
-  isValidBic,
+  isValidBic, positionIssues,
   allocationIssues,
   derivedPaymentStatus,
   sanitizeRichText,
@@ -91,11 +92,12 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
+import { ownServerId } from './platform/install-owner';
 import { assignTicketSla, decorateTicketSla } from './sla';
 import { decField, encField } from './auth/keys';
 import { lightTextSql, loadRecords } from './engine/repo';
@@ -497,7 +499,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id')],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'instance', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), ref('instanceId', 'instance_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id')],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
     noteChild('receipt'),
@@ -527,7 +529,11 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     status: labelExpr('t.status', RECEIPT_STATUS_TEXT),
     // G16: Typ und Zahlungsstatus als Text (Filter, Sortierung)
     type: labelExpr('t.type', RECEIPT_TYPE_TEXT),
-    paymentStatus: labelExpr('t.payment_status', PAYMENT_STATUS_TEXT),
+    // wie in der Liste angezeigt: eine unbezahlte Rechnung nach ihrer Fälligkeit ist überfällig (isReceiptOverdue)
+    // erst beim Abfragen: „heute“ richtet sich nach der Zeitzone des Landes
+    get paymentStatus() {
+      return `(CASE WHEN t.type = 'invoice' AND t.status <> 'cancelled' AND t.payment_status <> 'paid' AND t.due_date < (now() AT TIME ZONE '${regionTimeZone()}')::date THEN ${sqlLit(`${PAYMENT_STATUS_TEXT.overdue} overdue`)} ELSE ${labelExpr('t.payment_status', PAYMENT_STATUS_TEXT)} END)`;
+    },
     origin: labelExpr('t.origin', RECEIPT_ORIGIN_TEXT),
     receiptDate: 't.receipt_date::text',
     dueDate: 't.due_date::text',
@@ -537,6 +543,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   searchKeys: ['subject', 'number', 'customer'],
   // Originalbeleg gehört nur zum Ursprungsbeleg
   duplicate: (d) => {
+    if (repeatsReceiptNumber(d as unknown as Receipt)) d.subject = ''; // Betreff = alte Nummer: prepare setzt die neue
     d.originalFileId = null;
     d.filingYear = null;
     // versendete PDFs ebenso
@@ -546,9 +553,9 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
   href: (id) => `#/receipts/${id}?module=business`,
-  async validate(r, existing, { tx }) {
+  async validate(r, existing, { tx, manual }) {
     // Betreff leer → Belegnummer (prepare, Entscheid 14.12.2026)
-    const errs: FieldError[] = [];
+    const errs: FieldError[] = manual ? positionIssues(r.positions, existing?.positions) : [];
     // Altversion: Originalbeleg nur beim Fremdbeleg, genau eine PDF/PNG/JPEG-Datei
     if (r.originalFileId) {
       if (r.origin !== 'received') errs.push({ field: 'originalFileId', message: 'Ein Originalbeleg kann nur bei einem Fremdbeleg hinzugefügt werden.' });
@@ -587,11 +594,11 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     });
     return errs;
   },
-  /** R06: Serverposition hat kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
+  /** R06: Server- und Instanzposition haben kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
   normalize(r) {
     if (!r.qrStandard) r.qrStandard = 'auto'; // ältere Clients/Sicherungen ohne Feld
     for (const p of Array.isArray(r.positions) ? r.positions : []) {
-      if (p && typeof p === 'object' && p.kind === 'server') p.title = '';
+      if (p && typeof p === 'object' && (p.kind === 'server' || p.kind === 'instance')) p.title = '';
       if (p && typeof p === 'object' && (p.kind === 'section' || p.kind === 'text')) p.vatPercent = null;
     }
   },
@@ -1294,7 +1301,8 @@ export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
     contact: `(SELECT ${contactNameSql('c2')} FROM contact c2 WHERE c2.id = ${TE_CONTACT})`,
     user: userNameOf('t.user_id'),
     minutes: "lpad(t.minutes::text, 5, '0')",
-    billable: "(CASE WHEN t.billable THEN 'ja verrechenbar true' ELSE 'nein nicht verrechenbar false' END)",
+    // „=<Zustand>“ wie das Schild in der Liste (Filter „Verrechnung“)
+    billable: `((CASE WHEN t.billable THEN 'ja verrechenbar true' ELSE 'nein nicht verrechenbar false' END) || (CASE WHEN t.running_since IS NOT NULL THEN ' =läuft' WHEN t.receipt_id IS NOT NULL THEN ' =verrechnet' WHEN ${SERVICE_COVERED} THEN ' =festpreis' WHEN t.billable THEN ' =verrechenbar' ELSE ' =intern' END))`,
     billed: `(CASE WHEN t.receipt_id IS NOT NULL THEN 'verrechnet' WHEN ${SERVICE_COVERED} THEN 'festpreis' ELSE 'offen' END)`,
     receipt: '(SELECT r.number FROM receipt r WHERE r.id = t.receipt_id)',
     running: "(CASE WHEN t.running_since IS NULL THEN '' ELSE 'läuft' END)",
@@ -1392,8 +1400,8 @@ export const workItems: EntityDef<WorkItem, WorkItemInput> = {
 
 /* ================================================================== Verträge und Abos (20.12.2026) */
 
-const zurichToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
-const AG_STATE = `(CASE WHEN t.end_date IS NOT NULL AND t.end_date < (now() AT TIME ZONE 'Europe/Zurich')::date THEN 'ended' WHEN t.end_date IS NOT NULL OR t.cancelled_on IS NOT NULL THEN 'cancelled' ELSE 'active' END)`;
+const zurichToday = () => new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone() }).format(new Date());
+const agState = () => `(CASE WHEN t.end_date IS NOT NULL AND t.end_date < (now() AT TIME ZONE '${regionTimeZone()}')::date THEN 'ended' WHEN t.end_date IS NOT NULL OR t.cancelled_on IS NOT NULL THEN 'cancelled' ELSE 'active' END)`;
 
 export const agreements: EntityDef<Agreement, AgreementInput> = {
   resource: 'agreements',
@@ -1432,7 +1440,10 @@ export const agreements: EntityDef<Agreement, AgreementInput> = {
     contact: contactNameOf('t.contact_id'),
     article: `(SELECT string_agg(concat_ws(' ', nullif(p.title, ''), a.title), ', ' ORDER BY p.position) FROM agreement_position p LEFT JOIN article a ON a.id = p.article_id WHERE p.agreement_id = t.id)`,
     responsible: userNameOf('t.responsible_user_id'),
-    state: `(CASE ${AG_STATE} ${Object.entries(AGREEMENT_STATE_TEXT).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`,
+    // erst beim Abfragen: „heute“ richtet sich nach der Zeitzone des Landes
+    get state() {
+      return `(CASE ${agState()} ${Object.entries(AGREEMENT_STATE_TEXT).map(([k, v]) => `WHEN ${sqlLit(k)} THEN ${sqlLit(`${v} ${k}`)}`).join(' ')} END)`;
+    },
     interval: labelExpr('t.interval', AGREEMENT_INTERVAL_TEXT),
     periodAmount: `lpad((SELECT coalesce(sum(round(p.quantity * p.monthly_price * (CASE WHEN t.interval = 'year' THEN 12 - t.free_months ELSE 1 END) * (1 - (CASE WHEN t.interval = 'year' THEN t.discount_percent ELSE 0 END) / 100), 2)), 0) FROM agreement_position p WHERE p.agreement_id = t.id)::text, 14, '0')`,
   },
@@ -1528,6 +1539,10 @@ export const servers: EntityDef<Server, ServerInput> = {
     x.external ??= false;
     // externe Server überwacht CMX nicht: kein Zustand, also auch keine Warnung (Regel 123)
     if (x.external) Object.assign(x, { status: 'unknown', ramUsagePercent: null, diskUsagePercent: null });
+  },
+  decorate: async (recs, { tx }) => {
+    const own = await ownServerId(tx);
+    for (const s of recs) if (s.id === own) s.own = true;
   },
   listExpr: { external: "CASE WHEN t.external THEN 'Extern' ELSE 'Verwaltet' END", tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM server_tag x WHERE x.server_id = t.id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
   searchKeys: ['name', 'hostname', 'ipAddress'],

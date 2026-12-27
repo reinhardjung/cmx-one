@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildReceiptPdf, canDun } from '../../apps/web/src/modules/receipts/receiptPdf';
 
 const inv = fx.receipts.find((r) => r.type === 'invoice' && r.area !== 'purchase' && r.number)!;
-const ctx = { contacts: fx.contacts, banks: fx.bankAccounts, servers: fx.servers, articles: fx.articles, lookupLabel: () => '', date: (v: string | null | undefined) => v ?? '', print: undefined, logo: null };
+const ctx = { contacts: fx.contacts, banks: fx.bankAccounts, servers: fx.servers, instances: [], articles: fx.articles, lookupLabel: () => '', date: (v: string | null | undefined) => v ?? '', print: undefined, logo: null };
 
 describe('Mahnung als PDF (Altversion)', () => {
   it('nur bei eigener, nummerierter, überfälliger Rechnung mit offenem Betrag', () => {

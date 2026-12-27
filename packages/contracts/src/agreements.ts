@@ -11,6 +11,7 @@ import type { Note } from './domain';
 import { addDays } from './dashboards';
 import type { ArticleBilling, ReceiptPosition } from './domain';
 import { DEFAULT_VAT_PERCENT, positionTotal, round2 } from './rules';
+import { monthRangeText } from './service-period';
 
 export type AgreementInterval = 'month' | 'year';
 export type AgreementState = 'active' | 'cancelled' | 'ended';
@@ -171,13 +172,13 @@ export const agreementPeriodAmount = (a: AgreementAmounts & Pick<Agreement, 'pos
 /** Im Vertrag wählbar sind nur Artikel mit Abrechnung „Abo“ (Reiny 22.12.2026); Einmaliges gehört auf einen Beleg. */
 export const isAgreementArticle = (a: { billing: ArticleBilling }): boolean => a.billing === 'subscription';
 
-/** Text der Rechnungsposition, z. B. „Attika · Jahresabo 2027 (12 Monate, 1 Monat geschenkt)“ */
+/** Text der Rechnungsposition, z. B. „Attika · Jahresabo Januar bis Dezember 2027 (12 Monate, 1 Monat geschenkt)“ */
 export function agreementPositionText(a: Pick<Agreement, 'title' | 'interval' | 'freeMonths'> & { discountPercent?: number }, period: { from: IsoDate; to: IsoDate }): string {
-  const d = (x: IsoDate) => { const [y, m, day] = parts(x); return `${day}.${m}.${y}`; };
-  if (a.interval === 'month') return `${a.title} · ${d(period.from)}–${d(period.to)}`;
+  const months = monthRangeText(period.from, period.to);
+  if (a.interval === 'month') return `${a.title} · ${months}`;
   const free = billedMonths(a) < 12 ? `, ${12 - billedMonths(a)} ${12 - billedMonths(a) === 1 ? 'Monat' : 'Monate'} geschenkt` : '';
   const pct = a.discountPercent ? `, ${a.discountPercent} % Rabatt` : '';
-  return `${a.title} · Jahresabo ${d(period.from)}–${d(period.to)} (12 Monate${free}${pct})`;
+  return `${a.title} · Jahresabo ${months} (12 Monate${free}${pct})`;
 }
 
 /** Positionen der Rechnung für eine Periode; `articleVat` liefert den MWST-Satz des Artikels (null = Standard). */

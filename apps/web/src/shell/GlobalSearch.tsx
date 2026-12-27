@@ -1,5 +1,5 @@
 import type { AssistantChat, SearchHit } from '@cmx/contracts';
-import { ASSISTANT_LIMITS, ASSISTANT_STATE_TEXT } from '@cmx/contracts';
+import { ASSISTANT_LIMITS, ASSISTANT_STATE_TEXT, lightFromPlain } from '@cmx/contracts';
 import { IconButton, Mic, MicOff, notify, Search, Send, Sparkles, StatusChip, X, cx } from '@cmx/core';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useApp } from '../app/context';
@@ -156,7 +156,7 @@ export function GlobalSearch() {
     setMobileOpen(false);
     setQ('');
     setReply('');
-    void act(() => api.assistant.send(t, continueChat ? (chat?.id ?? null) : null));
+    void act(() => api.assistant.send(lightFromPlain(t), continueChat ? (chat?.id ?? null) : null));
   }
 
   const dict = useDictation({

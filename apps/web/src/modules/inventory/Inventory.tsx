@@ -1,8 +1,8 @@
 import { type InventoryDevice, type InventoryItem } from '@cmx/contracts';
 import { defaultOverviewTiles, statTile, useModuleOverview } from '../shared/ModuleOverview';
-import { Button, QrCode, PageHeader, StatusChip, useFormat, type ColumnDef } from '@cmx/core';
+import { Button, QrCode, PageHeader, StatusChip, useFormat, type ColumnDef, labelOptions } from '@cmx/core';
 import { useEffect, useState } from 'react';
-import { useApp, useLookupLabel, useUserName } from '../../app/context';
+import { useApp, useLookupLabel, useLookups, useUserName } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { useLoad } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
@@ -72,18 +72,20 @@ function Items({ registerNew }: { registerNew: RegisterNew }) {
   const [labels, setLabels] = useState<InventoryLabel[] | null>(null);
   const [sets, setSets] = useState<InventoryDevice[]>([]);
   useEffect(() => void listAll(api.devices, {}).then(setSets, () => undefined), [api]);
+  const categories = useLookups('inventory.category').map((l) => l.label);
+  const conditions = useLookups('inventory.condition').map((l) => l.label);
   const columns: ColumnDef<InventoryItem>[] = [
     // Original CMX One 1.17.39 (NativeInventoryWorkspace): Inventarnummer, Bezeichnung, Kategorie, Seriennummer, Status; übrige Spalten über die Spaltenauswahl
     { key: 'inventoryNumber', label: 'Inventarnummer', width: 170, primary: true, render: (i) => i.inventoryNumber },
     { key: 'name', label: 'Bezeichnung', width: 240, render: (i) => i.name },
-    { key: 'category', label: 'Kategorie', width: 170, render: (i) => label(i.categoryId) },
+    { key: 'category', label: 'Kategorie', width: 170, filter: 'suggest', filterOptions: labelOptions(categories), render: (i) => label(i.categoryId) },
     { key: 'serialNumber', label: 'Seriennummer', width: 190, render: (i) => i.serialNumber },
     // G20: Status (fest) und Zustand (pflegbar)
     { key: 'partStatus', label: 'Status', width: 150, filter: 'select', filterOptions: PART_STATUS_OPTIONS.map((o) => ({ value: o.label, label: o.label })), render: (i) => <StatusChip tone={PART_STATUS[i.partStatus].tone}>{PART_STATUS[i.partStatus].label}</StatusChip> },
     { key: 'contact', label: 'Kunde', width: 180, render: (i) => contacts.find((c) => c.value === i.contactId)?.label ?? '' },
     { key: 'assigned', label: 'Mitarbeiter', width: 160, render: (i) => (i.assignedToUserId ? userName(i.assignedToUserId) : '') },
     { key: 'set', label: 'Set', width: 180, defaultVisible: false, render: (i) => { const d = sets.find((x) => x.id === i.deviceId); return d ? `${d.setNumber} ${d.name}` : ''; } },
-    { key: 'condition', label: 'Zustand', width: 130, defaultVisible: false, render: (i) => label(i.conditionId) },
+    { key: 'condition', label: 'Zustand', width: 130, defaultVisible: false, filter: 'suggest', filterOptions: labelOptions(conditions), render: (i) => label(i.conditionId) },
     { key: 'warrantyUntil', label: 'Garantie bis', width: 140, filter: 'none', defaultVisible: false, render: (i) => { const w = warrantyState(i.warrantyUntil); return i.warrantyUntil ? <span className={w ? 'text-[var(--warning)]' : undefined} title={w === 'expired' ? 'Garantie abgelaufen' : w === 'soon' ? 'Garantie läuft bald ab' : undefined}>{fmt.date(i.warrantyUntil)}</span> : ''; } },
     { key: 'purchaseDate', label: 'Kaufdatum', width: 120, filter: 'none', defaultVisible: false, render: (i) => fmt.date(i.purchaseDate) },
     { key: 'supplier', label: 'Lieferant', width: 160, filter: 'none', sortable: false, defaultVisible: false, render: (i) => contacts.find((c) => c.value === i.supplierContactId)?.label ?? '' },

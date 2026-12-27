@@ -68,9 +68,13 @@ export async function serverReceiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: A
   const banks = r.bankAccountId ? await loadRecords<BankAccount>(tx, bankAccounts as never, [r.bankAccountId], actor) : [];
   const artIds = [...new Set(r.positions.map((p) => p.articleId).filter((x): x is string => !!x))];
   const arts = artIds.length ? await loadRecords<Article>(tx, articles as never, artIds, actor) : [];
+  // Server und Instanzen in Positionen: Name und Adresse fürs PDF
+  const posIds = (f: 'serverId' | 'instanceId') => [...new Set(r.positions.map((p) => p[f]).filter((x): x is string => !!x))];
+  const servers = (await tx.query('SELECT id::text, name, hostname FROM server WHERE id = ANY($1::uuid[])', [posIds('serverId')])).rows as { id: string; name: string; hostname: string }[];
+  const instances = (await tx.query('SELECT id::text, name, domain FROM instance WHERE id = ANY($1::uuid[])', [posIds('instanceId')])).rows as { id: string; name: string; domain: string }[];
   const labels = new Map((await tx.query('SELECT id::text, label FROM lookup_value')).rows.map((x) => [x.id as string, x.label as string]));
   const pay = opts.config && opts.keys ? await payrexxLinkFor(tx, opts.config, opts.keys, r.id) : null;
-  const out = buildReceiptPdf(r, { contacts: all, banks, servers: [], articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
+  const out = buildReceiptPdf(r, { contacts: all, banks, servers, instances, articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
   if (out.missingIssuer) return { error: 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert' };
   const bytes = renderReceiptPdf(out.data);
   try {

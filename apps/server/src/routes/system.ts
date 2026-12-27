@@ -1,4 +1,10 @@
 import {
+  countryTimeZone,
+  homeCountry,
+  REGION_COUNTRIES,
+  regionTimeZone,
+  setRegion,
+  withHomeCountry,
   cleanLight,
   ApiError,
   DEFAULT_ADDRESS_BOOK_ID,
@@ -56,6 +62,25 @@ import type { Router } from '../http/http';
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** Feste Zeitzone aus der Umgebung des Servers, falls gesetzt; sonst gilt die des Landes */
+function zoneOverride(): string | undefined {
+  const zone = process.env.CMX_TIMEZONE;
+  if (!zone) return undefined;
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Land der Installation im laufenden Server übernehmen: beim Start, nach dem Speichern und beim Abruf der Einstellungen */
+export function applyRegion(s: Pick<SystemSettings, 'defaultCountry' | 'timeZone'>): void {
+  const before = regionTimeZone();
+  setRegion(s.defaultCountry, s.timeZone);
+  // Datumsfunktionen ohne eigene Zeitzone richten sich nach TZ
+  if (regionTimeZone() !== before) process.env.TZ = regionTimeZone();
+}
+
 export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
   const kv = new Map((await qx.query('SELECT key, value FROM system_setting')).rows.map((r) => [r.key as string, r.value as string]));
   const countries = (await qx.query('SELECT code, name, currency FROM default_country ORDER BY sort_order, code')).rows.map((r) => ({ code: r.code, name: r.name, currency: r.currency }));
@@ -63,6 +88,8 @@ export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
   const moduleCountries = await loadModuleCountries(qx);
   const types = { ...DEFAULT_RECEIPT_PRINT.types };
   for (const r of (await qx.query('SELECT receipt_type, profile, footer FROM receipt_print_type')).rows) types[r.receipt_type as ReceiptType] = { profile: r.profile, footer: r.footer };
+  const defaultCurrency = kv.get('default_currency') ?? 'CHF';
+  const defaultCountry = homeCountry(countries, defaultCurrency);
   return {
     dateFormat: (kv.get('date_format') ?? 'dd.MM.yyyy') as SystemSettings['dateFormat'],
     receiptPrint: {
@@ -72,10 +99,12 @@ export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
       payrexxInstance: kv.get('receipt_payrexx_instance') ?? '',
       payrexxTerminalId: kv.get('receipt_payrexx_terminal_id') ?? '',
     },
-    defaultCurrency: kv.get('default_currency') ?? 'CHF',
+    defaultCountry,
+    timeZone: zoneOverride() ?? countryTimeZone(defaultCountry),
+    defaultCurrency,
     defaultCountries: countries,
     moduleCountries,
-    moduleCurrencies: { articles: kv.get('default_currency_articles') ?? kv.get('default_currency') ?? 'CHF', receipts: kv.get('default_currency_receipts') ?? kv.get('default_currency') ?? 'CHF' },
+    moduleCurrencies: { articles: kv.get('default_currency_articles') ?? defaultCurrency, receipts: kv.get('default_currency_receipts') ?? defaultCurrency },
     storageQuotaBytes: Number(kv.get('storage_quota_bytes') ?? 0),
     storageUsedBytes: Number(used),
     rustdeskApiServer: kv.get('rustdesk_api_server') ?? '',
@@ -133,8 +162,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     if (b.type === 'time.hourlyRate' && !HOURLY_RATE_RE.test(cleanLabel(b.label).replace(',', '.'))) throw new ApiError('validation', 'Stundensatz als Zahl eingeben, z. B. 150 oder 162.50.');
     const category = statusCategory(b.type, b.category);
     return withTx(db, async (tx) => {
-      const { value, created } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string, category);
-      if (!created) throw new ApiError('duplicate', `„${value.label}“ existiert bereits.`);
+      const { value, created, revived } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string, category);
+      if (!created && !revived) throw new ApiError('duplicate', `„${value.label}“ existiert bereits.`);
       return value;
     });
   });
@@ -184,10 +213,12 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     if (b.parentId !== undefined && b.parentId !== null && (typeof b.parentId !== 'string' || !UUID_RE.test(b.parentId))) throw new ApiError('validation', 'Ungültige Kategorie.');
     if (b.label === undefined && b.active === undefined && b.sortOrder === undefined && b.description === undefined && b.parentId === undefined && b.category === undefined) throw new ApiError('validation', 'Keine Änderung angegeben.');
     const label = typeof b.label === 'string' ? cleanLabel(b.label) : null;
+    // Beschreibung aus dem einfachen Editor (Regel 102)
+    const description = typeof b.description === 'string' ? cleanLight(b.description.trim()) : null;
     return withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT * FROM lookup_value WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!cur) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
-      if (typeof b.description === 'string' && b.description.trim() && !LOOKUP_DESCRIBED.includes(cur.type)) throw new ApiError('validation', 'Beschreibungen gibt es nur für Kontaktstufen und Stundensätze.');
+      if (typeof b.description === 'string' && b.description.trim() && !LOOKUP_DESCRIBED.includes(cur.type)) throw new ApiError('validation', 'Diese Nachschlagetabelle hat keine Beschreibungen.');
       if (cur.type === 'time.hourlyRate' && label && !HOURLY_RATE_RE.test(label)) throw new ApiError('validation', 'Stundensatz als Zahl eingeben, z. B. 150 oder 162.50.');
       if (typeof b.parentId === 'string') {
         if (cur.type !== 'inventory.subcategory') throw new ApiError('validation', 'Nur Unterkategorien gehören zu einer Kategorie.');
@@ -208,9 +239,9 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       }
       const res = await tx.query(
         'UPDATE lookup_value SET label = coalesce($2, label), normalized = coalesce($3, normalized), active = coalesce($4, active), sort_order = coalesce($5, sort_order), description = coalesce($6, description) WHERE id = $1 RETURNING *',
-        [id, label, label !== null ? normalizeLookupLabel(label) : null, typeof b.active === 'boolean' ? b.active : null, typeof b.sortOrder === 'number' ? b.sortOrder : null, typeof b.description === 'string' ? b.description.trim() : null],
+        [id, label, label !== null ? normalizeLookupLabel(label) : null, typeof b.active === 'boolean' ? b.active : null, typeof b.sortOrder === 'number' ? b.sortOrder : null, description],
       );
-      const what = [label !== null && label !== cur.label ? `umbenannt in „${label}“` : '', typeof b.active === 'boolean' && b.active !== cur.active ? (b.active ? 'aktiviert' : 'deaktiviert') : '', typeof b.sortOrder === 'number' && b.sortOrder !== cur.sort_order ? 'Reihenfolge geändert' : '', typeof b.description === 'string' && b.description.trim() !== cur.description ? 'Beschreibung geändert' : '', b.parentId !== undefined && b.parentId !== cur.parent_id ? 'Kategorie geändert' : '', b.category !== undefined && b.category !== cur.category ? 'Grundbedeutung geändert' : ''].filter(Boolean);
+      const what = [label !== null && label !== cur.label ? `umbenannt in „${label}“` : '', typeof b.active === 'boolean' && b.active !== cur.active ? (b.active ? 'aktiviert' : 'deaktiviert') : '', typeof b.sortOrder === 'number' && b.sortOrder !== cur.sort_order ? 'Reihenfolge geändert' : '', description !== null && description !== cur.description ? 'Beschreibung geändert' : '', b.parentId !== undefined && b.parentId !== cur.parent_id ? 'Kategorie geändert' : '', b.category !== undefined && b.category !== cur.category ? 'Grundbedeutung geändert' : ''].filter(Boolean);
       if (what.length) await audit(tx, actor, 'lookup', id, 'update', `Auswahlwert „${res.rows[0].label}“ ${what.join(', ')}`);
       return rowToLookup(res.rows[0]);
     });
@@ -272,14 +303,36 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
   });
 
   /* ------------------------------------------------------------ Einstellungen (R15), Präferenzen */
-  r.get('/api/v1/settings', async (req) => (actorOf(req), loadSettings(db)));
+  r.get('/api/v1/settings', async (req) => {
+    actorOf(req);
+    const settings = await loadSettings(db);
+    applyRegion(settings); // auch nach einem Datenimport gilt damit das richtige Land
+    return settings;
+  });
   r.patch('/api/v1/settings', async (req) => {
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');
     const b = await req.body();
     if (!isRecord(b)) throw new ApiError('validation', 'Einstellungen erwartet.');
-    return withTx(db, async (tx) => {
+    const saved = await withTx(db, async (tx) => {
       if (b.dateFormat !== undefined) await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'date_format'", [b.dateFormat]);
+      if (b.defaultCountry !== undefined) {
+        const code = b.defaultCountry;
+        if (typeof code !== 'string' || !REGION_COUNTRIES.includes(code)) throw new ApiError('validation', 'Unbekanntes Land.', [{ field: 'defaultCountry', message: 'Bitte ein Land aus der Liste wählen.' }]);
+        const before = await loadSettings(tx);
+        if (code !== before.defaultCountry) {
+          const next = withHomeCountry(code, before.defaultCountries, before.moduleCountries);
+          await tx.query("INSERT INTO system_setting (key, value) VALUES ('default_currency', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [next.currency]);
+          // eigene Vorgaben für Artikel und Belege gehörten zum bisherigen Land
+          await tx.query("DELETE FROM system_setting WHERE key IN ('default_currency_articles', 'default_currency_receipts')");
+          await tx.query('DELETE FROM default_country');
+          for (const [i, c] of next.defaultCountries.entries()) await tx.query('INSERT INTO default_country (code, name, currency, sort_order) VALUES ($1, $2, $3, $4)', [c.code, c.name, c.currency, i]);
+          await tx.query('DELETE FROM module_country');
+          for (const [m, codes] of Object.entries(next.moduleCountries))
+            for (const [i, c] of codes.entries()) await tx.query('INSERT INTO module_country (module, code, sort_order) VALUES ($1, $2, $3)', [m, c, i]);
+          await audit(tx, actor, 'settings', 'system', 'update', `Land der Installation: ${countryName(before.defaultCountry)} → ${countryName(code)} (${next.currency})`);
+        }
+      }
       if (b.defaultCurrency !== undefined) await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'default_currency'", [b.defaultCurrency]);
       if (b.rustdeskApiServer !== undefined) {
         const v = typeof b.rustdeskApiServer === 'string' ? b.rustdeskApiServer.trim() : null;
@@ -358,6 +411,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
       await audit(tx, actor, 'settings', 'system', 'update', 'Systemeinstellungen geändert');
       return loadSettings(tx);
     });
+    applyRegion(saved);
+    return saved;
   });
 
   r.get('/api/v1/me/preferences', async (req) => loadPreferences(db, actorOf(req).user.id));
@@ -392,7 +447,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
           if (!KEY_RE.test(listKey) || !Array.isArray(cols) || cols.length > 100) throw new ApiError('validation', 'Ungültige Spaltenkonfiguration.');
           for (const [i, c] of cols.entries()) {
             if (!isRecord(c) || typeof c.key !== 'string' || !KEY_RE.test(c.key) || typeof c.visible !== 'boolean' || typeof c.width !== 'number') throw new ApiError('validation', 'Ungültige Spaltenkonfiguration.');
-            await tx.query('INSERT INTO user_list_column (user_id, list_key, column_key, position, visible, width_px) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING', [uid, listKey, c.key, i, c.visible, Math.min(800, Math.max(60, Math.round(c.width)))]);
+            await tx.query('INSERT INTO user_list_column (user_id, list_key, column_key, position, visible, width_px) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING', [uid, listKey, c.key, i, c.visible, Math.min(800, Math.max(30, Math.round(c.width)))]);
           }
         }
       }

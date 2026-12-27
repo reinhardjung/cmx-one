@@ -55,6 +55,9 @@ function BillableChip({ x }: { x: TimeEntry }) {
   return x.billable ? <StatusChip tone="accent">verrechenbar</StatusChip> : <StatusChip tone="neutral">intern</StatusChip>;
 }
 
+/** Filter „Verrechnung“: genau die Zustände des Schilds (der Listentext endet mit „=<Zustand>“) */
+const BILLABLE_OPTIONS = ['verrechenbar', 'verrechnet', 'Festpreis', 'intern', 'läuft'].map((l) => ({ value: l, label: l, match: `=${l.toLowerCase()}` }));
+
 /* ======================================================================= Karte in Aufgabe, Ticket, Projekt */
 
 /** Arbeitszeit zu einer Aufgabe, einem Ticket oder Projekt erfassen; zurück geht es zum Ausgangspunkt */
@@ -208,7 +211,7 @@ export function TimePage() {
     { key: 'description', label: 'Beschreibung', width: 200, render: (x) => <span className="line-clamp-1">{lightPreview(x.description)}</span> },
     { key: 'project', label: 'Projekt', width: 140, render: (x) => x.effectiveProjectId ? <ProjectName id={x.effectiveProjectId} /> : '–' },
     { key: 'minutes', label: 'Dauer', width: 100, render: (x) => <span className="tabular-nums">{x.runningSince ? 'läuft' : formatWorkMinutes(x.minutes)}</span> },
-    { key: 'billable', label: 'Verrechnung', width: 120, render: (x) => <BillableChip x={x} /> },
+    { key: 'billable', label: 'Verrechnung', width: 120, filter: 'suggest', filterOptions: BILLABLE_OPTIONS, render: (x) => <BillableChip x={x} /> },
     { key: 'rate', label: 'Satz', width: 90, amount: true, defaultVisible: false, filter: 'none', render: (x) => (x.rate === null ? '–' : formatMoney(x.rate)) },
     { key: 'amount', label: 'Betrag', width: 110, amount: true, filter: 'none', render: (x) => <span className="tabular-nums">{amountOf(x) === null ? '–' : formatMoney(amountOf(x))}</span> },
     { key: 'receipt', label: 'Beleg', width: 140, defaultVisible: false, render: (x) => (x.receiptId ? <a className="hover:underline" href={href(`receipts/${x.receiptId}`, 'business')} onClick={(e) => e.stopPropagation()}>Beleg öffnen</a> : '–') },

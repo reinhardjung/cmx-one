@@ -1,5 +1,5 @@
 import { LeaveConfirmHost } from './LeaveConfirmHost';
-import { isoWeek, type LookupType } from '@cmx/contracts';
+import { isoWeek, LOOKUP_TYPES, type LookupType } from '@cmx/contracts';
 import { Popover } from '@heroui/react';
 import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, Settings, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -541,6 +541,17 @@ export function Shell({ children }: { children: ReactNode }) {
     window.addEventListener('cmx:open-lookups', open);
     return () => window.removeEventListener('cmx:open-lookups', open);
   }, []);
+  // „Text hinzufügen“ / „Abschnitt hinzufügen“ aus dem Beleg: neuer Tab mit offener Tabelle und eingetipptem Namen
+  const [lookupName, setLookupName] = useState('');
+  const lookupParam = route.params.get('lookup');
+  useEffect(() => {
+    if (!lookupParam || !(lookupParam in LOOKUP_TYPES)) return;
+    setLookupType(lookupParam as LookupType);
+    setLookupName(route.params.get('name') ?? '');
+    setDialog('lookups');
+    navigate(href(fullPath, mod.key), { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lookupParam]);
   const pageTitle = (fullPath !== page ? mod.items.find((i) => i.path === fullPath)?.label : undefined) ?? PAGE_TEXT[page]?.title ?? mod.items.find((i) => i.path === page)?.label ?? page;
   const closeDrawer = () => setDrawer(false);
 
@@ -655,7 +666,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       <SettingsDialog open={dialog === 'settings'} onClose={() => setDialog(null)} initialTab={settingsTab} />
-      <LookupTablesDialog open={dialog === 'lookups'} onClose={() => setDialog(null)} initialType={lookupType} />
+      <LookupTablesDialog open={dialog === 'lookups'} onClose={() => (setDialog(null), setLookupName(''))} initialType={lookupType} initialValue={lookupName} />
       <DashboardConfigDialog open={dialog === 'dashboard'} onClose={() => setDialog(null)} central testId="dashboard-config" />
       {ADAPTER_KIND === 'mock' ? <MockControlsDialog open={dialog === 'mock'} onClose={() => setDialog(null)} /> : null}
     </div>

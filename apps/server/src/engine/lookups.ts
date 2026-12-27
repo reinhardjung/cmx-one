@@ -1,4 +1,4 @@
-import { ApiError, can, HOURLY_RATE_RE, isKindLookup, isStatusLookup, LOOKUP_DESCRIBED, LOOKUP_KIND_TEXT, LOOKUP_TYPES, normalizeLookupLabel, SLA_DEFAULT_TIMES, SLA_PRIORITIES, slaTimesIssues, STATUS_CATEGORY_TEXT, type LookupType, type LookupValue, type PendingLookup, type SlaTime } from '@cmx/contracts';
+import { ApiError, can, cleanLight, clipLight, HOURLY_RATE_RE, isKindLookup, isStatusLookup, LOOKUP_DESCRIBED, LOOKUP_KIND_TEXT, LOOKUP_TYPES, normalizeLookupLabel, SLA_DEFAULT_TIMES, SLA_PRIORITIES, slaTimesIssues, STATUS_CATEGORY_TEXT, type LookupType, type LookupValue, type PendingLookup, type SlaTime } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
 import type { Queryable, Tx } from '../db/pool';
@@ -13,8 +13,9 @@ export function rowToLookup(r: Record<string, unknown>): LookupValue {
 /**
  * Nachschlagewert anlegen oder gleichwertigen wiederverwenden (R13).
  * Konkurrenzschutz: UNIQUE (type, normalized) + ON CONFLICT DO NOTHING; parallele Anlagen liefern dieselbe ID.
+ * Ein deaktivierter gleicher Wert wird wieder aktiviert, statt unwählbar zu bleiben (`revived`).
  */
-export async function upsertLookup(tx: Tx, actor: Actor, type: LookupType, label: string, category: string | null = null): Promise<{ value: LookupValue; created: boolean }> {
+export async function upsertLookup(tx: Tx, actor: Actor, type: LookupType, label: string, category: string | null = null): Promise<{ value: LookupValue; created: boolean; revived: boolean }> {
   const clean = cleanLabel(label);
   if (!clean) throw new ApiError('validation', 'Leerer Auswahlwert.');
   if (clean.length > 200) throw new ApiError('validation', 'Auswahlwert ist zu lang.');
@@ -31,10 +32,15 @@ export async function upsertLookup(tx: Tx, actor: Actor, type: LookupType, label
     if (type === 'ticket.slaLevel')
       for (const t of SLA_DEFAULT_TIMES) await tx.query('INSERT INTO ticket_sla_time (level_id, priority, response_minutes, resolve_minutes) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [value.id, t.priority, t.responseMinutes, t.resolveMinutes]);
     await audit(tx, actor, 'lookup', value.id, 'create', `Auswahlwert „${clean}“ (${LOOKUP_TYPES[type]}) angelegt`);
-    return { value, created: true };
+    return { value, created: true, revived: false };
+  }
+  const back = (await tx.query('UPDATE lookup_value SET active = true WHERE type = $1 AND normalized = $2 AND NOT active RETURNING *', [type, n])).rows[0];
+  if (back) {
+    await audit(tx, actor, 'lookup', back.id as string, 'update', `Auswahlwert „${back.label}“ aktiviert`);
+    return { value: rowToLookup(back), created: false, revived: true };
   }
   const ex = await tx.query('SELECT * FROM lookup_value WHERE type = $1 AND normalized = $2', [type, n]);
-  return { value: rowToLookup(ex.rows[0]), created: false };
+  return { value: rowToLookup(ex.rows[0]), created: false, revived: false };
 }
 
 /**
@@ -79,7 +85,7 @@ export async function resolveImportedLookups<I>(tx: Tx, actor: Actor, data: I, l
       const category = kinds && typeof l.category === 'string' && l.category in kinds ? l.category : null;
       if ((isStatusLookup(type) && !category) || (type === 'time.hourlyRate' && !HOURLY_RATE_RE.test(label))) return null;
       target = (await upsertLookup(tx, actor, type, label, category)).value.id;
-      if (LOOKUP_DESCRIBED.includes(type) && typeof l.description === 'string' && l.description.trim()) await tx.query('UPDATE lookup_value SET description = $2 WHERE id = $1', [target, l.description.trim().slice(0, 4000)]);
+      if (LOOKUP_DESCRIBED.includes(type) && typeof l.description === 'string' && l.description.trim()) await tx.query('UPDATE lookup_value SET description = $2 WHERE id = $1', [target, clipLight(cleanLight(l.description.trim()), 4000)]);
       if (type === 'inventory.subcategory' && typeof l.parentId === 'string') {
         const parent = await resolve(l.parentId.toLowerCase());
         if (parent) await tx.query("UPDATE lookup_value SET parent_id = $2 WHERE id = $1 AND EXISTS (SELECT 1 FROM lookup_value WHERE id = $2 AND type = 'inventory.category')", [target, parent]);

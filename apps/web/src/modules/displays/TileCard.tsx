@@ -4,7 +4,7 @@
  * Bildschirm gibt `scale` eine gemeinsame Schriftgrösse für alle Kacheln vor. Farben: nur --t-* (tiles.css). Reines SVG
  * ohne Animation, damit auch ein Raspberry Pi nichts nachrechnen muss.
  */
-import { TEMPLATE_DESIGNS, tileSource, weatherKind, weatherText, type TileHealth, type TilePart, type TileView, type WeatherKind } from '@cmx/contracts';
+import { regionTimeZone, TEMPLATE_DESIGNS, tileSource, weatherKind, weatherText, type TileHealth, type TilePart, type TileView, type WeatherKind, isLightHtml, lightToHtml, lightToPlain } from '@cmx/contracts';
 import {
   Boxes,
   Box,
@@ -72,9 +72,8 @@ export const TILE_ICONS: Record<string, LucideIcon> = {
 /** Klasse mit den Farben eines Designs */
 export const designClass = (d: (typeof TEMPLATE_DESIGNS)[number]['key']) => (d === 'light' ? 't-light' : 't-dark');
 
-const TZ = 'Europe/Zurich';
-const time = (d: Date) => new Intl.DateTimeFormat('de-CH', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(d);
-const day = (d: Date) => new Intl.DateTimeFormat('de-CH', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long' }).format(d);
+const time = (d: Date) => new Intl.DateTimeFormat('de-CH', { timeZone: regionTimeZone(), hour: '2-digit', minute: '2-digit' }).format(d);
+const day = (d: Date) => new Intl.DateTimeFormat('de-CH', { timeZone: regionTimeZone(), weekday: 'long', day: 'numeric', month: 'long' }).format(d);
 export function useClock(ms = 10_000) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -657,10 +656,13 @@ function Sky({ view, w, h, k }: Space) {
   );
 }
 function Words({ view, w, h, k }: Space) {
-  const lines = view.text.split('\n');
+  const html = isLightHtml(view.text) ? lightToHtml(view.text) : null;
+  const lines = lightToPlain(view.text, { links: false }).split('\n');
   // grösste Schrift, bei der alle Zeilen in Breite und Höhe passen
   let size = 150 * k;
   while (size > 18 * k && lines.reduce((a, l) => a + Math.max(1, Math.ceil((l.length * size * 0.56) / w)), 0) * size * 1.14 > h) size -= 2 * k;
+  // Formatierter Text (Regel 102): Fett hebt sich nur ab, wenn der übrige Text dünner ist
+  if (html) return <div className={`tile-words cmx-rich cmx-light${html.includes('<strong>') ? ' has-bold' : ''}`} style={{ fontSize: size }} dangerouslySetInnerHTML={{ __html: html }} />;
   return (
     <p className="tile-words" style={{ fontSize: size }}>
       {view.text}

@@ -2,7 +2,7 @@
  * WordPress-Wartung (Reiny 20.12.2026, Ersatz für WP Remote): Zustand, sichere Updates, Zurückspielen, Malware-Prüfung,
  * Anmeldung über Pocket ID, Monatsbericht. Lesen: Instanz-Leserechte; alles andere nur Administration.
  */
-import { ApiError, isWordPress, type WpOverview, type WpRun, type WpSite } from '@cmx/contracts';
+import { regionTimeZone, ApiError, isWordPress, type WpOverview, type WpRun, type WpSite } from '@cmx/contracts';
 import { actorOf, type AppDeps } from '../app';
 import type { Queryable } from '../db/pool';
 import type { Actor } from '../engine/types';
@@ -149,7 +149,7 @@ export function registerWordPressRoutes(r: Router, { db, config }: AppDeps): voi
     requireAdmin(actor);
     const i = await wpInstance(db, req.params.id!);
     const b = await req.body();
-    const m = isRecord(b) && typeof b.month === 'string' ? b.month : new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Zurich' }).slice(0, 7);
+    const m = isRecord(b) && typeof b.month === 'string' ? b.month : new Date().toLocaleDateString('sv-SE', { timeZone: regionTimeZone() }).slice(0, 7);
     if (!MONTH_RE.test(m)) throw new ApiError('validation', 'Monat im Format JJJJ-MM.');
     const fileId = await createReport(db, config, i.id, `${m}-01`, new Date(), false);
     return { fileId };

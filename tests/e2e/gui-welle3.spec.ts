@@ -83,7 +83,10 @@ test('Regel 108: „+“ neben jeder Position – gleiche Auswahl wie oben, neue
   // rechnet weiter und bleibt nach dem Speichern an derselben Stelle
   const total = page.locator('[data-section="Gesamtsumme"]');
   const added = list.getByTestId('position-article').first();
-  await added.getByTestId('position-title').fill('Dazwischen');
+  // nur vorhandene Artikel, kein freier Titel (Regel 137)
+  await expect(added.getByTestId('position-title')).toHaveCount(0);
+  await added.getByTestId('position-article-select').getByRole('combobox').click();
+  await page.getByRole('option', { name: /Support-Stunde/ }).click();
   await added.getByTestId('position-price').fill('1000');
   await list.getByTestId('position-article').nth(1).getByTestId('position-remove').click();
   await expect(added.getByTestId('position-total')).toHaveValue('1000.00');
@@ -92,7 +95,7 @@ test('Regel 108: „+“ neben jeder Position – gleiche Auswahl wie oben, neue
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
   await expect(numbers).toHaveText([before[0]!, '2 Artikel', ...before.slice(1).map((t, i) => t.replace(/^\d+/, String(i + 3)))]);
-  await expect(added.getByTestId('position-title')).toHaveValue('Dazwischen');
+  await expect(added.getByTestId('position-unit')).toHaveValue('Stunde');
   expect(await total.innerText()).toBe(sum);
 });
 

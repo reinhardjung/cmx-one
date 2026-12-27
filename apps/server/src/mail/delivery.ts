@@ -1,4 +1,5 @@
 import {
+  regionTimeZone,
   cleanLight,
   ApiError,
   DELIVERY_STATE_TEXT,
@@ -41,10 +42,9 @@ const MAX_BODY = Math.ceil((MAX_DELIVERY_PDF_BYTES + 8 * 1024 * 1024) * 1.4) + 1
 const PWD = (uid: string) => ['mail_settings', 'smtp_password', uid] as const;
 
 /* ------------------------------------------------------------------------------- Einstellungen */
-const DEFAULT_TZ = process.env.CMX_TIMEZONE || 'Europe/Zurich';
 
 function settingsDto(r: Record<string, unknown> | undefined): MailSettings {
-  if (!r) return { smtpHost: '', smtpPort: 587, smtpTls: 'starttls', fromAddress: '', fromName: '', smtpUser: '', passwordConfigured: false, timezone: DEFAULT_TZ, version: 0, configured: false };
+  if (!r) return { smtpHost: '', smtpPort: 587, smtpTls: 'starttls', fromAddress: '', fromName: '', smtpUser: '', passwordConfigured: false, timezone: regionTimeZone(), version: 0, configured: false };
   return {
     smtpHost: r.smtp_host as string,
     smtpPort: r.smtp_port as number,

@@ -4,6 +4,9 @@
  * Firmenkunden: Preise ohne MWST, die MWST zeigt die Kasse. Warenkorb im Browser (localStorage).
  */
 import {
+  regionInfo,
+  setRegion,
+  regionNumber,
   shopRegisterIssues,
   SHOP_MAX_QTY,
   type ShopArticle,
@@ -17,6 +20,7 @@ import {
   type ShopRegisterInput,
 } from '@cmx/contracts';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { LightTextField } from '../modules/shared/RichTextField';
 import './shop.css';
 
 const API = '/api/v1/shop';
@@ -128,8 +132,7 @@ const I = {
 
 function useMoney(currency: string) {
   return useMemo(() => {
-    const f = new Intl.NumberFormat('de-CH', { style: 'currency', currency: currency || 'CHF', minimumFractionDigits: 2 });
-    return (n: number) => f.format(n);
+    return (n: number) => regionNumber(n, { style: 'currency', currency: currency || 'CHF', minimumFractionDigits: 2 });
   }, [currency]);
 }
 
@@ -294,7 +297,7 @@ function Detail({ a, cart, money, toast }: { a: ShopArticle; cart: Cart; money: 
               </div>
             )}
             <div>
-              <Icon d={I.receipt} /> Rechnung sofort per E-Mail, MWST {a.vatPercent.toLocaleString('de-CH')} % wird ausgewiesen
+              <Icon d={I.receipt} /> Rechnung sofort per E-Mail, MWST {regionNumber(a.vatPercent)} % wird ausgewiesen
             </div>
             {v.number ? (
               <div>
@@ -436,7 +439,7 @@ const EMPTY_REG: ShopRegisterInput = { email: '', company: '', firstName: '', la
 function Account({ initial = 'login' }: { initial?: 'login' | 'register' }) {
   const [tab, setTab] = useState<'login' | 'register'>(initial);
   const [email, setEmail] = useState('');
-  const [reg, setReg] = useState<ShopRegisterInput>(EMPTY_REG);
+  const [reg, setReg] = useState<ShopRegisterInput>(() => ({ ...EMPTY_REG, country: regionInfo().country }));
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -595,10 +598,7 @@ function Checkout({ info, articles, cart, money, onOrdered }: { info: ShopInfo; 
               </div>
               <div className="panel">
                 <h2>Bemerkung</h2>
-                <label className="f">
-                  Optional, z. B. Lieferhinweis oder Bestellnummer
-                  <textarea value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
-                </label>
+                <LightTextField className="note-field" label="Optional, z. B. Lieferhinweis oder Bestellnummer" rows={4} value={note} onChange={setNote} data-testid="shop-note" />
               </div>
             </>
           ) : (
@@ -742,7 +742,7 @@ export function ShopApp() {
   const cart = useCart();
   const money = useMoney(info?.currency ?? 'CHF');
 
-  const loadInfo = useCallback(() => call<ShopInfo>('GET', '/info').then(setInfo).catch((e: Error) => setError(e.message)), []);
+  const loadInfo = useCallback(() => call<ShopInfo>('GET', '/info').then((i) => (setRegion(i.region.country, i.region.timeZone), setInfo(i))).catch((e: Error) => setError(e.message)), []);
   useEffect(() => {
     void loadInfo();
   }, [loadInfo]);

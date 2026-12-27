@@ -262,6 +262,8 @@ export function initialState(): DbState {
     settings: {
       dateFormat: 'dd.MM.yyyy',
       receiptPrint: structuredClone(DEFAULT_RECEIPT_PRINT),
+      defaultCountry: 'CH',
+      timeZone: 'Europe/Zurich',
       defaultCurrency: 'CHF',
       defaultCountries: [
         { code: 'CH', name: 'Schweiz', currency: 'CHF' },
@@ -326,6 +328,7 @@ export class MockDb {
     }
     // Ältere gespeicherte Zustände (vor G40) ergänzen
     if (st?.settings && !st.settings.receiptPrint) st.settings.receiptPrint = structuredClone(DEFAULT_RECEIPT_PRINT);
+    if (st?.settings && !st.settings.defaultCountry) Object.assign(st.settings, { defaultCountry: 'CH', timeZone: 'Europe/Zurich' });
     if (st?.settings?.receiptPrint) st.settings.receiptPrint = { ...DEFAULT_RECEIPT_PRINT, ...st.settings.receiptPrint };
     for (const f of st?.collections?.files ?? []) Object.assign(f, { revision: f.revision ?? 1, documentTypeId: f.documentTypeId ?? null, correspondent: f.correspondent ?? '', documentDate: f.documentDate ?? null, description: f.description ?? '' });
     // 7.1 SSH-Zugang und Installationspfad (ältere Zustände)

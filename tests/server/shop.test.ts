@@ -115,7 +115,7 @@ describe('Online-Shop', () => {
     const { s, shop, a1, a2 } = await setup();
     const cat = (await (await shop.req('GET', '/api/v1/shop/catalog')).json()) as ShopArticle[];
     const v = (id: string) => cat.find((a) => a.id === id)!.variants[0]!.id;
-    const order = { items: [{ variantId: v(a1.id), quantity: 1 }, { variantId: v(a2.id), quantity: 3 }], payment: 'invoice', note: 'Bitte an den Empfang', requestId: 'bestellung-0001' };
+    const order = { items: [{ variantId: v(a1.id), quantity: 1 }, { variantId: v(a2.id), quantity: 3 }], payment: 'invoice', note: '<p>Bitte an den <strong onclick="x()">Empfang</strong>, <a href="https://falsch.example/">Plan</a></p><script>x</script>', requestId: 'bestellung-0001' };
     // ohne Anmeldung keine Bestellung
     expect((await shop.req('POST', '/api/v1/shop/orders', order)).status).toBe(401);
     await registered(shop);
@@ -144,6 +144,8 @@ describe('Online-Shop', () => {
     const dup = (await (await shop.req('POST', '/api/v1/shop/orders', order)).json()) as ShopOrderResult;
     expect(dup.orderId).toBe(o.orderId);
     expect((await s.db.query('SELECT count(*)::int AS n FROM shop_order')).rows[0].n).toBe(1);
+    // Bemerkung aus dem einfachen Editor (Regel 102): bereinigt, Links zeigen ihre wahre Adresse
+    expect((await s.db.query("SELECT text FROM note WHERE owner_type = 'receipt' AND owner_id = $1", [r.id])).rows[0].text).toBe('<p>Bemerkung des Kunden:</p><p>Bitte an den <strong>Empfang</strong>, Plan (https://falsch.example/)</p>');
     const list = (await (await shop.req('GET', '/api/v1/shop/orders')).json()) as ShopOrderSummary[];
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ paid: false, payment: 'invoice' });

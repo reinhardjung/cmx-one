@@ -3,7 +3,7 @@
  * API-Schlüssel nur auf dem Server (mit dem Instanzschlüssel verschlüsselt), Postausgang mit Versandkennung.
  * Kein automatischer Neuversand: eine unklare Antwort bleibt „Status unklar“ und muss im SMSly-Protokoll geklärt werden.
  */
-import { ApiError, SMS_MAX_LENGTH, SMS_NUMBER_RE, smsSendIssues, smsSettingsIssues, type SmsMessage, type SmsPurpose, type SmsSendInput, type SmsSettings, type SmsState } from '@cmx/contracts';
+import { regionTimeZone, ApiError, SMS_MAX_LENGTH, SMS_NUMBER_RE, smsSendIssues, smsSettingsIssues, type SmsMessage, type SmsPurpose, type SmsSendInput, type SmsSettings, type SmsState } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -152,7 +152,7 @@ export async function sendSms(
       await audit(tx, actor, 'sms', claim.id, 'create', `SMS an ${input.recipient}: ${result.state === 'accepted' ? 'vom Anbieter angenommen' : result.state === 'failed' ? 'abgewiesen' : 'Status unklar'}`);
       // Tätigkeit „SMS“ beim Kontakt (nicht verrechenbar), nur bei Annahme oder unklarem Stand
       if (input.contactId && result.state !== 'failed') {
-        const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+        const local = new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
         const [d, t] = local.split(' ');
         await tx.query('UPDATE activity SET position = position + 1 WHERE contact_id = $1', [input.contactId]);
         await tx.query(

@@ -22,12 +22,12 @@ import {
   Package,
   Receipt,
   type ColumnDef,
-  Users, Database, FileText, Layers, Tags, Send,
+  Users, Database, FileText, Layers, Tags, Send, labelOptions,
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useArticles, useContactOptions, useCreateLookup, useCurrencyOptions, UserField } from '../shared/fields';
+import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, LookupLabelField, NumberLookupField, useArticles, useContactOptions, useCurrencyOptions, UserField, useCurrencyFilterOptions } from '../shared/fields';
 import { LightTextField, RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -57,13 +57,14 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   // Vorschlagsauswahl in den Spaltenfiltern (Entscheid 14.12.2026)
   const brandOptions = useLookups('article.brand').map((l) => ({ value: l.id, label: l.label }));
   const categoryOptions = useLookups('article.category').map((l) => ({ value: l.id, label: l.label }));
+  const currencyOptions = useCurrencyFilterOptions('articles');
   const skuOptions = [...new Set(useArticles().flatMap((a) => [a.number, ...a.variants.map((v) => v.number)]).filter(Boolean))]
     .sort((x, y) => x.localeCompare(y, 'de-CH'))
     .map((n) => ({ value: n, label: n }));
   const contacts = useContactOptions((c) => c.kind === 'organization' || c.kind === 'person');
   const supplierNames = (a: Article) => a.suppliers.map((s) => contacts.find((c) => c.value === s.supplierContactId)?.label ?? '').filter(Boolean).join(', ');
   const money = (n: number | null | undefined) => (n == null ? '–' : swissNumber(Math.round(n * 100) / 100, 2));
-  // Standard (Regel 119, 22.12.2026): Titel, Varianten-SKU, Art, Marke, Kategorien, Status, Einkaufspreis, Verkaufspreis; weitere über die Spaltenauswahl
+  // Standard (Regel 119, 22.12.2026): Titel, Varianten-SKU, Art, Marke, Kategorien, Status, EK, VK (kurz und schmal, 27.12.2026); weitere über die Spaltenauswahl
   const [tick, setTick] = useState(0);
   const setStatus = async (a: Article, status: VariantStatus) => {
     try {
@@ -80,7 +81,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const columns: ColumnDef<Article>[] = [
     { key: 'title', label: 'Titel', width: 240, primary: true, render: (a) => a.title },
     { key: 'number', label: 'Varianten-SKU', width: 170, filter: 'suggest', filterOptions: skuOptions, render: (a) => a.variants.map((v) => v.number).filter(Boolean).join(', ') || a.number },
-    { key: 'kind', label: 'Art', width: 130, render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
+    { key: 'kind', label: 'Art', width: 130, filter: 'suggest', filterOptions: labelOptions(['Produkt', 'Dienstleistung']), render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
     { key: 'brand', label: 'Marke', width: 150, filter: 'suggest', filterOptions: brandOptions, render: (a) => lookupLabel(a.brandId) },
     { key: 'category', label: 'Kategorien', width: 190, filter: 'suggest', filterOptions: categoryOptions, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
     {
@@ -108,9 +109,9 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
         );
       },
     },
-    { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, render: (a) => a.currency },
-    { key: 'purchase', label: 'Einkaufspreis', width: 130, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.purchasePrice) },
-    { key: 'price', label: 'Verkaufspreis', width: 130, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.salesPrice) },
+    { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, filter: 'suggest', filterOptions: currencyOptions, render: (a) => a.currency },
+    { key: 'purchase', label: 'EK', width: 96, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.purchasePrice) },
+    { key: 'price', label: 'VK', width: 96, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.salesPrice) },
     { key: 'cost', label: 'Kosten', width: 120, filter: 'none', sortable: false, amount: true, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
     { key: 'contribution', label: 'Deckungsbeitrag', width: 150, filter: 'none', sortable: false, amount: true, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).contribution : null); } },
     { key: 'margin', label: 'Marge', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const m = (() => { const v = defaultVariant(a); return v ? variantPrices(v).margin : null; })(); return m == null ? '–' : `${m.toFixed(1)} %`; } },
@@ -172,18 +173,14 @@ function SourceLabel({ url }: { url?: string | null }) {
 
 export function ArticleEditor({ id }: { id: string }) {
   const { api, session, settings, lookups } = useApp();
-  const lookupLabels = (t: LookupType) =>
-    lookups
-      .filter((l) => l.type === t && l.active)
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH'))
-      .map((l) => l.label);
+  const hasValues = (t: LookupType) => lookups.some((l) => l.type === t && l.active);
   const can = useCan();
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const units = useLookups('article.unit');
-  const createLookup = useCreateLookup();
   const ed = useEditor<Article, ArticleInput>(api.articles, id, () => ({
-    title: '',
+    // „Artikel hinzufügen“ aus dem Beleg bringt den eingetippten Namen mit
+    title: route.params.get('name') ?? '',
     number: '',
     description: '',
     kind: 'product',
@@ -285,9 +282,6 @@ export function ArticleEditor({ id }: { id: string }) {
                 </div>
               </div>
             </div>
-            {/* Vorschläge aus den Nachschlagetabellen Artikelgrössen/-farben (Altversion) */}
-            <datalist id="dl-article-size">{lookupLabels('article.size').map((l) => <option key={l} value={l} />)}</datalist>
-            <datalist id="dl-article-color">{lookupLabels('article.color').map((l) => <option key={l} value={l} />)}</datalist>
           </SectionCard>
           <SectionCard title="Varianten" icon={Layers} onAdd={ro ? undefined : () => set({ variants: [...d.variants, newVariant(d.variants.length === 0, units[0]?.id ?? null)] })} addLabel="Variante hinzufügen">
             {d.variants.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Varianten.</p> : null}
@@ -306,7 +300,7 @@ export function ArticleEditor({ id }: { id: string }) {
                   <FormGrid cols={5}>
                     <TextField label="Artikel-Nummer" value={v.number} onChange={(x) => setV(v.id, { number: x })} error={fe(`variants.${vi}.number`)} disabled={ro} data-testid="variant-number" />
                     <NumberField label="Menge" value={v.quantity} onChange={(x) => setV(v.id, { quantity: x })} error={fe(`variants.${vi}.quantity`)} disabled={ro} />
-                    <SelectField searchable label="Einheit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x })} options={units.map((u) => ({ value: u.id, label: u.label }))} error={fe(`variants.${vi}.unitId`)} isDisabled={ro} onCreate={ro ? undefined : createLookup('article.unit')} />
+                    <LookupField label="Einheit" type="article.unit" value={v.unitId} onChange={(x) => setV(v.id, { unitId: x as string | null })} error={fe(`variants.${vi}.unitId`)} disabled={ro} />
                     <NumberField label="EK" aria-label="Einkaufspreis (EK)" value={v.purchasePrice} onChange={(x) => setCost(v, { purchasePrice: x })} error={fe(`variants.${vi}.purchasePrice`)} disabled={ro} data-testid="variant-ek" />
                     <NumberField label="Aufwand" value={v.effort} onChange={(x) => setCost(v, { effort: x })} error={fe(`variants.${vi}.effort`)} disabled={ro} data-testid="variant-effort" />
                     <NumberField label="VK" aria-label="Verkaufspreis (VK)" value={v.salesPrice} onChange={(x) => setV(v.id, { salesPrice: x })} error={fe(`variants.${vi}.salesPrice`)} disabled={ro} data-testid="variant-vk" />
@@ -324,8 +318,8 @@ export function ArticleEditor({ id }: { id: string }) {
                       renderValue={(o) => <StatusChip tone={VARIANT_STATUS.find((s) => s.value === o.value)!.tone} dot>{o.label}</StatusChip>}
                     />
                     {/* Grösse/Farbe nur, wenn die Nachschlagetabellen genutzt werden (Original: nicht kompakte Varianten) */}
-                    {lookupLabels('article.size').length || v.size ? <TextField label="Grösse" value={v.size} onChange={(x) => setV(v.id, { size: x })} error={fe(`variants.${vi}.size`)} disabled={ro} list="dl-article-size" data-testid="variant-size" /> : null}
-                    {lookupLabels('article.color').length || v.color ? <TextField label="Farbe" value={v.color} onChange={(x) => setV(v.id, { color: x })} error={fe(`variants.${vi}.color`)} disabled={ro} list="dl-article-color" data-testid="variant-color" /> : null}
+                    {hasValues('article.size') || v.size ? <LookupLabelField label="Grösse" type="article.size" value={v.size} onChange={(x) => setV(v.id, { size: x })} error={fe(`variants.${vi}.size`)} disabled={ro} placeholder="" testId="variant-size" /> : null}
+                    {hasValues('article.color') || v.color ? <LookupLabelField label="Farbe" type="article.color" value={v.color} onChange={(x) => setV(v.id, { color: x })} error={fe(`variants.${vi}.color`)} disabled={ro} placeholder="" testId="variant-color" /> : null}
                   </FormGrid>
                   <LightTextField label="Variantenbezeichnung" className="mt-3" rows={3} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} error={fe(`variants.${vi}.receiptDescription`)} disabled={ro} data-testid="variant-description" />
                   <div className="mt-3 flex gap-4">
@@ -405,8 +399,7 @@ export function ArticleEditor({ id }: { id: string }) {
               <div className="grid gap-3 grid-cols-2 items-start">
                 <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} error={fe('currency')} isDisabled={ro} />
                 {/* G13: Standard-MWST-Satz, in Belegpositionen übernommen und dort änderbar */}
-                <NumberField label="MWST-Satz %" value={d.vatPercent} onChange={(v) => set({ vatPercent: v })} error={ed.fieldErrors.vatPercent} disabled={ro} list="dl-article-vat" placeholder={`Standard ${swissNumber(DEFAULT_VAT_PERCENT, 1)}`} data-testid="field-article-vat" />
-                <datalist id="dl-article-vat">{lookupLabels('receipt.vatRate').map((l) => Number(l.replace(/[^\d,.-]/g, '').replace(',', '.'))).filter((n) => Number.isFinite(n)).map((n) => <option key={n} value={n} />)}</datalist>
+                <NumberLookupField label="MWST-Satz %" type="receipt.vatRate" value={d.vatPercent} onChange={(v) => set({ vatPercent: v })} error={ed.fieldErrors.vatPercent} disabled={ro} placeholder={`Standard ${swissNumber(DEFAULT_VAT_PERCENT, 1)}`} testId="field-article-vat" />
               </div>
             </div>
           </SectionCard>

@@ -3,6 +3,7 @@
  * Bis zur Anbindung liefern Mock und Server simulierte Werte – in der Oberfläche immer als „simuliert“ gekennzeichnet.
  * G32 Überwachung (Beszel, Uptime Kuma) · G04 Video (Frigate).
  */
+import { regionTimeZone } from './region';
 import type { Id, IsoDateTime } from './common';
 
 /* ------------------------------------------------------------------------------- G32 Überwachung */
@@ -192,7 +193,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 /** Simuliertes Standbild (Kameraname und Zeitstempel), offline: dunkles Bild mit Hinweis */
 export function simulatedStill(label: string, at: Date, offline = false, seed = label): string {
   const hue = Math.round(stableRandom(seed, 'h') * 360);
-  const time = at.toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const time = at.toLocaleTimeString('de-CH', { timeZone: regionTimeZone(), hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const body = offline
     ? `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#1f2937"/><text x="320" y="190" font-family="sans-serif" font-size="22" fill="#9ca3af" text-anchor="middle">${esc(label)} – kein Bild</text></svg>`
     : `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},35%,38%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},30%,18%)"/></linearGradient></defs><rect width="640" height="360" fill="url(#g)"/><rect x="0" y="0" width="640" height="34" fill="rgba(0,0,0,.45)"/><text x="14" y="23" font-family="sans-serif" font-size="16" fill="#fff">${esc(label)}</text><text x="626" y="23" font-family="monospace" font-size="16" fill="#fff" text-anchor="end">${time}</text><text x="320" y="200" font-family="sans-serif" font-size="14" fill="rgba(255,255,255,.7)" text-anchor="middle">Simuliertes Standbild</text></svg>`;

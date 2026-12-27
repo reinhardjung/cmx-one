@@ -6,6 +6,7 @@ import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { useBackToSettings } from '../shared/backTo';
 import { EditorAside } from '../shared/EditorAside';
+import { useAddLookupInTab } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
 import { invalidateAddressBooks, RemoveBookDialog, RUN_TONE, useAddressBooks } from './AddressBooks';
 
@@ -52,6 +53,7 @@ export function AddressBookEditor({ id }: { id: string }) {
     };
   }, [api]);
   const ed = useEditor<BookRecord, BookDraft>(service, id, () => ({ name: '', kind: 'private', groupId: null, syncForm: null }));
+  const addGroup = useAddLookupInTab('project.group', 'Gruppe');
   const groups = useMemo(() => lookups.filter((l) => l.type === 'project.group').sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, 'de-CH')), [lookups]);
   if (ed.status === 'loading') return <LoadingState rows={6} />;
   if (ed.status !== 'ready') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
@@ -161,7 +163,7 @@ export function AddressBookEditor({ id }: { id: string }) {
                 data-testid="book-kind"
               />
               {d.kind === 'team' ? (
-                <SelectField searchable label="Gruppe" required value={d.groupId} onChange={(v) => set({ groupId: v })} options={groups.map((g) => ({ value: g.id, label: g.label }))} isDisabled={ro} error={ed.fieldErrors.groupId} data-testid="book-group" />
+                <SelectField searchable label="Gruppe" required value={d.groupId} onChange={(v) => set({ groupId: v })} options={groups.map((g) => ({ value: g.id, label: g.label }))} action={ro ? undefined : addGroup} isDisabled={ro} error={ed.fieldErrors.groupId} data-testid="book-group" />
               ) : null}
               <p className="text-sm text-[var(--muted)]">{ADDRESS_BOOK_KIND_HINT[d.kind]}</p>
             </div>

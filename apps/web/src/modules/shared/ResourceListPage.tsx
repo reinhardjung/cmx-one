@@ -29,6 +29,7 @@ import {
   type MenuAction,
   type TableQueryState,
   type LucideIcon,
+  resolveFilters,
   useIsNarrow,
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -213,7 +214,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     page: query.page,
     pageSize: query.pageSize,
     sort: query.sort,
-    filters: { ...dataFilters, ...(p.baseFilters ?? {}) },
+    filters: { ...resolveFilters(p.columns, dataFilters), ...(p.baseFilters ?? {}) },
     ...(p.search?.trim() ? { search: p.search.trim() } : {}),
     ...(stock === 'archived' ? { archivedOnly: true } : stock === 'all' ? { includeArchived: true } : {}),
     ...(filterMode === 'or' && activeFilterKeys.length > 1 ? { orFilters: activeFilterKeys } : {}),

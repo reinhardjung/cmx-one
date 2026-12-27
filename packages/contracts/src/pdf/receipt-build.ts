@@ -1,8 +1,9 @@
 import { buildPaymentPart, groupIban, partyFromAddress, type PaymentPart } from './payment';
 import { payrexxAmount, payrexxVposUrl } from './payrexx';
 import type { ReceiptPdfData, ReceiptPdfLogo, ReceiptPdfRow } from './receipt-pdf';
-import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, positionTotal, receiptPrintFor, receiptTotals, servicePeriodLabel, swissNumber } from '../rules';
-import { contactChannels, type Article, type BankAccount, type Contact, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
+import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, positionHasAmount, positionTotal, receiptPrintFor, receiptTotals, swissNumber } from '../rules';
+import { servicePeriodText } from '../service-period';
+import { contactChannels, type Article, type BankAccount, type Contact, type Instance, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
 
 /**
  * Liegt seit 20.12.2026 in den Verträgen, damit auch der Server (Rechnungslauf der Abos) Beleg-PDFs erzeugen kann.
@@ -65,7 +66,8 @@ function letterheadLines(c: Contact, lookupLabel: (id: string | null | undefined
 export interface ReceiptPdfContext {
   contacts: Contact[];
   banks: BankAccount[];
-  servers: Server[];
+  servers: Pick<Server, 'id' | 'name' | 'hostname'>[];
+  instances: Pick<Instance, 'id' | 'name' | 'domain'>[];
   articles: Article[];
   lookupLabel: (id: string | null | undefined) => string;
   date: (v: string | null | undefined) => string;
@@ -91,6 +93,13 @@ export function canDun(r: Pick<ReceiptInput, 'area' | 'type' | 'number' | 'dueDa
 export function letterheadContact(r: Pick<ReceiptInput, 'area' | 'contactId'>, contacts: Contact[]): Contact | null {
   if (r.area === 'purchase') return contacts.find((c) => c.id === r.contactId) ?? null;
   return contacts.find((c) => c.isOwnCompany && c.kind === 'organization') ?? null;
+}
+
+/** Betreff ohne eigenen Inhalt: leer, nur die Belegnummer oder Belegart samt Nummer; beides steht schon im Titel (Regel 108). */
+export function repeatsReceiptNumber({ subject, number, type }: Pick<ReceiptInput, 'subject' | 'number' | 'type'>): boolean {
+  const norm = (v: string) => v.trim().replace(/\s+/g, ' ').toLowerCase();
+  const s = norm(subject);
+  return !s || s === norm(number) || s === norm(`${RECEIPT_TYPE_LABEL[type] ?? 'Beleg'} ${number}`);
 }
 
 export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data: ReceiptPdfData; missingIssuer: boolean; paymentError: string | null; fileName: string } {
@@ -119,10 +128,11 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     posNo++;
     const art = ctx.articles.find((a) => a.id === p.articleId);
     const variant = art?.variants.find((v) => v.id === p.variantId) ?? (art ? art.variants.find((v) => v.isDefault) ?? art.variants[0] : undefined);
-    const srv = ctx.servers.find((x) => x.id === p.serverId);
-    const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.title || art?.title || '';
+    const srv = p.kind === 'server' ? ctx.servers.find((x) => x.id === p.serverId) : undefined;
+    const inst = p.kind === 'instance' ? ctx.instances.find((x) => x.id === p.instanceId) : undefined;
+    const label = p.kind === 'server' ? `Server ${srv?.name ?? ''}`.trim() : p.kind === 'instance' ? `Instanz ${inst?.name ?? ''}`.trim() : p.title || art?.title || '';
     const attrs = variant ? [variant.size.trim() ? `Grösse: ${variant.size.trim()}` : '', variant.color.trim() ? `Farbe: ${variant.color.trim()}` : ''].filter(Boolean).join('   ') : '';
-    const details = [...(p.kind === 'server' && srv?.hostname ? [srv.hostname] : []), ...(variant?.receiptDescription.trim() ? [variant.receiptDescription] : []), ...(attrs ? [attrs] : []), ...(p.note.trim() ? [p.note] : [])];
+    const details = [...(srv?.hostname ? [srv.hostname] : []), ...(inst?.domain && inst.domain !== inst.name ? [inst.domain] : []), ...(variant?.receiptDescription.trim() ? [variant.receiptDescription] : []), ...(attrs ? [attrs] : []), ...(p.note.trim() ? [p.note] : [])];
     const gross = (p.quantity ?? 0) * (p.unitPrice ?? 0);
     const total = positionTotal(p);
     const discount = gross - total > 0.004 ? swissNumber(gross - total) : '';
@@ -142,7 +152,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
 
   // Summen (Original: Zwischensumme und MWST nur bei Steuerpflicht; Total ohne Währungszusatz)
   const taxable = t.vatLines.some((l) => l.rate > 0);
-  const totals = prices && r.positions.some((p) => p.kind === 'article' || p.kind === 'server')
+  const totals = prices && r.positions.some((p) => positionHasAmount(p.kind))
     ? { subtotal: taxable ? swissNumber(t.net) : null, vat: t.vatLines.filter((l) => l.rate > 0).map((l) => `${t.vatIncluded ? 'inkl.' : 'zzgl.'} ${swissNumber(l.rate, 0)}% MwSt. ${swissNumber(l.vat)}`), total: swissNumber(t.gross) }
     : null;
   const openText = swissNumber(t.open).replace(/^-/, '- ');
@@ -196,11 +206,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     ...(r.receiptDate ? [{ label: 'Datum', value: ctx.date(r.receiptDate) }] : []),
     ...(r.type === 'invoice' && r.dueDate ? [{ label: 'Fällig bis', value: ctx.date(r.dueDate) }] : []),
     ...(r.type === 'quote' && r.validUntil ? [{ label: 'Gültig bis', value: ctx.date(r.validUntil) }] : []),
-    ...(r.serviceFrom || r.serviceTo
-      ? [{ label: 'Leistungszeitraum', value: [r.serviceFrom ? ctx.date(r.serviceFrom) : '', r.serviceTo ? ctx.date(r.serviceTo) : ''].filter(Boolean).join(' – ') }]
-      : r.servicePeriod
-        ? [{ label: 'Leistung für', value: servicePeriodLabel(r.servicePeriod, r.receiptDate) }]
-        : []),
+    ...(servicePeriodText(r) ? [{ label: 'Leistungszeitraum', value: servicePeriodText(r) }] : []),
   ];
   const mwst = r.type === 'delivery_note' || (incoming && r.type === 'invoice') ? '' : taxable ? (issuer?.vatNumber.trim() ? `MWST-Nr: ${issuer.vatNumber.trim()}` : '') : tpl.exemptNote;
   const website = headContact ? websiteUri(headContact.website) : null;
@@ -223,7 +229,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
           ]
         : meta,
       bookingNote: incoming,
-      subject: dun ? `Mahnung: ${r.subject}` : r.subject,
+      subject: repeatsReceiptNumber(r) ? '' : dun ? `Mahnung: ${r.subject}` : r.subject,
       introText: dun
         ? `Unsere Rechnung ${r.number} vom ${ctx.date(r.receiptDate)} über ${r.currency} ${swissNumber(t.gross)} ist seit ${ctx.date(r.dueDate)} fällig. ` +
           `Bis heute ist ein Betrag von ${r.currency} ${swissNumber(t.open)} offen. Bitte überweise den offenen Betrag innerhalb von ${dun.days} Tagen. ` +

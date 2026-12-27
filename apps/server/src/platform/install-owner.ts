@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { encField, KeyRing } from '../auth/keys';
-import { withTx, type Db } from '../db/pool';
+import { withTx, type Db, type Queryable } from '../db/pool';
 
 type Q = Pick<Db, 'query'>;
 
@@ -27,6 +27,11 @@ export async function assignInstallRecords(db: Q, adminUserId: string): Promise<
 
 /** Merkmal des Servers, den die Installation für sich selbst anlegt (deploy/services/setup.sh) */
 export const OWN_SERVER_NOTE = 'CMX-One-Server dieser Installation';
+
+/** der Server, den die Installation für sich selbst angelegt hat */
+export async function ownServerId(q: Queryable): Promise<string | null> {
+  return ((await q.query('SELECT id FROM server WHERE notes = $1 AND created_by IS NULL AND deleted_at IS NULL ORDER BY created_at LIMIT 1', [OWN_SERVER_NOTE])).rows[0]?.id as string | undefined) ?? null;
+}
 
 /**
  * Zugangsdaten „root (Notzugang)“ am eigenen Server (17.12.2026): leerer Eintrag ohne Passwort, Besitzer = Administrator.
