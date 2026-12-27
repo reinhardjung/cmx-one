@@ -63,6 +63,7 @@ import { EditorAside } from '../shared/EditorAside';
 import { useRegisterNew } from '../inventory/inventoryCommon';
 import { NotesCard } from '../shared/NotesCard';
 import { AgreementPositions } from './AgreementPositions';
+import { insertPositions, revealPosition } from './PositionCard';
 
 const STATE_TONE: Record<AgreementState, Tone> = { active: 'success', cancelled: 'warning', ended: 'neutral' };
 const INTERVAL_OPTIONS = (Object.keys(AGREEMENT_INTERVAL_TEXT) as AgreementInterval[]).map((k) => ({ value: k, label: k === 'month' ? 'Monatlich' : 'Jährlich (im Voraus)' }));
@@ -231,6 +232,11 @@ export function AgreementEditor({ id }: { id: string }) {
               ro={ro}
               errors={ed.fieldErrors}
               onChange={(positions) => ed.update({ positions })}
+              onAddBelow={(afterId) => {
+                const added = emptyAgreementPosition(newId());
+                ed.update({ positions: insertPositions(d.positions, [added], afterId) });
+                revealPosition(added.id);
+              }}
               onArticle={(p, articleId, a) => {
                 const variant = a?.variants.find((x) => x.isDefault) ?? a?.variants[0];
                 const price = variant?.salesPrice ?? null;

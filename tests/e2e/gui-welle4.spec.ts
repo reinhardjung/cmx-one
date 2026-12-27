@@ -158,6 +158,22 @@ test('G26/G29: Projekt-Editor mit Karten und Summen; Zeit in Rechnung und in bes
   await page.getByTestId('services-run').click();
   await expect(dlg).toHaveCount(0);
   await expect(page.getByTestId('positions').getByTestId('position-title')).toHaveValue('Workshop Rollen');
+  // „+“ neben einer Position: Leistungen kommen direkt darunter, nicht an den Schluss (Regel 108)
+  const numbers = page.getByTestId('positions').getByTestId('position-number');
+  await page.getByTestId('position-remove').click();
+  for (const count of [1, 2]) {
+    await page.getByTestId('add-position').click();
+    await page.getByRole('menuitem', { name: 'Text', exact: true }).click();
+    await expect(numbers).toHaveCount(count);
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+  }
+  await page.getByTestId('add-position-below').first().click();
+  await page.getByRole('menuitem', { name: 'Leistungen' }).click();
+  await dlg.getByRole('checkbox', { name: 'Alle' }).check({ force: true });
+  await page.getByTestId('services-run').click();
+  await expect(numbers).toHaveText(['1 Text', '2 Artikel', '3 Text']);
+  await page.getByTestId('position-text').last().getByTestId('position-remove').click();
+  await page.getByTestId('position-text').first().getByTestId('position-remove').click();
   // schon im Entwurf: nicht nochmals wählbar
   await openServices();
   await expect(dlg).toContainText('Keine offenen Leistungen');

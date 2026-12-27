@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { BACKEND, boot, waitList } from './helpers';
 
 /** GUI-Welle 3: Belege und Zahlungen (G15–G19). */
@@ -47,6 +47,53 @@ test('Original: Positionen als Karten – Verschieben per Tastatur, Notiz, Aktio
   await page.reload();
   await expect(page.getByTestId('positions').getByTestId('position-number').nth(1)).toHaveText('2 Server');
   await expect(page.getByTestId('positions').getByTestId('position-article').getByTestId('position-note')).toHaveText('Monatlich im Voraus');
+});
+
+test('Regel 108: „+“ neben jeder Position – gleiche Auswahl wie oben, neue Position direkt darunter und im Bild', async ({ page }) => {
+  await boot(page, `receipts/${ENT02}?module=business`);
+  const list = page.getByTestId('positions');
+  const numbers = list.getByTestId('position-number');
+  await expect(numbers.first()).toBeVisible();
+  const before = await numbers.allTextContents();
+  const entries = async (trigger: Locator) => {
+    await trigger.click();
+    const texts = await page.getByRole('menuitem').allTextContents();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+    return texts;
+  };
+  const plus = list.getByTestId('add-position-below');
+  await expect(plus).toHaveCount(before.length);
+  expect(await entries(plus.first())).toEqual(await entries(page.getByTestId('add-position')));
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    const count = await numbers.count();
+    await plus.first().click();
+    await page.getByRole('menuitem', { name: 'Artikel', exact: true }).click();
+    await expect(numbers).toHaveCount(count + 1);
+    await expect(numbers.nth(1)).toHaveText('2 Artikel');
+    // im Bild und nicht unter der festen Kopfzeile (Handy: Karte höher als der Platz)
+    await expect(async () => {
+      const [n, save] = [(await numbers.nth(1).boundingBox())!, (await page.getByTestId('editor-save').boundingBox())!];
+      expect(n.y).toBeGreaterThanOrEqual(save.y + save.height);
+      expect(n.y + n.height).toBeLessThan(size.height);
+    }).toPass({ timeout: 5000 });
+    await expect(numbers.nth(count)).toHaveText(new RegExp(`^${count + 1} `));
+  }
+  // rechnet weiter und bleibt nach dem Speichern an derselben Stelle
+  const total = page.locator('[data-section="Gesamtsumme"]');
+  const added = list.getByTestId('position-article').first();
+  await added.getByTestId('position-title').fill('Dazwischen');
+  await added.getByTestId('position-price').fill('1000');
+  await list.getByTestId('position-article').nth(1).getByTestId('position-remove').click();
+  await expect(added.getByTestId('position-total')).toHaveValue('1000.00');
+  const sum = await total.innerText();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(numbers).toHaveText([before[0]!, '2 Artikel', ...before.slice(1).map((t, i) => t.replace(/^\d+/, String(i + 3)))]);
+  await expect(added.getByTestId('position-title')).toHaveValue('Dazwischen');
+  expect(await total.innerText()).toBe(sum);
 });
 
 test('Regel 108: Kopfkarte über die ganze Breite, rechts Zuständig, Projekt und Kontakt, Dateien – am Handy ohne seitliches Schieben', async ({ page }) => {
