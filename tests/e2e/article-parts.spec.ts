@@ -161,6 +161,7 @@ test('Stückliste: Löschen aus der Liste nennt die Fundstellen; mit dem Artikel
   await expect(page.getByTestId('part-in-use')).toContainText('«Managed Hosting» steckt in');
   await expect(page.getByTestId('part-in-use-link')).toHaveText(['Wartung', 'Wartung']);
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('part-in-use')).toHaveCount(0); // sonst trifft der Klick noch das schliessende Fenster
   await mark('Wartung');
   await removeMarked();
   await expect(page.getByText('3 Einträge in den Papierkorb verschoben')).toBeVisible();
