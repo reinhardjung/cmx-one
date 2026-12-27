@@ -66,7 +66,7 @@ test('Hintergrund: Leiste durchsichtig, Schreibfeld überall gleich, hell und du
     // im Fenster
     await page.getByTestId('open-lookups').click();
     const dlg = page.getByTestId('lookup-dialog');
-    await dlg.getByTestId('lookup-group').selectOption('receipts');
+    await selectOption(page, 'lookup-group', 'Belege');
     await dlg.getByTestId('lookup-type-receipt.text').click();
     await page.mouse.move(0, 0);
     await expect.poll(() => look(dlg.getByTestId('lookup-new-description'))).toEqual(a);

@@ -315,7 +315,6 @@ export function ArticleEditor({ id }: { id: string }) {
                       options={VARIANT_STATUS}
                       error={fe(`variants.${vi}.status`)}
                       isDisabled={ro}
-                      renderValue={(o) => <StatusChip tone={VARIANT_STATUS.find((s) => s.value === o.value)!.tone} dot>{o.label}</StatusChip>}
                     />
                     {/* Grösse/Farbe nur, wenn die Nachschlagetabellen genutzt werden (Original: nicht kompakte Varianten) */}
                     {hasValues('article.size') || v.size ? <LookupLabelField label="Grösse" type="article.size" value={v.size} onChange={(x) => setV(v.id, { size: x })} error={fe(`variants.${vi}.size`)} disabled={ro} placeholder="" testId="variant-size" /> : null}

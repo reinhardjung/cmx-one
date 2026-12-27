@@ -1,3 +1,4 @@
+import { PAYMENT_TONE } from '../shared/status-tones';
 import { regionTimeZone, contactListName, receiptTotals, type Contact, type Instance, type PaymentStatus, type Receipt, type Server } from '@cmx/contracts';
 import { OverviewStrip, StripColumn } from '../shared/ModuleOverview';
 import { ContactLink } from '../shared/fields';
@@ -11,11 +12,11 @@ import { listAll } from '../projects/boards';
 import { contactEvents } from './contact-events';
 
 const PAY: Record<PaymentStatus, { label: string; tone: Tone }> = {
-  not_recorded: { label: 'Nicht erfasst', tone: 'neutral' },
-  open: { label: 'Offen', tone: 'warning' },
-  partial: { label: 'Teilbezahlt', tone: 'warning' },
-  paid: { label: 'Bezahlt', tone: 'success' },
-  overdue: { label: 'Überfällig', tone: 'danger' },
+  not_recorded: { label: 'Nicht erfasst', tone: PAYMENT_TONE.not_recorded },
+  open: { label: 'Offen', tone: PAYMENT_TONE.open },
+  partial: { label: 'Teilbezahlt', tone: PAYMENT_TONE.partial },
+  paid: { label: 'Bezahlt', tone: PAYMENT_TONE.paid },
+  overdue: { label: 'Überfällig', tone: PAYMENT_TONE.overdue },
 };
 
 interface Data {

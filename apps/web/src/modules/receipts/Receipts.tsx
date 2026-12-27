@@ -98,6 +98,7 @@ import { ReceiptPositions } from './ReceiptPositions';
 import { ServicePeriodField } from './ServicePeriodField';
 import { ServicesDialog } from '../projects/Services';
 import { LightTextField } from '../shared/RichTextField';
+import { PAYMENT_TONE } from '../shared/status-tones';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -120,11 +121,11 @@ const AREAS = [
   { value: 'other' as const, label: 'Sonstiges' },
 ];
 const PAYMENT_STATUS = [
-  { value: 'not_recorded' as const, label: 'Nicht erfasst' },
-  { value: 'open' as const, label: 'Offen' },
-  { value: 'partial' as const, label: 'Teilweise bezahlt' },
-  { value: 'paid' as const, label: 'Bezahlt' },
-  { value: 'overdue' as const, label: 'Überfällig' },
+  { value: 'not_recorded' as const, label: 'Nicht erfasst', tone: PAYMENT_TONE.not_recorded },
+  { value: 'open' as const, label: 'Offen', tone: PAYMENT_TONE.open },
+  { value: 'partial' as const, label: 'Teilweise bezahlt', tone: PAYMENT_TONE.partial },
+  { value: 'paid' as const, label: 'Bezahlt', tone: PAYMENT_TONE.paid },
+  { value: 'overdue' as const, label: 'Überfällig', tone: PAYMENT_TONE.overdue },
 ];
 
 /**
@@ -638,6 +639,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               </div>
               {contact && contact.addresses.length > 1 ? (
                 <SelectField
+                  searchable
                   label="Rechnungsadresse"
                   error={ed.fieldErrors.billingAddressId}
                   className="mt-3"
@@ -793,7 +795,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               {!ro && (lookups.some((l) => l.type === 'receipt.paymentTerms' && l.active) || can('lookups.write')) ? (
                 <LookupLabelField type="receipt.paymentTerms" aria-label="Vorlage für Zahlungsbedingungen übernehmen" placeholder="Vorlage übernehmen …" value="" onChange={(v) => v && set({ paymentTerms: v })} testId="payment-terms-template" />
               ) : null}
-              <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} error={ed.fieldErrors.status} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label }))} isDisabled={ro} data-testid="field-receipt-status" />
+              <SelectField label="Bearbeitungsstatus" required value={d.status} onChange={(v) => v && set({ status: v })} error={ed.fieldErrors.status} options={Object.entries(RECEIPT_STATUS).map(([value, s]) => ({ value: value as ReceiptStatus, label: s.label, tone: s.tone }))} isDisabled={ro} data-testid="field-receipt-status" />
             </div>
           </SectionCard>
           <SectionCard title="Teilzahlungen" icon={CreditCard} onAdd={ro ? undefined : () => set({ partialPayments: [...d.partialPayments, { id: newId(), date: todayIso(), amount: 0, note: '' }] })} addLabel="Teilzahlung hinzufügen">

@@ -1,18 +1,22 @@
 import { parseNumberInput } from './format';
 import {
+  Autocomplete as HAutocomplete,
   Button as HButton,
   Checkbox as HCheckbox,
   Label,
   ListBox,
   Radio,
   RadioGroup as HRadioGroup,
+  SearchField as HSearchField,
   Select as HSelect,
   Switch as HSwitch,
   Tooltip,
+  useFilter,
 } from '@heroui/react';
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { ChevronDown, Eye, EyeOff, X } from './icons';
 import { SearchSelect } from './creatable-select';
+import { StatusChip, type Tone } from './feedback';
 import type { LucideIcon } from './icons';
 import { cx } from './util';
 
@@ -341,6 +345,8 @@ export interface Option<V extends string = string> {
   value: V;
   label: string;
   description?: string;
+  /** Farbe der Marke im Feld bei festen Werten (Regel 142) – dieselbe wie in den Listen; ohne Angabe neutral */
+  tone?: Tone;
   /** Zwischenüberschrift (nur durchsuchbare Auswahl) */
   group?: string;
   /** kleine Marke rechts (nur durchsuchbare Auswahl) */
@@ -360,10 +366,11 @@ export interface SelectFieldProps<V extends string> {
   allowEmpty?: boolean;
   'aria-label'?: string;
   'data-testid'?: string;
-  renderValue?: (o: Option<V>) => ReactNode;
+  /** niedrig, für Tabellen- und Werkzeugzeilen (nur feste Auswahl) */
+  compact?: boolean;
   /** Aktion rechts neben der Beschriftung (z. B. „öffnen“) */
   labelAction?: ReactNode;
-  /** immer durchsuchbar – für Stammdaten (Nachschlagetabellen, Kontakte, Projekte, Server …), die wachsen */
+  /** Suchfeld-Optik – Pflicht für alles, was aus Nachschlagetabellen oder Datensätzen stammt (Kontakte, Projekte, Server …), Regel 142 */
   searchable?: boolean;
   /** Neuen Wert direkt in der Nachschlagetabelle anlegen („„X“ hinzufügen“ bei fehlendem Treffer); liefert den neuen Wert */
   onCreate?: (label: string) => Promise<V | null>;
@@ -373,17 +380,20 @@ export interface SelectFieldProps<V extends string> {
   action?: { label: string; onAction: (query: string) => void };
 }
 
-/** Ab so vielen Einträgen wird jede Auswahl durchsuchbar (Entscheid 14.12.2026, einheitlich in allen Modulen) */
+/** Ab so vielen Einträgen hat die Liste einer festen Auswahl oben ein Suchfeld (Entscheid 14.12.2026: lange Listen durchsuchbar) */
 export const SEARCHABLE_SELECT_MIN = 7;
 
+/** Am Handy das Suchfeld nicht von selbst anspringen, sonst verdeckt die Tastatur die Liste */
+const touchOnly = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+
 /**
- * Auswahlliste. Kurze feste Listen (bis 6 Einträge, z. B. Status, Priorität): klassisches Dropdown
- * (HeroUI Select / React Aria ListBox). Längere Listen: durchsuchbare Auswahl wie bei Kategorien –
- * tippen sucht, Pfeiltasten + Enter wählen, × leert.
+ * Auswahl, deren Optik zeigt, woher die Werte kommen (27.12.2026, Regel 142):
+ * - feste Werte (Status, Währung, Verschlüsselung …): Marke mit Punkt und Pfeil, darunter die Liste mit Häkchen
+ * - Nachschlagetabellen und Datensätze (`searchable`, `onCreate`, `onFreeText`, `action`): Suchfeld, tippen sucht, × leert
  */
 export function SelectField<V extends string>(props: SelectFieldProps<V>) {
-  if (props.searchable || props.onCreate || props.onFreeText || props.action || props.options.length >= SEARCHABLE_SELECT_MIN) {
-    const { label, value, onChange, options, placeholder, error, required, isDisabled, className, allowEmpty = true, labelAction, renderValue: _rv, searchable: _s, onCreate, onFreeText, action, ...rest } = props;
+  if (props.searchable || props.onCreate || props.onFreeText || props.action) {
+    const { label, value, onChange, options, placeholder, error, required, isDisabled, className, allowEmpty = true, labelAction, compact: _c, searchable: _s, onCreate, onFreeText, action, ...rest } = props;
     return (
       <SearchSelect
         label={
@@ -418,12 +428,24 @@ export function SelectField<V extends string>(props: SelectFieldProps<V>) {
   return <DropdownField {...props} />;
 }
 
-function DropdownField<V extends string>({ label, value, onChange, options, placeholder = 'Bitte wählen', error, required, isDisabled, className, allowEmpty = true, renderValue, labelAction, searchable: _s, ...rest }: SelectFieldProps<V>) {
-  const items = allowEmpty && !required ? [{ value: '__none__' as V, label: '— keine Auswahl —' }, ...options] : options;
+function DropdownField<V extends string>({ label, value, onChange, options, placeholder = 'Bitte wählen', error, required, isDisabled, className, allowEmpty = true, compact, labelAction, ...rest }: SelectFieldProps<V>) {
+  const { contains } = useFilter({ sensitivity: 'base' });
+  const items: Option<V>[] = allowEmpty && !required ? [{ value: '__none__' as V, label: '— keine Auswahl —' }, ...options] : options;
+  const selected = options.find((o) => o.value === value);
+  const list = (
+    <ListBox className="min-h-0 overflow-y-auto" renderEmptyState={() => <p className="px-3 py-2 text-sm text-[var(--muted)]">Keine Treffer</p>}>
+      {items.map((o) => (
+        <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
+          {o.label}
+          <ListBox.ItemIndicator />
+        </ListBox.Item>
+      ))}
+    </ListBox>
+  );
   return (
-    <div className={cx('min-w-0', className)}>
+    <div className={cx('min-w-0', className)} data-select="fixed">
       <HSelect
-        className="w-full"
+        className="w-full gap-0"
         placeholder={placeholder}
         selectedKey={value ?? null}
         onSelectionChange={(k) => onChange(k == null || k === '__none__' ? null : (String(k) as V))}
@@ -443,13 +465,17 @@ function DropdownField<V extends string>({ label, value, onChange, options, plac
             <Label className="cmx-label">{label}</Label>
           )
         ) : null}
-        <HSelect.Trigger className="cmx-field flex items-center justify-between gap-2 text-left">
-          <HSelect.Value className="flex-1 min-w-0 truncate">
-            {({ selectedText, isPlaceholder }) => {
-              if (isPlaceholder) return <span className="text-[var(--muted)]">{placeholder}</span>;
-              const o = options.find((x) => x.value === value);
-              return o && renderValue ? renderValue(o) : <span className="block truncate" title={selectedText ?? undefined}>{selectedText}</span>;
-            }}
+        <HSelect.Trigger className={cx('cmx-field flex items-center justify-between gap-1 pr-2 text-left', compact && 'h-8 min-h-8 py-0')}>
+          <HSelect.Value className="flex-1 min-w-0 flex">
+            {({ isPlaceholder }) =>
+              selected && !isPlaceholder ? (
+                <StatusChip tone={selected.tone} dot truncate>
+                  {selected.label}
+                </StatusChip>
+              ) : (
+                <span className="truncate text-[var(--muted)]">{placeholder}</span>
+              )
+            }
           </HSelect.Value>
           {value && allowEmpty && !required && !isDisabled ? (
             // × leert die Auswahl (wie bei den durchsuchbaren Feldern, 15.12.2026)
@@ -471,15 +497,24 @@ function DropdownField<V extends string>({ label, value, onChange, options, plac
           ) : null}
           <HSelect.Indicator className="shrink-0" />
         </HSelect.Trigger>
-        <HSelect.Popover>
-          <ListBox>
-            {items.map((o) => (
-              <ListBox.Item key={o.value} id={o.value} textValue={o.label}>
-                {o.label}
-                <ListBox.ItemIndicator />
-              </ListBox.Item>
-            ))}
-          </ListBox>
+        {/* Suchfeld bleibt oben stehen, nur die Liste scrollt */}
+        <HSelect.Popover className="flex flex-col overflow-hidden">
+          {options.length >= SEARCHABLE_SELECT_MIN ? (
+            <HAutocomplete.Filter filter={contains}>
+              {/* Enter wählt den Eintrag und speichert nicht den Datensatz (Regel 13) */}
+              <div className="shrink-0 p-1.5 pb-1" data-no-enter-save>
+                <HSearchField aria-label="Liste durchsuchen" autoFocus={!touchOnly()} fullWidth data-testid="select-search">
+                  <HSearchField.Group>
+                    <HSearchField.SearchIcon />
+                    <HSearchField.Input placeholder="Suchen …" />
+                  </HSearchField.Group>
+                </HSearchField>
+              </div>
+              {list}
+            </HAutocomplete.Filter>
+          ) : (
+            list
+          )}
         </HSelect.Popover>
       </HSelect>
       {error ? (

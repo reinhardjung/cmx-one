@@ -76,7 +76,7 @@ export const HEALTH: Record<HealthStatus, { label: string; tone: Tone }> = {
 };
 /** Tags als kleine Chips in Listen */
 const TagChips = ({ tags }: { tags?: string[] }) => <span className="flex flex-wrap gap-1">{(tags ?? []).map((t) => <StatusChip key={t} tone="neutral">{t}</StatusChip>)}</span>;
-const healthOptions = Object.entries(HEALTH).map(([value, h]) => ({ value: value as HealthStatus, label: h.label }));
+const healthOptions = Object.entries(HEALTH).map(([value, h]) => ({ value: value as HealthStatus, ...h }));
 
 /**
  * Status direkt in der Liste ändern (Server und Instanzen, 15.12.2026): Klick auf den Status öffnet die Auswahl,

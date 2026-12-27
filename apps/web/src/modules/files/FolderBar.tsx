@@ -354,24 +354,7 @@ export function FolderPath({ current, onOpen, folders, selected, onMoved }: { cu
       {selected.length && can('files.write') ? (
         <span className="ml-auto inline-flex items-center gap-2 text-sm" data-testid="folder-move">
           <span className="text-[var(--muted)]">{selected.length} markiert – verschieben nach</span>
-          <select
-            className="cmx-field h-9 min-h-9"
-            aria-label="Zielordner"
-            value=""
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v) void move(v === 'root' ? null : v);
-            }}
-            data-testid="folder-move-target"
-          >
-            <option value="">Ordner wählen …</option>
-            <option value="root">Oberste Ebene</option>
-            {targets.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.label}
-              </option>
-            ))}
-          </select>
+          <SelectField searchable className="w-56" aria-label="Zielordner" placeholder="Ordner wählen …" value={null} onChange={(v) => v && void move(v === 'root' ? null : v)} options={[{ value: 'root', label: 'Oberste Ebene' }, ...targets.map((f) => ({ value: f.id, label: f.label }))]} data-testid="folder-move-target" />
         </span>
       ) : null}
     </div>

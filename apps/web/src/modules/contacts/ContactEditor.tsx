@@ -1,3 +1,4 @@
+import { CONTACT_TONE } from '../shared/status-tones';
 import {
   ADDRESS_KIND_LABEL,
   normalizeDeliveryFlag,
@@ -225,7 +226,7 @@ export function ContactEditor({ id }: { id: string }) {
       value={d.status}
       onChange={(v) => v && set({ status: v as ContactStatus })}
       isDisabled={ro}
-      options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, description: CONTACT_STATUS[k].hint }))}
+      options={(Object.keys(CONTACT_STATUS) as ContactStatus[]).map((k) => ({ value: k, label: CONTACT_STATUS[k].label, tone: CONTACT_TONE[k] }))}
       data-testid="contact-status"
     />
   );

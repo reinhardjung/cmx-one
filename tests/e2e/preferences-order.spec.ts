@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot } from './helpers';
+import { chooseIn, BACKEND, boot } from './helpers';
 
 test('Ansicht: Von zwei schnellen Änderungen gilt die letzte, auch wenn die erste langsam gespeichert wird', async ({ page }) => {
   test.skip(!BACKEND, 'braucht echte Anfragen an den Server');
@@ -16,8 +16,8 @@ test('Ansicht: Von zwei schnellen Änderungen gilt die letzte, auch wenn die ers
   page.on('response', (r) => {
     if (r.url().endsWith('/me/preferences') && r.request().method() === 'PATCH') saved += 1;
   });
-  await tile.getByTestId('tile-size').selectOption('small');
-  await tile.getByTestId('tile-size').selectOption('large');
+  await chooseIn(page, tile.getByTestId('tile-size'), 'klein');
+  await chooseIn(page, tile.getByTestId('tile-size'), 'gross');
   await expect.poll(() => saved).toBe(2);
   await expect(tile).toHaveAttribute('data-size', 'large');
   await page.reload();

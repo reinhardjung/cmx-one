@@ -76,6 +76,7 @@ test('Stundensatz: freier Betrag gilt sofort, Hinzufügen nimmt ihn in die Tabel
   await page.getByTestId('time-description').click();
   await expect(rate.getByTestId('creatable-value')).toHaveText('15');
   await add(page, 'time-rate', '187.5');
+  await expect(rate.getByTestId('creatable-value')).toHaveText('187.5');
   await rate.getByRole('combobox').fill('187,50');
   await expect(page.getByRole('option')).toHaveText(['187.5']);
 });

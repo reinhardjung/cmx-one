@@ -58,11 +58,10 @@ export function LookupLabelField({ label, type, value, onChange, disabled, error
   const own = normalizeLookupLabel(value);
   const known = values.some((l) => l.normalized === own);
   return (
-    <div className="contents" data-lookup-type={type}>
+    <div className={className ?? 'min-w-0'} data-lookup-type={type}>
       <SearchSelect
         label={label}
         aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
-        className={className}
         placeholder={placeholder}
         value={value || null}
         onChange={(v) => onChange(v ?? '')}
@@ -84,7 +83,7 @@ export function LookupTagsField({ type, value, onChange, disabled, testId }: { t
   const { values, inactive } = useLookupTable(type);
   const create = useCreateLookup()(type, 'label');
   return (
-    <div className="contents" data-lookup-type={type}>
+    <div className="min-w-0" data-lookup-type={type}>
       <CreatableSelect
         label="Tags"
         type={type}
@@ -267,7 +266,7 @@ export function LookupField({
       label
     );
   return (
-    <div className="contents" data-lookup-type={type}>
+    <div className="min-w-0" data-lookup-type={type}>
     {tableOpen ? <LookupTablesDialog open onClose={() => setTableOpen(false)} initialType={type} /> : null}
     <CreatableSelect
       label={shownLabel}

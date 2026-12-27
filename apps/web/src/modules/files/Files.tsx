@@ -595,6 +595,7 @@ function FilePanel({ file, onClose, onChanged }: { file: FileRecord; onClose: ()
             ]}
           />
           <SelectField
+            searchable
             label="Ordner"
             value={folderId ?? 'root'}
             onChange={(v) => setFolderId(!v || v === 'root' ? null : v)}

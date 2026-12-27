@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, ME_NAME, boot, selectOption, waitList, openSelect, pickView } from './helpers';
+import { chooseIn, BACKEND, ME_NAME, boot, selectOption, waitList, openSelect, pickView } from './helpers';
 
 /** Welle 1 der GUI-Änderungen (docs/GUI-AENDERUNGEN.md): G02, G07, G12, G23, G27. */
 
@@ -543,7 +543,7 @@ test('Original: Nachschlagetabellen je Bereich – Reiter quer, Feld im Spaltenk
   await page.getByTestId('open-lookups').click();
   const dlg = page.getByTestId('lookup-dialog');
   await expect(dlg.getByRole('heading', { name: 'Nachschlagetabellen · Kontakte' })).toBeVisible();
-  await dlg.getByTestId('lookup-group').selectOption('articles');
+  await selectOption(page, 'lookup-group', 'Artikel');
   await expect(dlg.getByRole('heading', { name: 'Nachschlagetabellen · Artikel' })).toBeVisible();
   await dlg.getByTestId('lookup-type-article.unit').click();
   await expect(dlg.getByTestId('lookup-type-article.unit')).toHaveAttribute('aria-selected', 'true');
@@ -1140,7 +1140,7 @@ test('Altversion: Länder je Fachbereich – Land hinzufügen, Währung folgt, e
   await boot(page, 'contacts?module=start');
   await page.getByTestId('open-lookups').click();
   const dlg = page.getByTestId('lookup-dialog');
-  await dlg.getByTestId('lookup-group').selectOption('receipts');
+  await selectOption(page, 'lookup-group', 'Belege');
   await dlg.getByTestId('lookup-countries-receipts').click();
   const sel = dlg.getByTestId('country-selection');
   await expect(sel.getByRole('heading', { name: 'Länder – Belege' })).toBeVisible();
@@ -1151,10 +1151,10 @@ test('Altversion: Länder je Fachbereich – Land hinzufügen, Währung folgt, e
   await expect(sel.getByTestId('country-row').filter({ hasText: 'Japan' })).toBeVisible();
   await expect(sel.getByTestId('country-currencies')).toContainText('JPY');
   // andere Fachbereiche bleiben unverändert
-  await dlg.getByTestId('lookup-group').selectOption('contacts');
+  await selectOption(page, 'lookup-group', 'Kontakte');
   await dlg.getByTestId('lookup-countries-contacts').click();
   await expect(dlg.getByTestId('country-row').filter({ hasText: 'Japan' })).toHaveCount(0);
-  await dlg.getByTestId('lookup-group').selectOption('receipts');
+  await selectOption(page, 'lookup-group', 'Belege');
   await dlg.getByTestId('lookup-countries-receipts').click();
   await dlg.locator('button[aria-label="Japan aus der Auswahl entfernen"]').click();
   await expect(dlg.getByTestId('country-row').filter({ hasText: 'Japan' })).toHaveCount(0);
@@ -1322,7 +1322,7 @@ test('Altversion: Portal-Übersichtskarten – Lieblink hinzufügen, Kachelgrös
   await boot(page, 'dashboard?module=start');
   const cards = page.getByTestId('overview-cards');
   await expect(cards.getByTestId('tile-recentContacts').getByRole('listitem')).toHaveCount(6);
-  await cards.getByTestId('tile-recentContacts').getByTestId('tile-size').selectOption('small');
+  await chooseIn(page, cards.getByTestId('tile-recentContacts').getByTestId('tile-size'), 'klein');
   await expect(cards.getByTestId('tile-recentContacts').getByRole('listitem')).toHaveCount(3);
   await expect(cards.getByTestId('tile-recentContacts')).toHaveAttribute('data-size', 'small');
   const fav = cards.getByTestId('tile-favoriteLinks');
@@ -1354,7 +1354,7 @@ test('Altversion: Portal-Übersichtskarten – Lieblink hinzufügen, Kachelgrös
   const tile = cards.getByTestId('tile-recentContacts');
   const full = (await cards.boundingBox())!.width;
   const width = async (sz: string) => {
-    await tile.getByTestId('tile-size').selectOption(sz);
+    await chooseIn(page, tile.getByTestId('tile-size'), { small: 'klein', medium: 'mittel', large: 'gross' }[sz]!);
     await expect(tile).toHaveAttribute('data-size', sz);
     return (await tile.boundingBox())!.width;
   };
@@ -1372,7 +1372,6 @@ test('Altversion: Dateien in Ordnern – anlegen, öffnen, markierte Datei versc
   await boot(page, 'files?module=files');
   await waitList(page);
   const tree = page.getByTestId('folder-tree');
-  const bar = page.getByTestId('folder-bar');
   await tree.getByTestId('folder-new').click();
   await tree.getByTestId('folder-name').fill('Verträge');
   await tree.getByTestId('folder-save').click();
@@ -1380,7 +1379,7 @@ test('Altversion: Dateien in Ordnern – anlegen, öffnen, markierte Datei versc
   const first = page.getByTestId('row').first();
   const name = (await first.getByRole('checkbox').getAttribute('aria-label'))!.replace(/ auswählen$/, '');
   await first.getByRole('checkbox').check({ force: true });
-  await bar.getByTestId('folder-move-target').selectOption({ label: 'Verträge' });
+  await selectOption(page, 'folder-move-target', 'Verträge');
   await tree.getByTestId('folder-item').filter({ hasText: 'Verträge' }).click();
   await expect(page.getByTestId('row')).toHaveCount(1);
   await expect(page.getByTestId('row').first()).toContainText(name);
@@ -1567,8 +1566,8 @@ test('Nachschlagetabellen: Reiter je Bereich alphabetisch (inkl. Länder)', asyn
   const dlg = page.getByTestId('lookup-dialog');
   const nav = dlg.getByTestId('lookup-type');
   await expect(nav).toContainText('Gesellschaftsformen');
-  for (const g of ['contacts', 'articles', 'receipts']) {
-    await dlg.getByTestId('lookup-group').selectOption(g);
+  for (const g of ['Kontakte', 'Artikel', 'Belege']) {
+    await selectOption(page, 'lookup-group', g);
     const names = (await nav.getByRole('tab').allTextContents()).map((t) => t.replace(/\d+$/, '').trim());
     expect(names.length, g).toBeGreaterThan(2);
     expect(names, g).toEqual([...names].sort((a, b) => a.localeCompare(b, 'de-CH')));
@@ -1584,12 +1583,12 @@ test('Altversion: eigener Aufgabenstatus mit Grundbedeutung – Reiter, Kanban-S
   await dlg.getByTestId('lookup-type-project.taskStatus').click();
   await expect(dlg.getByTestId('lookup-category')).toHaveCount(3);
   await dlg.getByTestId('lookup-new').fill('Review');
-  await dlg.getByTestId('lookup-new-category').selectOption('in_progress');
+  await selectOption(page, 'lookup-new-category', 'Bedeutung: In Arbeit');
   await dlg.getByTestId('lookup-new').press('Enter');
   await expect(page.getByText('„Review“ angelegt')).toBeVisible();
   await expect(dlg.getByTestId('lookup-category')).toHaveCount(4);
   // verwendete Status: Grundbedeutung gesperrt
-  await expect(dlg.getByTestId('lookup-category').first()).toBeDisabled();
+  await expect(dlg.getByTestId('lookup-category').first().getByRole('button')).toBeDisabled();
   await dlg.getByRole('button', { name: 'Schliessen' }).last().click();
   await expect(page.getByTestId('filter-status').locator('option', { hasText: 'Review' })).toHaveCount(1);
   // Aufgabe auf „Review“ setzen
