@@ -65,7 +65,7 @@ import {
   type Ticket,
   type TicketInput,
   qrStandardOptions,
-  isValidBic,
+  isValidBic, positionIssues,
   allocationIssues,
   derivedPaymentStatus,
   sanitizeRichText,
@@ -95,6 +95,7 @@ import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
+import { ownServerId } from './platform/install-owner';
 import { assignTicketSla, decorateTicketSla } from './sla';
 import { decField, encField } from './auth/keys';
 import { lightTextSql, loadRecords } from './engine/repo';
@@ -496,7 +497,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       table: 'receipt_position',
       fk: 'receipt_id',
       position: 'position',
-      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id')],
+      cols: [ID, oneOf('kind', 'kind', ['section', 'article', 'server', 'instance', 'text']), { f: 'title', c: 'title', t: 'textnull' }, ref('articleId', 'article_id'), ref('variantId', 'variant_id'), ref('serverId', 'server_id'), ref('instanceId', 'instance_id'), num('quantity', 'quantity'), num('unitPrice', 'unit_price'), num('discountPercent', 'discount_percent'), num('discountAmount', 'discount_amount'), num('vatPercent', 'vat_percent'), light('note', 'note'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), ref('timeEntryId', 'time_entry_id'), ref('workItemId', 'work_item_id'), ref('fixedProjectId', 'fixed_project_id')],
     },
     { f: 'partialPayments', table: 'partial_payment', fk: 'receipt_id', position: 'position', cols: [ID, date('date', 'paid_on', false), num('amount', 'amount', false), text('note', 'note')] },
     noteChild('receipt'),
@@ -546,9 +547,9 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   titleExpr: `trim(coalesce(t.number, 'Beleg') || ' ' || t.subject)`,
   title: (r) => `${r.number || 'Beleg'} ${r.subject}`.trim(),
   href: (id) => `#/receipts/${id}?module=business`,
-  async validate(r, existing, { tx }) {
+  async validate(r, existing, { tx, manual }) {
     // Betreff leer → Belegnummer (prepare, Entscheid 14.12.2026)
-    const errs: FieldError[] = [];
+    const errs: FieldError[] = manual ? positionIssues(r.positions, existing?.positions) : [];
     // Altversion: Originalbeleg nur beim Fremdbeleg, genau eine PDF/PNG/JPEG-Datei
     if (r.originalFileId) {
       if (r.origin !== 'received') errs.push({ field: 'originalFileId', message: 'Ein Originalbeleg kann nur bei einem Fremdbeleg hinzugefügt werden.' });
@@ -587,11 +588,11 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     });
     return errs;
   },
-  /** R06: Serverposition hat kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
+  /** R06: Server- und Instanzposition haben kein Titelfeld; Abschnitte/Texte ohne MWST (O7). */
   normalize(r) {
     if (!r.qrStandard) r.qrStandard = 'auto'; // ältere Clients/Sicherungen ohne Feld
     for (const p of Array.isArray(r.positions) ? r.positions : []) {
-      if (p && typeof p === 'object' && p.kind === 'server') p.title = '';
+      if (p && typeof p === 'object' && (p.kind === 'server' || p.kind === 'instance')) p.title = '';
       if (p && typeof p === 'object' && (p.kind === 'section' || p.kind === 'text')) p.vatPercent = null;
     }
   },
@@ -1528,6 +1529,10 @@ export const servers: EntityDef<Server, ServerInput> = {
     x.external ??= false;
     // externe Server überwacht CMX nicht: kein Zustand, also auch keine Warnung (Regel 123)
     if (x.external) Object.assign(x, { status: 'unknown', ramUsagePercent: null, diskUsagePercent: null });
+  },
+  decorate: async (recs, { tx }) => {
+    const own = await ownServerId(tx);
+    for (const s of recs) if (s.id === own) s.own = true;
   },
   listExpr: { external: "CASE WHEN t.external THEN 'Extern' ELSE 'Verwaltet' END", tags: `(SELECT string_agg(x.tag, ', ' ORDER BY x.position) FROM server_tag x WHERE x.server_id = t.id)`, customer: contactNameOf('t.contact_id'), status: labelExpr('t.status', HEALTH_TEXT), ram: "lpad(t.ram_usage_percent::text, 6, '0')", disk: "lpad(t.disk_usage_percent::text, 6, '0')" },
   searchKeys: ['name', 'hostname', 'ipAddress'],

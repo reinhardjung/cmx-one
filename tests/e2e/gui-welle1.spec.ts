@@ -601,12 +601,12 @@ test('Altversion: Messenger/soziales Netzwerk mit Dienst, Kommunikationsart, Sta
   const card = page.getByTestId('person-card').first();
   await card.getByTestId('add-messenger').click();
   const row = card.getByTestId('channel-row').last();
-  await row.getByTestId('channel-label').click();
+  await openSelect(row.getByTestId('channel-label'));
   await page.getByRole('option', { name: 'Signal' }).click();
   await row.getByTestId('channel-messenger').fill('+41 79 123 45 67');
   await card.getByTestId('add-social').click();
   const social = card.getByTestId('channel-row').last();
-  await social.getByTestId('channel-label').click();
+  await openSelect(social.getByTestId('channel-label'));
   await page.getByRole('option', { name: 'LinkedIn' }).click();
   await social.getByTestId('channel-social').fill('https://www.linkedin.com/company/bergwerk');
   await page.getByTestId('contact-status').click();
@@ -966,9 +966,8 @@ test('Altversion: Artikelbild, Grössen/Farben aus Nachschlagetabelle, Artikel-D
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
   await page.getByTestId('article-image-input').setInputFiles({ name: 'artikel.png', mimeType: 'image/png', buffer: png });
   await expect(page.getByTestId('article-image-preview')).toBeVisible();
-  await expect(page.locator('#dl-article-size option[value="512GB"]')).toHaveCount(1);
-  await expect(page.locator('#dl-article-color option[value="silber"]')).toHaveCount(1);
-  await expect(page.getByTestId('variant-size').first()).toHaveAttribute('list', 'dl-article-size');
+  await selectOption(page, 'variant-size', '512GB');
+  await selectOption(page, 'variant-color', 'silber');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   // innerhalb der App weg und zurück (der Mock hält Dateiinhalte nur im Speicher)
@@ -1203,8 +1202,7 @@ test('Altversion: Ticket mit Durchlaufzeit, Wartezeit und Statusverlauf', async 
   const status = page.getByTestId('timeline').getByTestId('timeline-status');
   await expect(status.first()).toBeVisible();
   const before = await status.count();
-  await page.getByRole('button', { name: /Status Status/ }).first().click();
-  await page.getByRole('option', { name: 'Wartet', exact: true }).click();
+  await selectOption(page, 'field-status', 'Wartet');
   await page.getByTestId('editor-save').click();
   await expect(status).toHaveCount(before + 1);
   await expect(status.last()).toContainText('Status: Wartet');
@@ -1344,7 +1342,8 @@ test('Altversion: Inventar – Unterkategorien je Kategorie, Tag-Vorschläge', a
   // Kategoriewechsel setzt eine unpassende Unterkategorie zurück
   await pick('inv-categoryId', 'Notebook');
   await expect(page.getByTestId('inv-subcategoryId')).not.toContainText('Rack');
-  await expect(page.locator('#dl-inventory-tags option')).toHaveCount(3);
+  await page.getByTestId('inv-tags').getByRole('combobox').click();
+  await expect(page.getByRole('option')).toHaveText(['Produktion', 'Test', 'Kritisch']);
 });
 
 test('Preise immer exklusiv MWST: „Zuzüglich MWST“ je Satz, kein Schalter „inkl. MWST“ (14.12.2026)', async ({ page }) => {
@@ -2208,7 +2207,7 @@ test('Integration 6.4: DMS – Dokumentangaben, Texterkennung (Status) und Vollt
   // DMS-Angaben: Dokumenttyp (neu angelegt), Korrespondent, Dokumentdatum, Beschreibung
   const type = dlg.getByTestId('file-document-type');
   await type.getByRole('combobox').fill(`Verträge ${stamp}`);
-  await page.getByRole('option', { name: new RegExp(`„Verträge ${stamp}“ anlegen`) }).click();
+  await page.getByRole('option', { name: new RegExp(`„Verträge ${stamp}“ hinzufügen`) }).click();
   await dlg.getByLabel('Korrespondent').fill('Immobilien Muster AG');
   await dlg.getByLabel('Dokumentdatum').fill('30.11.2026');
   await dlg.getByLabel('Beschreibung').fill('Lagerfläche Halle 3');

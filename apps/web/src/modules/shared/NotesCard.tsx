@@ -1,8 +1,8 @@
 import { joinLight, lightToPlain, type Note } from '@cmx/contracts';
-import { DateField, IconButton, NotebookPen, nowTime, SectionCard, SelectField, StickyNote, SubCard, TextField, Ticket, todayIso, useFormat, type PendingValue } from '@cmx/core';
+import { DateField, IconButton, NotebookPen, nowTime, SectionCard, StickyNote, SubCard, TextField, Ticket, todayIso, useFormat, type PendingValue } from '@cmx/core';
 import { useApp, useCan } from '../../app/context';
 import { href, navigate } from '../../app/router';
-import { LookupField, useCreateLookup } from './fields';
+import { LookupField } from './fields';
 import { LightTextField } from './RichTextField';
 
 const newId = () => crypto.randomUUID();
@@ -68,8 +68,7 @@ export function NotesCard({
   contactId?: string | null;
   serverId?: string | null;
 }) {
-  const { session, users, lookups } = useApp();
-  const createLookup = useCreateLookup();
+  const { session, users } = useApp();
   const add = () => onChange([{ ...newNoteEntry(), authorUserId: session.user.id }, ...notes]);
   return (
     <SectionCard title="Interne Notizen" icon={StickyNote} warm onAdd={disabled ? undefined : add} addLabel="Interne Notiz hinzufügen">
@@ -83,11 +82,7 @@ export function NotesCard({
           return (
             <SubCard key={n.id} title={author ? `Notiz · ${author}` : 'Notiz'} icon={NotebookPen} trailing={<NoteTicketButton note={n} origin={origin} contactId={contactId} serverId={serverId} />} onRemove={ro ? undefined : () => onChange(notes.filter((x) => x.id !== n.id))}>
               <div className="grid gap-3 md:grid-cols-3">
-                {pending && setPending ? (
-                  <LookupField label="Betreff" type="contact.noteSubject" value={n.subjectId} onChange={(v) => up({ subjectId: v as string | null })} pending={pending} setPending={setPending} error={err('subjectId')} disabled={ro} />
-                ) : (
-                  <SelectField searchable label="Betreff" value={n.subjectId} onChange={(v) => up({ subjectId: v })} options={lookups.filter((l) => l.type === 'contact.noteSubject' && (l.active || l.id === n.subjectId)).map((l) => ({ value: l.id, label: l.label }))} error={err('subjectId')} isDisabled={ro} onCreate={ro ? undefined : createLookup('contact.noteSubject')} />
-                )}
+                <LookupField label="Betreff" type="contact.noteSubject" value={n.subjectId} onChange={(v) => up({ subjectId: v as string | null })} pending={pending} setPending={setPending} error={err('subjectId')} disabled={ro} />
                 <DateField label="Datum" value={n.date} onChange={(v) => up({ date: v })} error={err('date')} disabled={ro} />
                 <TextField label="Uhrzeit" type="time" value={n.time} onChange={(v) => up({ time: v })} error={err('time')} disabled={ro} />
               </div>

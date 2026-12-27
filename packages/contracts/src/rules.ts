@@ -9,6 +9,7 @@ export const POSITION_KIND_LABEL: Record<PositionKind, string> = {
   section: 'Abschnitt',
   article: 'Artikel',
   server: 'Server',
+  instance: 'Instanz',
   text: 'Text',
 };
 
@@ -16,8 +17,8 @@ export const POSITION_KIND_LABEL: Record<PositionKind, string> = {
 export const positionHeading = (index: number, kind: PositionKind): string =>
   `${index + 1} ${POSITION_KIND_LABEL[kind]}`;
 
-/** R06: Serverpositionen haben kein redundantes Titelfeld. */
-export const positionHasTitleField = (kind: PositionKind): boolean => kind !== 'server';
+/** R06: Server- und Instanzpositionen haben kein redundantes Titelfeld. */
+export const positionHasTitleField = (kind: PositionKind): boolean => kind !== 'server' && kind !== 'instance';
 
 /** Anzeigename im Listen: Personen „Vorname Nachname“, Organisationen Firmenname (R04). */
 /**
@@ -90,8 +91,30 @@ export const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 1
 /** Schweizer Normalsatz als Vorgabe für neue Positionen (änderbar je Position). */
 export const DEFAULT_VAT_PERCENT = 8.1;
 
-/** Positionen mit Betrag (Artikel, Server) tragen einen MWST-Satz; Abschnitte und Texte nicht. */
-export const positionHasAmount = (kind: PositionKind): boolean => kind === 'article' || kind === 'server';
+/** Positionen mit Betrag (Artikel, Server, Instanz) tragen einen MWST-Satz; Abschnitte und Texte nicht. */
+export const positionHasAmount = (kind: PositionKind): boolean => kind === 'article' || kind === 'server' || kind === 'instance';
+
+/** Was der Position als ausgewählter Eintrag fehlt (27.12.2026); verrechnete Leistungen brauchen keinen Artikel. */
+const POSITION_REF = {
+  article: { field: 'variantId', has: (p: ReceiptPosition) => !!(p.articleId || p.timeEntryId || p.workItemId || p.fixedProjectId), message: 'Bitte einen Artikel aus der Liste wählen. Fehlt er, über „Artikel hinzufügen“ erfassen.' },
+  server: { field: 'serverId', has: (p: ReceiptPosition) => !!p.serverId, message: 'Bitte einen Server aus der Liste wählen. Fehlt er, über „Server hinzufügen“ erfassen.' },
+  instance: { field: 'instanceId', has: (p: ReceiptPosition) => !!p.instanceId, message: 'Bitte eine Instanz aus der Liste wählen. Fehlt sie, über „Instanz hinzufügen“ erfassen.' },
+} as const;
+/** Position ohne ausgewählten Artikel, Server oder ausgewählte Instanz (frühere freie Eingabe) */
+export const isFreePosition = (p: ReceiptPosition): boolean => (p.kind === 'article' || p.kind === 'server' || p.kind === 'instance') && !POSITION_REF[p.kind].has(p);
+
+/**
+ * Artikel, Server und Instanzen werden nur ausgewählt, nie frei eingetippt (27.12.2026). Schon gespeicherte freie
+ * Positionen (`before`: Lieferantenbelege aus dem Postfach, Versandkosten, frühere Belege) bleiben gültig.
+ */
+export function positionIssues(positions: ReceiptPosition[], before: ReceiptPosition[] = []): FieldError[] {
+  const old = new Set(before.filter(isFreePosition).map((p) => `${p.kind}:${p.id}`));
+  return positions.flatMap((p, i) => {
+    if (!isFreePosition(p) || old.has(`${p.kind}:${p.id}`)) return [];
+    const ref = POSITION_REF[p.kind as keyof typeof POSITION_REF];
+    return [{ field: `positions.${i}.${ref.field}`, message: ref.message }];
+  });
+}
 
 export interface VatLine {
   rate: number;

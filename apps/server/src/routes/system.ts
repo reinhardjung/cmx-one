@@ -133,8 +133,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     if (b.type === 'time.hourlyRate' && !HOURLY_RATE_RE.test(cleanLabel(b.label).replace(',', '.'))) throw new ApiError('validation', 'Stundensatz als Zahl eingeben, z. B. 150 oder 162.50.');
     const category = statusCategory(b.type, b.category);
     return withTx(db, async (tx) => {
-      const { value, created } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string, category);
-      if (!created) throw new ApiError('duplicate', `„${value.label}“ existiert bereits.`);
+      const { value, created, revived } = await upsertLookup(tx, actor, b.type as LookupType, b.label as string, category);
+      if (!created && !revived) throw new ApiError('duplicate', `„${value.label}“ existiert bereits.`);
       return value;
     });
   });
@@ -187,7 +187,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     return withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT * FROM lookup_value WHERE id = $1 FOR UPDATE', [id])).rows[0];
       if (!cur) throw new ApiError('not_found', 'Auswahlwert nicht gefunden.');
-      if (typeof b.description === 'string' && b.description.trim() && !LOOKUP_DESCRIBED.includes(cur.type)) throw new ApiError('validation', 'Beschreibungen gibt es nur für Kontaktstufen und Stundensätze.');
+      if (typeof b.description === 'string' && b.description.trim() && !LOOKUP_DESCRIBED.includes(cur.type)) throw new ApiError('validation', 'Diese Nachschlagetabelle hat keine Beschreibungen.');
       if (cur.type === 'time.hourlyRate' && label && !HOURLY_RATE_RE.test(label)) throw new ApiError('validation', 'Stundensatz als Zahl eingeben, z. B. 150 oder 162.50.');
       if (typeof b.parentId === 'string') {
         if (cur.type !== 'inventory.subcategory') throw new ApiError('validation', 'Nur Unterkategorien gehören zu einer Kategorie.');

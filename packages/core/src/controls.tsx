@@ -363,7 +363,7 @@ export interface SelectFieldProps<V extends string> {
   labelAction?: ReactNode;
   /** immer durchsuchbar – für Stammdaten (Nachschlagetabellen, Kontakte, Projekte, Server …), die wachsen */
   searchable?: boolean;
-  /** Neuen Wert direkt in der Nachschlagetabelle anlegen („„X“ neu anlegen“ bei fehlendem Treffer); liefert den neuen Wert */
+  /** Neuen Wert direkt in der Nachschlagetabelle anlegen („„X“ hinzufügen“ bei fehlendem Treffer); liefert den neuen Wert */
   onCreate?: (label: string) => Promise<V | null>;
   /** freier Text statt eines Eintrags (macht die Auswahl durchsuchbar) */
   onFreeText?: (text: string) => void;
@@ -407,6 +407,7 @@ export function SelectField<V extends string>(props: SelectFieldProps<V>) {
         onCreate={onCreate}
         onFreeText={onFreeText}
         action={action}
+        isRequired={required || !allowEmpty}
         aria-label={rest['aria-label'] ?? (typeof label === 'string' ? label : undefined)}
         data-testid={rest['data-testid']}
       />

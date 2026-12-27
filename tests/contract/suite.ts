@@ -56,6 +56,20 @@ export function contractSuite(make: () => Promise<Harness>) {
       expect(r).toBe('validation');
       expect((await api.lookups.all()).length).toBe(before);
     });
+    it('deaktivierter Wert wird wieder aktiviert statt doppelt angelegt (sofort und vorgemerkt)', async () => {
+      const v = await api.lookups.create('article.color', 'Türkis');
+      await api.lookups.update(v.id, { active: false });
+      const before = (await api.lookups.all()).length;
+      expect(await api.lookups.create('article.color', '  türkis ')).toMatchObject({ id: v.id, label: 'Türkis', active: true });
+      expect(await code(api.lookups.create('article.color', 'TÜRKIS'))).toBe('duplicate');
+      const cat = (await api.lookups.list('contact.category'))[0]!;
+      await api.lookups.update(cat.id, { active: false });
+      const { id, version, ...rest } = await api.contacts.get(sid(3, 1));
+      const saved = await api.contacts.save({ id, expectedVersion: version, data: { ...rest, categoryIds: ['tmp:r'] } as never, pendingLookups: [{ tempId: 'tmp:r', type: 'contact.category', label: cat.label.toUpperCase() }] });
+      expect(saved.categoryIds).toEqual([cat.id]);
+      expect((await api.lookups.list('contact.category')).some((l) => l.id === cat.id)).toBe(true);
+      expect((await api.lookups.all()).length).toBe(before);
+    });
     it('nicht verwendete Vormerkungen werden nicht angelegt', async () => {
       const before = (await api.lookups.all()).length;
       const c = await api.contacts.get(sid(3, 1));
@@ -1106,6 +1120,30 @@ export function contractSuite(make: () => Promise<Harness>) {
         const seen = JSON.stringify([await api.transactions.get(t.id), await api.audit('transaction', t.id).catch(() => null)]);
         expect(seen, role).not.toMatch(/budget|Miete Büro/i);
       }
+    });
+  });
+
+  describe('Regel 137: Belegpositionen', () => {
+    const blank = { title: '', articleId: null, variantId: null, serverId: null, instanceId: null, quantity: 1, unitPrice: 10, discountPercent: null, vatPercent: 8.1, note: '' };
+    it('Instanz speichern und kopieren; Artikel, Server und Instanz nur ausgewählt', async () => {
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      const instanceId = (await api.instances.list({ page: 1, pageSize: 5 })).items[0]!.id;
+      const add = (p: Record<string, unknown>) => ({ ...data, positions: [...data.positions, { ...blank, id: sid(99, 7), ...p }] }) as never;
+      for (const kind of ['article', 'server', 'instance']) expect(await code(api.receipts.save({ id, expectedVersion: version, data: add({ kind, title: 'Susi' }) })), kind).toBe('validation');
+      const saved = await api.receipts.save({ id, expectedVersion: version, data: add({ kind: 'instance', instanceId }) });
+      expect(saved.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId, title: '', vatPercent: 8.1 });
+      const copy = await api.receipts.duplicate(id);
+      expect(copy.positions.at(-1)).toMatchObject({ kind: 'instance', instanceId });
+    });
+    it('Texte und Abschnitte sind Nachschlagewerte mit Notiz; der Beleg behält seine Kopie', async () => {
+      const v = await api.lookups.create('receipt.text', 'Zahlbar innert 10 Tagen');
+      expect(await api.lookups.update(v.id, { description: 'Ohne Abzug' })).toMatchObject({ description: 'Ohne Abzug' });
+      const { id, version, ...data } = await api.receipts.get(sid(5, 1));
+      await api.receipts.save({ id, expectedVersion: version, data: { ...data, positions: [{ ...blank, id: sid(99, 8), kind: 'text', title: v.label, note: 'Ohne Abzug', quantity: null, unitPrice: null, vatPercent: null }] } as never });
+      await api.lookups.update(v.id, { label: 'Zahlbar innert 30 Tagen', description: 'Neu' });
+      expect((await api.receipts.get(id)).positions[0]).toMatchObject({ title: 'Zahlbar innert 10 Tagen', note: 'Ohne Abzug' });
+      await api.lookups.create('receipt.section', 'Einmalige Kosten');
+      await api.lookups.remove(v.id);
     });
   });
 

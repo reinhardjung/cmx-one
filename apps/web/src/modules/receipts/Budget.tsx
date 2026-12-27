@@ -4,7 +4,7 @@
  */
 import { BUDGET_CATEGORIES, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, emptyBudgetItem, type BudgetInterval, type BudgetItem, type BudgetItemInput, type BudgetKind, type BudgetSource } from '@cmx/contracts';
 import {
-  EditorHeader, ErrorState, ForbiddenState, formatMoney, FormGrid, LoadingState, notify, NumberField, PageHeader, Receipt as ReceiptIcon, SectionCard, SelectField, Target, TextField, todayIso, useFormat, User, type ColumnDef,
+  EditorHeader, ErrorState, ForbiddenState, formatMoney, FormGrid, LoadingState, notify, NumberField, PageHeader, Receipt as ReceiptIcon, SearchSelect, SectionCard, SelectField, Target, TextField, todayIso, useFormat, User, type ColumnDef,
 } from '@cmx/core';
 import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
@@ -117,18 +117,26 @@ export function BudgetEditor({ id }: { id: string }) {
             <FormGrid cols={3}>
               <TextField label="Bezeichnung" required value={d.title} onChange={(v) => ed.update({ title: v })} error={ed.fieldErrors.title} placeholder="z. B. Miete Büro" disabled={ro} data-testid="budget-title" />
               <SelectField<BudgetKind> label="Art" value={d.kind} onChange={(v) => v && ed.update({ kind: v })} options={KIND_OPTIONS} allowEmpty={false} isDisabled={ro} data-testid="budget-kind" />
-              <TextField label="Kategorie" value={d.category} onChange={(v) => ed.update({ category: v })} error={ed.fieldErrors.category} disabled={ro} list="dl-budget-category" data-testid="budget-category" />
+              {/* freier Text mit Vorschlägen: Eingetipptes gilt sofort */}
+              <SearchSelect
+                label="Kategorie"
+                aria-label="Kategorie"
+                placeholder=""
+                value={d.category || null}
+                onChange={(v) => ed.update({ category: v ?? '' })}
+                onQueryChange={(v) => ed.update({ category: v })}
+                options={[...(d.category && !BUDGET_CATEGORIES.includes(d.category) ? [{ value: d.category, label: d.category, loose: true }] : []), ...BUDGET_CATEGORIES.map((c) => ({ value: c, label: c }))]}
+                strict
+                error={ed.fieldErrors.category}
+                isDisabled={ro}
+                data-testid="budget-category"
+              />
               <NumberField label={`Plan (${settings.defaultCurrency || 'CHF'})`} value={d.amount || null} onChange={(v) => ed.update({ amount: Math.max(0, v ?? 0) })} error={ed.fieldErrors.amount} hint="ohne MWST" disabled={ro} data-testid="budget-amount" />
               <SelectField<BudgetInterval> label="Zahlbar pro" value={d.interval} onChange={(v) => v && ed.update({ interval: v })} options={INTERVAL_OPTIONS} allowEmpty={false} isDisabled={ro} data-testid="budget-interval" />
               <div />
               <DateWithToday label="Erste Fälligkeit" value={d.startDate} onChange={(v) => ed.update({ startDate: v ?? '' })} error={ed.fieldErrors.startDate} disabled={ro} />
               <DateWithToday label="Gültig bis" value={d.endDate} onChange={(v) => ed.update({ endDate: v })} error={ed.fieldErrors.endDate} disabled={ro} />
             </FormGrid>
-            <datalist id="dl-budget-category">
-              {BUDGET_CATEGORIES.map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
           </SectionCard>
           <SectionCard title="Ist" icon={ReceiptIcon}>
             <div className="space-y-4">

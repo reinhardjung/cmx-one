@@ -169,7 +169,7 @@ export const TOOLS: Tool[] = [
     name: 'create_record',
     title: 'Datensatz anlegen',
     description:
-      'Legt einen Datensatz an (Felder siehe describe_resource). Rechnung: resource „receipts“, type „invoice“, area „sales“, contactId, positions; status „draft“. Nummer, Bankverbindung-Standard und QR-Rechnung ergänzt CMX.',
+      'Legt einen Datensatz an (Felder siehe describe_resource). Rechnung: resource „receipts“, type „invoice“, area „sales“, contactId, positions (Artikel, Server und Instanzen nur mit ihrer ID, kein freier Text); status „draft“. Nummer, Bankverbindung-Standard und QR-Rechnung ergänzt CMX.',
     scope: 'write',
     inputSchema: { type: 'object', properties: { resource: RESOURCE_PROP(MCP_WRITE), data: { type: 'object' } }, required: ['resource', 'data'], additionalProperties: false },
     run: async (a, { call }) => {
