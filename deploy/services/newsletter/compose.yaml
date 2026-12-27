@@ -37,9 +37,12 @@ services:
     volumes: [listmonk_db:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "listmonk", "-d", "listmonk"]
-      interval: 5s
+      # beim Start alle 5 s prüfen (abhängige Dienste warten darauf), im Betrieb alle 30 s
+      interval: 30s
       timeout: 5s
-      retries: 30
+      retries: 5
+      start_period: 150s
+      start_interval: 5s
     networks: [newsletter]
   # CMX: Listen und Abonnenten über den API-Benutzer (leer = noch nicht eingerichtet)
   app:

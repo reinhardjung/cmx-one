@@ -224,11 +224,14 @@ def snapshot():
     hist = jload(f'{UPD}/history.json', {})
     watch = jload(f'{UPD}/watch.json', {})
     out = []
-    for key, entry in catalog().items():
-        st = state_of(entry, cfg)
-        if not st:
-            continue
-        st['health'] = health(entry)[0]
+    found = [(key, entry, st) for key, entry in catalog().items() if (st := state_of(entry, cfg))]
+    # alle Dienste mit einer Abfrage: einzeln kostete das alle 5 Minuten bis zu 2 Minuten Rechenzeit (26.12.2026)
+    every = containers(list(dict.fromkeys(i['service'] for _, entry, _ in found for i in entry['images']))) if found else []
+    for key, entry, st in found:
+        mine = {i['service'] for i in entry['images']}
+        cs = [c for c in every if c.get('Service') in mine]
+        # fehlt etwas in der Sammelabfrage (oder ist sie gescheitert), diesen Dienst einzeln nachfragen
+        st['health'] = health(entry, cs if {c['Service'] for c in cs} == mine else None)[0]
         st['history'] = [dict(h, backupOk=bool(h.get('backup')) and os.path.isdir(os.path.join(BACKUPS, h['backup']))) for h in hist.get(key, [])[:5]]
         st['watchUntil'] = watch.get(key, {}).get('until')
         out.append(st)
@@ -254,10 +257,11 @@ def restart_count(name):
         return 0
 
 
-def health(entry):
-    """('healthy'|'starting'|'crashed'|'stopped', Text) über alle Abbild-Dienste des Eintrags"""
+def health(entry, cs=None):
+    """('healthy'|'starting'|'crashed'|'stopped', Text) über alle Abbild-Dienste des Eintrags; cs = schon abgefragte Container"""
     svcs = [i['service'] for i in entry['images']]
-    cs = containers(list(dict.fromkeys(svcs)))
+    if cs is None:
+        cs = containers(list(dict.fromkeys(svcs)))
     if len(cs) < len(set(svcs)):
         return 'stopped', 'Container fehlt'
     worst = 'healthy'

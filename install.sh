@@ -559,7 +559,9 @@ docker_setup() {
   apt install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
   systemctl enable --now docker
 }
-if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then spin "Docker installieren" docker_setup; fi
+# Docker 25 oder neuer (Datenbank-Prüfungen in deploy/compose.yaml); ein älteres, vorinstalliertes Docker wird aktualisiert
+docker_old() { local v; v="$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"; [[ "$v" =~ ^([0-9]+)\. ]] && ((BASH_REMATCH[1] < 25)); }
+if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 || docker_old; then spin "Docker installieren" docker_setup; fi
 ok "$(docker --version), Compose $(docker compose version --short)"
 
 # ---------------------------------------------------------------------------------------------------------

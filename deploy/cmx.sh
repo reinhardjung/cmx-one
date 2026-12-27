@@ -584,6 +584,15 @@ rustdesk_volume() { compose config --format json | python3 -c 'import json,sys; 
 tar_volume_out() { docker run --rm -v "$1:/d:ro" "${CMX_DB_IMAGE:-postgres:16-alpine}" tar -C /d -cf - .; }
 tar_volume_in() { docker run --rm -i -v "$1:/d" "${CMX_DB_IMAGE:-postgres:16-alpine}" sh -c 'rm -rf /d/* && tar -C /d -xf -'; }
 
+# Docker 25 oder neuer (seit 1.0.69, „start_interval“ der Datenbank-Prüfungen): Mit älterem Docker startet keine Datenbank.
+# Vorher prüfen und den Grund nennen; lässt sich die Version nicht lesen, entscheidet der Start selbst.
+docker_ok() {
+  local v; v="$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"
+  [[ "$v" =~ ^([0-9]+)\. ]] && ((BASH_REMATCH[1] < 25)) || return 0
+  echo "Docker $v ist zu alt: CMX One braucht Docker 25 oder neuer. Zuerst Docker auf diesem Server aktualisieren." >&2
+  return 1
+}
+
 need_env() {
   [[ -f .env ]] || { echo "deploy/.env fehlt – zuerst: deploy/cmx.sh init" >&2; exit 1; }
   if release_mode && [[ ! "${CMX_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -655,6 +664,7 @@ case "${1:-}" in
     ;;
   up)
     need_env; load_env
+    docker_ok || exit 1
     # Termix: leere Connector-Datei bis termix-setup (= Terminal nicht eingerichtet)
     if [[ "${CMX_TERMIX:-0}" == "1" && ! -e secrets/termix.json ]]; then (umask 077; : > secrets/termix.json); fi
     if [[ -n "${CMX_PROXY_NETWORK:-}" ]] && ! docker network inspect "$CMX_PROXY_NETWORK" >/dev/null 2>&1; then
@@ -822,6 +832,7 @@ case "${1:-}" in
     # Zusatzdienste auf die mit $new getesteten Versionen (Release = getestetes Paket): überholte Handwahl entfernen,
     # Dienste mit neuer Version anhalten und ihre Daten sichern; der Start folgt unten zusammen mit CMX One
     svc_ok=1
+    docker_ok || svc_ok=0
     vpn_enable || true
     runner_enable || true
     sites_enable || true
