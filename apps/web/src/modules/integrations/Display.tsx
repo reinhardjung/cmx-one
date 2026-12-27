@@ -32,7 +32,7 @@ import {
   useFormat,
   Users,
   Wifi,
-  type ColumnDef,
+  type ColumnDef, labelOptions,
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
@@ -100,8 +100,8 @@ function DisplaysList() {
   const columns: ColumnDef<Row>[] = [
     { key: 'name', label: 'Name', width: 240, primary: true, render: (d) => <span className="truncate">{d.name}</span> },
     { key: 'screen', label: 'Vorlage', width: 220, render: (d) => <span className="truncate">{showsText(d)}</span> },
-    { key: 'design', label: 'Design', width: 120, render: (d) => designText(d) },
-    { key: 'state', label: 'Status', width: 170, render: (d) => <StateChip d={d} /> },
+    { key: 'design', label: 'Design', width: 120, filter: 'suggest', filterOptions: labelOptions(TEMPLATE_DESIGNS.map((x) => x.label)), render: (d) => designText(d) },
+    { key: 'state', label: 'Status', width: 170, filter: 'suggest', filterOptions: labelOptions(['Online', 'Offline', 'Noch nie gemeldet']), render: (d) => <StateChip d={d} /> },
     { key: 'lastSeenAt', label: 'Zuletzt gemeldet', width: 190, filter: 'date', render: (d) => (d.lastSeenAt ? fmt.dateTime(d.lastSeenAt) : '–') },
   ];
   // Übersicht (Reiny 23.12.2026): was läuft und was ausgefallen ist, statt „Bestand“ und „Zuletzt geändert“

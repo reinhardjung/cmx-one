@@ -22,12 +22,12 @@ import {
   Package,
   Receipt,
   type ColumnDef,
-  Users, Database, FileText, Layers, Tags, Send,
+  Users, Database, FileText, Layers, Tags, Send, labelOptions,
 } from '@cmx/core';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useArticles, useContactOptions, useCreateLookup, useCurrencyOptions, UserField } from '../shared/fields';
+import { ContactField, CustomFieldsCard, invalidateArticleCache, LookupField, useArticles, useContactOptions, useCreateLookup, useCurrencyOptions, UserField, useCurrencyFilterOptions } from '../shared/fields';
 import { LightTextField, RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
@@ -57,6 +57,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   // Vorschlagsauswahl in den Spaltenfiltern (Entscheid 14.12.2026)
   const brandOptions = useLookups('article.brand').map((l) => ({ value: l.id, label: l.label }));
   const categoryOptions = useLookups('article.category').map((l) => ({ value: l.id, label: l.label }));
+  const currencyOptions = useCurrencyFilterOptions('articles');
   const skuOptions = [...new Set(useArticles().flatMap((a) => [a.number, ...a.variants.map((v) => v.number)]).filter(Boolean))]
     .sort((x, y) => x.localeCompare(y, 'de-CH'))
     .map((n) => ({ value: n, label: n }));
@@ -80,7 +81,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
   const columns: ColumnDef<Article>[] = [
     { key: 'title', label: 'Titel', width: 240, primary: true, render: (a) => a.title },
     { key: 'number', label: 'Varianten-SKU', width: 170, filter: 'suggest', filterOptions: skuOptions, render: (a) => a.variants.map((v) => v.number).filter(Boolean).join(', ') || a.number },
-    { key: 'kind', label: 'Art', width: 130, render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
+    { key: 'kind', label: 'Art', width: 130, filter: 'suggest', filterOptions: labelOptions(['Produkt', 'Dienstleistung']), render: (a) => (a.kind === 'product' ? 'Produkt' : 'Dienstleistung') },
     { key: 'brand', label: 'Marke', width: 150, filter: 'suggest', filterOptions: brandOptions, render: (a) => lookupLabel(a.brandId) },
     { key: 'category', label: 'Kategorien', width: 190, filter: 'suggest', filterOptions: categoryOptions, render: (a) => a.categoryIds.map(lookupLabel).join(', ') },
     {
@@ -108,7 +109,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
         );
       },
     },
-    { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, render: (a) => a.currency },
+    { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, filter: 'suggest', filterOptions: currencyOptions, render: (a) => a.currency },
     { key: 'purchase', label: 'Einkaufspreis', width: 130, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.purchasePrice) },
     { key: 'price', label: 'Verkaufspreis', width: 130, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.salesPrice) },
     { key: 'cost', label: 'Kosten', width: 120, filter: 'none', sortable: false, amount: true, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },

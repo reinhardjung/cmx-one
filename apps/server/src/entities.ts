@@ -526,7 +526,8 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     status: labelExpr('t.status', RECEIPT_STATUS_TEXT),
     // G16: Typ und Zahlungsstatus als Text (Filter, Sortierung)
     type: labelExpr('t.type', RECEIPT_TYPE_TEXT),
-    paymentStatus: labelExpr('t.payment_status', PAYMENT_STATUS_TEXT),
+    // wie in der Liste angezeigt: eine unbezahlte Rechnung nach ihrer Fälligkeit ist überfällig (isReceiptOverdue)
+    paymentStatus: `(CASE WHEN t.type = 'invoice' AND t.status <> 'cancelled' AND t.payment_status <> 'paid' AND t.due_date < (now() AT TIME ZONE 'Europe/Zurich')::date THEN ${sqlLit(`${PAYMENT_STATUS_TEXT.overdue} overdue`)} ELSE ${labelExpr('t.payment_status', PAYMENT_STATUS_TEXT)} END)`,
     origin: labelExpr('t.origin', RECEIPT_ORIGIN_TEXT),
     receiptDate: 't.receipt_date::text',
     dueDate: 't.due_date::text',
@@ -1293,7 +1294,8 @@ export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
     contact: `(SELECT ${contactNameSql('c2')} FROM contact c2 WHERE c2.id = ${TE_CONTACT})`,
     user: userNameOf('t.user_id'),
     minutes: "lpad(t.minutes::text, 5, '0')",
-    billable: "(CASE WHEN t.billable THEN 'ja verrechenbar true' ELSE 'nein nicht verrechenbar false' END)",
+    // „=<Zustand>“ wie das Schild in der Liste (Filter „Verrechnung“)
+    billable: `((CASE WHEN t.billable THEN 'ja verrechenbar true' ELSE 'nein nicht verrechenbar false' END) || (CASE WHEN t.running_since IS NOT NULL THEN ' =läuft' WHEN t.receipt_id IS NOT NULL THEN ' =verrechnet' WHEN ${SERVICE_COVERED} THEN ' =festpreis' WHEN t.billable THEN ' =verrechenbar' ELSE ' =intern' END))`,
     billed: `(CASE WHEN t.receipt_id IS NOT NULL THEN 'verrechnet' WHEN ${SERVICE_COVERED} THEN 'festpreis' ELSE 'offen' END)`,
     receipt: '(SELECT r.number FROM receipt r WHERE r.id = t.receipt_id)',
     running: "(CASE WHEN t.running_since IS NULL THEN '' ELSE 'läuft' END)",
