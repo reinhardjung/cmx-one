@@ -357,7 +357,7 @@ test('G40 Druckvorlage in den Einstellungen wirkt auf das Beleg-PDF (Fusstext, F
   await page.getByTestId('receipt-pdf').click();
   const pdf = await page.evaluate(async () => (await fetch((window as unknown as { __opened: string[] }).__opened[0]!)).text());
   expect(pdf).toContain('(Merci vielmal)');
-  expect(pdf).toContain('(Leistung f\\374r)');
+  expect(pdf).toContain('(Leistungszeitraum)');
   expect(pdf).toContain('(Eigener Betrieb GmbH \\225 Werkstrasse 5 \\225 CH-8049 Z\\374rich)');
   // Fenster rechts: Empfänger rechts der Seitenmitte, Datumsblock links
   const x = (t: string) => Number(new RegExp(`([\\d.]+) [\\d.]+ Td \\(${t}\\)`).exec(pdf)![1]);
@@ -843,16 +843,34 @@ test('Altversion: Beleg-Nachschlagetabellen – Zahlungsbedingungen als Vorlage,
   await page.keyboard.press('Escape');
 });
 
-test('Original: Leistungszeitraum als Monat mit „Dieser Monat“, gespeichert als ganzer Monat', async ({ page }) => {
+test('Original: Leistungszeitraum als Monat mit Schnellwahl, angezeigt als „Oktober 2026“', async ({ page }) => {
   await boot(page, 'receipts/00000000-0005-4000-8000-000000000002?module=business');
   await expect(page.getByTestId('editor-title')).toHaveText('Hosting Übersicht');
-  await page.getByTestId('field-service-period').fill('2026-10');
+  await page.getByTestId('field-service-period').fill('10.2026');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
-  await expect(page.getByTestId('field-service-period')).toHaveValue('2026-10');
-  await page.getByRole('button', { name: 'Dieser Monat' }).click();
-  await expect(page.getByTestId('field-service-period')).toHaveValue('2026-11');
+  await expect(page.getByTestId('field-service-period')).toHaveValue('Oktober 2026');
+  // mehrere Monate (Quartal) von Hand, bleibt nach dem Neuladen vollständig stehen
+  await page.getByTestId('field-service-period').fill('Okt - Dez 2026');
+  await page.getByTestId('field-service-period').blur();
+  await expect(page.getByTestId('field-service-period')).toHaveValue('Oktober bis Dezember 2026');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('field-service-period')).toHaveValue('Oktober bis Dezember 2026');
+  const field = page.getByTestId('field-service-period');
+  const [previous, next] = [page.getByRole('button', { name: 'letzter', exact: true }), page.getByRole('button', { name: 'nächster Monat' })];
+  await next.click();
+  await expect(field).toHaveValue('Januar 2027');
+  await previous.click();
+  await previous.press('Enter');
+  await expect(field).toHaveValue('November 2026');
+  await field.fill('');
+  await previous.click(); // leer: vom heutigen Monat (November 2026) aus
+  await expect(field).toHaveValue('Oktober 2026');
+  await page.getByText('Leistungszeitraum', { exact: true }).click();
+  await expect(field).toHaveValue('November 2026');
 });
 
 test('Altversion: Mahnung als PDF erscheint erst bei überfälliger offener Rechnung', async ({ page }) => {

@@ -1,7 +1,8 @@
 import { buildPaymentPart, groupIban, partyFromAddress, type PaymentPart } from './payment';
 import { payrexxAmount, payrexxVposUrl } from './payrexx';
 import type { ReceiptPdfData, ReceiptPdfLogo, ReceiptPdfRow } from './receipt-pdf';
-import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, positionTotal, receiptPrintFor, receiptTotals, servicePeriodLabel, swissNumber } from '../rules';
+import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, positionTotal, receiptPrintFor, receiptTotals, swissNumber } from '../rules';
+import { servicePeriodText } from '../service-period';
 import { contactChannels, type Article, type BankAccount, type Contact, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
 
 /**
@@ -196,11 +197,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     ...(r.receiptDate ? [{ label: 'Datum', value: ctx.date(r.receiptDate) }] : []),
     ...(r.type === 'invoice' && r.dueDate ? [{ label: 'Fällig bis', value: ctx.date(r.dueDate) }] : []),
     ...(r.type === 'quote' && r.validUntil ? [{ label: 'Gültig bis', value: ctx.date(r.validUntil) }] : []),
-    ...(r.serviceFrom || r.serviceTo
-      ? [{ label: 'Leistungszeitraum', value: [r.serviceFrom ? ctx.date(r.serviceFrom) : '', r.serviceTo ? ctx.date(r.serviceTo) : ''].filter(Boolean).join(' – ') }]
-      : r.servicePeriod
-        ? [{ label: 'Leistung für', value: servicePeriodLabel(r.servicePeriod, r.receiptDate) }]
-        : []),
+    ...(servicePeriodText(r) ? [{ label: 'Leistungszeitraum', value: servicePeriodText(r) }] : []),
   ];
   const mwst = r.type === 'delivery_note' || (incoming && r.type === 'invoice') ? '' : taxable ? (issuer?.vatNumber.trim() ? `MWST-Nr: ${issuer.vatNumber.trim()}` : '') : tpl.exemptNote;
   const website = headContact ? websiteUri(headContact.website) : null;

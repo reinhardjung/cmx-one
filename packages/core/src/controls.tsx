@@ -187,6 +187,9 @@ export interface TextFieldProps extends NativeInputProps {
   required?: boolean;
   type?: 'text' | 'email' | 'tel' | 'url' | 'password' | 'search' | 'date' | 'time' | 'month' | 'number';
   labelAction?: ReactNode;
+  /** Klick auf das Label trägt einen Wert ein (Regel 66); `labelTitle` = Hinweis dazu */
+  onLabelClick?: () => void;
+  labelTitle?: string;
   fieldClassName?: string;
   endContent?: ReactNode;
 }
@@ -194,7 +197,7 @@ export interface TextFieldProps extends NativeInputProps {
 /** Text-, E-Mail-, Datums-, Zeit- und Zahlenfeld (native Eingabe für robuste Tastatur-/Mobilbedienung). */
 const nowHm = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
-export function TextField({ label, value, onChange, error, hint, required, type = 'text', labelAction, className, fieldClassName, endContent, ...rest }: TextFieldProps) {
+export function TextField({ label, value, onChange, error, hint, required, type = 'text', labelAction, onLabelClick, labelTitle, className, fieldClassName, endContent, ...rest }: TextFieldProps) {
   // Kennwortfelder: Auge im Feld schaltet die Eingabe sichtbar/verdeckt (20.12.2026, Regel 89)
   const [revealed, setRevealed] = useState(false);
   const isPassword = type === 'password';
@@ -219,8 +222,8 @@ export function TextField({ label, value, onChange, error, hint, required, type 
       labelAction={labelAction}
       className={className}
       // Uhrzeitfelder: Klick auf das Label trägt die aktuelle Uhrzeit ein (17.12.2026, Regel 66)
-      onLabelClick={type === 'time' && !rest.disabled && !rest.readOnly ? () => onChange(nowHm()) : undefined}
-      labelTitle={type === 'time' && !rest.disabled && !rest.readOnly ? 'Jetzt eintragen' : undefined}
+      onLabelClick={type === 'time' && !rest.disabled && !rest.readOnly ? () => onChange(nowHm()) : onLabelClick}
+      labelTitle={type === 'time' && !rest.disabled && !rest.readOnly ? 'Jetzt eintragen' : labelTitle}
     >
       {({ inputId, describedBy, invalid }) => (
         <div className="relative">

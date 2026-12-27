@@ -334,12 +334,3 @@ export function swissNumber(n: number, min = 2): string {
   const f = frac.replace(/0+$/, '').padEnd(min, '0');
   return `${neg ? '-' : ''}${whole!.replace(/\B(?=(\d{3})+(?!\d))/g, "'")}${f ? `.${f}` : ''}`;
 }
-
-/** Leistungszeitraum „JJJJ-MM“ → Monatsname (mit Jahr, falls anderes Jahr als das Belegdatum). */
-export function servicePeriodLabel(period: string, receiptDate: string): string {
-  const m = /^(\d{4})-(\d{2})$/.exec(period);
-  if (!m) return period;
-  const months = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-  const name = months[Number(m[2]) - 1] ?? period;
-  return receiptDate.slice(0, 4) === m[1] ? name : `${name} ${m[1]}`;
-}

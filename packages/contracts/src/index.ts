@@ -3,6 +3,7 @@ export * from './identity';
 export * from './domain';
 export * from './api';
 export * from './rules';
+export * from './service-period';
 export * from './labels';
 export * from './camt';
 export * from './pdf/pdf-writer';
