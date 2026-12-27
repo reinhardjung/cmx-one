@@ -1,7 +1,7 @@
 /**
  * Anzeigetexte fester Systemwerte. UI, Mock-Adapter und Backend (Filter/Sortierung/Suche) nutzen dieselben Texte.
  */
-import type { HandoverKind, HealthStatus, InventoryPartStatus, PaymentStatus, ProjectStatus, ReceiptStatus, ReceiptType, SnippetScope, TaskStatus, TicketStatus } from './domain';
+import type { HandoverKind, HealthStatus, InventoryPartStatus, PaymentStatus, ProjectStatus, ReceiptStatus, ReceiptType, SnippetScope, TaskStatus, TicketStatus, VariantStatus } from './domain';
 
 export const PART_STATUS_TEXT: Record<InventoryPartStatus, string> = {
   stock: 'Lager',
@@ -14,6 +14,9 @@ export const PART_STATUS_TEXT: Record<InventoryPartStatus, string> = {
   wiped: 'Daten gelöscht',
   disposed: 'Entsorgt',
 };
+/** Status eines Sets aus seinen Geräten: alle gleich → dieser Status, ohne Gerät „Leer“, sonst „Gemischt“ */
+export const SET_STATE_TEXT: Record<InventoryPartStatus | 'empty' | 'mixed', string> = { ...PART_STATUS_TEXT, empty: 'Leer', mixed: 'Gemischt' };
+export const VARIANT_STATUS_TEXT: Record<VariantStatus, string> = { available: 'Lieferbar', limited: 'Begrenzt lieferbar', unavailable: 'Nicht lieferbar', discontinued: 'Ausgelaufen' };
 export const HANDOVER_KIND_TEXT: Record<HandoverKind, string> = { issue: 'Ausgabe', sale: 'Verkauf', return: 'Rückgabe' };
 export const HEALTH_TEXT: Record<HealthStatus, string> = { active: 'Aktiv', warning: 'Warnung', error: 'Fehler', unknown: 'Unbekannt' };
 export const PROJECT_STATUS_TEXT: Record<ProjectStatus, string> = { planned: 'Geplant', in_progress: 'In Arbeit', done: 'Abgeschlossen', on_hold: 'Pausiert' };

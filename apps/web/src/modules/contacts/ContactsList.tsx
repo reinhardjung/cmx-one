@@ -1,5 +1,5 @@
 import { CONTACT_STATUS, contactChannels, contactListName, pickMainAddress, type Contact, type ContactInput, type ContactStatus } from '@cmx/contracts';
-import { ActionMenu, Plug, Ban, CircleOff, Download, IconButton, notify, Pause, Play, Square, StatusChip, useFormat, type ColumnDef, type LucideIcon, Building2, User, Video, labelOptions } from '@cmx/core';
+import { ActionMenu, Plug, Ban, CircleOff, Download, IconButton, notify, Pause, Play, Square, StatusChip, useFormat, type ColumnDef, type LucideIcon, Building2, User, Video, labelOptions, exactOptions } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useLookups } from '../../app/context';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
@@ -171,7 +171,8 @@ export function ContactsList() {
       label: 'Status',
       width: 80,
       defaultVisible: false,
-      filter: 'none',
+      filter: 'suggest',
+      filterOptions: exactOptions(Object.fromEntries(Object.entries(CONTACT_STATUS).map(([k, s]) => [k, s.label]))),
       sortable: false,
       render: (c) =>
         can('contacts.write') ? (

@@ -213,6 +213,9 @@ import {
   HANDOVER_KIND_TEXT,
   INVENTORY_STICKY_STATUSES,
   PART_STATUS_TEXT,
+  SET_STATE_TEXT,
+  VARIANT_STATUS_TEXT,
+  defaultVariant,
   HEALTH_TEXT,
   PROJECT_STATUS_TEXT,
   PRIORITY_TEXT,
@@ -1378,6 +1381,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (owners.length) throw partInUseError(v, owners, VARIANT_IN_USE_HINT);
   };
   let numberIssues: FieldError[] = [];
+  const articleStatusText = (a: Article) => {
+    const v = defaultVariant(a);
+    const s = v && (a.active ? v.status : 'discontinued');
+    return s ? norm(`${VARIANT_STATUS_TEXT[s]} ${s}`) : '';
+  };
   const articles = resource<Article, ArticleInput>({
     entity: 'article',
     coll: 'articles',
@@ -1386,7 +1394,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (a) => `#/articles/${a.id}?module=business`,
     searchKeys: ['title', 'number', 'description'],
     text: (a, k, st) =>
-      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'structure' ? articleShape(a) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
+      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'structure' ? articleShape(a) : k === 'status' ? articleStatusText(a) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
     decorate: (a, st) => ({ ...a, numberLocked: onReceipt(st, a.id) }),
     complete: (a, existing, st, ctx) => {
       completeArticle(a, existing, liveArticle(st), uuid);
@@ -1697,6 +1705,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (d) => `${d.setNumber} ${d.name}`,
     href: (d) => `#/inventory-sets/${d.id}?module=inventory`,
     searchKeys: ['setNumber', 'name'],
+    text: (d, k, st) => {
+      if (k !== 'state') return norm((d as unknown as AnyRecord)[k]);
+      const states = [...new Set(st.collections.inventory.filter((i) => i.deviceId === d.id && !i.deletedAt && !i.archived).map((i) => i.partStatus))];
+      const s = !states.length ? 'empty' : states.length === 1 ? states[0]! : 'mixed';
+      return norm(`${SET_STATE_TEXT[s]} ${s}`);
+    },
     validate: (d, existing, st) => {
       const e: FieldError[] = d.name.trim() ? [] : [{ field: 'name', message: 'Name ist erforderlich.' }];
       const taken = st.collections.inventory.filter((i) => d.componentIds.includes(i.id) && i.deviceId && i.deviceId !== existing?.id);
