@@ -370,7 +370,7 @@ export function CreatableSelect({
           role="listbox"
           aria-multiselectable={multiple || undefined}
           style={above === null ? undefined : { bottom: above }}
-          className="absolute z-50 mt-1 w-full min-w-44 max-h-60 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 shadow-lg"
+          className="absolute z-50 mt-1 w-full min-w-44 max-h-60 overflow-auto rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 text-[var(--foreground)] shadow-lg"
         >
           {entries.length === 0 ? (
             showHint ? null : <li className="px-3 py-2 text-sm text-[var(--muted)]">Keine Treffer</li>
