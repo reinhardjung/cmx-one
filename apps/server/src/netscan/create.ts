@@ -17,13 +17,19 @@ import { enqueueText, notifyText } from '../documents/worker';
 import type { Actor } from '../engine/types';
 import { objectPath } from '../routes/files';
 import { chromiumPath } from '../wordpress/visual';
+import skriptVorlage from '../../../../deploy/netscan/cmx-netscan.sh?raw';
+import pruefung from '../../../../deploy/webscan/cmx-webscan.py?raw';
 import { baueDoku, pruefeInventur, type Inventur } from './doku';
+import { vergleicheVersionen, versionenHooks } from './versionen';
 
 export const NETSCAN_FOLDER = 'Netzwerkdokumentationen';
 export const NETSCAN_MAX_BYTES = 50 * 1024 * 1024;
 
 /** Testersatz: HTML → PDF */
 export const netscanHooks: { pdf?: (html: string) => Promise<Buffer> } = {};
+
+/** Skript zum Herunterladen: mit dem Prüfprogramm des WebScans, damit beide dieselben harmlosen Regeln anwenden (Regel 124) */
+export const netscanSkript = () => skriptVorlage.replace('PRUEFUNG="@PRUEFUNG@"', () => `PRUEFUNG="${Buffer.from(pruefung).toString('base64')}"`);
 
 /** inventur.json aus ZIP (erste Datei, die auf inventur.json endet) oder direkt als JSON */
 export async function ladeInventur(raw: Buffer): Promise<Inventur> {
@@ -162,7 +168,7 @@ export async function pruefeNetscan(db: Db, raw: Buffer): Promise<NetscanCheck> 
  * Dokumentation erzeugen, ablegen und den Scan beim Netz eintragen. `owner` als Text = Kontakt (Upload am Kontakt, Regel 79),
  * sonst die Angabe von der Seite „NetScan“; deren Name steht auch im Bericht.
  */
-export async function createNetscanDoc(db: Db, config: Pick<ServerConfig, 'storageDir'>, actor: Actor, owner: string | NetscanOwner, raw: Buffer): Promise<NetscanDocResult> {
+export async function createNetscanDoc(db: Db, config: Pick<ServerConfig, 'storageDir' | 'env'>, actor: Actor, owner: string | NetscanOwner, raw: Buffer): Promise<NetscanDocResult> {
   const o: NetscanOwner = typeof owner === 'string' ? { networkId: null, contactId: owner, name: '' } : owner;
   const contact = o.contactId ? (await db.query('SELECT display_name FROM contact WHERE id = $1 AND deleted_at IS NULL', [o.contactId])).rows[0] : null;
   if (o.contactId && !contact) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
@@ -170,7 +176,9 @@ export async function createNetscanDoc(db: Db, config: Pick<ServerConfig, 'stora
   const zeit = zeitVon(inv);
   const name = (contact?.display_name as string | undefined) || o.name;
   if (typeof owner !== 'string' && name) inv.name = name;
-  const doku = baueDoku(inv, name || 'Netz');
+  // Tests fragen die Lücken-Datenbank nicht wirklich an (CMX_NVD=0 schaltet den Vergleich ab)
+  const vergleich = (config.env === 'test' && !versionenHooks.lade) || process.env.CMX_NVD === '0' ? null : await vergleicheVersionen(inv.geraete, inv.luecken?.firmware);
+  const doku = baueDoku(inv, name || 'Netz', vergleich);
   const content = await druckePdf(doku.html);
   const datei = dateiname(doku.name, inv.erstellt);
   const fileId = await legeAb(db, config, actor, o.contactId, { folder: NETSCAN_FOLDER, name: datei, mime: 'application/pdf', content, summary: `${datei} aus cmx-netscan erstellt (${doku.geraete} Geräte, ${doku.hinweise} Hinweise)` });

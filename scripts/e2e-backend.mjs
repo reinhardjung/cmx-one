@@ -39,6 +39,7 @@ const env = {
   CMX_SMSLY_URL: 'http://127.0.0.1:9/api/v1',
   // 6.4 Texterkennung: Ersatzwerkzeuge statt Poppler/Tesseract (deterministisch, keine Abhängigkeit vom Testrechner)
   CMX_OCR_BIN_DIR: resolve('tests/server/fake-ocr'),
+  CMX_NVD: '0',
 };
 const admin = new pg.Client({ connectionString: `${BASE}/postgres` });
 await admin.connect();

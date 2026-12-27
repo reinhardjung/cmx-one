@@ -61,7 +61,7 @@ export interface NetscanReport {
   createdAt: string;
 }
 
-/** Veröffentlichte Fassung von cmx-netscan (macOS und Linux), dieselbe wie auf https://cloudmeister.ch/netz-check/ */
-export const NETSCAN_VERSION = '3.2';
-export const NETSCAN_URL = 'https://cloudmeister.ch/wp-content/uploads/cmx-netscan-v3-2.zip';
-export const NETSCAN_COMMAND = `cd ~/Downloads && curl -fsSLo cmx-netscan.zip ${NETSCAN_URL} && unzip -oq cmx-netscan.zip && bash cmx-netscan.sh`;
+/** Fassung von deploy/netscan/cmx-netscan.sh (macOS und Linux); gibt es nur hier nach der Anmeldung (Regel 124, 27.12.2026) */
+export const NETSCAN_VERSION = '3.3';
+export const NETSCAN_FILE = `cmx-netscan-${NETSCAN_VERSION}.sh`;
+export const NETSCAN_COMMAND = `bash ~/Downloads/${NETSCAN_FILE}`;

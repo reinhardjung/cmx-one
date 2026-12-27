@@ -167,7 +167,7 @@ export function WebscanPage() {
                   <TextField label="Domain" value={domains} onChange={edit(setDomains)} disabled={busy} placeholder="muster.ch" error={fieldError(err, 'domains')} data-testid="webscan-domains" />
                 </div>
                 <p className="text-xs text-[var(--muted)]">
-                  {chosen ? 'Aus dem Eintrag übernommen, für diesen Scan änderbar. ' : ''}Die IP wird auf offene Ports geprüft, die Domain nur auf Webseite, Zertifikat, DNS und Mail-Schutz. Mehrere mit Komma trennen.
+                  {chosen ? 'Aus dem Eintrag übernommen, für diesen Scan änderbar. ' : ''}Die IP wird auf offene Ports geprüft, die Domain auf Webseite, Zertifikat, DNS, Mail-Schutz und Unteradressen. Webseiten werden zusätzlich auf bekannte Lücken geprüft. Mehrere mit Komma trennen.
                 </p>
                 <div className="grid gap-3 md:grid-cols-2">
                   <div>
@@ -225,6 +225,7 @@ export function WebscanPage() {
                     ) : (
                       <div className="font-medium">Nur Domain-Prüfung: {input.domains.join(', ')}</div>
                     )}
+                    <p className="text-[var(--muted)]">Der Scan stellt auch Testanfragen für bekannte Lücken. Sie verändern nichts, der Kunde muss aber damit einverstanden sein. Für die Unteradressen wird der Domainname bei öffentlichen Verzeichnissen abgefragt.</p>
                   </div>
                 ) : null}
                 <div className="flex justify-end">

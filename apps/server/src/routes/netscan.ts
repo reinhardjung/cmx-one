@@ -9,7 +9,7 @@ import { requirePerm } from '../engine/repo';
 import { UUID_RE } from '../engine/values';
 import { readBody, type Router } from '../http/http';
 import type { Actor } from '../engine/types';
-import { createNetscanDoc, NETSCAN_MAX_BYTES, netscanOverview, pruefeNetscan } from '../netscan/create';
+import { createNetscanDoc, NETSCAN_MAX_BYTES, netscanOverview, netscanSkript, pruefeNetscan } from '../netscan/create';
 
 function admin(actor: Actor, perm: 'files.read' | 'files.write'): Actor {
   requirePerm(actor, perm);
@@ -32,6 +32,11 @@ export function registerNetscanRoutes(r: Router, { db, config }: AppDeps): void 
   r.get('/api/v1/netscan', async (req): Promise<NetscanOverview> => {
     admin(actorOf(req), 'files.read');
     return netscanOverview(db);
+  });
+
+  r.get('/api/v1/netscan/script', async (req): Promise<{ content: string }> => {
+    admin(actorOf(req), 'files.write');
+    return { content: netscanSkript() };
   });
 
   const datei = async (raw: Parameters<typeof readBody>[0]) => {

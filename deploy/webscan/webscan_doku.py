@@ -81,12 +81,22 @@ def dienstname(p):
 def ssh_passwort(p):
     return "password" in (p.get("skripte") or {}).get("ssh-auth-methods", "")
 
+def titel_kurz(f):
+    return re.sub(r"\s*-?\s*\b(Detect|Detection)$", "", klartext(f["titel"]), flags=re.I)
+
 def aufzaehlen(liste, n=3):
     liste = list(dict.fromkeys(liste))
     return ", ".join(liste[:n]) + (" und %d weitere" % (len(liste) - n) if len(liste) > n else "")
 
 # ── Bewertung ────────────────────────────────────────────────────────────────
 RANG = {"DRINGEND": 0, "EMPFOHLEN": 1, "PRÜFEN": 2}
+
+STUFEN = {"critical": ("DRINGEND", "kritisch"), "high": ("DRINGEND", "hoch"), "medium": ("EMPFOHLEN", "mittel")}
+LUECKEN = {"luecke": ("Bekannte Lücke", "Betroffene Software aktualisieren oder abschalten, danach erneut scannen.", "Gefundene Lücken schliessen"),
+           "daten": ("Interne Daten lesbar", "Zugriff im Webserver sperren und die Datei entfernen. Stehen Kennwörter darin, diese ändern.", "Öffentlich lesbare Daten sperren"),
+           "einstellung": ("Unsichere Einstellung", "Einstellung am betroffenen Dienst korrigieren oder den Zugang sperren.", "Unsichere Einstellungen korrigieren"),
+           "uebernahme": ("Adresse übernehmbar", "DNS-Eintrag löschen oder beim Anbieter wieder belegen.", "Übernehmbare Adressen bereinigen")}
+MAX_LUECKEN = 8
 
 def bewerte(d):
     """→ Funde [(stufe, titel, text, tun, schritt)], Prüfungen {bereich: [(titel, True|False|None)]}"""
@@ -138,6 +148,32 @@ def bewerte(d):
                 fund("PRÜFEN", "Ergebnis gegenprüfen", "%s: Der Scan fand nichts, öffentliche Verzeichnisse nennen aber offene Ports: %s. Die Firewall kann den Scanner von Anfang an gesperrt haben, oder die Ports sind inzwischen geschlossen." % (z["ip"], aufzaehlen(map(str, frueher))),
                      "Sperrliste der Firewall ansehen und den Scan mit freigegebenem Scanner wiederholen.", "Scan mit Freigabe wiederholen")
 
+    L = d.get("luecken") or {}   # fehlt in Ergebnissen vor Version 1.4
+    treffer = L.get("funde") or []
+    def geprueft(bereich, passt):
+        """Bestanden nur, wenn die Prüfung wirklich ganz durchlief"""
+        seiten = [u for u in L.get("geprueft") or [] if passt(re.sub(r"^https?://([^/:]+).*$", r"\1", u))]
+        if any(passt(f["name"]) for f in treffer): pruef(bereich, "Keine bekannte Lücke gefunden", False)
+        elif seiten: pruef(bereich, "Keine bekannte Lücke gefunden", None if L.get("fehler") or set(seiten) & set(L.get("gesperrt") or []) else True)
+    if ziele: geprueft("Internetanschluss", lambda h: h in {z["ip"] for z in ziele})
+    gruppen = {}
+    for f in treffer: gruppen.setdefault(f["id"], []).append(f)
+    gruppen = sorted(gruppen.values(), key=lambda g: ["critical", "high", "medium"].index(g[0]["stufe"]) if g[0]["stufe"] in STUFEN else 3)
+    for g in gruppen[:MAX_LUECKEN]:
+        art, tun, schritt = LUECKEN[g[0]["art"]]
+        stufe, wort = STUFEN.get(g[0]["stufe"], STUFEN["medium"])
+        cve = ", ".join(c for c in g[0]["cve"] if c not in g[0]["titel"])
+        fund(stufe, "%s: %s" % (art, titel_kurz(g[0])[:80]), "Betroffen: %s. Schweregrad %s%s. Automatisch erkannt, vor grösseren Eingriffen nachprüfen." % (
+            aufzaehlen(f["name"] for f in g), wort, ", " + cve if cve else ""), tun, schritt)
+    if len(gruppen) > MAX_LUECKEN:
+        rest = gruppen[MAX_LUECKEN:]
+        fund("DRINGEND" if any(STUFEN.get(g[0]["stufe"], ("",))[0] == "DRINGEND" for g in rest) else "EMPFOHLEN", "%d weitere Lücken" % len(rest), "Alle Funde stehen in der Tabelle „Gefundene Lücken“ weiter hinten.", "Die Tabelle der Reihe nach abarbeiten.", "Gefundene Lücken schliessen")
+    if L.get("gesperrt"):
+        fund("PRÜFEN", "Lückensuche vermutlich gesperrt", "%s wies den Scanner während der Prüfung ab. Der Schutz der Webseite wirkt also, das Ergebnis ist aber unvollständig." % aufzaehlen(re.sub(r"^https?://", "", u) for u in L["gesperrt"]),
+             "Scanner für die Dauer des Scans ausnehmen und den Scan wiederholen.", "Scanner freigeben, Scan wiederholen")
+    elif L.get("fehler") and L["fehler"] != "ausgeschaltet":
+        fund("PRÜFEN", "Lückensuche unvollständig", "Die Webseiten liessen sich nicht vollständig auf bekannte Lücken prüfen.", "Scan wiederholen.", "Lückensuche wiederholen")
+
     for x in domains:
         n = x["domain"]
         web = x["web"]
@@ -163,6 +199,8 @@ def bewerte(d):
                 if f: fund("PRÜFEN", "Schutz-Kopfzeilen fehlen", "%s: %s nicht oder zu schwach gesetzt." % (ziel["name"], ", ".join(f)), "Kopfzeilen im Webserver ergänzen und die Seite danach testen.", "Schutz-Kopfzeilen ergänzen")
                 v = " · ".join(t for t in (ziel.get("generator") or "", k.get("server", ""), k.get("x-powered-by", "")) if re.search(r"\d+\.\d+", t))
                 if v: fund("PRÜFEN", "Versionen öffentlich sichtbar", "%s verrät: %s." % (ziel["name"], v[:110]), "Prüfen, ob die Version aktuell ist, und die Angabe ausblenden.", "Software-Versionen prüfen")
+            eigene = {w["name"] for w in web} | {u["name"] for u in (x.get("unteradressen") or {}).get("liste", [])}
+            geprueft(B, lambda h: h in eigene)
             Z = [(w["name"], w["zertifikat"]) for w in web if (w.get("zertifikat") or {}).get("erreichbar")]
             if Z:
                 B = "Verschlüsselung" + zusatz
@@ -178,6 +216,15 @@ def bewerte(d):
                 altt = [a for a, z in Z if z.get("tls10") or z.get("tls11")]
                 pruef(B, "Nur aktuelle TLS-Versionen", False if altt else (True if all(z.get("tls10") is False and z.get("tls11") is False for _, z in Z) else None))
                 if altt: fund("EMPFOHLEN", "Veraltete Verschlüsselung", "%s nimmt noch TLS 1.0 oder 1.1 an." % aufzaehlen(altt), "Im Webserver nur TLS 1.2 und 1.3 zulassen.", "Alte TLS-Versionen abschalten")
+        unter = (x.get("unteradressen") or {}).get("liste", [])
+        leer = [u for u in unter if u["verwaist"]]
+        if leer: fund("EMPFOHLEN", "Unteradresse zeigt ins Leere", "%s verweist auf ein Ziel, das es nicht mehr gibt. Unter Umständen kann es jemand anderes belegen und dort unter deinem Namen auftreten." % aufzaehlen(u["name"] for u in leer),
+                      "Nicht mehr gebrauchte DNS-Einträge löschen.", "Verwaiste DNS-Einträge löschen")
+        seiten = [u for u in unter if u["web"]]
+        if seiten: fund("PRÜFEN", "Weitere Webseiten gefunden", "Zu %s sind %d weitere Adressen mit Webseite öffentlich bekannt: %s." % (n, len(seiten), aufzaehlen(u["name"] for u in seiten)) if len(seiten) > 1 else "Zu %s ist eine weitere Adresse mit Webseite öffentlich bekannt: %s." % (n, seiten[0]["name"]),
+                        "Durchsehen und abschalten, was niemand mehr braucht. Alte Test- und Kopieseiten sind ein häufiger Einstieg.", "Unteradressen durchsehen")
+        schlecht = [u["name"] for u in seiten if (u["web"].get("zertifikat") or {}).get("gueltig") is False]
+        if schlecht: fund("EMPFOHLEN", "Zertifikat einer Unteradresse ungültig", "Browser warnen bei: %s." % aufzaehlen(schlecht), "Zertifikat erneuern oder die Adresse abschalten.", "Zertifikate der Unteradressen erneuern")
         B = "E-Mail" + zusatz
         spf, dm = x["spf"], x["dmarc"]
         ok_spf = None if spf is None else len(spf) == 1 and not re.search(r"\+all\b|\s\?all\b", spf[0])
@@ -368,10 +415,13 @@ def baue(d, alt=None):
     for i, teil in enumerate(bloecke):
         k = "".join('<div class="fund %s"><span class="st">%s</span><h3>%s</h3><p>%s</p><p class="tun"><b>Was tun:</b> %s</p></div>' % (KL[f[0]], f[0], e(f[1]), e(f[2]), e(f[3])) for f in teil)
         if not funde: k = '<div class="fund" style="grid-column:1/3"><span class="st">OK</span><h3>Keine auffälligen Punkte</h3><p>Der Scan hat keine der geprüften Schwachstellen gefunden.</p></div>'
-        umfang = ([d["umfang"] + (", wichtigste UDP-Ports" if all(z.get("udp_geprueft") for z in ziele) else "")] if ziele else []) + (["Webseite, Zertifikat, DNS und Mail-Schutz"] if domains else [])
+        umfang = ([d["umfang"] + (", wichtigste UDP-Ports" if all(z.get("udp_geprueft") for z in ziele) else "")] if ziele else []) + (["Webseite, Zertifikat, DNS, Mail-Schutz" + (" und Unteradressen" if any((x.get("unteradressen") or {}).get("abgefragt") for x in domains) else "")] if domains else [])
+        L = d.get("luecken") or {}
+        if L.get("geprueft"): umfang.append("%d Webseite%s auf bekannte Lücken%s" % (len(L["geprueft"]), "" if len(L["geprueft"]) == 1 else "n", ", %d weitere nicht" % L["weitere"] if L.get("weitere") else ""))
+        art = "Der Scan liest nur und verändert nichts. Für bekannte Lücken stellt er ungefährliche Testanfragen. Es wurde kein Kennwort probiert." if L.get("geprueft") else "Der Scan liest nur, was öffentlich sichtbar ist. Es wurde kein Kennwort probiert und nichts verändert."
         rechts = ('<div class="seitenbox"><h2>Nächste Schritte</h2><ol>%s</ol></div><div class="seitenbox hell"><h2>Über diesen Scan</h2>Zeitpunkt: %s<br>Geprüft: %s<br>'
-                  'Der Scan liest nur, was öffentlich sichtbar ist. Es wurde kein Kennwort probiert und nichts verändert. Er ist eine Momentaufnahme und kein vollständiger Einbruchstest.</div>') % (
-                  "".join("<li>%s</li>" % e(s) for s in schritte), stand, "; ".join(umfang)) if i == 0 else ""
+                  '%s Er ist eine Momentaufnahme und kein vollständiger Einbruchstest.</div>') % (
+                  "".join("<li>%s</li>" % e(s) for s in schritte), stand, "; ".join(umfang), art) if i == 0 else ""
         inhalte.append('<div class="kopf"><h1>Hinweise%s</h1><div class="kopf-r">%s</div></div><div class="sgrid" %s>%s</div>' % (
             " (%d von %d)" % (i + 1, len(bloecke)) if len(bloecke) > 1 else "",
             " · ".join("%d %s" % (sum(1 for f in funde if f[0] == s), s.lower()) for s in RANG),
@@ -383,6 +433,10 @@ def baue(d, alt=None):
             t = "".join("<tr>%s</tr>" % "".join('<td%s>%s</td>' % (" class=mono" if j in mono else "", e(w) or "–") for j, w in enumerate(z)) for z in zeilen[i:i + 18])
             inhalte.append('<div class="kopf"><h1>%s</h1><div class="kopf-r">%s</div></div><table><tr>%s</tr>%s</table>' % (
                 titel, "Teil %d von %d" % (i // 18 + 1, (len(zeilen) + 17) // 18) if len(zeilen) > 18 else "", "".join("<th>%s</th>" % k for k in kopf), t))
+    L = d.get("luecken") or {}
+    if L.get("funde"):
+        zeilen = [[f["name"], titel_kurz(f), STUFEN.get(f["stufe"], STUFEN["medium"])[1], ", ".join(f["cve"]), f["fundstelle"]] for f in sorted(L["funde"], key=lambda f: (list(STUFEN).index(f["stufe"]) if f["stufe"] in STUFEN else 3, f["name"]))]
+        tabelle("Gefundene Lücken", ["Adresse", "Lücke", "Schweregrad", "Kennung", "Fundstelle"], zeilen, (0, 4))
     if ports:
         zeilen = []
         for z, p in ports:
@@ -398,6 +452,15 @@ def baue(d, alt=None):
         w = {True: "✓ bestanden", False: "offen", None: "nicht prüfbar"}
         zeilen = [[b, t, w[o]] for b, l in pruefungen.items() if not b.startswith("Internetanschluss") for t, o in l]
         tabelle("Domain-Prüfungen im Detail", ["Bereich", "Prüfung", "Ergebnis"], zeilen, ())
+    unter = [u for x in domains for u in (x.get("unteradressen") or {}).get("liste", [])]
+    if unter:
+        gepr = {re.sub(r"^https?://([^/:]+).*$", r"\1", u) for u in L.get("geprueft") or []}
+        def zustand(u):
+            if u["verwaist"]: return "zeigt ins Leere"
+            if not u["web"]: return "keine Webseite"
+            return "https" if u["web"]["https"] else "nur http"
+        zeilen = [[u["name"], u["cname"] or ", ".join(u["ips"]), zustand(u), {True: "gültig", False: "ungültig"}.get(((u["web"] or {}).get("zertifikat") or {}).get("gueltig"), ""), "ja" if u["name"] in gepr else "nein"] for u in unter]
+        tabelle("Unteradressen", ["Unteradresse", "Zeigt auf", "Webseite", "Zertifikat", "Auf Lücken geprüft"], zeilen, (0, 1))
     seiten = "".join('<section class="seite"><div class="streifen"></div><div class="inhalt">%s</div><div class="fuss"><span><b>%s</b> · WebScan %s · Stand %s</span><span>Seite %d von %d</span></div></section>' % (
         s, FIRMA, e(name), stand, i + 1, len(inhalte)) for i, s in enumerate(inhalte))
     return '<!doctype html><html lang="de"><head><meta charset="utf-8"><title>WebScan %s</title><style>%s%s</style></head><body>%s</body></html>' % (e(name), fontface(), CSS, seiten), len(ports), funde
@@ -426,7 +489,7 @@ if __name__ == "__main__":
     if o.html:
         with open(o.html, "w", encoding="utf-8") as f: f.write(text)
     if o.nur_html:
-        print(json.dumps({"name": daten["name"], "ports": anz, "hinweise": len(funde), "dringend": sum(1 for f in funde if f[0] == "DRINGEND"), "gesperrt": any(z.get("gesperrt") for z in daten["ziele"])}))
+        print(json.dumps({"name": daten["name"], "ports": anz, "hinweise": len(funde), "dringend": sum(1 for f in funde if f[0] == "DRINGEND"), "gesperrt": any(z.get("gesperrt") for z in daten["ziele"]) or bool((daten.get("luecken") or {}).get("gesperrt"))}))
         sys.exit(0)
     ziel = o.ausgabe or "WebScan %s.pdf" % re.sub(r"[^\w ._-]", "", daten["name"]).strip()
     pdf(text, ziel)
