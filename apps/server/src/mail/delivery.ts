@@ -9,6 +9,7 @@ import {
   MAX_DELIVERY_ATTEMPTS,
   MAX_DELIVERY_PDF_BYTES,
   nextOccurrence,
+  NO_MAILBOX,
   ruleIssues,
   sendIssues,
   type DeliveryAttachment,
@@ -150,7 +151,7 @@ async function insertAttachments(q: Queryable, col: 'delivery_id' | 'rule_id', i
 
 async function requireSettings(q: Queryable, userId: string) {
   const s = (await q.query('SELECT * FROM mail_settings WHERE user_id = $1', [userId])).rows[0];
-  if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', 'Zuerst den persönlichen E-Mail-Versand einrichten (Einstellungen → Belege).');
+  if (!s || !s.smtp_host || !s.from_address) throw new ApiError('validation', NO_MAILBOX);
   return s as { version: number; timezone: string };
 }
 

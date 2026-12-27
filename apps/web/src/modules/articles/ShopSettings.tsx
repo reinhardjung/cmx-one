@@ -3,13 +3,16 @@ import { Button, Checkbox, FormGrid, NumberField, notify, ShoppingCart, TextFiel
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
+import { useMailSettings } from '../receipts/Delivery';
+import { MailSetupHint } from '../shared/Mailbox';
 import { UserField } from '../shared/fields';
 
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
 
 /** Einstellungen · Online-Shop: Freischaltung, Absender der Rechnungen, Zahlungsfrist, Payrexx-API-Schlüssel (nur schreibend). */
 export function ShopSettingsPanel() {
-  const { api } = useApp();
+  const { api, session } = useApp();
+  const mail = useMailSettings();
   const [saved, setSaved] = useState<ShopSettings | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [sender, setSender] = useState<string | null>(null);
@@ -44,6 +47,8 @@ export function ShopSettingsPanel() {
       <p className="text-sm text-[var(--muted)]">
         Geschäftskunden registrieren sich, bestätigen ihre E-Mail-Adresse und bestellen Artikel mit Kennzeichen „Online-Shop“. Jede Bestellung wird als Rechnung angelegt und automatisch versendet. Preise ohne MWST.
       </p>
+      {/* Der Shop verschickt über das Postfach des Absenders; eintragen kann es nur diese Person selbst */}
+      {sender === session.user.id && mail && !mail.configured ? <MailSetupHint what="Rechnungen und Bestätigungen des Shops" /> : null}
       <FormGrid cols={2}>
         <Checkbox label="Online-Shop freigeschaltet" checked={enabled} onChange={setEnabled} data-testid="shop-enabled" />
         <TextField label="Adresse des Shops" value={saved.url} onChange={() => {}} readOnly data-testid="shop-url" />

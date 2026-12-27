@@ -43,7 +43,8 @@ import {
 } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { MailSettingsLink, MailSetupHint, useMailSettings } from '../receipts/Delivery';
+import { useMailSettings } from '../receipts/Delivery';
+import { MailSettingsLink, MailSetupHint, notifyMailError } from '../shared/Mailbox';
 import { errorMessage, useLoad, useUnsavedGuard } from '../../app/hooks';
 import { href, leaveGuard, navigate, useRoute } from '../../app/router';
 import { primaryChannel } from '../contacts/ContactsList';
@@ -363,7 +364,7 @@ export function InviteDialog({ meeting, open, onClose, onSent }: { meeting: Meet
       onClose();
     } catch (e) {
       setErr(e);
-      notify.error('Einladung nicht versandt', errorMessage(e));
+      notifyMailError('Einladung nicht versandt', e);
     } finally {
       setBusy(false);
     }

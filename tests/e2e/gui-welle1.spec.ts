@@ -2159,7 +2159,8 @@ test('Integration 1.13: Videokonferenz aus dem Kontakt planen, Gäste einladen, 
   await dlg.getByTestId('meeting-invite-send').click();
   if (BACKEND) {
     // ohne persönlichen E-Mail-Versand wird nichts verschickt – ehrliche Meldung
-    await expect(page.getByText(/persönlichen E-Mail-Versand einrichten/).first()).toBeVisible();
+    await expect(dlg.getByTestId('send-not-configured')).toBeVisible();
+    await expect(page.getByText(/noch nicht, von welchem Postfach/).first()).toBeVisible();
     await dlg.getByRole('button', { name: 'Abbrechen' }).click();
   } else {
     await expect(page.getByText('Einladung versandt').first()).toBeVisible();

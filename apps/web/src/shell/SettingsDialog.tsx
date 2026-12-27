@@ -106,6 +106,15 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
     if (first) setTab(first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialTab]);
+  // Link in einem Bereich der offenen Einstellungen (z. B. zum Postfach): dorthin wechseln, auch beim zweiten Mal
+  useEffect(() => {
+    const go = (e: Event) => {
+      const t = (e as CustomEvent<SettingsTab | undefined>).detail;
+      if (t) setTab(t);
+    };
+    window.addEventListener('cmx:open-settings', go);
+    return () => window.removeEventListener('cmx:open-settings', go);
+  }, []);
   const active = visibleTabs.includes(tab) ? tab : visibleTabs[0];
   useEffect(() => {
     if (open) {
