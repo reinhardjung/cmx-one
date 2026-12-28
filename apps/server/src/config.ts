@@ -64,6 +64,8 @@ export interface ServerConfig {
   forgejo: ForgejoConfig | null;
   /** Newsletter: Listmonk (16.12.2026); null = nicht angebunden */
   listmonk: ListmonkConfig | null;
+  /** Besucherstatistik der Websites: Umami (Regel 153); null = nicht angebunden */
+  umami?: UmamiConfig | null;
   /**
    * Hosting-Server (16.12.2026): Werte zum Anbinden der Agenten (Beszel, Wazuh, PatchMon) beim Vorbereiten, je
    * Zeile NAME=Wert. Gehen nur als Datei (600) auf den Server und werden dort nach dem Lauf gelöscht.
@@ -98,6 +100,15 @@ export interface ServerConfig {
   portalOrigin?: string | null;
   /** Formulare auf Websites (Regel 90): Herkunft forms.<Domain> (CMX_FORMS_ORIGIN; null = nicht eingerichtet) */
   formsOrigin?: string | null;
+}
+
+export interface UmamiConfig {
+  /** Ursprung für Abfragen, z. B. http://umami:3000 (intern) */
+  url: string;
+  /** API-Schlüssel des Benutzers „cmx“ (deploy/services/stats/bootstrap.sh) */
+  apiKey: string;
+  /** Öffentliche Adresse des Zählskripts, https://stats.<Domain> */
+  publicOrigin: string;
 }
 
 export interface ListmonkConfig {
@@ -367,6 +378,12 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   if (lmUrl && lmToken && !lmUser) throw new ConfigError('Für Listmonk ist CMX_LISTMONK_USER erforderlich.');
   if (lmUser && !/^[a-z0-9._-]{3,64}$/i.test(lmUser)) throw new ConfigError('CMX_LISTMONK_USER muss ein Benutzername sein.');
   const listmonk: ListmonkConfig | null = lmUrl && lmToken ? { url: lmUrl, user: lmUser, token: lmToken, publicUrl: publicLink(e.CMX_LISTMONK_PUBLIC_URL, 'CMX_LISTMONK_PUBLIC_URL', lmUrl, env === 'production') } : null;
+  // Besucherstatistik: Umami. Ohne Schlüssel oder Adresse (Einrichtung noch nicht gelaufen) nicht angebunden statt Startfehler
+  const umUrl = serviceOrigin(e.CMX_UMAMI_URL, env === 'production');
+  if (umUrl === null) throw new ConfigError('CMX_UMAMI_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://umami:3000).');
+  const umKey = (secret(e, 'CMX_UMAMI_API_KEY') ?? '').trim();
+  const umHost = loadServiceLinks(e).visitors;
+  const umami: UmamiConfig | null = umUrl && umKey && umHost ? { url: umUrl, apiKey: umKey, publicOrigin: umHost } : null;
   // Modul „Websites“: Forgejo
   const fgUrl = serviceOrigin(e.CMX_FORGEJO_URL, env === 'production');
   if (fgUrl === null) throw new ConfigError('CMX_FORGEJO_URL muss ein https-Ursprung sein, z. B. https://git.cloudmeister.one.');
@@ -429,6 +446,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     frigate,
     forgejo,
     listmonk,
+    umami,
     hostingMonitor: (
       [
         ['BESZEL_URL', e.CMX_HOSTING_BESZEL_URL],
@@ -481,6 +499,7 @@ export const SERVICE_HOST_ENV: Record<IntegrationServiceKey, string> = {
   mail: 'CMX_MAIL_HOST',
   webmail: 'CMX_WEBMAIL_HOST',
   newsletter: 'CMX_NEWSLETTER_HOST',
+  visitors: 'CMX_STATS_HOST',
 };
 const SERVICE_HOST_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 

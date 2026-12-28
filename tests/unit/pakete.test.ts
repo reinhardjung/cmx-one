@@ -43,7 +43,7 @@ linux('Pakete: überall dieselbe Liste', () => {
     expect(sh('CMX_PACKAGES=kern; pakete_dienste').out).toBe('gate karte vpn');
     expect(sh('CMX_PACKAGES="kern business shop"; pakete_dienste').out).toBe('gate shop portal karte vpn');
     expect(sh('CMX_PACKAGES="kern guard"; pakete_dienste').out).toBe('gate uptime beszel patchmon wazuh fleet help karte vpn');
-    expect(sh('CMX_PACKAGES="kern mail"; pakete_env; env | grep ^CMX_NO_ | sort | tr "\\n" " "').out).toBe('CMX_NO_FORMS=1 CMX_NO_GIT=1 CMX_NO_HELP=1 CMX_NO_NEWSLETTER=1 CMX_NO_PORTAL=1 CMX_NO_RUNNER=1 CMX_NO_SHOP=1');
+    expect(sh('CMX_PACKAGES="kern mail"; pakete_env; env | grep ^CMX_NO_ | sort | tr "\\n" " "').out).toBe('CMX_NO_FORMS=1 CMX_NO_GIT=1 CMX_NO_HELP=1 CMX_NO_NEWSLETTER=1 CMX_NO_PORTAL=1 CMX_NO_RUNNER=1 CMX_NO_SHOP=1 CMX_NO_STATS=1');
     expect(sh('pakete_env; env | grep -c ^CMX_NO_ || true').out).toBe('0');
   });
   it('Ausschalten nimmt die Anbindung aus .env – sonst startet CMX One ohne die Datei mit dem Zugang nicht', () => {

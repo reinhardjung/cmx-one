@@ -39,6 +39,10 @@ wait_report() {
   echo "    Prüfen: ./cmx.sh logs $1"
 }
 
+# Rückruf-Adressen aller Dienste hinter der Schranke (Pocket-ID-Client cmx-apps): uptime, beszel, patch, secure (Wazuh),
+# fleet (/cmx-sso), video (Frigate), mail (Stalwart), stats (Umami)
+gate_callbacks() { local h; for h in uptime beszel patch secure fleet video mail stats; do printf 'https://%s.%s/oauth2/callback,' "$h" "$1"; done; }
+
 # wait_running <compose-dienst> – wartet, bis der Container läuft: Kurz nach dem Start sind Dienste, die auf ihre Datenbank
 # oder die Anmeldung warten, oft noch im Neustart. Fehlt der Container oder steht er, sofort Schluss.
 wait_running() {

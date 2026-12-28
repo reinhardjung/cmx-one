@@ -59,6 +59,7 @@ import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
 import { WebsiteFormsCard } from './WebsiteForms';
+import { VisitorsCard, WebsiteStatsCard } from './WebsiteStats';
 import { SiteGeneratorCard, useSiteBrief } from './SiteGenerator';
 import { SiteExportButton, useSiteImport } from './SiteTransfer';
 import { WebscanReportsCard } from './Webscan';
@@ -316,6 +317,7 @@ export function ServerEditor({ id }: { id: string }) {
               </div>
             </SectionCard>
           )}
+          {managed && can('instances.read') ? <VisitorsCard scope={{ serverId: managed.id }} /> : null}
           {managed ? <HostSecurityCard serverId={managed.id} dirty={ed.dirty} onChanged={() => (ed.dirty ? undefined : void ed.reload())} /> : null}
           {managed ? <ExecutionsCard kind="server" id={managed.id} name={managed.name} dirty={ed.dirty} reloadKey={runs} /> : null}
           {managed ? <AiCard task="server" targetId={managed.id} /> : null}
@@ -602,6 +604,7 @@ export function InstanceEditor({ id }: { id: string }) {
               </SectionCard>
               {/* WordPress: Mailversand über die SMTP-Zugangsdaten der Instanz (Regel 91) */}
               {wp ? <WebsiteFormsCard instanceId={ed.record!.id} admin={isAdmin && can('instances.write')} /> : null}
+              {wp ? <WebsiteStatsCard instanceId={ed.record!.id} /> : null}
               {/* Astro-Website: Auslieferungen, Domains und „Auf dem Server“ rechts (Regel 90) */}
               {site.side}
               {isSite ? hostingCard : null}

@@ -160,6 +160,68 @@ export function websiteFormsIssues(i: Omit<WebsiteFormsInput, 'expectedVersion'>
   return e;
 }
 
+/* ---------------------------------------------------------------------------------- Besucher (Regel 153) */
+/** Zeiträume der Kachel „Besucher“, immer inklusive heute (7 Tage = heute und die sechs Tage davor) */
+export const WEBSITE_STATS_PERIODS = [
+  { value: 'today', label: 'Heute' },
+  { value: '7d', label: 'Letzte 7 Tage' },
+  { value: '14d', label: 'Letzte 14 Tage' },
+  { value: '30d', label: 'Letzte 30 Tage' },
+  { value: '3m', label: 'Letzte 3 Monate' },
+] as const;
+export type WebsiteStatsPeriod = (typeof WEBSITE_STATS_PERIODS)[number]['value'];
+export interface WebsiteStatsNumbers {
+  visitors: number;
+  pageviews: number;
+  /** beliebteste Seiten (Pfad), nach Anzahl Besucher */
+  pages: { name: string; visitors: number }[];
+  /** Herkunft: Websites, von denen die Besucher kamen */
+  sources: { name: string; visitors: number }[];
+}
+/** Verlauf: `at` = Tag (JJJJ-MM-TT), beim Zeitraum „Heute“ die Stunde (0–23); lückenlos */
+export interface VisitorSeriesPoint {
+  at: string;
+  visitors: number;
+  pageviews: number;
+}
+export interface WebsiteStatsDetail extends WebsiteStatsNumbers {
+  series: VisitorSeriesPoint[];
+  /** Besucher über alle übrigen Websites, die nicht in `sources` stehen */
+  otherSources: number;
+  /** Besucher ohne bekannte Herkunft: Adresse eingetippt, Lesezeichen, E-Mail, App */
+  direct: number;
+  /** angeklickte Links nach aussen, Telefonnummern, E-Mail-Adressen und Dateien */
+  links: { name: string; count: number }[];
+  /** alle Ereignisse, auch eigene der Website */
+  events: { name: string; count: number }[];
+}
+/** Besucher aller gezählten Websites eines Servers oder eines Kunden */
+export interface VisitorsOverview {
+  /** ohne gezählte Website gibt es keine Kachel */
+  available: boolean;
+  visitors: number;
+  pageviews: number;
+  series: VisitorSeriesPoint[];
+  /** nach Besuchern, die meisten zuerst */
+  sites: { instanceId: Id; name: string; visitors: number; pageviews: number }[];
+  error: string | null;
+}
+export type VisitorsScope = { serverId: Id } | { contactId: Id };
+
+export interface WebsiteStats {
+  /** Umami ist eingerichtet und CMX One hostet diese Website; sonst gibt es keine Kachel */
+  available: boolean;
+  /** das Zählen ist eingebaut; sonst holt CMX One es von selbst nach */
+  installed: boolean;
+  /** gezählt wird erst, wenn die Website live ist (nie auf der Temp-Domain) */
+  live: boolean;
+  /** Zahlen des gewählten Zeitraums; null = noch nicht eingebaut oder nicht abrufbar (dann mit error) */
+  numbers: WebsiteStatsDetail | null;
+  error: string | null;
+  /** dieselbe Website mit demselben Zeitraum in Umami; null = ohne Zugang zum Tool */
+  url: string | null;
+}
+
 export interface WebsiteIntent {
   intentHash: string;
   effects: string;

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 umask 077
 . ./.env
 BASE="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
-SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git gitrunner shop help forms karte portal}"
+SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git gitrunner shop help forms karte portal stats}"
 HOSTNAME_FQDN="$(hostname -f 2>/dev/null || hostname)"
 . services/lib.sh
 . services/pakete.sh
@@ -85,6 +85,8 @@ dns_a() {
 [[ " $SERVICES " == *" portal "* || "${CMX_NO_PORTAL:-0}" == "1" ]] || SERVICES+=" portal"
 # Formulare auf Websites (20.12.2026, Regel 90) gehören zum Standard, auch für ältere Installationen
 [[ " $SERVICES " == *" forms "* || "${CMX_NO_FORMS:-0}" == "1" ]] || SERVICES+=" forms"
+# Besucherstatistik der Websites (Umami, 28.12.2026, Regel 153) gehört zum Standard; abschalten mit CMX_NO_STATS=1
+[[ " $SERVICES " == *" stats "* || "${CMX_NO_STATS:-0}" == "1" ]] || SERVICES+=" stats"
 # Newsletter (Listmonk, 16.12.2026) gehört zum Standard, wenn Mail eingerichtet ist; abschalten mit CMX_NO_NEWSLETTER=1
 [[ " $SERVICES " != *" mail "* || " $SERVICES " == *" newsletter "* || "${CMX_NO_NEWSLETTER:-0}" == "1" ]] || SERVICES+=" newsletter"
 # NetBird (VPN unter vpn.<Domain>, 20.12.2026) gehört zum Standard, auch bei bestehenden Installationen; abschalten mit CMX_NO_VPN=1
@@ -153,6 +155,8 @@ has karte && set_env CMX_KARTE_HOST "karte.$BASE"
 has portal && set_env CMX_PORTAL_HOST "portal.$BASE"
 # Formulare: forms.<Domain> nimmt die Einsendungen der Website-Formulare an (Instanz-Editor → Formulare)
 has forms && set_env CMX_FORMS_HOST "forms.$BASE"
+# Besucherstatistik: stats.<Domain> (Umami); Zugänge der Datenbank einmalig vor dem ersten Start
+has stats && { set_env CMX_STATS_HOST "stats.$BASE"; bash services/stats/bootstrap.sh prepare; }
 if has mail; then
   set_env CMX_MAIL_HOST "mail.$BASE"; set_env CMX_WEBMAIL_HOST "webmail.$BASE"
   # Adressschema der automatischen Postfächer (install.sh fragt; ältere Installationen: Vorname)
@@ -184,7 +188,7 @@ fi
 
 # Platzhalter, damit Compose die Dateien schon vor der Einrichtung findet
 [[ -e secrets/install_notes.json ]] || { echo '[]' > secrets/install_notes.json; chmod 644 secrets/install_notes.json; }
-for f in stalwart_provision.json stalwart_admin_user stalwart_admin_password wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token fleet_api_token fleet_hosting_enroll_secret gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token netbird_hosting_key; do [[ -e secrets/$f ]] || : > secrets/$f; done
+for f in stalwart_provision.json stalwart_admin_user stalwart_admin_password wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key forgejo_token forgejo_deploy_token forgejo_package_token forgejo_oidc_secret fleet_ui_token fleet_api_token fleet_hosting_enroll_secret gate.env beszel.env beszel-agent.env beszel_readonly_password kuma_api_key patchmon.env patchmon-db.env patchmon-redis.env listmonk_api_token netbird_hosting_key umami_api_key umami_ui_token; do [[ -e secrets/$f ]] || : > secrets/$f; done
 # Alarmregeln (alert-rules.ts): Alarm-Schlüssel für Wazuh und PatchMon (Wazuh liest seinen beim Start)
 for f in wazuh_cmx_alarm_key patchmon_cmx_alarm_key beszel_cmx_alarm_key uptime-kuma_cmx_alarm_key; do [[ -s secrets/$f ]] || { rnd 32 > secrets/$f; chmod 644 secrets/$f; }; done
 
@@ -215,11 +219,11 @@ key="$(rnd 32)"
 close_api() { CMX_POCKETID_STATIC_API_KEY= ./cmx.sh compose up -d --wait pocket-id >/dev/null 2>&1 || true; }
 trap close_api EXIT
 CMX_POCKETID_STATIC_API_KEY="$key" ./cmx.sh compose up -d --wait pocket-id >/dev/null
-# alle Adressen hinter der Schranke (cmx_gate): uptime, beszel, secure (Wazuh), fleet (/cmx-sso), video (Frigate), mail (Stalwart)
-cbs=""; for h in uptime beszel patch secure fleet video mail; do cbs+="https://$h.$BASE/oauth2/callback,"; done
+cbs="$(gate_callbacks "$BASE")"   # alle Adressen hinter der Schranke
 printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://uptime.$BASE" --client-id cmx-apps \
   --name "CMX Dienste" --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "$cbs" --logout-callback "${CMX_PUBLIC_ORIGIN}/" \
   --launch "${CMX_PUBLIC_ORIGIN}/" --no-backchannel --secret-file secrets/gate_client_secret
+has stats && : > secrets/stats_gate_done   # Adresse eingetragen (cmx.sh stats_finish)
 if has patchmon; then
   printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid" --origin "https://patch.$BASE" --client-id cmx-patchmon --name PatchMon \
     --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "https://patch.$BASE/api/v1/auth/oidc/callback" --no-backchannel --secret-file secrets/patchmon_oidc_secret
@@ -364,6 +368,9 @@ if has mail; then bash services/mail/bootstrap.sh </dev/null || { echo "✗ Mail
 # ------------------------------------------------------------------ Listmonk: Token für CMX, Versand, Anmeldung (nach Mail)
 if has newsletter; then bash services/newsletter/bootstrap.sh </dev/null || { echo "✗ Newsletter nicht vollständig eingerichtet (services/newsletter/bootstrap.sh erneut ausführen)"; FAILED+=" newsletter"; }; fi
 
+# ------------------------------------------------------------------ Umami: Benutzer und Schlüssel für CMX (App liest ihn beim Neustart am Ende)
+if has stats; then rc=0; bash services/stats/bootstrap.sh </dev/null || rc=$?; [[ $rc == 0 || $rc == 10 ]] || { echo "✗ Besucherstatistik nicht vollständig eingerichtet (services/stats/bootstrap.sh erneut ausführen)"; FAILED+=" stats"; }; fi
+
 # ------------------------------------------------------------------ Wazuh 5: Reste von 4.x weg, Agent, Lesezugänge, Alarm-Abfrage
 if has wazuh; then bash services/wazuh/finish.sh </dev/null || FAILED+=" wazuh"; fi
 
@@ -395,16 +402,19 @@ if has uptime; then
   [[ "${CMX_TERMIX:-0}" == "1" ]] && add_t "Termix" "${CMX_TERMIX_HOST:-}"
   add_t "PatchMon" "${CMX_PATCHMON_HOST:-}"; add_t "Wazuh" "${CMX_WAZUH_HOST:-}"; add_t "FleetDM" "${CMX_FLEET_HOST:-}"
   add_t "MiroTalk" "${CMX_MEET_HOST:-}"; add_t "Stalwart" "${CMX_MAIL_HOST:-}"; add_t "Webmail" "${CMX_WEBMAIL_HOST:-}"; add_t "Frigate" "${CMX_FRIGATE_HOST:-}"
+  add_t "Umami" "${CMX_STATS_HOST:-}"
   # Monitore ausgeschalteter Pakete pausieren (sonst meldete Kuma sie als Ausfall), wieder eingeschaltete fortsetzen
   AUS=""; NEU=""
   if [[ -n "$CMX_PACKAGES" ]]; then
     has mail || AUS+="Stalwart;Webmail;"
     has meet || AUS+="MiroTalk;"
     has video || AUS+="Frigate;"
+    has stats || AUS+="Umami;"
   fi
   if [[ " ${CMX_PAKETE_NEU:-} " == *" mail "* ]]; then NEU+="Stalwart;Webmail;"; fi
   if [[ " ${CMX_PAKETE_NEU:-} " == *" meet "* ]]; then NEU+="MiroTalk;"; fi
   if [[ " ${CMX_PAKETE_NEU:-} " == *" video "* ]]; then NEU+="Frigate;"; fi
+  if [[ " ${CMX_PAKETE_NEU:-} " == *" stats "* ]]; then NEU+="Umami;"; fi
   wait_for uptime-kuma "$WAIT" ic -fsS -o /dev/null http://uptime-kuma:3001/ || FAILED+=" uptime"
   KK=$(./cmx.sh compose exec -T -e P="$(cat secrets/kuma_admin_password)" -e T="$T" -e AUS="$AUS" -e NEU="$NEU" -e G="$BASE" -e HOOK="${CMX_PUBLIC_ORIGIN}/api/v1/monitoring/uptime-kuma" -e HOOKKEY="$(tr -d '\n' < secrets/uptime-kuma_cmx_alarm_key)" -e NEEDKEY="$(grep -q '^CMX_UPTIME_KUMA_API_KEY_FILE=' .env && echo 0 || echo 1)" uptime-kuma node -e '
 const io = require("socket.io-client"); const s = io("http://127.0.0.1:3001", { transports: ["websocket"] });

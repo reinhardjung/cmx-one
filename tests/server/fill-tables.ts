@@ -55,6 +55,7 @@ const FIXED: Record<string, unknown> = {
   'video_meeting.note': '',
   'video_meeting.room': `cmx-${'a'.repeat(32)}`,
   'website_domain.domain': 'beispiel.example',
+  'website_stats.installed': false,
   'website_form.form_key': 'formular_beispiel_1234',
   'wp_advisory.kind': 'sql:SELECT kind FROM wp_advisory_source LIMIT 1',
   'wp_advisory.slug': 'sql:SELECT slug FROM wp_advisory_source LIMIT 1',

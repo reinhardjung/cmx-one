@@ -8,7 +8,7 @@
  * „Kundenbericht“ am Kontakt, dort auch die Abschnitte), nicht die eigene Firma, nicht archiviert, mit Daten im Zeitraum. Ablage: Business → Dateien, Ordner „Kundenberichte“, dem Kontakt zugeordnet; Versand an die
  * Standard-E-Mail des Kontakts (E-Mail-Absender für Berichte). Ohne E-Mail wird der Bericht nur abgelegt.
  */
-import { regionNumber, regionTimeZone, lightPreview, ApiError, CONTACT_REPORT_DEFAULT_SECTIONS, CONTACT_REPORT_SECTIONS, SECURITY_NOTICE_KIND_TEXT, type ContactReportSection, type SecurityNotice, type ContactReportSettings, NO_SYSTEM_MAILBOX } from '@cmx/contracts';
+import { regionNumber, regionTimeZone, lightPreview, ApiError, CONTACT_REPORT_DEFAULT_SECTIONS, CONTACT_REPORT_SECTIONS, SECURITY_NOTICE_KIND_TEXT, type ContactReportSection, type SecurityNotice, type ContactReportSettings, type WebsiteStatsNumbers, NO_SYSTEM_MAILBOX } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,6 +23,7 @@ import { PdfDoc, textWidth, wrap, type Rgb } from '../pdf/simple-pdf';
 import { alarmHooks } from '../routes/alarms';
 import { systemMailbox } from '../mail/senders';
 import { objectPath } from '../routes/files';
+import { statsForReport } from '../websites/stats';
 
 export const CONTACT_REPORT_FOLDER = 'Kundenberichte';
 /** Stichtag im Monat (Rechnungen am 20., Bericht am 25.) */
@@ -81,7 +82,7 @@ export interface ContactReportData {
   customer: string;
   customerNumber: string;
   period: Period;
-  instances: { name: string; domain: string; application: string; uptime: { up: number; total: number } | null; updatesDone: number; updatesOpen: number | null; vulns: number | null }[];
+  instances: { name: string; domain: string; application: string; uptime: { up: number; total: number } | null; updatesDone: number; updatesOpen: number | null; vulns: number | null; visitors: WebsiteStatsNumbers | 'error' | null }[];
   servers: { name: string; hostname: string; securityUpdates: number | null; rebootRequired: boolean | null; firewall: string; crowdsec: string; wazuh: string; wafEvents: number; blocked: number }[];
   tickets: { created: number; closed: number; open: number; list: { number: string; subject: string; status: string; createdAt: Date }[] };
   time: { minutes: number; billableMinutes: number; list: { date: string; description: string; minutes: number; billable: boolean }[] };
@@ -121,7 +122,7 @@ export async function saveContactReportSettings(db: Queryable, contactId: string
 const TICKETS_OF = `SELECT t.* FROM ticket t LEFT JOIN server s ON s.id = t.server_id
   WHERE t.deleted_at IS NULL AND (t.contact_id = $1 OR s.contact_id = $1)`;
 
-export async function contactReportData(db: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, contactId: string, period: Period, sections: readonly ContactReportSection[] = CONTACT_REPORT_DEFAULT_SECTIONS): Promise<ContactReportData> {
+export async function contactReportData(db: Queryable, config: Pick<ServerConfig, 'publicOrigin' | 'umami'>, contactId: string, period: Period, sections: readonly ContactReportSection[] = CONTACT_REPORT_DEFAULT_SECTIONS): Promise<ContactReportData> {
   const c = (await db.query('SELECT display_name, customer_number FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0];
   if (!c) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
   const p = [contactId, period.start, period.end];
@@ -137,7 +138,8 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
               (SELECT count(*)::int FROM wp_run r WHERE r.instance_id = i.id AND r.kind = 'update' AND r.state = 'ok' AND ${inPeriod('r.started_at')}) AS updates_done,
               CASE WHEN w.instance_id IS NULL THEN NULL ELSE
                 (SELECT count(*)::int FROM wp_component x WHERE x.instance_id = i.id AND x.update_version IS NOT NULL) + (CASE WHEN w.core_update IS NOT NULL AND w.core_update <> '' THEN 1 ELSE 0 END) END AS updates_open,
-              CASE WHEN w.instance_id IS NULL THEN NULL ELSE (SELECT count(*)::int FROM wp_vuln v WHERE v.instance_id = i.id) END AS vulns
+              CASE WHEN w.instance_id IS NULL THEN NULL ELSE (SELECT count(*)::int FROM wp_vuln v WHERE v.instance_id = i.id) END AS vulns,
+              (SELECT x.umami_website_id FROM website_stats x WHERE x.instance_id = i.id AND x.installed) AS stats_id
          FROM instance i LEFT JOIN wp_site w ON w.instance_id = i.id AND w.checked_at IS NOT NULL
         WHERE i.contact_id = $1 AND i.deleted_at IS NULL AND NOT i.archived
         ORDER BY lower(i.name)`,
@@ -210,12 +212,16 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
   const scan = boxes ? (await db.query(`SELECT count(*)::int AS checked, count(*) FILTER (WHERE k.action = 'moved' AND k.verdict <> 'phishing')::int AS spam, count(*) FILTER (WHERE k.action = 'moved' AND k.verdict = 'phishing')::int AS phishing ${CHECKS}`, p)).rows[0] : null;
   const phishing = scan?.phishing ? (await db.query(`SELECT k.created_at, k.from_address, k.subject ${CHECKS} AND k.action = 'moved' AND k.verdict = 'phishing' ORDER BY k.created_at DESC LIMIT 10`, p)).rows : [];
 
+  // Besucher (Regel 153): Websites, die CMX One zählt
+  const span = (await db.query(`SELECT $1::date::timestamp AT TIME ZONE '${regionTimeZone()}' AS from, $2::date::timestamp AT TIME ZONE '${regionTimeZone()}' AS to`, [period.start, period.end])).rows[0];
+  const visitors = await Promise.all(instances.map((i) => statsForReport(config, i.stats_id, new Date(span.from), new Date(span.to))));
+
   return {
     sections: CONTACT_REPORT_SECTIONS.filter(want),
     customer: c.display_name,
     customerNumber: c.customer_number ?? '',
     period,
-    instances: instances.map((i) => ({
+    instances: instances.map((i, n) => ({
       name: i.name,
       domain: i.domain,
       application: i.application,
@@ -223,6 +229,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
       updatesDone: i.updates_done,
       updatesOpen: i.updates_open,
       vulns: i.vulns,
+      visitors: visitors[n]!,
     })),
     servers: servers.map((s) => ({
       name: s.name,
@@ -351,6 +358,19 @@ export function buildContactReportPdf(d: ContactReportData, now: Date): Buffer {
         row('Updates noch offen', String(i.updatesOpen), i.updatesOpen ? WARN : OK);
       }
       if (i.vulns !== null) row('Bekannte Sicherheitslücken', i.vulns ? String(i.vulns) : 'keine', i.vulns ? BAD : OK);
+      if (i.visitors === 'error') row('Besucher', 'zurzeit nicht abrufbar', MUTED);
+      else if (i.visitors) {
+        // je Zeile ein Eintrag, lange Adressen gekürzt
+        const top = (label: string, x: { name: string; visitors: number }[]) =>
+          x.slice(0, 3).forEach((e, n) => {
+            const line = wrap(e.name, W - 260, 10, true)[0] ?? '';
+            row(n ? '' : label, `${line.length < e.name.length ? `${line}…` : line} (${regionNumber(e.visitors)})`);
+          });
+        row('Besucher', regionNumber(i.visitors.visitors));
+        row('Seitenaufrufe', regionNumber(i.visitors.pageviews));
+        top('Beliebteste Seiten', i.visitors.pages);
+        top('Herkunft', i.visitors.sources);
+      }
     }
   }
 

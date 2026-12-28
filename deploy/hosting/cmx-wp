@@ -159,6 +159,9 @@ restore_snapshot() {
   [ -f "$snap/code.tar.zst" ] && [ -f "$snap/db.sql.zst" ] || return 1
   install -d -m 700 "$TMP/restore"
   tar --zstd -xf "$snap/code.tar.zst" -C "$TMP/restore" || return 1
+  # Besucher zählen (Regel 153): es gilt der heutige Stand, nicht der der Sicherung
+  x=wp-content/mu-plugins/cmx-besucher.php; rm -f "$TMP/restore/$x"
+  [ ! -f "$DIR/html/$x" ] || { mkdir -p "$TMP/restore/${x%/*}" && cp -p "$DIR/html/$x" "$TMP/restore/$x"; }
   # Inhalt der Sicherung ersetzt alles ausser uploads/cache (der Container behält sein eingebundenes Verzeichnis)
   find "$DIR/html" -mindepth 1 -maxdepth 1 ! -name wp-content -exec rm -rf {} +
   for x in "$DIR/html/wp-content"/* "$DIR/html/wp-content"/.[!.]*; do

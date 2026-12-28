@@ -2,6 +2,8 @@ import { startPlatformWorker } from './platform/worker';
 import { startServerJobWorker } from './hostsec/jobs';
 import { startWordPressWorker } from './wordpress/worker';
 import { startContactReportWorker } from './reports/contact-report';
+import { hostingOps } from './routes/hosting';
+import { startWebsiteStatsWorker } from './websites/stats';
 import { startMeetingTranscriptWorker } from './meetings/transcript';
 import { startWebsiteDeployWorker } from './websites/deploy';
 import { closeGenerationsAtStart } from './websites/generate';
@@ -101,6 +103,8 @@ async function main(): Promise<void> {
   const stopWp = config.env === 'test' || process.env.CMX_WORDPRESS_WORKER === '0' ? () => undefined : startWordPressWorker(db, config, (m) => console.log(m));
   // Kundenbericht pro Kontakt: am 25. für den Zeitraum 25. Vormonat bis 24. (Reiny 20.12.2026)
   const stopReports = config.env === 'test' || process.env.CMX_REPORT_WORKER === '0' ? () => undefined : startContactReportWorker(db, config, (m) => console.log(m));
+  // Besucherstatistik (Regel 153): jede gehostete Website von selbst zählen
+  const stopStats = config.env === 'test' || !config.umami ? () => undefined : startWebsiteStatsWorker(db, config, hostingOps({ db, config }), (m) => console.log(m));
   // Meeting-Transkript: Aufnahmen aus MiroTalk mit dem lokalen Whisper abschreiben (19.12.2026)
   const stopTranscript = config.env === 'test' || !config.meetRecDir || !config.whisperUrl ? () => undefined : startMeetingTranscriptWorker(db, config, (m) => console.log(m));
   // Website mit Claude generieren: Läufe des vorigen Prozesses gelten als unterbrochen
@@ -162,6 +166,7 @@ async function main(): Promise<void> {
     stopHost();
     stopWp();
     stopReports();
+    stopStats();
     stopTranscript();
     stopSites();
     stopTermix();

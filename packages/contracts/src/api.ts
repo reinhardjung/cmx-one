@@ -120,7 +120,7 @@ import type { ServerSiteBackups } from './site-backups';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
 import type { SiteExport, SiteImportInput } from './site-transfer';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
-import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput } from './websites';
+import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput, VisitorsOverview, VisitorsScope, WebsiteStats, WebsiteStatsPeriod } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
 import type { SpamCandidates, SpamMailboxDetail, SpamMailboxInput, SpamMode, SpamOverview, SpamStatus } from './spam';
@@ -270,6 +270,10 @@ export interface CmxApi {
     saveForms(instanceId: Id, input: WebsiteFormsInput): Promise<WebsiteForms>;
     /** Testmail (Regel 91): mit input die eingegebenen Werte, sonst den gespeicherten Versandweg; Astro an die Empfänger, WordPress an die angemeldete Person */
     testForms(instanceId: Id, input?: Omit<WebsiteFormsInput, 'expectedVersion'>): Promise<{ sentTo: string[] }>;
+    /** Besucher (Regel 153): Zahlen des Zeitraums */
+    stats(instanceId: Id, period: WebsiteStatsPeriod): Promise<WebsiteStats>;
+    /** dasselbe zusammen für alle Websites eines Servers oder eines Kunden */
+    visitors(scope: VisitorsScope, period: WebsiteStatsPeriod): Promise<VisitorsOverview>;
     deploys(instanceId: Id): Promise<WebsiteDeploy[]>;
     /** Vorschau zum Ausliefern eines gebauten Commits (erneut oder zurücksetzen) */
     previewDeploy(instanceId: Id, commit: string): Promise<WebsiteIntent>;

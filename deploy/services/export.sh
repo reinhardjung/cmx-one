@@ -49,6 +49,11 @@ export_all() {
     [[ "$(gunzip -c "$TMP/fleet.sql.gz" | grep -c '^CREATE TABLE' || true)" -gt 0 ]] || { echo "✗ FleetDM-Abzug leer"; exit 1; }
     n=$((n+1))
   fi
+  if has stats && running umami-db; then
+    docker exec "$P-umami-db-1" pg_dump -U umami -d umami --format=custom </dev/null > "$TMP/umami.dump"
+    [[ -s "$TMP/umami.dump" ]] || { echo "✗ Umami-Abzug leer"; exit 1; }
+    n=$((n+1))
+  fi
   if has mail; then paused stalwart vol_tar stalwart_store stalwart.tgz; vol_tar stalwart_etc stalwart-etc.tgz; vol_tar bulwark_data bulwark.tgz; n=$((n+1)); fi
   if has uptime; then paused uptime-kuma vol_tar uptime_data uptime-kuma.tgz; n=$((n+1)); fi
   # Forgejo (SQLite, Repos, Pakete): kurz angehalten für einen konsistenten Stand; Runner-Cache wird nicht gesichert
@@ -79,7 +84,7 @@ export_all() {
   fi
   # Ausgeschaltete Pakete (Regel 136): Ihr letzter Stand bleibt in jeder Sicherung, bis sie wieder eingeschaltet sind
   if [[ -n "${CMX_PACKAGES:-}" ]]; then
-    for f in patchmon.dump fleet.sql.gz stalwart.tgz stalwart-etc.tgz bulwark.tgz uptime-kuma.tgz forgejo.tgz beszel.tgz frigate-config.tgz \
+    for f in patchmon.dump fleet.sql.gz umami.dump stalwart.tgz stalwart-etc.tgz bulwark.tgz uptime-kuma.tgz forgejo.tgz beszel.tgz frigate-config.tgz \
       wazuh5-etc.tgz wazuh5-api.tgz wazuh5-queue.tgz termix.tgz; do
       if [[ ! -e "$TMP/$f" && -f "$OUT/$f" ]]; then cp -a "$OUT/$f" "$TMP/$f"; fi
     done
@@ -110,6 +115,9 @@ restore_all() {
   fi
   if [[ -f "$D/fleet.sql.gz" ]] && running fleet-db; then
     gunzip -c "$D/fleet.sql.gz" | docker exec -i "$P-fleet-db-1" sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" fleet' 2>/dev/null && echo "  ✓ fleet"
+  fi
+  if [[ -f "$D/umami.dump" ]] && running umami-db; then
+    docker exec -i "$P-umami-db-1" pg_restore -U umami -d umami --clean --if-exists --no-owner < "$D/umami.dump" && echo "  ✓ umami"
   fi
   for c in stalwart uptime-kuma beszel frigate wazuh-manager termix forgejo; do docker start "$P-$c-1" >/dev/null 2>&1 || true; done
   echo "Fertig. secrets.tgz.age (falls vorhanden) entschlüsselt der Betreiber auf dem Mac – siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md."

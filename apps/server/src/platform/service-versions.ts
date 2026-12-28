@@ -19,6 +19,7 @@ const IMAGE_SERVICE: [RegExp, IntegrationServiceKey][] = [
   [/(^|\/)stalwartlabs\/stalwart$/, 'mail'],
   [/(^|\/)bulwarkmail\/webmail$/, 'webmail'],
   [/(^|\/)listmonk\/listmonk$/, 'newsletter'],
+  [/(^|\/)umamisoftware\/umami$/, 'visitors'],
 ];
 
 /** GitHub-Projekt je Dienst (für „Update verfügbar“) */
@@ -33,6 +34,7 @@ export const SERVICE_REPO: Partial<Record<IntegrationServiceKey, string>> = {
   mail: 'stalwartlabs/stalwart',
   webmail: 'bulwarkmail/webmail',
   newsletter: 'knadh/listmonk',
+  visitors: 'umami-software/umami',
 };
 
 /** Versionsnummer aus einem Tag: „v1.2.4“, „fleet-v4.89.0“, „26.10.5@sha256:…“ → „1.2.4“ usw.; Digest allein → null */

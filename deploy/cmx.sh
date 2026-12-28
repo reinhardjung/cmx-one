@@ -354,6 +354,44 @@ sites_enable() {
     echo "$(case $sv in shop) echo Online-Shop;; help) echo Hilfeseite;; portal) echo Kundenportal;; *) echo Visitenkarten;; esac) ($sv.$base) wird eingerichtet."
   done
 }
+# Besucherstatistik (Umami, stats.<Domain>, 28.12.2026, Regel 153) gehört zum Standard: bestehende Installationen bekommen sie
+# beim nächsten up/Update (Eintrag in CMX_SERVICES, Adresse, Zugänge der Datenbank). Abschalten mit CMX_NO_STATS=1.
+stats_enable() {
+  [[ "${CMX_NO_STATS:-0}" != "1" && "${CMX_POCKETID:-0}" == "1" && " ${CMX_SERVICES:-} " == *" gate "* && -f services/stats/compose.yaml ]] || return 0
+  local base="${CMX_BASE_DOMAIN:-}"
+  [[ "$base" =~ ^[A-Za-z0-9.-]+$ && -d secrets ]] || return 0
+  if [[ -z "${CMX_STATS_HOST:-}" ]]; then set_env CMX_STATS_HOST "stats.$base"; export CMX_STATS_HOST="stats.$base"; fi
+  bash services/stats/bootstrap.sh prepare || return 1
+  [[ " $CMX_SERVICES " == *" stats "* ]] && return 0
+  # Neu dazu: Ist ein Abbild nicht ladbar, erst beim nächsten Mal – ein Update von CMX One soll daran nicht scheitern
+  local img
+  for img in $(sed -n 's/^    image: *//p' services/stats/compose.yaml | sed -E 's/^\$\{[A-Z_]+:-(.*)\}$/\1/'); do
+    docker image inspect "$img" >/dev/null 2>&1 || pull_image "$img" || { echo "WARNUNG: Besucherstatistik noch nicht eingerichtet, Abbild $img nicht ladbar (nächster Versuch beim nächsten Update)." >&2; return 0; }
+  done
+  export CMX_SERVICES="$CMX_SERVICES stats"; set_env CMX_SERVICES "\"$CMX_SERVICES\""
+  echo "Besucherstatistik (Umami unter $CMX_STATS_HOST) wird eingerichtet."
+}
+# Nach dem Start: Zugang für CMX One; einmalig die neue Adresse beim Pocket-ID-Client der Schranke eintragen (wie
+# services/setup.sh, Merker secrets/stats_gate_done), sonst lehnt Pocket ID die Anmeldung an stats.<Domain> ab.
+stats_finish() {
+  [[ " ${CMX_SERVICES:-} " == *" stats "* && " ${CMX_SKIP_SERVICES:-} " != *" stats "* && -f services/stats/bootstrap.sh ]] || return 0
+  local rc=0 base="${CMX_BASE_DOMAIN:-}" pid_url="http://127.0.0.1:${CMX_POCKETID_PORT:-1411}" key code
+  bash services/stats/bootstrap.sh </dev/null || rc=$?
+  if [[ $rc == 10 ]]; then compose restart app >/dev/null 2>&1 || true
+  elif [[ $rc != 0 ]]; then echo "WARNUNG: Besucherstatistik nicht vollständig eingerichtet (sudo bash services/stats/bootstrap.sh)." >&2; fi
+  [[ ! -e secrets/stats_gate_done && -s secrets/gate_client_secret && "${CMX_POCKETID:-0}" == "1" && "$base" =~ ^[A-Za-z0-9.-]+$ ]] || return 0
+  key="$(openssl rand -hex 32)"; rc=1
+  if CMX_POCKETID_STATIC_API_KEY="$key" compose up -d --wait pocket-id >/dev/null 2>&1; then
+    printf '%s\n' "$key" | python3 pocket-client.py --pocket "$pid_url" --origin "https://uptime.$base" --client-id cmx-apps \
+      --name "CMX Dienste" --groups "${CMX_OIDC_GROUP_ADMIN:-cmx_admin}" --callback "$(. services/lib.sh; gate_callbacks "$base")" \
+      --logout-callback "${CMX_PUBLIC_ORIGIN}/" --launch "${CMX_PUBLIC_ORIGIN}/" --no-backchannel --secret-file secrets/gate_client_secret >/dev/null && rc=0
+  fi
+  CMX_POCKETID_STATIC_API_KEY= compose up -d --wait pocket-id >/dev/null 2>&1 || true
+  code="$(pid_key_code "$pid_url" "$key")"
+  [[ "$code" == "401" || "$code" == "403" ]] || echo "WARNUNG: API-Schlüssel antwortet noch ($code) – Pocket ID prüfen!" >&2
+  if [[ $rc == 0 ]]; then (umask 077; : > secrets/stats_gate_done)
+  else echo "WARNUNG: Anmeldung an der Besucherstatistik nicht eingetragen (sudo services/setup.sh)." >&2; fi
+}
 runner_finish() {
   [[ " ${CMX_SERVICES:-} " == *" gitrunner "* && " ${CMX_SKIP_SERVICES:-} " != *" gitrunner "* && -f services/gitrunner/setup.sh ]] || return 0
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] || return 0
@@ -471,6 +509,8 @@ compose() {
     [[ -f "services/$svc/compose.yaml" ]] && files+=(-f "services/$svc/compose.yaml")
     # Mail: Platzhalter für den Zugang der automatischen Postfächer (von stalwart.py setup gefüllt)
     if [[ "$svc" == "mail" && ! -e secrets/stalwart_provision.json && -d secrets ]]; then (umask 077; : > secrets/stalwart_provision.json); fi
+    # Besucherstatistik: Zugänge der Datenbank und Platzhalter für den Schlüssel von CMX One (services/stats/bootstrap.sh)
+    if [[ "$svc" == "stats" && -d secrets && ! ( -s secrets/umami.env && -s secrets/umami-db.env && -e secrets/umami_api_key && -e secrets/umami_ui_token ) ]]; then bash services/stats/bootstrap.sh prepare || true; fi
     # Newsletter: Platzhalter für das Token des API-Benutzers (von services/newsletter/listmonk.py gefüllt)
     if [[ "$svc" == "newsletter" && ! -e secrets/listmonk_api_token && -d secrets ]]; then (umask 077; : > secrets/listmonk_api_token); fi
     # FleetDM: Platzhalter für das Token des Lesebenutzers und die Anmeldung anderer Server (services/fleet/reader.sh, hosting.sh)
@@ -713,6 +753,7 @@ case "${1:-}" in
       vpn_enable || true
       runner_enable || true
       sites_enable || true
+      stats_enable || true
       "$0" pull-images || true
       # Vorbereitung der Zusatzdienste für die Version, die gleich startet (z. B. Pocket ID 3: Datenbesitzer 65532)
       [[ -f update-services.py ]] && { python3 update-services.py prestart || echo "WARNUNG: Vorbereitung der Zusatzdienste unvollständig." >&2; }
@@ -731,6 +772,7 @@ case "${1:-}" in
       vpn_finish || true
       templates_finish || true
       runner_finish || true
+      stats_finish || true   # vor tool_groups: Adresse beim Client der Schranke
       tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
@@ -947,6 +989,7 @@ case "${1:-}" in
     vpn_enable || true
     runner_enable || true
     sites_enable || true
+    stats_enable || true
     # Wazuh 5 (ab 1.0.28): Zertifikate und Zugänge müssen vor dem Start da sein (sonst startet Wazuh nicht)
     if wazuh_on && [[ -f services/wazuh/prepare.sh ]]; then
       bash services/wazuh/prepare.sh </dev/null || { echo "Wazuh 5: Vorbereitung fehlgeschlagen." >&2; svc_ok=0; }
@@ -981,6 +1024,7 @@ case "${1:-}" in
       vpn_finish || true
       templates_finish || true
       runner_finish || true
+      stats_finish || true   # vor tool_groups: Adresse beim Client der Schranke
       tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
@@ -1077,7 +1121,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     # Bei gewählten Paketen gilt nur, was dazugehört; alles andere ist kein Mangel (Regel 136)
     soll=''; [[ -z "${CMX_PACKAGES:-}" ]] || soll=" $(pakete_dienste) "
     [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
-    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help|karte|portal|forms|vpn) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
+    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help|karte|portal|forms|stats|vpn) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
     dns_missing=0; https_bad=0
     web_c="$(compose ps -q web 2>/dev/null | head -1 || true)"
     web_ready=$(($(date -d "$(docker inspect -f '{{.State.StartedAt}}' "$web_c" 2>/dev/null)" +%s 2>/dev/null || echo 0) + 240))
@@ -1097,7 +1141,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     echo; echo "Dienste (Container)"
     # je Zusatzdienst: nicht eingerichtet, Abbild fehlt, Container gestoppt, ungesund oder OK – mit passendem Befehl
     cfg="$(compose config --format json 2>/dev/null || echo '{}')"
-    for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git gitrunner vpn shop help karte portal forms; do
+    for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git gitrunner vpn shop help karte portal forms stats; do
       [[ -f "services/$sv/compose.yaml" ]] || continue
       if [[ " ${CMX_SERVICES:-} " != *" $sv "* ]]; then
         [[ -z "$soll" || "$soll" == *" $sv "* ]] || continue
@@ -1138,6 +1182,7 @@ for n,s in json.load(sys.stdin)["services"].items():
       if [[ -s secrets/stalwart013_admin_password && ! -e secrets/stalwart_migrated ]]; then fail "Postfächer aus Stalwart 0.13 noch nicht übernommen"; hint "cd $PWD && sudo python3 services/mail/stalwart.py migrate"; fi
     fi
     [[ " ${CMX_SERVICES:-} " == *" newsletter "* ]] && chk "Newsletter (Listmonk, Token für CMX)" listmonk_api_token "cd $PWD && sudo bash services/newsletter/bootstrap.sh"
+    [[ " ${CMX_SERVICES:-} " == *" stats "* ]] && chk "Besucherstatistik (Umami, Schlüssel für CMX)" umami_api_key "sudo $PWD/cmx.sh up"
     [[ " ${CMX_SERVICES:-} " == *" fleet "* ]] && chk "FleetDM (Geräte pro Kunde, Token für CMX)" fleet_api_token "cd $PWD && sudo bash services/fleet/reader.sh && sudo ./cmx.sh up"
     [[ " ${CMX_SERVICES:-} " == *" beszel "* ]] && chk "Beszel (Agent dieses Servers)" beszel-agent.env "cd $PWD && sudo services/setup.sh"
     [[ " ${CMX_SERVICES:-} " == *" patchmon "* ]] && chk "PatchMon (Administrator, Anmeldung der Agenten)" patchmon_enroll "cd $PWD && sudo services/setup.sh"

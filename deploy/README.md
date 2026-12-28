@@ -46,7 +46,7 @@ Der Kern ist immer dabei (Anmeldung, Sicherung, Updates, Kontakte, Dateien, Tres
 | Business | Artikel, Belege, Verträge, Zahlungen | – | 12 / 8 GB | 4 | 60 GB |
 | Mail | Eigener Mailserver mit Webmail | Stalwart, Bulwark | 16 / 12 GB | 4 | 100 GB |
 | Shop | Online-Shop (nimmt Business mit) | Shop | 12 / 8 GB | 4 | 60 GB |
-| Web | Websites, Formulare, Newsletter, Server | Forgejo, Runner, Formulare, Listmonk, Termix | 12 / 8 GB | 4 | 60 GB |
+| Web | Websites, Formulare, Newsletter, Besucherstatistik, Server | Forgejo, Runner, Formulare, Listmonk, Umami, Termix | 12 / 8 GB | 4 | 60 GB |
 | Team | Projekte, Zeiterfassung, Meetings, Fernwartung, Tickets | MiroTalk, RustDesk, Hilfeseite | 16 / 12 GB | 4 | 100 GB |
 | Display | Bildschirme, Kameras | Bildschirme, Frigate | 16 / 12 GB | 4 | 100 GB |
 | Guard | Überwachung, Alarme, Scans, Server, Tickets | Wazuh, PatchMon, FleetDM, Beszel, Uptime Kuma, Termix, Hilfeseite | 24 / 16 GB | 6 | 200 GB |
@@ -118,6 +118,7 @@ Ablauf und Robustheit von `services/setup.sh`:
 | Hilfeseite (`help`) | `help.` | Standard (Neuinstallation und Update richten sie ein; abschalten mit `CMX_NO_HELP=1`); öffentlich, ohne Anmeldung; zeigt mit dem Logo der Hauptdomain (Regel 120) die Anleitungen aus CMX (Tickets → Wissen, „Für Kunden sichtbar“); kein eigener Container, nur lesende `/api/v1/help/*` gehen an die App | – |
 | Visitenkarten (`karte`) | `karte.` | Standard (Neuinstallation und Update richten sie ein; abschalten mit `CMX_NO_KARTE=1`); öffentlich, ohne Anmeldung, auch bei aktiver NetBird-Sperre; zeigt nur eingeschaltete Karten der Benutzer (Kachel „Visitenkarte“ am eigenen Kontakt, Regel 116); Hauptadresse ist seit 27.12.2026 `/user/<Anzeigename>` auf der CMX-Adresse selbst (`deploy/Caddyfile`), `karte.` gilt weiter; kein eigener Container, nur vier lesende Wege unter `/api/v1/card/*` gehen an die App | – |
 | Kundenportal (`portal`) | `portal.` | Standard mit dem Paket Business (Neuinstallation und Update richten es ein; abschalten mit `CMX_NO_PORTAL=1`); öffentlich, auch bei aktiver NetBird-Sperre, Anmeldung nur mit einem Link per E-Mail (nicht Pocket ID); zeigt Kunden ihre verschickten Rechnungen, freigeschaltet je E-Mail-Adresse am Kontakt (Regel 152); kein eigener Container, nur die Seiten des Portals gehen an `/api/v1/portal/*`; Caddy protokolliert dort keine Aufrufe und keine IP-Adressen | – |
+| Umami 3.5 (`stats`) | `stats.` | Standard mit dem Paket Web (Neuinstallation und Update richten es ein; abschalten mit `CMX_NO_STATS=1`); öffentlich sind nur `/script.js`, `/klicks.js` und `/api/send` (Zählen, auch bei aktiver NetBird-Sperre, ohne Protokoll), alles andere über die Schranke mit automatischer Anmeldung (Regel 153). CMX fragt mit einem API-Schlüssel ab (`secrets/umami_api_key`) | eigene PostgreSQL 17, in der Sicherung enthalten; `services/stats/bootstrap.sh` |
 
 Alarmregeln: CMX fragt Wazuh 5 jede Minute ab (`cmx-wazuh-alarms.timer`, Wazuh 5 hat keine Integrationen), PatchMon stündlich
 (`cmx-patchmon-alarms.timer`); Tickets, E-Mail und SMS nach `docs/ALARMREGELN.md`, PDF im Modul Dateien.

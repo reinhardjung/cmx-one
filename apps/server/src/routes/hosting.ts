@@ -42,7 +42,7 @@ import { withTx, type Db } from '../db/pool';
 import { requirePerm } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
-import type { Router } from '../http/http';
+import { Router } from '../http/http';
 import { withTermix, type TermixConfig } from '../termix/client';
 import { kumaEnsureWebsite, kumaRemoveWebsite } from '../monitoring/kuma-write';
 import { insertFile, objectPath } from './files';
@@ -564,6 +564,8 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
       await db.query('DELETE FROM instance_removal_request WHERE instance_id = $1', [inst.id]);
       await audit(db, actor, 'instance', inst.id, 'update', `Instanz vom Server entfernt (Backup: ${String(res.result?.backup ?? '').slice(0, 300)})`);
       await db.query('DELETE FROM instance_stage WHERE instance_id = $1', [inst.id]);
+      // mit der Website ist auch das Zählskript weg; die bisherigen Zahlen bleiben in Umami (Regel 153)
+      await db.query('UPDATE website_stats SET installed = false, checked_at = NULL, error = NULL WHERE instance_id = $1', [inst.id]);
       await kumaSync(db, actor, inst, kumaUrl, 'remove');
       if (wp) {
         await db.query('UPDATE wp_site SET oidc = false WHERE instance_id = $1', [inst.id]);
@@ -598,7 +600,12 @@ export interface HostingOps {
   target(i: InstanceRow): Promise<{ s: ServerRow }>;
   provision(actor: Actor, keys: KeyRing, instanceId: string, x: { aliases: string[]; php?: string; wpChoice: WpSetupChoice }): Promise<InstanceHosting>;
   startExport(actor: Actor, instanceId: string, hooks: RunHooks): Promise<void>;
+  /** Zählskript der Besucherstatistik einbauen, null = entfernen (Regel 153) */
+  stats(instanceId: string, on: { script: string; website: string } | null): Promise<void>;
 }
+
+/** dieselben Abläufe für Hintergrundaufgaben, ohne Routen */
+export const hostingOps = (deps: AppDeps): HostingOps => registerHostingRoutes(new Router(), deps);
 
 /* -------------------------------------------------------------------------------------------- Routen */
 export function registerHostingRoutes(r: Router, { db, config }: AppDeps): HostingOps {
@@ -915,6 +922,14 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
       const t = await target(i);
       const runId = await startRun(db, actor, t.s.id, i.id, 'export', i.domain);
       void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'export', type: t.type, domain: i.domain }, null, null, null, hooks);
+    },
+    async stats(instanceId, on) {
+      const i = await instanceRow(instanceId);
+      const t = await target(i);
+      await ensureHostingHelpers((path, b, ms) => plugin(t.cfg, path, { host_id: t.hostId, fingerprint: t.fingerprint, ...b }, ms), t.s.id);
+      const out = await job(t.cfg, t.hostId, t.fingerprint, { action: 'stats', type: t.type, domain: i.domain, ...(on ?? {}) }, 120_000);
+      const res = parseLines(out.stdout).result;
+      if (out.exit_code !== 0 || res?.ok !== true) throw new ApiError('unavailable', typeof res?.error === 'string' ? res.error.slice(0, 300) : 'Der Hosting-Server hat die Änderung nicht bestätigt.');
     },
   };
 }

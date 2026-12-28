@@ -1,0 +1,101 @@
+# Umami (Besucherstatistik) unter stats.<Domain>. Öffentlich sind nur die Zählskripte und die Annahme der Aufrufe.
+# Umami kennt kein OIDC; die Anmeldung ersetzt die Schranke: Caddy setzt danach die Sitzung des Benutzers „cmx“ ein
+# (secrets/umami_ui_token). Sie verlässt den Server nie, der Browser bekommt nur einen Platzhalter.
+{$CMX_STATS_HOST} {
+	import cmx_zugriffe
+	# NetBird-Sperre: Oberfläche nur aus dem NetBird-Netz; Besucher der Websites müssen gezählt werden können
+	import /etc/caddy/vpn/sperre*.caddy /script.js /klicks.js /api/send
+	encode zstd gzip
+	header -Server
+
+	@zaehlen path /script.js /klicks.js /api/send
+	# Besucher von Kunden-Websites: nirgends mit IP-Adresse festhalten (Zusage in der Datenschutzerklärung)
+	log_skip @zaehlen
+	# Klicks auf Links nach aussen, Telefonnummern, E-Mail-Adressen und Dateien sowie abgeschickte Formulare als Ereignis an
+	# Umami melden. Vom Ziel nur Adresse und Pfad, nie was nach ? oder # steht. script.js bringt window.umami mit.
+	handle /klicks.js {
+		header Content-Type "text/javascript; charset=utf-8"
+		header Cache-Control "public, max-age=86400"
+		header Cross-Origin-Resource-Policy cross-origin
+		respond `(function () {
+  var send = function (name, link) {
+    try { if (window.umami) window.umami.track(name, link ? { link: link.slice(0, 300) } : undefined); } catch (e) {}
+  };
+  var click = function (e) {
+    if (e.type === 'auxclick' && e.button !== 1) return;
+    var a = e.target && e.target.closest && e.target.closest('a[href]');
+    if (!a || a.hasAttribute('data-umami-event')) return;
+    var u;
+    try { u = new URL(a.href, location.href); } catch (x) { return; }
+    var p = u.pathname;
+    try { p = decodeURIComponent(p); } catch (x) {}
+    if (u.protocol === 'tel:') return send('Telefonnummer angeklickt', p);
+    if (u.protocol === 'mailto:') return send('E-Mail-Adresse angeklickt', p);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+    var own = u.host.replace(/^www[.]/, '') === location.host.replace(/^www[.]/, '');
+    var link = (own ? '' : u.host.replace(/^www[.]/, '')) + (own || p !== '/' ? p : '');
+    if (a.hasAttribute('download') || /[.](pdf|zip|docx?|xlsx?|pptx?|csv|ics|vcf|mp3|mp4|dmg|exe)$/i.test(p)) return send('Datei heruntergeladen', link);
+    if (!own) send('Link angeklickt', link);
+  };
+  document.addEventListener('click', click, true);
+  document.addEventListener('auxclick', click, true);
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (f && String(f.method).toLowerCase() === 'post') send('Formular abgeschickt');
+  }, true);
+})();
+` 200
+	}
+	handle @zaehlen {
+		request_body {
+			max_size 64KB
+		}
+		reverse_proxy umami:3000 {
+			header_up X-CMX-Client-IP {client_ip}
+			header_up -Authorization
+			header_up -Cookie
+		}
+	}
+
+	@oauth path /oauth2/*
+	handle @oauth {
+		reverse_proxy gate:4180
+	}
+
+	# route: feste Reihenfolge, die Schranke immer zuerst (Lehre aus 1.0.45, siehe services/fleet/site.caddy)
+	handle {
+		route {
+			forward_auth gate:4180 {
+				uri /oauth2/auth?allowed_groups={$CMX_OIDC_GROUP_ADMIN},cmx_tool_visitors
+				@unauth status 401
+				handle_response @unauth {
+					redir * /oauth2/start?rd={scheme}://{host}{uri} 302
+				}
+			}
+			# Die Anmeldung hängt am Cookie der Schranke: keine Aufrufe aus fremden Seiten, auch nicht aus Websites auf <Domain>
+			@fremd {
+				path */api/*
+				header Sec-Fetch-Site *
+				not header Sec-Fetch-Site same-origin
+			}
+			respond @fremd 403
+			# Zugang von CMX One: Passwort und Schlüssel des Benutzers „cmx“ nicht über die Oberfläche ändern; /api/me nennt die Sitzung
+			@konto path */api/me */api/me/password* */api/me/api-keys* */api/2fa* */api/auth/login* */api/auth/logout*
+			respond @konto 403
+			@page not path /api/* *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2
+			replace @page {
+				"</head>" `<script id="cmx-sso">(function(){var k="cmxSso",set=function(){try{localStorage.setItem("umami.auth",'"cmx"')}catch(e){}},go=function(){if(!/^\/(login|logout)\/?$/.test(location.pathname))return;var t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;sessionStorage.setItem(k,String(Date.now()));set();location.replace("/")};set();["pushState","replaceState"].forEach(function(m){var o=history[m];history[m]=function(){var r=o.apply(this,arguments);go();return r}});addEventListener("popstate",go);go()})()</script></head>`
+			}
+			reverse_proxy umami:3000 {
+				header_up Authorization "Bearer {file./run/cmx/umami_ui_token}"
+				header_up X-CMX-Client-IP {client_ip}
+				header_up Accept-Encoding identity
+			}
+		}
+	}
+
+	# ohne eigene Behandlung schriebe Caddy Fehler samt IP-Adresse des Besuchers ins Protokoll des Containers
+	handle_errors {
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+}

@@ -40,6 +40,7 @@ import { registerHostingRoutes } from './routes/hosting';
 import { registerSiteGenerationRoutes } from './routes/site-generation';
 import { registerWebsiteRoutes } from './routes/websites';
 import { registerSiteTransferRoutes } from './routes/site-transfer';
+import { registerWebsiteStatsRoutes } from './routes/website-stats';
 import { registerAppPasswordRoutes } from './dav/app-passwords';
 import { createDavHandler } from './dav/webdav';
 import { registerFileRoutes } from './routes/files';
@@ -119,6 +120,7 @@ export function createApp(deps: AppDeps) {
   const hosting = registerHostingRoutes(router, deps);
   registerWebsiteRoutes(router, deps);
   registerSiteTransferRoutes(router, deps, hosting);
+  registerWebsiteStatsRoutes(router, deps);
   registerSiteGenerationRoutes(router, { ...deps, log });
   registerAddressBookRoutes(router, deps);
   registerCalendarSyncRoutes(router, deps);
