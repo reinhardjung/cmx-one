@@ -52,7 +52,7 @@ describe('Payrexx für Rechnungen', () => {
 
   it('ohne API-Schlüssel: kein CMX-Link (VPOS wie bisher)', async () => {
     const { admin, id } = await setup();
-    expect((await (await admin.req('GET', `/api/v1/receipts/${id}/payrexx-link`)).json()) as PayrexxLinkInfo).toEqual({ api: false, url: null });
+    expect((await (await admin.req('GET', `/api/v1/receipts/${id}/payrexx-link`)).json()) as PayrexxLinkInfo).toEqual({ api: false, url: null, portalUrl: null });
   });
 
   it('Klick auf den Link legt die Zahlungsseite an, Rückmeldung bucht erst nach Nachfrage, danach „bereits bezahlt“', async () => {

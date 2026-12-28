@@ -46,6 +46,9 @@ const KEEP = new Set([
   // Visitenkarte gehört zum Benutzerkonto; gedruckte QR-Codes bleiben gültig
   'business_card',
   'business_card_name',
+  // Kundenportal: offene Anmeldelinks und Sitzungen der Kunden; ohne freigeschalteten Kontakt öffnen sie nichts
+  'portal_token',
+  'portal_session',
   'oidc_login_state',
   'api_key',
   'app_password',

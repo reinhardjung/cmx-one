@@ -149,7 +149,7 @@ export function registerPayrexxRoutes(r: Router, { db, config, log }: AppDeps & 
     if (!actor.user.permissions.includes('receipts.read') && actor.user.role !== 'admin') throw new ApiError('forbidden', 'Keine Berechtigung.');
     const id = req.params.id ?? '';
     if (!UUID.test(id)) throw new ApiError('validation', 'Ungültiger Beleg.');
-    return payrexxLinkFor(db, config, keys, id);
+    return { ...(await payrexxLinkFor(db, config, keys, id)), portalUrl: config.portalOrigin ?? null };
   });
 
   /* --------------------------------------------------------------------------- Klick auf „Online bezahlen“ */

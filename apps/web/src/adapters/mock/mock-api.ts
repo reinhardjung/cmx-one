@@ -23,6 +23,7 @@ import {
   pickBillingAddress,
   pickMainAddress,
   normalizeDeliveryFlag,
+  normalizePortal,
   round2,
   type IsoDate,
   type OpenServices,
@@ -1216,6 +1217,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const data = JSON.parse(json) as AnyRecord;
         if ('isOwnCompany' in data) data.isOwnCompany = false;
         if ('isMe' in data) data.isMe = false;
+        if (o.coll === 'contacts') for (const x of [data, ...((data.persons as AnyRecord[]) ?? [])]) for (const ch of (x.channels as AnyRecord[]) ?? []) ch.portal = false; // Zugang zum Kundenportal bleibt beim Ursprung
         if (NOTES_NOT_COPIED.has(o.coll)) data.notes = [];
         if (o.coll === 'receipts' && repeatsReceiptNumber(data as unknown as Receipt)) data.subject = ''; // wie Backend: neue Nummer als Betreff
         if ('number' in data && o.coll === 'receipts') data.number = '';
@@ -1403,7 +1405,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       });
       return errs;
     },
-    prepare: (c) => ({ addresses: normalizeDeliveryFlag(c.addresses), displayName: c.displayName.trim() || contactListName({ ...c, displayName: '' }), addressBookId: c.addressBookId || DEFAULT_ADDRESS_BOOK_ID }) as Partial<Contact>,
+    prepare: (c) => ({ addresses: normalizeDeliveryFlag(c.addresses), channels: normalizePortal(c.channels ?? []), persons: c.persons.map((p) => ({ ...p, channels: normalizePortal(p.channels) })), displayName: c.displayName.trim() || contactListName({ ...c, displayName: '' }), addressBookId: c.addressBookId || DEFAULT_ADDRESS_BOOK_ID }) as Partial<Contact>,
     // 1.12 Sichtbarkeit über das Adressbuch (wie Backend book_visible)
     access: (c, st) => (bookVisible(st, c.addressBookId) ? 'manage' : null),
     decorate: (c, st) => {

@@ -22,6 +22,8 @@ Bei der bisherigen statischen Suche wurden 294 CREATE-TABLE-Fundstellen in histo
 
 **Visitenkarte mit Anzeigename (Migration 0163, 27.12.2026, Regel 116):** `business_card_name(name, user_id, created_at)` hält jeden je gezeigten Namen der Adresse `/user/<name>`. Alte Namen bleiben der Person, damit Links und QR-Codes nach einer Umbenennung weiter gelten.
 
+**Kundenportal (Migration 0173, 28.12.2026, Regel 152):** `contact_channel.portal` und `communication_channel.portal` schalten eine E-Mail-Adresse frei. `portal_token` (offene Anmeldelinks, 30 Minuten) und `portal_session` (Anmeldungen, 30 Tage) halten nur SHA-256, Adresse und Ablauf, keine IP-Adresse; beide sind nicht Teil von Export/Import.
+
 **Kundenseite und QR-Aufkleber (Migration 0167, 27.12.2026, Regel 148):** `article.page_enabled` schaltet die Seite ein. `article_link(id, article_id, position, title, url, public)` sind Links am Artikel, `article_public_file(article_id, file_id)` die für Kunden freigegebenen Dateien (gezeigt nur, solange sie in `file_link` am Artikel hängen). `article_code(code, base, article_id, created_at)` hält jeden je vergebenen Code der Adresse `/artikel/<code>`, eindeutig ohne Gross-/Kleinschreibung; er geht nie an einen anderen Artikel. `inventory_item.article_id` ordnet einem Gerät den Artikel zu, `inventory_item.page_key` ist der zufällige Teil der Adresse `/geraet/<Inventarnummer>-<page_key>`.
 
 **Schmalere Spalten in Listen (Migration 0159, 27.12.2026, Regel 49):** `user_list_column.width_px` erlaubt 30 bis 800 px (vorher ab 60).

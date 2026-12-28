@@ -15,6 +15,7 @@ import {
   ApiError,
   contactListName,
   normalizeDeliveryFlag,
+  normalizePortal,
   HEALTH_TEXT,
   HANDOVER_KIND_TEXT,
   INVENTORY_PART_STATUSES,
@@ -242,14 +243,14 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   ],
   children: [
     // G11: allgemeine Kontaktdaten der Organisation
-    { f: 'channels', table: 'contact_channel', fk: 'contact_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label')] },
+    { f: 'channels', table: 'contact_channel', fk: 'contact_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label'), bool('portal', 'portal')] },
     {
       f: 'persons',
       table: 'contact_person',
       fk: 'contact_id',
       position: 'position',
       cols: [ID, bool('isDefault', 'is_default'), ref('salutationId', 'salutation_id', { lookup: 'contact.salutation' }), text('firstName', 'first_name'), text('lastName', 'last_name'), text('jobTitle', 'job_title'), text('department', 'department'), text('role', 'role'), text('greeting', 'greeting'), date('birthday', 'birthday'), text('label', 'label')],
-      children: [{ f: 'channels', table: 'communication_channel', fk: 'contact_person_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label')] }],
+      children: [{ f: 'channels', table: 'communication_channel', fk: 'contact_person_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label'), bool('portal', 'portal')] }],
     },
     {
       f: 'addresses',
@@ -298,6 +299,8 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   normalize: (c) => {
     if (!c.addressBookId) c.addressBookId = DEFAULT_ADDRESS_BOOK_ID;
     if (Array.isArray(c.addresses)) c.addresses = normalizeDeliveryFlag(c.addresses);
+    if (Array.isArray(c.channels)) c.channels = normalizePortal(c.channels);
+    if (Array.isArray(c.persons)) for (const p of c.persons) if (Array.isArray(p?.channels)) p.channels = normalizePortal(p.channels);
   },
   async decorate(recs, { tx, actor }) {
     const r = await tx.query('SELECT contact_id FROM user_self_contact WHERE user_id = $1', [actor.user.id]);
@@ -369,6 +372,8 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   duplicate: (d) => {
     d.isOwnCompany = false;
     d.isMe = false;
+    // der Zugang zum Kundenportal gehört zum Ursprungskontakt (Regel 152)
+    for (const x of [d, ...((d.persons as Record<string, unknown>[]) ?? [])]) for (const ch of (x.channels as Record<string, unknown>[]) ?? []) ch.portal = false;
   },
 };
 

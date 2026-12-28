@@ -155,6 +155,8 @@ export interface PayrexxSettings {
 }
 /** Link „Online bezahlen“ einer Rechnung: api = mit API-Zugang (automatisch verbucht), sonst VPOS wie Altversion */
 export interface PayrexxLinkInfo {
+  /** Adresse des Kundenportals für den Briefkopf (Regel 152); fehlt, wenn nicht eingerichtet */
+  portalUrl?: string | null;
   api: boolean;
   url: string | null;
 }

@@ -1,0 +1,12 @@
+# Kundenportal (Regel 152, Reiny 28.12.2026): portal.<Domain> zeigt Kunden ihre verschickten Rechnungen. Anmeldung mit
+# einem Link per E-Mail, getrennt von CMX One und Pocket ID und auch bei aktiver NetBird-Sperre erreichbar. Caddy leitet
+# von dieser Adresse nur die Seiten des Portals an die App weiter (/api/v1/portal/…); CMX One selbst ist hier nicht erreichbar.
+services:
+  web:
+    environment:
+      CMX_PORTAL_HOST: ${CMX_PORTAL_HOST:-portal.invalid}
+    volumes:
+      - ./services/portal/site.caddy:/etc/caddy/sites/10-portal.caddy:ro
+  app:
+    environment:
+      CMX_PORTAL_ORIGIN: https://${CMX_PORTAL_HOST:-portal.invalid}

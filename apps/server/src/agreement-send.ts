@@ -47,7 +47,7 @@ export interface AgreementSendOpts {
   storageDir: string;
   keys: KeyRing | null;
   /** für den Payrexx-Link „Online bezahlen“ (mit API-Zugang ein fester CMX-Link je Rechnung) */
-  config?: Pick<ServerConfig, 'publicOrigin' | 'payrexxApi'>;
+  config?: Pick<ServerConfig, 'publicOrigin' | 'payrexxApi' | 'portalOrigin'>;
 }
 
 const sha = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
@@ -89,7 +89,7 @@ async function preparedReceipt(tx: Tx, r: Receipt, actor: Actor, opts: Agreement
   const pay = opts.config && opts.keys ? await payrexxLinkFor(tx, opts.config, opts.keys, r.id) : null;
   const lookupLabel = (id: string | null | undefined) => (id ? (labels.get(id) ?? '') : '');
   const date = fmtDate(settings.dateFormat);
-  const out = buildReceiptPdf(r, { contacts: all, banks, servers, instances, articles: arts, lookupLabel, date, print: settings.receiptPrint, logo, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
+  const out = buildReceiptPdf(r, { contacts: all, banks, servers, instances, articles: arts, lookupLabel, date, print: settings.receiptPrint, logo, portalUrl: opts.config?.portalOrigin, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
   return { out, settings, banks, date, lookupLabel, own: all.find((c) => c.isOwnCompany && c.kind === 'organization') ?? null };
 }
 

@@ -40,7 +40,7 @@ RAM_MIN=8; RAM_GUT=32       # GB Arbeitsspeicher
 DISK_MIN=60; DISK_GUT=250   # GB Speicherplatz
 # Adressen unter der Hauptdomain, die auf diesen Server zeigen müssen (dazu App und Anmeldung: one., login.)
 DNS_DIENSTE="uptime term meet beszel patch secure vpn"   # ohne sie werden die Zusatzdienste nicht eingerichtet
-DNS_WEITERE="fleet video display git shop help karte forms mail webmail news remote"
+DNS_WEITERE="fleet video display git shop help karte portal forms mail webmail news remote"
 
 # ---------------------------------------------------------------------------------------------------------
 # Oberfläche: Logo, LED-Leiste der Schritte, Spinner mit Laufzeit und Live-Zeile aus dem Protokoll, Abschluss-Box.
@@ -621,6 +621,7 @@ pakete_setzen() {
   if paket_an display; then DNS_WEITERE+=" video display"; fi
   if paket_an web; then DNS_WEITERE+=" git forms news"; fi
   if paket_an shop; then DNS_WEITERE+=" shop"; fi
+  if paket_an business; then DNS_WEITERE+=" portal"; fi
   if paket_an mail; then DNS_WEITERE+=" mail webmail"; fi
 }
 # Bedarf der Auswahl (der höchste Wert gilt) → b_ram, b_klein, b_cpu, b_disk und das Paket, das am meisten braucht

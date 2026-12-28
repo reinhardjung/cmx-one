@@ -23,7 +23,8 @@ describe('Zugriffsprotokoll der Zusatzdienste – Betrieb', () => {
     const all = files.flatMap((f) => blocks(readFileSync(f, 'utf8')).map((b) => ({ f, ...b })));
     expect(all.length).toBeGreaterThanOrEqual(19);
     // Shop, Formulare und Hilfe gehören zu CMX One und schreiben wie CMX One selbst nach access.log (CrowdSec)
-    for (const s of all) expect(/^\timport cmx_zugriffe$/m.test(s.body) || s.body.includes('/var/log/caddy/access.log'), `${s.f}: ${s.address}`).toBe(true);
+    // Kundenportal (Regel 152): absichtlich kein Protokoll, damit nirgends IP-Adressen der Kunden stehen
+    for (const s of all.filter((x) => !x.f.includes('services/portal/'))) expect(/^\timport cmx_zugriffe$/m.test(s.body) || s.body.includes('/var/log/caddy/access.log'), `${s.f}: ${s.address}`).toBe(true);
   });
 
   it('eigene Datei (nicht die von CrowdSec), täglich gedreht, 30 Tage, Grösse begrenzt', () => {
