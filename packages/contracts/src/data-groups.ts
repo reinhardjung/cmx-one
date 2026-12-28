@@ -7,7 +7,7 @@ export const DATA_GROUPS: { name: string; tables: string[] }[] = [
   { name: 'Kontakte', tables: ['contact'] },
   { name: 'Belege, Artikel und Budget', tables: ['receipt', 'article', 'agreement', 'budget_item'] },
   { name: 'Tickets, Projekte und Termine', tables: ['ticket', 'project', 'task', 'time_entry', 'appointment', 'video_meeting'] },
-  { name: 'Server und Websites', tables: ['server', 'instance', 'snippet', 'credential', 'ssh_public_key', 'display_device'] },
+  { name: 'Server und Websites', tables: ['server', 'instance', 'snippet', 'credential', 'ssh_public_key', 'display_device', 'net_scan_request'] },
   { name: 'Dateien, Inventar und Wissen', tables: ['file', 'inventory_item', 'inventory_device', 'inventory_handover', 'knowledge_entry'] },
 ];
 

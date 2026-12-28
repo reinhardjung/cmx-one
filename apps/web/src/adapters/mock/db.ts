@@ -34,12 +34,14 @@ export const DEFAULT_CONTROLS: MockControls = {
   signedIn: true,
 };
 
+export type MockNetscan = import('@cmx/contracts').Netscan & { linkToken: string; log: import('@cmx/contracts').NetscanEvent[] };
 export type Collections = {
   contacts: typeof seed.contacts;
   articles: typeof seed.articles;
   receipts: typeof seed.receipts;
   agreements: import('@cmx/contracts').Agreement[];
   budgetItems: import('@cmx/contracts').BudgetItem[];
+  netscans: MockNetscan[];
   knowledge: import('@cmx/contracts').KnowledgeEntry[];
   bankAccounts: typeof seed.bankAccounts;
   transactions: typeof seed.transactions;
@@ -232,6 +234,7 @@ export function initialState(): DbState {
       receipts: seed.receipts,
       agreements: seed.agreements,
       budgetItems: seed.budgetItems,
+      netscans: [],
       knowledge: [],
       bankAccounts: seed.bankAccounts,
       transactions: seed.transactions,
@@ -342,6 +345,7 @@ export class MockDb {
     // G25/G26 Termine und Zeiteinträge (ältere Zustände)
     if (st?.collections) {
       st.collections.appointments ??= structuredClone(seed.appointments);
+      st.collections.netscans ??= [];
       st.collections.budgetItems ??= structuredClone(seed.budgetItems);
       st.collections.timeEntries ??= structuredClone(seed.timeEntries);
       st.collections.workItems ??= [];

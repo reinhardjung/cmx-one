@@ -93,6 +93,27 @@ describe('Kundenseiten der QR-Aufkleber (Regel 148) – /artikel und /geraet öf
   });
 });
 
+describe('Netzscans (Regel 150) – /netscan öffnet trotz NetBird-Sperre nur Link, Skript, Ergebnis', () => {
+  const site = readFileSync('deploy/Caddyfile', 'utf8');
+  const block = site.match(/@netscanAlle path[\s\S]*?handle @netscanAlle \{[\s\S]*?\n\t\}/)![0];
+  const get = new RegExp(block.match(/path_regexp netscan (\S+)/)![1]!);
+  const post = new RegExp(block.match(/path_regexp netscanSenden (\S+)/)![1]!);
+  it('ohne Zugriffsprotokoll, Pfad neu gesetzt, Hochladen begrenzt, alles andere 404', () => {
+    expect(site.match(/import \/etc\/caddy\/vpn\/sperre\*\.caddy (.*)\n/)![1]!.split(' ')).toContain('/netscan/*');
+    expect(block).toContain('log_skip @netscanAlle');
+    expect(block.match(/method .*/g)).toEqual(['method GET HEAD', 'method POST']);
+    expect(block).toContain('rewrite * /netscan/{re.netscan.1}{re.netscan.2}\n');
+    expect(block).toContain('rewrite * /netscan/{re.netscanSenden.1}{re.netscanSenden.2}\n');
+    expect(block).toMatch(/max_size 50MB/);
+    expect(block).toMatch(/handle @netscanAlle \{\n\t\trespond 404/);
+    const id = '0b8f7c1e-1111-4222-8333-444455556666';
+    for (const p of [`/netscan/${id}`, `/netscan/${id}/start`, `/netscan/${id}/skript`, `/netscan/ergebnis/${id}`, `/netscan/ergebnis/${id}/pdf`]) expect(get.test(p), p).toBe(true);
+    for (const p of ['/netscan/', '/netscan/x', `/netscan/${id}/`, `/netscan/${id}/../api`, `/netscan/${id}%2f..`, `/netscan/ergebnis/${id}/x`, '/api/v1/netscan']) expect(get.test(p), p).toBe(false);
+    for (const p of [`/netscan/${id}/start`, `/netscan/${id}/ergebnis`]) expect(post.test(p), p).toBe(true);
+    for (const p of [`/netscan/${id}`, `/netscan/${id}/skript`, `/netscan/ergebnis/${id}`, `/netscan/ergebnis/${id}/pdf`]) expect(post.test(p), p).toBe(false);
+  });
+});
+
 describe('Visitenkarten – one.<Domain>/user/<Name> öffnet trotz NetBird-Sperre nur die Karte', () => {
   const site = readFileSync('deploy/Caddyfile', 'utf8');
   const block = site.match(/@karte \{[\s\S]*?handle \/user\/\* \{[\s\S]*?\n\t\}/)![0];

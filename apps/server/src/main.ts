@@ -16,6 +16,7 @@ import { createPool } from './db/pool';
 import { KeyRing } from './auth/keys';
 import { startDeliveryWorker } from './mail/delivery';
 import { startReminderWorker } from './work-reminders';
+import { startNetscanWorker } from './netscan/requests';
 import { startAgreementWorker } from './agreements';
 import { startSlaWorker } from './sla';
 import { startSiteLogoWorker } from './site-logo';
@@ -114,6 +115,8 @@ async function main(): Promise<void> {
   // G25 Terminerinnerungen (Benachrichtigungen)
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
   const stopAgreements = config.env === 'test' ? () => undefined : startAgreementWorker(db, { storageDir: config.storageDir, keys: ring, config }, (m) => console.log(m));
+  // Netzscans (Regel 150): Fristen, eingegangene Ergebnisse, Rechnungen; jede Minute und sofort nach einem Eingang
+  const stopNetscan = config.env === 'test' ? () => undefined : startNetscanWorker(db, config, (m) => console.log(m));
   // SLAs (20.12.2026): Übernahme der Stufe und Warnung bei 75 % bzw. Überschreitung im Minutentakt
   const stopSla = config.env === 'test' ? () => undefined : startSlaWorker(db, (m) => console.log(m));
   // KI-Mitarbeiter (Regel 117): Tickets vorbereiten und Einleitungssatz des Tagesüberblicks, im Minutentakt
@@ -147,6 +150,7 @@ async function main(): Promise<void> {
     stopNews();
     stopReminders();
     stopAgreements();
+    stopNetscan();
     stopSla();
     stopEmployee();
     stopSpam();

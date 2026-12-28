@@ -83,6 +83,12 @@ import {
   backupReady,
   backupSettingsIssues,
   smsNumber,
+  NETSCAN_STATE_TEXT,
+  type Netscan,
+  type NetscanInput,
+  type NetscanStatus,
+  type NetscanTarget,
+  type NetscanTargets,
   isAlarmSource,
   SMS_NUMBER_RE,
   smsSendIssues,
@@ -422,7 +428,7 @@ import {
   NO_MAILBOX,
   NO_SYSTEM_MAILBOX,
 } from '@cmx/contracts';
-import { MockDb, type Collections, type DbState, type MockAddressBook } from './db';
+import { MockDb, type Collections, type DbState, type MockAddressBook, type MockNetscan } from './db';
 import { mockDisplayTiles } from './display-tiles';
 import { MOCK_AI_MODEL, mockEmployee } from './employee';
 import { mockSpam } from './spam';
@@ -1052,8 +1058,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
 
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
-  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems']);
-  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets']);
+  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans']);
+  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans']);
 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): MockService<T, I> {
     const hasNotes = NOTE_COLLS.has(o.coll);
@@ -1215,6 +1221,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           data.number = '';
           for (const v of data.variants as ArticleVariant[]) v.number = '';
         }
+        if (o.coll === 'netscans') data.autoInvoice = false;
         if (o.coll === 'transactions') Object.assign(data, { allocations: [], receiptId: null }); // Kopie = neue Zahlung ohne Zuordnung
         const saved = await svc.save({ data: data as unknown as I }, { takeover: true });
         if (!hasNotes || NOTES_NOT_COPIED.has(o.coll)) return saved;
@@ -1743,6 +1750,86 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
   };
 
+  // Netzscans (28.12.2026, Regel 150): Versand und Verlauf wie das Backend; Scan und Bericht gibt es nur mit dem echten Server
+  const netscansBase = resource<MockNetscan, NetscanInput>({
+    entity: 'netscan',
+    coll: 'netscans',
+    module: 'files',
+    title: (n, st) => `Netzscan ${contactName(st, n.contactId)}`.trim(),
+    href: (n) => `#/netscan/${n.id}?module=system`,
+    searchKeys: ['customer'],
+    text: (n, k, st) =>
+      k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${NETSCAN_STATE_TEXT[n.state]} ${n.state}`) : k === 'article' ? norm(st.collections.articles.find((a) => a.id === n.articleId)?.title) : norm((n as unknown as AnyRecord)[k]),
+    access: () => (user().role === 'admin' ? 'manage' : null),
+    decorate: ({ linkToken: _t, log: _l, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId) }) as MockNetscan,
+    validate: (n, existing) => {
+      if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+      if (!n.contactId) return [{ field: 'contactId', message: 'Bitte einen Kontakt wählen.' }];
+      if (existing && existing.contactId !== n.contactId && existing.state !== 'new') return [{ field: 'contactId', message: 'Der Link ist schon verschickt. Für einen anderen Kunden bitte einen neuen Netzscan anlegen.' }];
+      return n.autoInvoice && !n.articleId ? [{ field: 'autoInvoice', message: 'Ohne Artikel entsteht keine Rechnung.' }] : [];
+    },
+    prepare: (_n, existing) => (existing ? { state: existing.state, finishedAt: existing.finishedAt } : { state: 'new', finishedAt: null, linkToken: uuid(), log: [] }),
+  });
+  const netscanOf = (id: Id) => {
+    const n = db.state.collections.netscans.find((x) => x.id === id && !x.deletedAt);
+    if (!n || user().role !== 'admin') throw new ApiError('not_found', 'Netzscan nicht gefunden.');
+    return n;
+  };
+  const netscanUrl = (n: MockNetscan) => `${window.location.origin}/netscan/${n.linkToken}`;
+  const netscanState = (n: MockNetscan): NetscanStatus => structuredClone({ state: n.state, finishedAt: n.finishedAt, url: netscanUrl(n), open: true, log: n.log, report: null, receipt: null, ticket: null });
+  const netscanTargetsOf = (id: Id): NetscanTargets => {
+    const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
+    const all = c ? [...(c.channels ?? []).map((x) => ({ ...x, name: '' })), ...c.persons.flatMap((p) => p.channels.map((x) => ({ ...x, name: `${p.firstName} ${p.lastName}`.trim() })))] : [];
+    const team = c ? db.state.collections.contacts.filter((x) => x.organizationId === id && !x.deletedAt && !x.archived).flatMap((x) => [...(x.channels ?? []), ...x.persons.flatMap((p) => p.channels)].map((y) => ({ ...y, name: x.displayName }))) : [];
+    const unique = (list: NetscanTarget[]) => list.filter((x, i) => x.value && list.findIndex((y) => y.value === x.value) === i);
+    return {
+      invoice: all.some((x) => x.type === 'email' && !!x.value.trim()),
+      emails: unique([...all, ...team].filter((x) => x.type === 'email').map((x) => ({ value: x.value.trim(), name: x.name }))),
+      mobiles: unique([...all, ...team].filter((x) => x.type !== 'email').flatMap((x) => { const n = smsNumber(x.value); return n && (x.type === 'mobile' || /^\+417[5-9]/.test(n)) ? [{ value: n, name: x.name }] : []; })),
+    };
+  };
+  const netscans: CmxApi['netscans'] = {
+    ...(netscansBase as unknown as ResourceService<Netscan, NetscanInput>),
+    async status(id) {
+      await gate('files.read', 'read');
+      return netscanState(netscanOf(id));
+    },
+    async targets(contactId) {
+      await gate('files.write', 'read');
+      return structuredClone(netscanTargetsOf(contactId));
+    },
+    async send(id, via, to = '') {
+      await gate('files.write', 'write');
+      const n = netscanOf(id);
+      const t = netscanTargetsOf(n.contactId!);
+      if (via !== 'copy' && !(via === 'email' ? t.emails : t.mobiles).some((x) => x.value === to)) throw new ApiError('validation', 'Diese Adresse steht nicht beim Kontakt.');
+      const text = via === 'copy' ? 'Link kopiert' : `Link per ${via === 'email' ? 'E-Mail' : 'SMS'} an ${to} verschickt`;
+      db.transaction(() => {
+        n.log.unshift({ id: uuid(), at: now(), text, link: netscanUrl(n) });
+        n.state = 'running';
+        audit('netscan', id, 'update', text);
+      });
+      return netscanState(n);
+    },
+    async newLink(id) {
+      await gate('files.write', 'write');
+      const n = netscanOf(id);
+      db.transaction(() => {
+        Object.assign(n, { linkToken: uuid(), state: 'new' });
+        n.log.unshift({ id: uuid(), at: now(), text: 'Neuer Link erzeugt, der bisherige gilt nicht mehr', link: netscanUrl(n) });
+      });
+      return netscanState(n);
+    },
+    async upload() {
+      await gate('files.write', 'write');
+      throw new ApiError('unavailable', 'Die Netzwerkdokumentation entsteht nur mit dem echten Server.');
+    },
+    async createReceipt() {
+      await gate('receipts.write', 'write');
+      throw new ApiError('validation', 'Es gibt noch kein Ergebnis.');
+    },
+  };
+
   const devices = resource<InventoryDevice, InventoryDeviceInput>({
     entity: 'device',
     coll: 'devices',
@@ -1804,6 +1891,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
   });
 
+  /** «contact:<id>» → Titel des Datensatzes */
+  const linkTitleOf = (st: DbState, link: string): string => {
+    const [entity, id] = link.split(':');
+    const coll = ({ article: 'articles', contact: 'contacts', inventory: 'inventory', knowledge: 'knowledge', project: 'projects', receipt: 'receipts', server: 'servers', ticket: 'tickets' } as Record<string, keyof Collections>)[entity!];
+    const r = coll && (st.collections[coll] as unknown as { id: Id; displayName?: string; number?: string; title?: string; name?: string; subject?: string }[]).find((x) => x.id === id);
+    return r ? (r.displayName ?? r.number ?? r.title ?? r.name ?? r.subject ?? '') : '';
+  };
   const files = resource<FileRecord, Omit<FileRecord, keyof RecordMeta>>({
     entity: 'file',
     anyOfFilters: ['kind'],
@@ -1823,7 +1917,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return { ...f, links: hits.map((h) => `${h.entity}:${h.r.id}`), linkTitle: first.displayName ?? first.number ?? first.title ?? first.name ?? first.subject ?? '' };
     },
     text: (f, k, st) =>
-      k === 'content' ? norm(st.fileTexts?.[f.id]?.revision === f.revision ? st.fileTexts[f.id]!.content : '') : k === 'documentType' ? norm(f.documentTypeId ? lookupLabel(st, f.documentTypeId) : '') : k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'kind' ? (f.mimeType.startsWith('image/') ? 'bild' : f.mimeType.startsWith('video/') ? 'video' : 'dokument') : k === 'linked' ? (f.links.length ? 'ja' : 'nein') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
+      k === 'content' ? norm(st.fileTexts?.[f.id]?.revision === f.revision ? st.fileTexts[f.id]!.content : '') : k === 'documentType' ? norm(f.documentTypeId ? lookupLabel(st, f.documentTypeId) : '') : k === 'type' ? norm(f.name.split('.').pop()) : k === 'size' ? String(f.sizeBytes) : k === 'tags' ? norm(f.tagIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'folder' ? (f.folderId ?? 'root') : k === 'kind' ? (f.mimeType.startsWith('image/') ? 'bild' : f.mimeType.startsWith('video/') ? 'video' : 'dokument') : k === 'linked' ? norm(f.links.length ? `ja ${f.links.map((l) => linkTitleOf(st, l)).join(' ')}` : 'nein') : k === 'modifiedAt' || k === 'uploadedAt' ? f[k] : norm((f as unknown as AnyRecord)[k]),
   });
 
   const servers = resource<Server, ServerInput>({
@@ -3256,19 +3350,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         return { networks: [], older: [] };
       },
-      async script() {
-        await gate('files.write', 'write');
-        throw new ApiError('unavailable', 'Das Skript gibt es nur mit dem echten Server.');
-      },
-      async check() {
-        await gate('files.write', 'write');
-        throw new ApiError('unavailable', 'Die Netzwerkdokumentation entsteht nur mit dem echten Server.');
-      },
-      async create() {
-        await gate('files.write', 'write');
-        throw new ApiError('unavailable', 'Die Netzwerkdokumentation entsteht nur mit dem echten Server.');
-      },
     },
+    netscans,
     webscan: {
       async overview() {
         await gate('servers.read', 'read');
