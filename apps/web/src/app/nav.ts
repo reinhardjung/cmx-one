@@ -1,6 +1,7 @@
 import { inPackages, mainDomain, TICKET_PACKAGES, type ModuleKey, type PackageKey } from '@cmx/contracts';
 import {
   Activity,
+  BarChart3,
   Cctv,
   CircleArrowUp,
   Network,
@@ -248,6 +249,7 @@ export const MODULES: ModuleDef[] = [
       { key: 'mon-site-backups', label: 'Website-Sicherungen', icon: DatabaseBackup, path: 'monitoring/site-backups', perm: 'servers' },
       { key: 'mon-fleet', label: 'FleetDM', icon: Laptop, path: 'monitoring/fleet', perm: 'servers' },
       { key: 'mon-frigate', label: 'Frigate', icon: Cctv, path: 'monitoring/frigate', perm: 'servers' },
+      { key: 'mon-umami', label: 'Umami', icon: BarChart3, path: 'monitoring/umami', perm: 'servers' },
       { key: 'mon-mail', label: 'Stalwart', icon: Mail, path: 'monitoring/mail', perm: 'servers' },
       { key: 'mon-meet', label: 'MiroTalk', icon: Video, path: 'monitoring/meet', perm: 'servers' },
       { key: 'mon-terminal', label: 'Termix', icon: Terminal, path: 'monitoring/terminal', perm: 'servers' },
@@ -268,7 +270,7 @@ const PAGE_NEED: Record<string, PackageKey[]> = {
   tickets: TICKET_PACKAGES, support: TICKET_PACKAGES, knowledge: TICKET_PACKAGES,
   servers: ['web', 'guard'], instances: ['web', 'guard'], keys: ['web', 'guard'], snippets: ['web', 'guard'],
   mail: ['mail'], newsletter: ['web'], video: ['display'], netscan: ['guard'], webscan: ['guard'], mailscan: ['guard'],
-  monitoring: ['guard'], 'monitoring/mail': ['mail'], 'monitoring/meet': ['team'], 'monitoring/frigate': ['display'],
+  monitoring: ['guard'], 'monitoring/umami': ['web'], 'monitoring/mail': ['mail'], 'monitoring/meet': ['team'], 'monitoring/frigate': ['display'],
 };
 /** Kacheln, deren Kennung nicht wie ihre Seite heisst */
 const TILE_NEED: Record<string, PackageKey[]> = {

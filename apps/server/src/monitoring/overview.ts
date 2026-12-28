@@ -16,6 +16,7 @@ import {
   MONITOR_SOURCES,
   PATCHMON_SECURITY_DAYS,
   PATCHMON_STALE_HOURS,
+  regionNumber,
   worstMonitorHealth,
   type ExternalServiceStatus,
   type IntegrationServiceKey,
@@ -34,11 +35,12 @@ import type { ServerConfig } from '../config';
 import { withTx, type Db } from '../db/pool';
 import { backupOverview } from '../routes/backup';
 import { siteBackups } from '../site-backups/watch';
+import { loadVisitors } from '../websites/stats';
 import { footerServices } from '../platform/footer-services';
 import { fetchBeszel, fetchKuma, SourceFailure, type BeszelSystem, type KumaMonitor } from './poller';
 import { allFleetHosts, fleetSyncState } from '../fleet/hosts';
 
-type Cfg = Pick<ServerConfig, 'monitoring' | 'serviceLinks'> & { mailProvisionFile?: string | null };
+type Cfg = Pick<ServerConfig, 'monitoring' | 'serviceLinks' | 'umami'> & { mailProvisionFile?: string | null };
 type Built = { tile: MonitorTile; facts: MonitorFact[]; tables: MonitorTable[] };
 
 /** Testersatz */
@@ -60,6 +62,7 @@ const LINK_KEY: Partial<Record<MonitorSourceKey, IntegrationServiceKey>> = {
   mail: 'mail',
   meet: 'meet',
   terminal: 'terminal',
+  umami: 'visitors',
 };
 const ROUTE: Partial<Record<MonitorSourceKey, string>> = {
   'uptime-kuma': 'instances?module=server',
@@ -704,6 +707,19 @@ async function reach(key: MonitorSourceKey, cfg: Cfg, status: ExternalServiceSta
   };
 }
 
+/* ------------------------------------------------------------------------------- Umami: Besucher der Websites */
+/** Kachel mit den Besuchern von heute (Regel 153); Zeitraum, Diagramme und Liste lädt die Seite selbst */
+export async function umamiTile(db: Db, cfg: Cfg, status: ExternalServiceStatus[]): Promise<Built> {
+  const r = await reach('umami', cfg, status);
+  if (!cfg.umami || r.tile.health === 'off') return off(r.tile, 'Umami ist in dieser Installation nicht eingerichtet.');
+  const v = await loadVisitors(db, cfg, { all: true }, 'today');
+  if (v.error) return { ...r, tile: { ...r.tile, health: 'critical', headline: v.error, caption: 'Keine Verbindung', note: v.error, detail: true } };
+  const n = v.sites.length;
+  const figure = regionNumber(v.visitors);
+  const caption = `heute · ${n} ${n === 1 ? 'Website' : 'Websites'}`;
+  return { ...r, tile: { ...r.tile, health: 'ok', headline: `${figure} Besucher heute`, figure, caption: n ? caption : 'Noch keine Website', facts: [{ label: 'Websites', value: String(n) }], detail: true } };
+}
+
 /* ------------------------------------------------------------------------------- FleetDM: Geräte pro Kunde */
 /**
  * Geräte aus dem Abgleich (fleet/hosts.ts, alle 15 Minuten) mit Kunde über Seriennummer oder Zuweisung; Liste
@@ -928,6 +944,9 @@ async function build(key: MonitorSourceKey, db: Db, cfg: Cfg, status: () => Prom
         break;
       case 'terminal':
         value = await terminal(db, cfg, await status());
+        break;
+      case 'umami':
+        value = await umamiTile(db, cfg, await status());
         break;
       case 'fleet':
         value = await fleet(db, cfg, await status());

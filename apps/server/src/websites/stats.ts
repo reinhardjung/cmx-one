@@ -32,6 +32,9 @@ export async function statsSpan(q: Queryable, period: WebsiteStatsPeriod, now = 
   return { from: new Date(r.from), to: new Date(r.to), slots: period === 'today' ? Array.from({ length: 24 }, (_, h) => String(h)) : r.days };
 }
 
+/** Seite einer Website in Umami mit genau diesem Zeitraum */
+const umamiUrl = (origin: string, id: string, from: Date, to: Date) => `${origin}/websites/${id}?date=range:${from.getTime()}:${to.getTime() - 1}`;
+
 /** toolAccess: darf die Person Umami öffnen (Regel 97)? Nur dann mit Link */
 export async function loadStats(db: Db, config: ServerConfig, instanceId: string, period: WebsiteStatsPeriod, toolAccess: boolean): Promise<WebsiteStats> {
   await formKindOf(db, instanceId);
@@ -47,7 +50,7 @@ export async function loadStats(db: Db, config: ServerConfig, instanceId: string
   if (!config.umami || !out.available) return out;
   if (!r.installed) return { ...out, error: r.error };
   const { from, to, slots } = await statsSpan(db, period);
-  if (toolAccess) out.url = `${config.umami.publicOrigin}/websites/${r.umami_website_id}?date=range:${from.getTime()}:${to.getTime() - 1}`;
+  if (toolAccess) out.url = umamiUrl(config.umami.publicOrigin, r.umami_website_id, from, to);
   try {
     out.numbers = await new UmamiClient(config.umami).detail(r.umami_website_id, from, to, regionTimeZone(), slots);
   } catch (e) {
@@ -56,16 +59,16 @@ export async function loadStats(db: Db, config: ServerConfig, instanceId: string
   return out;
 }
 
-/** Besucher aller gezählten Websites eines Servers oder eines Kunden zusammen */
-export async function loadVisitors(db: Db, config: ServerConfig, scope: VisitorsScope, period: WebsiteStatsPeriod): Promise<VisitorsOverview> {
+/** Besucher aller gezählten Websites zusammen: alle, die eines Servers oder die eines Kunden; toolAccess wie bei loadStats */
+export async function loadVisitors(db: Db, config: Pick<ServerConfig, 'umami'>, scope: VisitorsScope, period: WebsiteStatsPeriod, toolAccess = false): Promise<VisitorsOverview> {
   const out: VisitorsOverview = { available: false, visitors: 0, pageviews: 0, series: [], sites: [], error: null };
   if (!config.umami) return out;
-  const [column, id] = 'serverId' in scope ? ['server_id', scope.serverId] : ['contact_id', scope.contactId];
+  const [where, params] = 'serverId' in scope ? ['i.server_id = $1', [scope.serverId]] : 'contactId' in scope ? ['i.contact_id = $1', [scope.contactId]] : ['true', []];
   const sites = (
     await db.query(
-      `SELECT i.id, i.name, x.umami_website_id FROM instance i JOIN website_stats x ON x.instance_id = i.id AND x.installed
-        WHERE i.${column} = $1 AND i.deleted_at IS NULL AND NOT i.archived ORDER BY i.name`,
-      [id],
+      `SELECT i.id, i.name, i.domain, x.umami_website_id FROM instance i JOIN website_stats x ON x.instance_id = i.id AND x.installed
+        WHERE ${where} AND i.deleted_at IS NULL AND NOT i.archived ORDER BY i.name`,
+      params,
     )
   ).rows;
   if (!sites.length) return out;
@@ -79,7 +82,7 @@ export async function loadVisitors(db: Db, config: ServerConfig, scope: Visitors
       const part = sites.slice(i, i + 5);
       const res = await Promise.all(part.map((x) => umami.traffic(x.umami_website_id, from, to, regionTimeZone(), slots)));
       res.forEach((r, k) => {
-        out.sites.push({ instanceId: part[k]!.id, name: part[k]!.name, visitors: r.visitors, pageviews: r.pageviews });
+        out.sites.push({ instanceId: part[k]!.id, name: part[k]!.name, domain: part[k]!.domain, visitors: r.visitors, pageviews: r.pageviews, url: toolAccess ? umamiUrl(config.umami!.publicOrigin, part[k]!.umami_website_id, from, to) : null });
         out.visitors += r.visitors;
         out.pageviews += r.pageviews;
         r.series.forEach((p, n) => {

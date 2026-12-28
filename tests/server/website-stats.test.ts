@@ -3,6 +3,8 @@ import { gunzipSync } from 'node:zlib';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { contactReportData, buildContactReportPdf } from '../../apps/server/src/reports/contact-report';
+import { regionNumber, type ExternalServiceStatus } from '@cmx/contracts';
+import { umamiTile } from '../../apps/server/src/monitoring/overview';
 import { hostingHooks } from '../../apps/server/src/routes/hosting';
 import type { TermixConfig } from '../../apps/server/src/termix/client';
 import { hostingOps } from '../../apps/server/src/routes/hosting';
@@ -165,11 +167,36 @@ describe('Besucher', () => {
     expect(all.series).toHaveLength(24);
     expect(all.series[9]).toEqual({ at: '9', visitors: 8, pageviews: 14 });
     expect(u.series.at(-1)).toBe('hour Europe/Zurich');
+    // Monitor → Umami: alle zusammen, je Website mit Link nach Umami
+    const total = await x.api.websites.visitors({ all: true }, '7d');
+    expect(total).toMatchObject({ visitors: 2568, pageviews: 7934 });
+    const [from, to] = u.spans.at(-1)!;
+    for (const e of total.sites) expect(e.url).toBe(`https://stats.example.ch/websites/${SITE}?date=range:${from}:${to}`);
+    expect(total.sites.map((e) => e.domain).sort()).toEqual(['kunde.ch', 'zwei.ch']);
+    const m = new Client(x.s.url);
+    await m.login('member');
+    expect((await m.api().websites.visitors({ all: true }, '7d')).sites.every((e) => e.url === null)).toBe(true);
     expect(await x.api.websites.visitors({ contactId: x.contact }, '30d')).toMatchObject({ visitors: 1284, sites: [{ instanceId: x.inst.id }] });
     u.down = true;
     expect(await x.api.websites.visitors({ serverId: server }, '30d')).toMatchObject({ available: true, visitors: 0, sites: [], error: 'Umami ist nicht erreichbar.' });
     expect((await x.c.req('GET', '/api/v1/website-visitors?server=x')).status).toBe(404);
     expect((await new Client(x.s.url).req('GET', `/api/v1/website-visitors?server=${server}`)).status).toBe(401);
+  });
+
+  it('Monitor: Kachel „Umami“ mit den Besuchern von heute; nicht eingerichtet und nicht erreichbar sind klar benannt', async () => {
+    const x = await setup();
+    await x.host();
+    const u = umami();
+    const status = [{ key: 'visitors', state: 'connected', url: 'https://stats.example.ch' }] as unknown as ExternalServiceStatus[];
+    const tile = () => umamiTile(x.s.db, x.s.config, status).then((b) => b.tile);
+    expect(await tile()).toMatchObject({ health: 'ok', figure: '0', caption: 'Noch keine Website', detail: true });
+    await x.tick();
+    expect(await tile()).toMatchObject({ key: 'umami', health: 'ok', figure: regionNumber(1284), caption: 'heute · 1 Website' });
+    u.down = true;
+    expect(await tile()).toMatchObject({ health: 'critical', note: 'Umami ist nicht erreichbar.' });
+    x.s.config.umami = null;
+    expect(await tile()).toMatchObject({ health: 'off' });
+    expect((await x.api.monitor.overview()).tiles.find((t) => t.key === 'umami')).toMatchObject({ health: 'off' });
   });
 
   it('Zeiträume immer inklusive heute, in der Zeitzone der Installation, auch über die Zeitumstellung', async () => {

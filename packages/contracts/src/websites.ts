@@ -195,7 +195,7 @@ export interface WebsiteStatsDetail extends WebsiteStatsNumbers {
   /** alle Ereignisse, auch eigene der Website */
   events: { name: string; count: number }[];
 }
-/** Besucher aller gezählten Websites eines Servers oder eines Kunden */
+/** Besucher aller gezählten Websites, eines Servers oder eines Kunden */
 export interface VisitorsOverview {
   /** ohne gezählte Website gibt es keine Kachel */
   available: boolean;
@@ -203,10 +203,10 @@ export interface VisitorsOverview {
   pageviews: number;
   series: VisitorSeriesPoint[];
   /** nach Besuchern, die meisten zuerst */
-  sites: { instanceId: Id; name: string; visitors: number; pageviews: number }[];
+  sites: { instanceId: Id; name: string; domain: string; visitors: number; pageviews: number; /** in Umami, gleicher Zeitraum; null = ohne Zugang zum Tool */ url: string | null }[];
   error: string | null;
 }
-export type VisitorsScope = { serverId: Id } | { contactId: Id };
+export type VisitorsScope = { serverId: Id } | { contactId: Id } | { all: true };
 
 export interface WebsiteStats {
   /** Umami ist eingerichtet und CMX One hostet diese Website; sonst gibt es keine Kachel */

@@ -4,7 +4,7 @@
  * Seiten, angeklickte Links, Ereignisse und der Link nach Umami. Je Server und je Kunde: alle Websites zusammen, Verlauf
  * als Balken und Anteile als Kuchen. Kein Schalter, kein Text zum Datenschutz; ohne gezählte Website keine Kachel.
  */
-import { WEBSITE_STATS_PERIODS, type VisitorSeriesPoint, type VisitorsScope, type WebsiteStatsPeriod } from '@cmx/contracts';
+import { WEBSITE_STATS_PERIODS, type VisitorSeriesPoint, type VisitorsOverview, type VisitorsScope, type WebsiteStatsDetail, type WebsiteStatsPeriod } from '@cmx/contracts';
 import { BarChart3, ColumnChart, DonutChart, ExternalLink, IconButton, SectionCard, SelectField, formatNumber, useFormat, type ChartColor, type ChartPart } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
@@ -13,7 +13,7 @@ import { href, navigate } from '../../app/router';
 
 const COLORS: ChartColor[] = ['s1', 's2', 's3', 's4'];
 
-const PeriodField = ({ value, onChange }: { value: WebsiteStatsPeriod; onChange: (v: WebsiteStatsPeriod) => void }) => (
+export const PeriodField = ({ value, onChange }: { value: WebsiteStatsPeriod; onChange: (v: WebsiteStatsPeriod) => void }) => (
   <SelectField<WebsiteStatsPeriod> label="Zeitraum" value={value} onChange={(v) => v && onChange(v)} options={[...WEBSITE_STATS_PERIODS]} allowEmpty={false} data-testid="website-stats-period" />
 );
 
@@ -43,38 +43,68 @@ const Block = ({ title, testId, children }: { title: string; testId: string; chi
   </div>
 );
 
+const isHourly = (series: VisitorSeriesPoint[]) => !series[0]?.at.includes('-');
+export const barsTitle = (series: VisitorSeriesPoint[]) => (isHourly(series) ? 'Besucher je Stunde' : 'Besucher je Tag');
+
 /** Balken je Tag, beim Zeitraum „Heute“ je Stunde */
-function VisitorBars({ series }: { series: VisitorSeriesPoint[] }) {
+export function VisitorChart({ series, height = 150 }: { series: VisitorSeriesPoint[]; height?: number }) {
   const fmt = useFormat();
-  const hourly = !series[0]?.at.includes('-');
+  const hourly = isHourly(series);
   return (
-    <Block title={hourly ? 'Besucher je Stunde' : 'Besucher je Tag'} testId="website-stats-bars">
-      <ColumnChart
-        label={hourly ? 'Besucher je Stunde' : 'Besucher je Tag'}
-        labels={series.map((p) => (hourly ? p.at : `${Number(p.at.slice(8))}.${Number(p.at.slice(5, 7))}.`))}
-        titles={series.map((p) => (hourly ? `${p.at} bis ${Number(p.at) + 1} Uhr` : fmt.date(p.at)))}
-        series={[{ name: 'Besucher', color: 's1', values: series.map((p) => p.visitors) }]}
-        height={150}
-      />
-    </Block>
+    <ColumnChart
+      label={barsTitle(series)}
+      labels={series.map((p) => (hourly ? p.at : `${Number(p.at.slice(8))}.${Number(p.at.slice(5, 7))}.`))}
+      titles={series.map((p) => (hourly ? `${p.at} bis ${Number(p.at) + 1} Uhr` : fmt.date(p.at)))}
+      series={[{ name: 'Besucher', color: 's1', values: series.map((p) => p.visitors) }]}
+      height={height}
+    />
   );
 }
+const VisitorBars = ({ series }: { series: VisitorSeriesPoint[] }) => (
+  <Block title={barsTitle(series)} testId="website-stats-bars">
+    <VisitorChart series={series} />
+  </Block>
+);
 
-const List = ({ title, rows, testId }: { title: string; rows: { name: string; n: number }[]; testId: string }) =>
-  rows.length ? (
-    <Block title={title} testId={testId}>
-      <ul className="space-y-1">
-        {rows.map((x) => (
-          <li key={x.name} className="flex justify-between gap-3">
-            <span className="min-w-0 truncate" title={x.name}>
-              {x.name}
-            </span>
-            <span className="shrink-0 tabular-nums text-[var(--muted)]">{formatNumber(x.n)}</span>
-          </li>
-        ))}
-      </ul>
-    </Block>
-  ) : null;
+/** Kuchen: woher die Besucher kommen */
+export function OriginDonut({ value: n }: { value: WebsiteStatsDetail }) {
+  const parts: ChartPart[] = [
+    ...n.sources.map((x, i) => ({ name: x.name, value: x.visitors, color: COLORS[i]! })),
+    ...(n.otherSources ? [{ name: 'Übrige', value: n.otherSources, color: 's6' as const }] : []),
+    ...(n.direct ? [{ name: 'Direkt', value: n.direct, color: 's5' as const }] : []),
+  ];
+  return <DonutChart label="Herkunft der Besucher" center={formatNumber(n.visitors)} sub="Besucher" parts={parts} />;
+}
+
+/** Kuchen: Anteil je Website; Klick öffnet sie bzw. ruft `onOpen` */
+export function SitesDonut({ value: v, onOpen = (id) => navigate(href(`instances/${id}`, 'server')) }: { value: VisitorsOverview; onOpen?: (instanceId: string) => void }) {
+  const rest = v.sites.slice(4).reduce((n, x) => n + x.visitors, 0);
+  const parts: ChartPart[] = [
+    ...v.sites.slice(0, 4).map((x, i) => ({ name: x.name, value: x.visitors, color: COLORS[i]!, onOpen: () => onOpen(x.instanceId) })),
+    ...(v.sites.length > 4 ? [{ name: `${v.sites.length - 4} weitere`, value: rest, color: 's6' as const }] : []),
+  ];
+  return <DonutChart label="Besucher je Website" center={formatNumber(v.visitors)} sub="Besucher" parts={parts} />;
+}
+
+/** Name und Anzahl untereinander */
+export const CountList = ({ rows }: { rows: { name: string; n: number }[] }) => (
+  <ul className="space-y-1">
+    {rows.map((x) => (
+      <li key={x.name} className="flex justify-between gap-3">
+        <span className="min-w-0 truncate" title={x.name}>
+          {x.name}
+        </span>
+        <span className="shrink-0 tabular-nums text-[var(--muted)]">{formatNumber(x.n)}</span>
+      </li>
+    ))}
+  </ul>
+);
+
+export const countLists = (n: WebsiteStatsDetail) => [
+  { key: 'pages', title: 'Beliebteste Seiten', empty: 'Keine Aufrufe.', rows: n.pages.map((x) => ({ name: x.name, n: x.visitors })) },
+  { key: 'links', title: 'Angeklickte Links', empty: 'Keine Klicks.', rows: n.links.map((x) => ({ name: x.name, n: x.count })) },
+  { key: 'events', title: 'Events', empty: 'Keine Events.', rows: n.events.map((x) => ({ name: x.name, n: x.count })) },
+];
 
 /** angelegt, live geschaltet oder entfernt: Karte „Auf dem Server“ meldet es */
 function useSiteReload(reload: () => void) {
@@ -96,13 +126,6 @@ export function WebsiteStatsCard({ instanceId }: { instanceId: string }) {
   const { url } = s;
   const n = failed ? null : s.numbers;
   const error = failed ?? s.error;
-  const origin: ChartPart[] = n
-    ? [
-        ...n.sources.map((x, i) => ({ name: x.name, value: x.visitors, color: COLORS[i]! })),
-        ...(n.otherSources ? [{ name: 'Übrige', value: n.otherSources, color: 's6' as const }] : []),
-        ...(n.direct ? [{ name: 'Direkt', value: n.direct, color: 's5' as const }] : []),
-      ]
-    : [];
   return (
     <SectionCard title="Besucher" icon={BarChart3} actions={url ? <IconButton icon={ExternalLink} size="sm" label="In Umami öffnen" onPress={() => window.open(url, '_blank', 'noopener,noreferrer')} data-testid="website-stats-umami" /> : null}>
       <div className="space-y-4 text-sm" data-testid="website-stats">
@@ -113,14 +136,18 @@ export function WebsiteStatsCard({ instanceId }: { instanceId: string }) {
           <>
             <Totals visitors={n.visitors} pageviews={n.pageviews} />
             {n.visitors ? <VisitorBars series={n.series} /> : null}
-            {origin.length ? (
+            {n.visitors ? (
               <Block title="Herkunft" testId="website-stats-sources">
-                <DonutChart label="Herkunft der Besucher" center={formatNumber(n.visitors)} sub="Besucher" parts={origin} />
+                <OriginDonut value={n} />
               </Block>
             ) : null}
-            <List title="Beliebteste Seiten" rows={n.pages.map((x) => ({ name: x.name, n: x.visitors }))} testId="website-stats-pages" />
-            <List title="Angeklickte Links" rows={n.links.map((x) => ({ name: x.name, n: x.count }))} testId="website-stats-links" />
-            <List title="Events" rows={n.events.map((x) => ({ name: x.name, n: x.count }))} testId="website-stats-events" />
+            {countLists(n).map((l) =>
+              l.rows.length ? (
+                <Block key={l.key} title={l.title} testId={`website-stats-${l.key}`}>
+                  <CountList rows={l.rows} />
+                </Block>
+              ) : null,
+            )}
           </>
         ) : null}
       </div>
@@ -136,12 +163,6 @@ export function VisitorsCard({ scope }: { scope: VisitorsScope }) {
   const v = data.value;
   if (!v?.available) return null;
   const error = data.status === 'error' ? data.error : v.error;
-  const top = v.sites.slice(0, 4);
-  const rest = v.sites.slice(4).reduce((n, x) => n + x.visitors, 0);
-  const parts: ChartPart[] = [
-    ...top.map((x, i) => ({ name: x.name, value: x.visitors, color: COLORS[i]!, onOpen: () => navigate(href(`instances/${x.instanceId}`, 'server')) })),
-    ...(v.sites.length > 4 ? [{ name: `${v.sites.length - 4} weitere`, value: rest, color: 's6' as const }] : []),
-  ];
   return (
     <SectionCard title="Besucher" icon={BarChart3}>
       <div className="space-y-4 text-sm" data-testid="visitors-overview">
@@ -153,7 +174,7 @@ export function VisitorsCard({ scope }: { scope: VisitorsScope }) {
             <Totals visitors={v.visitors} pageviews={v.pageviews} />
             {v.visitors ? <VisitorBars series={v.series} /> : null}
             <Block title="Besucher je Website" testId="visitors-sites">
-              <DonutChart label="Besucher je Website" center={formatNumber(v.visitors)} sub="Besucher" parts={parts} />
+              <SitesDonut value={v} />
             </Block>
           </>
         )}

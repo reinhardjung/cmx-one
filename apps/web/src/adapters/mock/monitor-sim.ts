@@ -184,6 +184,7 @@ const SIM: Record<MonitorSourceKey, Sim> = {
   // Geräte pro Kunde: Kachel und Detail aus simulatedFleetDetail (Zuordnung ändert sich mit dem Inventar)
   fleet: { health: 'ok', headline: '2 / 3 online', figure: '2 / 3', caption: 'online · 2 nicht zugeordnet', detail: true, facts: [] },
   frigate: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'video?module=system', facts: [{ label: 'Adresse', value: 'video.cloudmeister.one' }] },
+  umami: { health: 'ok', headline: '51 Besucher heute', figure: '51', caption: 'heute · 1 Website', detail: true, facts: [] },
   mail: { health: 'ok', headline: 'Erreichbar', detail: false, facts: [{ label: 'Adresse', value: 'mail.cloudmeister.one' }] },
   meet: { health: 'ok', headline: 'Erreichbar', detail: false, route: 'meetings?module=meeting', facts: [{ label: 'Adresse', value: 'meet.cloudmeister.one' }] },
   terminal: { health: 'off', headline: 'Nicht eingerichtet', detail: false, facts: [], note: 'Termix ist in dieser Installation nicht eingerichtet.' },
