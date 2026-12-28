@@ -1,13 +1,7 @@
-@import "tailwindcss";
+/* Cascade order, lowest priority first */
 
-@theme {
-  --font-display: "Clash Display", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --color-ink: #0b0b12;
-  --color-paper: #f4f1ea;
-  --color-pop: #ff4d2e;
-  --color-volt: #c6ff3d;
-}
+@layer base, patterns, components, utilities;
 
-html { background: var(--color-ink); color: var(--color-paper); font-family: var(--font-body); }
-::selection { background: var(--color-volt); color: var(--color-ink); }
+@import "./base.css" layer(base);
+@import "./patterns.css" layer(patterns);
+@import "./utilities.css" layer(utilities);

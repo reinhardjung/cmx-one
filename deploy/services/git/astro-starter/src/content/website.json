@@ -1,0 +1,10 @@
+{
+  "name": "Neue Website",
+  "description": "Diese Website entsteht gerade.",
+  "locale": "de-CH",
+  "menu": [
+    { "label": "Start", "href": "/" },
+    { "label": "Kontakt", "href": "/#kontakt" }
+  ],
+  "footerLinks": []
+}

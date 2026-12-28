@@ -39,6 +39,11 @@ const RULES: Record<SiteKind, Rules> = {
   wordpress: { dirs: ['theme/templates/', 'theme/parts/', 'theme/assets/', 'content/pages/'], files: ['theme/style.css', 'theme/theme.json', 'content/website.json'], ext: WP_EXT },
 };
 
+/** Kennzeichen einer Website mit Lumos (Vorlage seit 28.12.2026, Regel 154); ältere Websites haben Tailwind */
+export const LUMOS_MARK = 'LUMOS.md';
+/** Bausteine von Lumos bleiben unverändert, damit sich eine neue Fassung einspielen lässt; frei sind nur Kopf und Fuss (global/) */
+const LUMOS_LOCKED = /^src\/components\/(?:(?:form|interactive|item|media|typography|utility|wrapper)\/|Button\.astro$)/;
+
 /** Normalisierter Pfad oder Fehler: keine absoluten Pfade, kein „..“, keine Punktdateien, nur harmlose Zeichen */
 export function normalPath(raw: unknown): string {
   if (typeof raw !== 'string' || !raw || raw.length > 200) throw new SiteRuleError('Pfad fehlt oder ist zu lang.');
@@ -86,10 +91,10 @@ function checkAstroText(path: string, text: string) {
   if (/\.(?:astro|ts)$/.test(path)) {
     if (/\bimport\s*\(|\bimport\.meta\.glob\b/.test(text)) no('Dynamische Importe und import.meta.glob sind nicht erlaubt; Dateien einzeln importieren.');
     for (const s of importsOf(text)) {
-      if (/^\.{1,2}\//.test(s)) {
+      if (isOwnImport(s)) {
         const target = resolvePath(path, s);
         if (!target || !(target.startsWith('src/') || path === 'keystatic.config.ts')) no(`Import „${s}“ zeigt aus src/ hinaus.`);
-      } else if (path === 'keystatic.config.ts' ? s !== '@keystatic/core' : !['astro:assets', 'astro:transitions', 'astro/components', 'react'].includes(s)) no(`Import „${s}“ ist nicht erlaubt (nur eigene Dateien und astro:assets).`);
+      } else if (path === 'keystatic.config.ts' ? s !== '@keystatic/core' : !['astro:assets', 'astro:transitions', 'astro/components', 'astro/types', 'react'].includes(s)) no(`Import „${s}“ ist nicht erlaubt (nur eigene Dateien und astro:assets).`);
     }
   }
   if (path === 'keystatic.config.ts') {
@@ -105,10 +110,14 @@ export function importsOf(text: string): string[] {
   return [...new Set(out)];
 }
 
-/** Ziel eines relativen Imports; null = verlässt das Projekt */
+/** eigene Datei: relativ oder über „@/“ (= src/, siehe tsconfig.json der Vorlage) */
+const isOwnImport = (s: string) => /^(?:\.{1,2}|@)\//.test(s);
+
+/** Ziel eines Imports eigener Dateien; null = verlässt das Projekt */
 export function resolvePath(from: string, rel: string): string | null {
-  const seg = from.split('/').slice(0, -1);
-  for (const s of rel.replace(/[?#].*$/, '').split('/')) {
+  const alias = rel.startsWith('@/');
+  const seg = alias ? ['src'] : from.split('/').slice(0, -1);
+  for (const s of (alias ? rel.slice(2) : rel).replace(/[?#].*$/, '').split('/')) {
     if (s === '..') {
       if (!seg.length) return null;
       seg.pop();
@@ -284,8 +293,14 @@ export class Workspace {
     return this.shas.get(path)!;
   }
 
+  /** Astro-Website auf Grundlage von Lumos */
+  get lumos(): boolean {
+    return this.kind === 'astro' && this.files.has(LUMOS_MARK);
+  }
+
   writable(path: string): boolean {
     const r = RULES[this.kind];
+    if (this.lumos && LUMOS_LOCKED.test(path)) return false;
     return r.files.includes(path) || (r.dirs.some((d) => path.startsWith(d)) && r.ext.test(path));
   }
 
@@ -314,6 +329,7 @@ export class Workspace {
 
   private allowed(raw: unknown): string {
     const path = normalPath(raw);
+    if (this.lumos && LUMOS_LOCKED.test(path)) throw new SiteRuleError(`${path} ist gesperrt: Bausteine von Lumos bleiben unverändert. Eigene Bausteine gehören nach src/components/content/.`);
     if (!this.writable(path)) throw new SiteRuleError(`${path} ist gesperrt. Schreiben nur in ${[...RULES[this.kind].dirs, ...RULES[this.kind].files].join(', ')} mit den üblichen Text-Endungen.`);
     if (this.images.has(path)) throw new SiteRuleError(`${path} legt CMX selbst ab.`);
     this.noLink(path);
@@ -371,11 +387,13 @@ export class Workspace {
   private astroIssues(out: string[]) {
     for (const p of ['src/pages/index.astro', 'src/pages/404.astro', 'src/styles/global.css', 'keystatic.config.ts']) if (!this.files.has(p)) out.push(`${p} fehlt.`);
     const css = this.files.get('src/styles/global.css')?.text ?? '';
-    if (css && (!/@import\s+["']tailwindcss["']/.test(css) || !/@theme\b/.test(css))) out.push('src/styles/global.css braucht @import "tailwindcss" und @theme mit Farben und Schriften.');
+    if (this.lumos) {
+      if (css && (!/@import\s+["']\.\/base\.css["']/.test(css) || /tailwindcss/.test(css))) out.push('src/styles/global.css bindet base.css, patterns.css und utilities.css von Lumos ein, kein Tailwind.');
+    } else if (css && (!/@import\s+["']tailwindcss["']/.test(css) || !/@theme\b/.test(css))) out.push('src/styles/global.css braucht @import "tailwindcss" und @theme mit Farben und Schriften.');
     for (const [p, f] of this.files) {
       if (!p.endsWith('.astro') || f.text === null) continue;
       for (const s of importsOf(f.text)) {
-        if (!/^\.{1,2}\//.test(s)) continue;
+        if (!isOwnImport(s)) continue;
         const t = resolvePath(p, s);
         if (!t || !(this.files.has(t) || this.images.has(t) || this.files.has(`${t}.ts`))) out.push(`${p}: importierte Datei „${s}“ gibt es nicht.`);
       }
