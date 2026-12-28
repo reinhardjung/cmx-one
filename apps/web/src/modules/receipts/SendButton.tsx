@@ -194,7 +194,7 @@ export function SendButton({ receipt, emails, makePdf, blocked, onSent }: { rece
               {to || 'Beim Kontakt ist keine E-Mail-Adresse eingetragen. Unter „Text anpassen“ kannst du eine eingeben.'}
             </p>
           )}
-          <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-2 items-end">
+          <div className="grid grid-cols-[minmax(0,1fr)_7.5rem] gap-3 items-end">
             <DateField
               label="Senden am"
               value={chosen.date}

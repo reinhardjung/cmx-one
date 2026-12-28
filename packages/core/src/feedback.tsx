@@ -366,7 +366,7 @@ export function SplitButton({
             <ChevronDown size={16} aria-hidden />
           </Button>
           <Popover.Content placement="bottom end" className="max-w-[calc(100vw-2rem)]">
-            <Popover.Dialog aria-label={menuLabel} className="p-4 w-80 max-w-full text-left" data-testid={testId ? `${testId}-panel` : undefined}>
+            <Popover.Dialog aria-label={menuLabel} className="p-4 w-[22rem] max-w-full text-left" data-testid={testId ? `${testId}-panel` : undefined}>
               {children}
             </Popover.Dialog>
           </Popover.Content>
