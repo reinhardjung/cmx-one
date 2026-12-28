@@ -12,3 +12,4 @@ cmx_tool_meet|Tool: Videokonferenz (MiroTalk)|-
 cmx_tool_video|Tool: Videoüberwachung (Frigate)|cmx-apps
 cmx_tool_mail|Tool: Mailserver-Verwaltung (Stalwart)|cmx-apps
 cmx_tool_newsletter|Tool: Newsletter (Listmonk)|cmx-newsletter
+cmx_tool_visitors|Tool: Besucherstatistik (Umami)|cmx-apps

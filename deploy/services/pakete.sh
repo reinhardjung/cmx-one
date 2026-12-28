@@ -4,7 +4,7 @@
 # Dieselbe Liste steht in install.sh (läuft allein) und packages/contracts/src/packages.ts (Menüs, Seite „Pakete“);
 # tests/unit/pakete.test.ts vergleicht sie.
 PAKETE="business mail shop web team display guard"
-PAKETE_DIENSTE_ALLE="gate uptime beszel patchmon wazuh fleet meet video display mail git gitrunner shop help forms karte portal newsletter vpn"
+PAKETE_DIENSTE_ALLE="gate uptime beszel patchmon wazuh fleet meet video display mail git gitrunner shop help forms karte portal newsletter stats vpn"
 
 # pakete_norm <liste, mit Komma oder Leerzeichen> → Schreibweise für CMX_PACKAGES; leer = alles. Unbekanntes: Fehler
 pakete_norm() {
@@ -34,7 +34,7 @@ pakete_dienste() {
   if paket_an web; then s+=" git gitrunner"; fi
   if paket_an shop; then s+=" shop"; fi
   if paket_an team guard; then s+=" help"; fi   # zeigt „Wissen“ aus den Tickets
-  if paket_an web; then s+=" forms newsletter"; fi
+  if paket_an web; then s+=" forms newsletter stats"; fi
   if paket_an business; then s+=" portal"; fi   # zeigt Kunden ihre Rechnungen
   echo "$s karte vpn"
 }
@@ -42,14 +42,14 @@ pakete_dienste() {
 pakete_env() {
   [[ -n "${CMX_PACKAGES:-}" ]] || return 0
   local s v; s=" $(pakete_dienste) "
-  for v in shop:SHOP help:HELP git:GIT gitrunner:RUNNER forms:FORMS newsletter:NEWSLETTER portal:PORTAL; do
+  for v in shop:SHOP help:HELP git:GIT gitrunner:RUNNER forms:FORMS newsletter:NEWSLETTER portal:PORTAL stats:STATS; do
     [[ "$s" == *" ${v%%:*} "* ]] || export "CMX_NO_${v#*:}=1"
   done
 }
 # Adressen eines Dienstes unter der Hauptdomain, je mit der Einstellung in .env
 pakete_adressen() {
   case "$1" in
-    uptime|beszel|fleet|meet|display|git|shop|help|karte|portal|forms|vpn) echo "$1:CMX_${1^^}_HOST" ;;
+    uptime|beszel|fleet|meet|display|git|shop|help|karte|portal|forms|stats|vpn) echo "$1:CMX_${1^^}_HOST" ;;
     patchmon) echo patch:CMX_PATCHMON_HOST ;; wazuh) echo secure:CMX_WAZUH_HOST ;; video) echo video:CMX_FRIGATE_HOST ;;
     newsletter) echo news:CMX_NEWSLETTER_HOST ;; mail) echo mail:CMX_MAIL_HOST webmail:CMX_WEBMAIL_HOST ;;
     termix) echo term:CMX_TERMIX_HOST ;; rustdesk) echo remote:CMX_RUSTDESK_HOST ;;

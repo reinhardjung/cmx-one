@@ -1,0 +1,66 @@
+# Umami (Besucherstatistik) unter stats.<Domain>. Öffentlich sind nur das Zählskript und die Annahme der Aufrufe.
+# Umami kennt kein OIDC; die Anmeldung ersetzt die Schranke: Caddy setzt danach die Sitzung des Benutzers „cmx“ ein
+# (secrets/umami_ui_token). Sie verlässt den Server nie, der Browser bekommt nur einen Platzhalter.
+{$CMX_STATS_HOST} {
+	import cmx_zugriffe
+	# NetBird-Sperre: Oberfläche nur aus dem NetBird-Netz; Besucher der Websites müssen gezählt werden können
+	import /etc/caddy/vpn/sperre*.caddy /script.js /api/send
+	encode zstd gzip
+	header -Server
+
+	@zaehlen path /script.js /api/send
+	# Besucher von Kunden-Websites: nirgends mit IP-Adresse festhalten (Zusage in der Datenschutzerklärung)
+	log_skip @zaehlen
+	handle @zaehlen {
+		request_body {
+			max_size 64KB
+		}
+		reverse_proxy umami:3000 {
+			header_up X-CMX-Client-IP {client_ip}
+			header_up -Authorization
+			header_up -Cookie
+		}
+	}
+
+	@oauth path /oauth2/*
+	handle @oauth {
+		reverse_proxy gate:4180
+	}
+
+	# route: feste Reihenfolge, die Schranke immer zuerst (Lehre aus 1.0.45, siehe services/fleet/site.caddy)
+	handle {
+		route {
+			forward_auth gate:4180 {
+				uri /oauth2/auth?allowed_groups={$CMX_OIDC_GROUP_ADMIN},cmx_tool_visitors
+				@unauth status 401
+				handle_response @unauth {
+					redir * /oauth2/start?rd={scheme}://{host}{uri} 302
+				}
+			}
+			# Die Anmeldung hängt am Cookie der Schranke: keine Aufrufe aus fremden Seiten, auch nicht aus Websites auf <Domain>
+			@fremd {
+				path */api/*
+				header Sec-Fetch-Site *
+				not header Sec-Fetch-Site same-origin
+			}
+			respond @fremd 403
+			# Zugang von CMX One: Passwort und Schlüssel des Benutzers „cmx“ nicht über die Oberfläche ändern; /api/me nennt die Sitzung
+			@konto path */api/me */api/me/password* */api/me/api-keys* */api/2fa* */api/auth/login* */api/auth/logout*
+			respond @konto 403
+			@page not path /api/* *.js *.css *.map *.json *.svg *.png *.ico *.webp *.woff *.woff2
+			replace @page {
+				"</head>" `<script id="cmx-sso">(function(){var k="cmxSso",set=function(){try{localStorage.setItem("umami.auth",'"cmx"')}catch(e){}},go=function(){if(!/^\/(login|logout)\/?$/.test(location.pathname))return;var t=+sessionStorage.getItem(k)||0;if(Date.now()-t<30000)return;sessionStorage.setItem(k,String(Date.now()));set();location.replace("/")};set();["pushState","replaceState"].forEach(function(m){var o=history[m];history[m]=function(){var r=o.apply(this,arguments);go();return r}});addEventListener("popstate",go);go()})()</script></head>`
+			}
+			reverse_proxy umami:3000 {
+				header_up Authorization "Bearer {file./run/cmx/umami_ui_token}"
+				header_up X-CMX-Client-IP {client_ip}
+				header_up Accept-Encoding identity
+			}
+		}
+	}
+
+	# ohne eigene Behandlung schriebe Caddy Fehler samt IP-Adresse des Besuchers ins Protokoll des Containers
+	handle_errors {
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+}

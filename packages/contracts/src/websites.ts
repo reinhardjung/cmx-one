@@ -160,6 +160,31 @@ export function websiteFormsIssues(i: Omit<WebsiteFormsInput, 'expectedVersion'>
   return e;
 }
 
+/* ---------------------------------------------------------------------------------- Besucher (Regel 153) */
+/** Zeitraum der Kachel „Besucher“ */
+export const WEBSITE_STATS_DAYS = 30;
+export interface WebsiteStatsNumbers {
+  visitors: number;
+  pageviews: number;
+  /** beliebteste Seiten (Pfad), nach Anzahl Besucher */
+  pages: { name: string; visitors: number }[];
+  /** Herkunft: Websites, von denen die Besucher kamen */
+  sources: { name: string; visitors: number }[];
+}
+export interface WebsiteStats {
+  /** Umami ist eingerichtet und CMX One hostet diese Website; sonst gibt es keine Kachel */
+  available: boolean;
+  enabled: boolean;
+  /** gezählt wird erst, wenn die Website live ist (nie auf der Temp-Domain) */
+  live: boolean;
+  /** letzte 30 Tage; null = ausgeschaltet oder nicht abrufbar (dann mit error) */
+  numbers: WebsiteStatsNumbers | null;
+  error: string | null;
+}
+/** Absatz für die Datenschutzerklärung der Website (zum Kopieren); juristisch nicht geprüft */
+export const WEBSITE_STATS_PRIVACY =
+  'Besucherstatistik: Wir zählen, wie viele Personen diese Website besuchen, welche Seiten sie ansehen und über welche Website sie zu uns kommen. Dafür verwenden wir die Software Umami. Sie läuft auf einem Server unseres IT-Dienstleisters, die Daten gehen an keine weiteren Dritten. Es werden keine Cookies gesetzt und keine IP-Adressen gespeichert. Erfasst werden die besuchte Seite, der Zeitpunkt, die verweisende Website, Browser, Betriebssystem, Art des Geräts, Bildschirmgrösse, Sprache und die ungefähre Herkunft (Land, Region, Ort). Damit mehrere Aufrufe derselben Person nicht mehrfach zählen, wird aus IP-Adresse und Browser eine verschlüsselte Kennung berechnet, die jeden Monat wechselt. Rückschlüsse auf einzelne Personen ziehen wir daraus nicht.';
+
 export interface WebsiteIntent {
   intentHash: string;
   effects: string;

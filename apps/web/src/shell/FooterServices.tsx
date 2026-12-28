@@ -1,5 +1,5 @@
 import { SYSTEM_HEALTH_TEXT, type ExternalServiceStatus, type HealthState, type SystemStatus } from '@cmx/contracts';
-import { Activity, Button, Cctv, Dialog, Download, Gauge, IconButton, Laptop, Mail, MonitorPlay, Newspaper, RefreshCw, Server, Shield, SimulatedBadge, StatusChip, Terminal, Video, useFormat, type LucideIcon } from '@cmx/core';
+import { Activity, BarChart3, Button, Cctv, Dialog, Download, Gauge, IconButton, Laptop, Mail, MonitorPlay, Newspaper, RefreshCw, Server, Shield, SimulatedBadge, StatusChip, Terminal, Video, useFormat, type LucideIcon } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../app/context';
 import { serviceInstalled } from '../app/nav';
@@ -16,6 +16,7 @@ const ICONS: Record<string, LucideIcon> = {
   display: MonitorPlay,
   mail: Mail,
   newsletter: Newspaper,
+  visitors: BarChart3,
 };
 /**
  * Farbe des ganzen Symbols statt eines Punkts (17.12.2026, Regel 71): grau = nicht installiert, rot = funktioniert nicht,

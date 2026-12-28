@@ -69,6 +69,8 @@ export const INTEGRATION_SERVICES = [
   { key: 'webmail', label: 'Webmail', integration: 'Bulwark' },
   // Newsletter (16.12.2026): Symbol neben der Stalwart-Verwaltung
   { key: 'newsletter', label: 'Newsletter', integration: 'Listmonk' },
+  // Besucherstatistik der Websites (Regel 153)
+  { key: 'visitors', label: 'Besucherstatistik', integration: 'Umami' },
 ] as const;
 export type IntegrationServiceKey = (typeof INTEGRATION_SERVICES)[number]['key'];
 
@@ -88,6 +90,7 @@ export const TOOL_GROUPS: Partial<Record<IntegrationServiceKey, string>> = {
   video: 'cmx_tool_video',
   mail: 'cmx_tool_mail',
   newsletter: 'cmx_tool_newsletter',
+  visitors: 'cmx_tool_visitors',
 };
 
 export const PRIORITY_TEXT: Record<import('./domain').Priority, string> = { low: 'Niedrig', normal: 'Normal', high: 'Hoch', urgent: 'Dringend' };

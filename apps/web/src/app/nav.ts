@@ -293,7 +293,7 @@ export function tileInstalled(id: string, packages: Packages): boolean {
 /** Symbole der Fusszeile (INTEGRATION_SERVICES) */
 const SERVICE_NEED: Record<string, PackageKey[]> = {
   uptime: ['guard'], servers: ['guard'], patch: ['guard'], security: ['guard'], devices: ['guard'], terminal: ['web', 'guard'],
-  meet: ['team'], video: ['display'], display: ['display'], mail: ['mail'], webmail: ['mail'], newsletter: ['web'],
+  meet: ['team'], video: ['display'], display: ['display'], mail: ['mail'], webmail: ['mail'], newsletter: ['web'], visitors: ['web'],
 };
 /** Bereiche der Einstellungen; alle anderen gehören zum Kern (E-Mail-Absender: Alarme und Berichte; „Belege“ enthält das eigene Postfach) */
 const SETTINGS_NEED: Record<string, PackageKey[]> = { articles: PAGE_NEED.articles!, banks: PAGE_NEED.payments!, accounting: PAGE_NEED.payments!, tickets: PAGE_NEED.tickets!, shop: ['shop'], wordpress: PAGE_NEED.instances! };

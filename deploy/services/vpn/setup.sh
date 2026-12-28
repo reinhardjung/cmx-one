@@ -37,7 +37,7 @@ ip="$(printf '%s\n' "$out" | sed -n 's/^ip=//p' | tail -1)"
 # Verwaltungsadressen im NetBird-Netz auf diesen Server (Geräte lösen sie über NetBird auf, alles andere wie bisher)
 names=""
 for v in CMX_PUBLIC_ORIGIN CMX_TERMIX_HOST CMX_UPTIME_HOST CMX_BESZEL_HOST CMX_PATCHMON_HOST CMX_WAZUH_HOST CMX_FLEET_HOST \
-         CMX_FRIGATE_HOST CMX_MAIL_HOST CMX_WEBMAIL_HOST CMX_NEWSLETTER_HOST; do
+         CMX_FRIGATE_HOST CMX_MAIL_HOST CMX_WEBMAIL_HOST CMX_NEWSLETTER_HOST CMX_STATS_HOST; do
   h="${!v:-}"; h="${h#https://}"; h="${h%%/*}"; h="${h%%:*}"
   [[ -n "$h" ]] && names+=" $h"
 done

@@ -12,7 +12,7 @@ services:
       OAUTH2_PROXY_SCOPE: openid profile email groups
       # Anmeldung für Administration und die Tool-Gruppen hinter der Schranke (Regel 97); welches Tool wer öffnen darf,
       # prüft jede Site selbst (forward_auth …/oauth2/auth?allowed_groups=<Admin>,cmx_tool_<tool>, sonst 403)
-      OAUTH2_PROXY_ALLOWED_GROUPS: ${CMX_OIDC_GROUP_ADMIN:-cmx_admin},cmx_tool_uptime,cmx_tool_servers,cmx_tool_security,cmx_tool_devices,cmx_tool_video,cmx_tool_mail
+      OAUTH2_PROXY_ALLOWED_GROUPS: ${CMX_OIDC_GROUP_ADMIN:-cmx_admin},cmx_tool_uptime,cmx_tool_servers,cmx_tool_security,cmx_tool_devices,cmx_tool_video,cmx_tool_mail,cmx_tool_visitors
       OAUTH2_PROXY_EMAIL_DOMAINS: "*"
       OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
       # Pocket ID liefert email_verified=false, sonst bricht der Rückruf mit 500 ab; Zugang regelt ohnehin die Gruppe

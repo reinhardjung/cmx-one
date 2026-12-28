@@ -1,0 +1,60 @@
+# Besucherstatistik (28.12.2026, Regel 153): Umami unter stats.<Domain> mit eigener Datenbank, Paket Web.
+# Oberfläche nur hinter der Schranke (Pocket ID, cmx_admin oder cmx_tool_visitors); öffentlich sind nur das Zählskript und die
+# Annahme der Aufrufe (site.caddy). CMX spricht intern mit http://umami:3000 (Benutzer „cmx“, angelegt von bootstrap.sh).
+# Keine Cookies; die IP-Adresse dient nur zum Zählen und für das Land und wird nicht gespeichert.
+services:
+  umami:
+    image: ${CMX_UMAMI_IMAGE:-umamisoftware/umami:3.5.1}
+    restart: unless-stopped
+    env_file: secrets/umami.env
+    environment:
+      TZ: ${CMX_TZ:-Europe/Zurich}
+      DISABLE_TELEMETRY: "1"
+      DISABLE_UPDATES: "1"
+      # Adresse des Besuchers setzt nur Caddy; übrige Köpfe (X-Forwarded-For, CF-Connecting-IP …) könnte jeder fälschen
+      CLIENT_IP_HEADER: x-cmx-client-ip
+    depends_on:
+      umami-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/api/heartbeat"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 150s
+      start_interval: 5s
+    networks: [internal, stats]
+  umami-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    env_file: secrets/umami-db.env
+    volumes: [umami_db:/var/lib/postgresql/data]
+    healthcheck:
+      # über TCP prüfen: der Init-Server beim ersten Start lauscht nur am Socket und wäre sonst „bereit“
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "umami", "-d", "umami"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 150s
+      start_interval: 5s
+    networks: [stats]
+  # leere Schlüssel-Datei = noch nicht eingerichtet
+  app:
+    environment:
+      CMX_UMAMI_URL: http://umami:3000
+      CMX_UMAMI_API_KEY_FILE: /run/secrets/umami_api_key
+      CMX_STATS_HOST: ${CMX_STATS_HOST:-stats.invalid}
+    secrets: [umami_api_key]
+  web:
+    environment:
+      CMX_STATS_HOST: ${CMX_STATS_HOST:-stats.invalid}
+    volumes:
+      - ./services/stats/site.caddy:/etc/caddy/sites/10-stats.caddy:ro
+      # Sitzung des Benutzers „cmx“ für die Anmeldung über die Schranke; bleibt auf dem Server
+      - ./secrets/umami_ui_token:/run/cmx/umami_ui_token:ro
+secrets:
+  umami_api_key: { file: ./secrets/umami_api_key }
+volumes:
+  umami_db:
+networks:
+  stats:
+    internal: true

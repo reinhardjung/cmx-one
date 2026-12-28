@@ -53,6 +53,7 @@ import { DashboardSettingsButton } from '../../app/dashboard-config';
 import { KpiTiles } from '../shared/ModuleOverview';
 import { TileChip } from '../shared/useTileFilter';
 import { WebsiteFormsCard } from './WebsiteForms';
+import { WebsiteStatsCard } from './WebsiteStats';
 
 export const DEPLOY_TONE: Record<DeployState, Tone> = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger', unknown_result: 'warning', cancelled: 'neutral' };
 
@@ -483,6 +484,7 @@ export function WebsiteCards({
 
       <WebsiteSettingsCard instanceId={instanceId} admin={admin} onSaved={reload} />
       <WebsiteFormsCard instanceId={instanceId} admin={admin} />
+      <WebsiteStatsCard instanceId={instanceId} admin={admin} />
 
       <Dialog
         open={!!intent}

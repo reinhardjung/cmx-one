@@ -583,14 +583,16 @@ export const uploadScript = (p) =>
   ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(gzipSync(Buffer.from(p.content, 'base64'), { level: 9 }).toString('base64'))} | base64 -d | gzip -dc > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
 
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
-export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'helpers', 'create', 'export', 'deploy', 'promote', 'rollback', 'status', 'dns', 'backup', 'backups', 'remove'];
+export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'helpers', 'create', 'export', 'deploy', 'promote', 'rollback', 'stats', 'status', 'dns', 'backup', 'backups', 'remove'];
 export const LONG_ACTIONS = ['bootstrap', 'create', 'export', 'deploy', 'promote', 'backup', 'remove'];
 /** Rücknahme bei WordPress sichert vorher und prüft danach, läuft darum auch losgelöst */
 export const isLong = (p) => LONG_ACTIONS.includes(p.action) || (p.action === 'rollback' && p.type === 'wordpress');
 const MONITOR_ANY = /^[A-Z][A-Z0-9_]{0,40}=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|FLEET_URL|FLEET_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
+const STATS_SCRIPT = /^https:\/\/([a-z0-9-]+\.)+[a-z0-9-]+\/script\.js$/;
+const STATS_SITE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export function validateJob(p) {
-  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup', 'overwrite_pages', 'content', 'transfer']);
+  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup', 'overwrite_pages', 'content', 'transfer', 'script', 'website']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();
   // WordPress gleich beim Anlegen einrichten, bevor die Website online geht (23.12.2026)
   if (p.setup !== undefined && (p.action !== 'create' || p.type !== 'wordpress' || !setupOk(p.setup))) throw hbad();
@@ -604,7 +606,11 @@ export function validateJob(p) {
     // unbekannte Namen (neuere CMX-Version, Plugin noch nicht übernommen) weglassen statt den Auftrag abzulehnen (21.12.2026)
     if (p.monitor !== undefined) p.monitor = p.monitor.filter((x) => MONITOR_LINE.test(x));
   }
-  if (['create', 'export', 'deploy', 'promote', 'rollback', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
+  if (['create', 'export', 'deploy', 'promote', 'rollback', 'stats', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
+  // Besucher zählen (Regel 153): Adresse des Zählskripts und Kennung der Website; ohne beide = ausschalten
+  if (p.action === 'stats' && (!['astro', 'wordpress'].includes(p.type) || (p.script === undefined) !== (p.website === undefined))) throw hbad();
+  if (p.script !== undefined && (p.action !== 'stats' || !STATS_SCRIPT.test(p.script) || !STATS_SITE.test(p.website))) throw hbad();
+  if (p.website !== undefined && p.action !== 'stats') throw hbad();
   if (p.action === 'status' && p.domain !== undefined && !dom(p.domain)) throw hbad('invalid_domain');
   if (p.action === 'dns') {
     if (!dom(p.domain)) throw hbad('invalid_domain');
@@ -653,6 +659,8 @@ export function jobBody(p) {
       return `bash ${UP_DIR}/cmx-host-bootstrap.sh --harden`;
     case 'rollback':
       return `${bin} rollback ${p.type ?? 'astro'} ${shQuote(p.domain)}${p.content ? ' --content' : ''}`;
+    case 'stats':
+      return `${bin} stats ${p.type} ${shQuote(p.domain)} ${p.script ? `on ${shQuote(p.script)} ${shQuote(p.website)}` : 'off'}`;
     case 'status':
       return `${bin} status${p.domain ? ' ' + shQuote(p.domain) : ''}`;
     case 'dns':

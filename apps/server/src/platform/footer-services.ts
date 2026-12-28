@@ -63,6 +63,8 @@ function configuredOf(key: IntegrationServiceKey, c: Partial<ServerConfig>): boo
       return !!c.mailProvisionFile;
     case 'newsletter':
       return !!c.listmonk;
+    case 'visitors':
+      return !!c.umami;
     default:
       return true;
   }

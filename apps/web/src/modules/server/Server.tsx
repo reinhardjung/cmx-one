@@ -59,6 +59,7 @@ import { ExecutionsCard, SshButton, useTerminalAllowed } from './Terminal';
 import { CmxAccessCard } from './CmxAccess';
 import { WebsiteCards } from './Websites';
 import { WebsiteFormsCard } from './WebsiteForms';
+import { WebsiteStatsCard } from './WebsiteStats';
 import { SiteGeneratorCard, useSiteBrief } from './SiteGenerator';
 import { SiteExportButton, useSiteImport } from './SiteTransfer';
 import { WebscanReportsCard } from './Webscan';
@@ -602,6 +603,7 @@ export function InstanceEditor({ id }: { id: string }) {
               </SectionCard>
               {/* WordPress: Mailversand über die SMTP-Zugangsdaten der Instanz (Regel 91) */}
               {wp ? <WebsiteFormsCard instanceId={ed.record!.id} admin={isAdmin && can('instances.write')} /> : null}
+              {wp ? <WebsiteStatsCard instanceId={ed.record!.id} admin={isAdmin && can('instances.write')} /> : null}
               {/* Astro-Website: Auslieferungen, Domains und „Auf dem Server“ rechts (Regel 90) */}
               {site.side}
               {isSite ? hostingCard : null}
