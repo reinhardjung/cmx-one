@@ -26,6 +26,8 @@ describe('Regeln für generierte Astro-Websites', () => {
   it('Vorlage selbst besteht die Regeln; ohne 404 und ohne Änderung nicht fertig', () => {
     const ws = astro();
     for (const [p, f] of [...ws.files]) if (ws.writable(p) && !p.endsWith('Formular.astro')) expect(() => ws.write(p, f.text)).not.toThrow();
+    expect(ws.issues()).toEqual([]);
+    ws.remove('src/pages/404.astro');
     expect(ws.issues()).toEqual(['src/pages/404.astro fehlt.']);
     ws.write('src/pages/404.astro', page('<h1>Nicht gefunden</h1>'));
     expect(ws.issues()).toEqual([]);
@@ -94,12 +96,41 @@ describe('Regeln für generierte Astro-Websites', () => {
       'src/pages/index.astro',
       page(
         '<link rel="canonical" href="https://a.ch/" /><Base title="x"><Image src={bild} alt="Laden" /><a href="https://www.instagram.com/x">Instagram</a><a href="tel:+41310000000">Anrufen</a><p>Our process is simple. Function follows form.</p><script>document.querySelector("nav")?.addEventListener("click", () => {});</script></Base>',
-        "import Base from '../layouts/Base.astro';\nimport { Image } from 'astro:assets';\nimport bild from '../assets/bilder/01-laden.jpg';",
+        "import Base from '../layouts/BaseLayout.astro';\nimport { Image } from 'astro:assets';\nimport bild from '../assets/bilder/01-laden.jpg';",
       ),
     );
     expect(ws.issues()).toEqual([]);
     ws.write('src/pages/index.astro', page('x', "import x from '../components/Fehlt.astro';"));
     expect(ws.issues()).toEqual(['src/pages/index.astro: importierte Datei „../components/Fehlt.astro“ gibt es nicht.']);
+  });
+
+  it('Lumos: Bausteine gesperrt, Kopf, Fuss und eigene Bausteine frei, Import über @/', () => {
+    const ws = astro();
+    expect(ws.lumos).toBe(true);
+    for (const p of ['src/components/Button.astro', 'src/components/wrapper/Section.astro', 'src/components/form/Neu.astro']) {
+      expect(() => ws.write(p, page('x'))).toThrow(/Bausteine von Lumos/);
+      expect(() => ws.remove(p)).toThrow(/Bausteine von Lumos/);
+    }
+    for (const p of ['src/components/global/Nav.astro', 'src/components/content/Preise.astro', 'src/layouts/BaseLayout.astro']) expect(ws.writable(p)).toBe(true);
+    const head = (i: string) => page('<p>x</p>', `import type { HTMLAttributes } from 'astro/types';\nimport X from "${i}";`);
+    ws.write('src/pages/index.astro', head('@/components/wrapper/Section.astro'));
+    expect(ws.issues()).toEqual([]);
+    ws.write('src/pages/index.astro', head('@/components/Fehlt.astro'));
+    expect(ws.issues()).toEqual(['src/pages/index.astro: importierte Datei „@/components/Fehlt.astro“ gibt es nicht.']);
+    for (const i of ['@/../package.json', '@/../../x', '@fremd/paket']) expect(() => ws.write('src/pages/index.astro', head(i))).toThrow(SiteRuleError);
+    ws.write('src/pages/index.astro', page('x'));
+    ws.write('src/styles/global.css', '@import "tailwindcss";\n@theme {}');
+    expect(ws.issues()[0]).toContain('kein Tailwind');
+  });
+
+  it('ältere Website mit Tailwind: ohne LUMOS.md gelten die bisherigen Regeln weiter', () => {
+    const ws = astro();
+    ws.files.delete('LUMOS.md');
+    expect(ws.lumos).toBe(false);
+    ws.write('src/components/Button.astro', page('<a href="/">x</a>'));
+    expect(ws.issues()[0]).toContain('@import "tailwindcss"');
+    ws.write('src/styles/global.css', '@import "tailwindcss";\n@theme { --color-ink: #000; }');
+    expect(ws.issues()).toEqual([]);
   });
 
   it('JSON, SVG und Keystatic-Konfiguration', () => {

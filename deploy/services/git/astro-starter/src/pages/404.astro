@@ -1,0 +1,21 @@
+---
+import Layout from "@/layouts/BaseLayout.astro";
+import Section from "@/components/wrapper/Section.astro";
+import ContentWrapper from "@/components/wrapper/ContentWrapper.astro";
+import ButtonWrapper from "@/components/wrapper/ButtonWrapper.astro";
+import Heading from "@/components/typography/Heading.astro";
+import Paragraph from "@/components/typography/Paragraph.astro";
+import Button from "@/components/Button.astro";
+---
+
+<Layout title="Seite nicht gefunden" description="Diese Adresse gibt es nicht oder nicht mehr.">
+  <Section class="flex-grow" paddingTop="large" paddingBottom="large">
+    <ContentWrapper centered>
+      <Heading tag="h1" variant="h2">Diese Seite gibt es nicht</Heading>
+      <Paragraph variant="large" maxWidth={40}>Vielleicht wurde sie verschoben, oder der Link ist veraltet.</Paragraph>
+      <ButtonWrapper>
+        <Button href="/">Zur Startseite</Button>
+      </ButtonWrapper>
+    </ContentWrapper>
+  </Section>
+</Layout>
