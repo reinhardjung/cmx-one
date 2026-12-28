@@ -153,7 +153,7 @@ export interface PayrexxSettings {
   webhookUrl: string;
   version: number;
 }
-/** Link „Jetzt online bezahlen“ einer Rechnung: api = mit API-Zugang (automatisch verbucht), sonst VPOS wie Altversion */
+/** Link „Online bezahlen“ einer Rechnung: api = mit API-Zugang (automatisch verbucht), sonst VPOS wie Altversion */
 export interface PayrexxLinkInfo {
   api: boolean;
   url: string | null;

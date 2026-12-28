@@ -1,5 +1,5 @@
 /**
- * Payrexx für alle Rechnungen (Reiny 22.12.2026): Mit API-Schlüssel zeigt „Jetzt online bezahlen“ auf einen festen
+ * Payrexx für alle Rechnungen (Reiny 22.12.2026): Mit API-Schlüssel zeigt „Online bezahlen“ auf einen festen
  * CMX-Link je Rechnung (/api/v1/pay/<Beleg>/<Prüfwert>). Erst beim Klick legt CMX bei Payrexx eine Zahlungsseite
  * („Gateway“) für den dann offenen Betrag an (oder nimmt die vorhandene mit gleichem Betrag) und leitet dorthin weiter.
  * So weiss CMX, zu welcher Rechnung eine Zahlung gehört, und verbucht sie automatisch. Ohne API-Schlüssel bleibt der
@@ -62,7 +62,7 @@ function payToken(keys: KeyRing, receiptId: string): string {
 export const payUrl = (config: Pick<AppDeps['config'], 'publicOrigin'>, keys: KeyRing, receiptId: string) => `${config.publicOrigin}/api/v1/pay/${receiptId.toLowerCase()}/${payToken(keys, receiptId)}`;
 const webhookUrl = (config: AppDeps['config']) => `${config.publicOrigin}/api/v1/payrexx/webhook`;
 
-/** Link für „Jetzt online bezahlen“: mit API-Zugang der CMX-Link, sonst null (dann VPOS wie Altversion) */
+/** Link für „Online bezahlen“: mit API-Zugang der CMX-Link, sonst null (dann VPOS wie Altversion) */
 export async function payrexxLinkFor(q: Queryable, config: Pick<AppDeps['config'], 'publicOrigin' | 'payrexxApi'>, keys: KeyRing, receiptId: string): Promise<PayrexxLinkInfo> {
   const cfg = await payrexxConfigOf(q, config, keys).catch(() => null);
   return cfg ? { api: true, url: payUrl(config, keys, receiptId) } : { api: false, url: null };
@@ -152,7 +152,7 @@ export function registerPayrexxRoutes(r: Router, { db, config, log }: AppDeps & 
     return payrexxLinkFor(db, config, keys, id);
   });
 
-  /* --------------------------------------------------------------------------- Klick auf „Jetzt online bezahlen“ */
+  /* --------------------------------------------------------------------------- Klick auf „Online bezahlen“ */
   r.get(
     '/api/v1/pay/:id/:token',
     async (req) => {

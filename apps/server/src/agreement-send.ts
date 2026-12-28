@@ -45,7 +45,7 @@ import { loadSettings } from './routes/system';
 export interface AgreementSendOpts {
   storageDir: string;
   keys: KeyRing | null;
-  /** für den Payrexx-Link „Jetzt online bezahlen“ (mit API-Zugang ein fester CMX-Link je Rechnung) */
+  /** für den Payrexx-Link „Online bezahlen“ (mit API-Zugang ein fester CMX-Link je Rechnung) */
   config?: Pick<ServerConfig, 'publicOrigin' | 'payrexxApi'>;
 }
 

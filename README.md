@@ -32,7 +32,7 @@ Die folgenden Abschnitte richten sich an Entwicklerinnen und Entwickler.
 | E-Mail | Belegversand per SMTP (3.5), Ticket-E-Mail-Eingang IMAP/SMTP (5.7) |
 | Kontakte | Karte und Adresssuche (1.4/1.5), Adressbücher mit Stalwart-Abgleich über CardDAV (1.12), Videokonferenzen mit MiroTalk (1.13), KI-Auswertung mit Ollama/Qwen (1.14) |
 | Kalender | Termine mit Erinnerung und Videokonferenz (G25); persönlicher Abgleich mit dem eigenen Stalwart-Kalender über CalDAV (Einstellungen → Kalender, Konfliktentscheid im Termin) |
-| Belege | PDF mit QR-Rechnung, PDF-Signatur, Payrexx „Jetzt online bezahlen“ (3.6) |
+| Belege | PDF mit QR-Rechnung, PDF-Signatur, Payrexx „Online bezahlen“ (3.6) |
 | Dateien (6.4) | Versionen, Office lokal bearbeiten, Video-Player, DMS-Angaben, Texterkennung/OCR mit Volltextsuche, WebDAV-Zugang mit Anwendungspasswörtern |
 | Portal | Wetter, Postfach, Systemstatus (8.3) |
 | Display | Bildschirme direkt in CMX (Raspberry Pi/TV-Browser unter `display.<Domain>`): Anmeldung per Code, eigene Kacheln und Vorlagen (Regel 113) auch im Wechsel und Hochformat, fertige Übersichten und KPI-Dashboards, Wetter, Tickets nach Gruppe; offline → System-Ticket; Neu laden |

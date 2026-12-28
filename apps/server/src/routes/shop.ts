@@ -731,7 +731,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
           });
           payUrl = gw.link || null;
           await db.query('UPDATE shop_order SET payrexx_gateway_id = $2, payrexx_link = $3, payrexx_status = $4 WHERE id = $1', [created.orderId, gw.id, payUrl, gw.status.slice(0, 40)]);
-          // auch für den Link „Jetzt online bezahlen“ auf der Rechnung: gleicher Betrag → dieselbe Zahlungsseite
+          // auch für den Link „Online bezahlen“ auf der Rechnung: gleicher Betrag → dieselbe Zahlungsseite
           if (payUrl) await db.query('INSERT INTO payrexx_gateway (id, receipt_id, amount_cents, currency, link, status) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING', [gw.id, created.receipt.id, Math.round((created.total ?? 0) * 100), currency, payUrl, gw.status.slice(0, 40)]);
         } catch (e) {
           log(`[shop] Payrexx-Zahlungsseite nicht angelegt: ${e instanceof PayrexxError ? e.message : (e as Error).message}`);

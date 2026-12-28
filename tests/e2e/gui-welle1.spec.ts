@@ -1814,7 +1814,8 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await plan.getByRole('button', { name: 'Abbrechen' }).click();
 
   // Versand: genau ein Empfänger, ausdrückliche Bestätigung, zusätzlicher Anhang
-  await page.getByTestId('receipt-send').click();
+  await page.getByTestId('receipt-send-menu').click();
+  await page.getByTestId('receipt-send-edit').click();
   const dlg = page.getByTestId('send-dialog');
   await expect(dlg.getByTestId('send-not-configured')).toHaveCount(0);
   await dlg.getByTestId('send-to').fill('kunde@example.invalid');

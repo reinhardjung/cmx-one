@@ -1,5 +1,5 @@
 /**
- * 3.6 Payrexx „Jetzt online bezahlen“ wie Altversion (`Receipts/Delivery/Payrexx.php`): Link auf das virtuelle
+ * 3.6 Payrexx „Online bezahlen“ wie Altversion (`Receipts/Delivery/Payrexx.php`): Link auf das virtuelle
  * Zahlungsterminal (VPOS) der eigenen Payrexx-Instanz mit dem offenen Betrag, dazu ein QR-Code im Beleg-PDF.
  * Das Erzeugen eines PDFs löst nie eine Zahlung aus; es gibt keinen API-Aufruf und keine Zugangsdaten.
  */
