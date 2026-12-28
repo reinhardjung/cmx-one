@@ -8,7 +8,7 @@ import { useMemo } from 'react';
  * Die Hauptnummer findet alle Varianten; Varianten mit eigener Stückliste tragen ein Symbol.
  * `inTable`: in einer Tabelle mit eigenem Spaltenkopf, ohne Beschriftung; im Feld steht der Titel.
  */
-export function ArticleVariantSelect({ articles, value, onChange, error, disabled, className, testId, action, inTable, hideDiscontinued, shownNumber, 'aria-label': ariaLabel }: { articles: Article[]; value: string | null; onChange: (articleId: string | null, variantId: string | null) => void; error?: string; disabled?: boolean; className?: string; testId?: string; action?: { label: string; onAction: (query: string) => void }; inTable?: boolean; /** «Ausgelaufene» nur, wenn bereits gewählt */ hideDiscontinued?: boolean; /** im Beleg festgehaltene Nummer, falls der Artikel heute eine andere trägt */ shownNumber?: string | null; 'aria-label'?: string }) {
+export function ArticleVariantSelect({ label = 'Artikelnummer', articles, value, onChange, error, disabled, className, testId, action, inTable, hideDiscontinued, shownNumber, 'aria-label': ariaLabel }: { label?: string; articles: Article[]; value: string | null; onChange: (articleId: string | null, variantId: string | null) => void; error?: string; disabled?: boolean; className?: string; testId?: string; action?: { label: string; onAction: (query: string) => void }; inTable?: boolean; /** «Ausgelaufene» nur, wenn bereits gewählt */ hideDiscontinued?: boolean; /** im Beleg festgehaltene Nummer, falls der Artikel heute eine andere trägt */ shownNumber?: string | null; 'aria-label'?: string }) {
   const options = useMemo(
     () =>
       articles
@@ -25,7 +25,7 @@ export function ArticleVariantSelect({ articles, value, onChange, error, disable
   const selected = options.find((o) => o.value === value);
   return (
     <SearchSelect
-      label={inTable ? undefined : 'Artikelnummer'}
+      label={inTable ? undefined : label}
       aria-label={ariaLabel}
       className={className}
       value={value}

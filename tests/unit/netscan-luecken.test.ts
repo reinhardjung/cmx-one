@@ -95,7 +95,9 @@ describe('NetScan – Bericht', () => {
 
 describe('NetScan – Skript', () => {
   it('ist gültig, enthält das Prüfprogramm und trägt die angezeigte Version', () => {
-    const skript = netscanSkript();
+    const skript = netscanSkript('https://one.example.ch/netscan/0b8f7c1e-1111-4222-8333-444455556666');
+    expect(skript).toContain('CMX_LINK="https://one.example.ch/netscan/0b8f7c1e-1111-4222-8333-444455556666"');
+    expect(skript).not.toContain('@LINK@');
     const datei = join(mkdtempSync(join(tmpdir(), 'cmx-netscan-')), 'n.sh');
     writeFileSync(datei, skript);
     expect(spawnSync('bash', ['-n', datei], { encoding: 'utf8' }).stderr).toBe('');

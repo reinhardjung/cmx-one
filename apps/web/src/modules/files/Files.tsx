@@ -274,7 +274,6 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
       key: 'linked',
       label: 'Zugeordnet',
       width: 200,
-      filter: 'none',
       sortable: false,
       render: (f) => {
         if (!f.links.length) return <span className="text-[var(--muted)]">–</span>;

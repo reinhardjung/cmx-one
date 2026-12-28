@@ -44,7 +44,7 @@ export const AG = agreements as unknown as EntityDef<never, never>;
 export const zurichToday = async (q: Queryable): Promise<IsoDate> => (await q.query(`SELECT (now() AT TIME ZONE '${regionTimeZone()}')::date::text AS d`)).rows[0].d as string;
 
 /** Im Namen der zuständigen Person (sonst Ersteller, sonst erste Administration) – mit deren Rechten. */
-async function agreementActor(q: Queryable, a: Agreement): Promise<Actor | null> {
+export async function agreementActor(q: Queryable, a: Pick<Agreement, 'responsibleUserId' | 'createdBy'>): Promise<Actor | null> {
   for (const id of [a.responsibleUserId, a.createdBy]) {
     if (!id) continue;
     const u = (await q.query('SELECT id::text, display_name, email, role, active FROM app_user WHERE id = $1', [id])).rows[0];
@@ -64,13 +64,13 @@ export async function recipient(tx: Tx, contactId: string, actor: Actor): Promis
   return { addressId: addr?.id ?? null, postal: recipientBlock(c, org ? [c, org] : [c], (x) => (x ? (labels.get(x) ?? '') : ''), addr).join('\n') };
 }
 
-/** Eine Rechnung (Entwurf, beim automatischen Versand „versendet“) für eine Periode anlegen und die Periode als verrechnet vermerken. */
-async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: IsoDate }, actor: Actor, today: IsoDate, status: 'draft' | 'sent' = 'draft'): Promise<Receipt> {
-  const rcpt = await recipient(tx, a.contactId!, actor);
-  const settings = await loadSettings(tx);
-  const currency = moduleDefaultCurrency(settings, 'receipts');
+type InvoiceParts = Pick<ReceiptInput, 'subject' | 'positions' | 'receiptDate' | 'dueDate' | 'serviceFrom' | 'serviceTo' | 'status'> & { contactId: string; responsibleUserId: string; currency?: string };
+
+/** Rechnung an einen Kunden: Empfänger, Währung und Bankverbindung wie beim Erfassen von Hand */
+export async function createInvoice(tx: Tx, x: InvoiceParts, actor: Actor): Promise<Receipt> {
+  const rcpt = await recipient(tx, x.contactId, actor);
+  const currency = x.currency ?? moduleDefaultCurrency(await loadSettings(tx), 'receipts');
   const bank = (await tx.query('SELECT id::text FROM bank_account WHERE is_default AND active AND deleted_at IS NULL AND currency = $1 LIMIT 1', [currency])).rows[0]?.id ?? null;
-  const vat = new Map((await tx.query('SELECT id::text, vat_percent FROM article WHERE id = ANY($1::uuid[]) AND vat_percent IS NOT NULL', [a.positions.map((p) => p.articleId).filter(Boolean)])).rows.map((x) => [x.id as string, Number(x.vat_percent)]));
   const input: ReceiptInput = {
     area: 'sales',
     type: 'invoice',
@@ -78,21 +78,13 @@ async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: 
     originalFileId: null,
     vatIncluded: false,
     manualAmount: null,
-    subject: `${a.title} ${a.number}`.slice(0, 255),
     number: '',
     introText: '',
     projectId: null,
-    contactId: a.contactId,
     billingAddressId: rcpt.addressId,
     postalAddress: rcpt.postal,
-    positions: agreementReceiptPositions(a, period, (id) => vat.get(id) ?? null, randomUUID),
-    receiptDate: today,
-    dueDate: agreementDueDate(period.from, today, a.paymentDays),
     validUntil: null,
     servicePeriod: '',
-    serviceFrom: period.from,
-    serviceTo: period.to,
-    currency,
     bankAccountId: bank,
     qrStandard: 'auto',
     paidOn: null,
@@ -100,13 +92,33 @@ async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: 
     paymentMethod: '',
     paymentReason: '',
     paymentTerms: '',
-    status,
     partialPayments: [],
     fileIds: [],
     notes: [],
-    responsibleUserId: a.responsibleUserId ?? actor.user.id,
+    ...x,
+    currency,
   };
-  const saved = await saveRecordTx(tx, receipts, { data: input }, actor);
+  return saveRecordTx(tx, receipts, { data: input }, actor);
+}
+
+/** Eine Rechnung (Entwurf, beim automatischen Versand „versendet“) für eine Periode anlegen und die Periode als verrechnet vermerken. */
+async function invoicePeriod(tx: Tx, a: Agreement, period: { from: IsoDate; to: IsoDate }, actor: Actor, today: IsoDate, status: 'draft' | 'sent' = 'draft'): Promise<Receipt> {
+  const vat = new Map((await tx.query('SELECT id::text, vat_percent FROM article WHERE id = ANY($1::uuid[]) AND vat_percent IS NOT NULL', [a.positions.map((p) => p.articleId).filter(Boolean)])).rows.map((x) => [x.id as string, Number(x.vat_percent)]));
+  const saved = await createInvoice(
+    tx,
+    {
+      subject: `${a.title} ${a.number}`.slice(0, 255),
+      contactId: a.contactId!,
+      positions: agreementReceiptPositions(a, period, (id) => vat.get(id) ?? null, randomUUID),
+      receiptDate: today,
+      dueDate: agreementDueDate(period.from, today, a.paymentDays),
+      serviceFrom: period.from,
+      serviceTo: period.to,
+      status,
+      responsibleUserId: a.responsibleUserId ?? actor.user.id,
+    },
+    actor,
+  );
   await tx.query('INSERT INTO agreement_invoice (agreement_id, period_from, period_to, receipt_id) VALUES ($1, $2, $3, $4)', [a.id, period.from, period.to, saved.id]);
   await audit(tx, actor, 'agreement', a.id, 'update', `Rechnung ${saved.number} für ${period.from}–${period.to}`);
   return saved;

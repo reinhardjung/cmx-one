@@ -276,11 +276,15 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       saveSettings: (input) => call('PUT', '/claude/settings', input),
       check: () => call('POST', '/claude/check'),
     },
-    netscan: {
-      overview: () => call('GET', '/netscan'),
-      script: () => call('GET', '/netscan/script'),
-      check: (file) => rawUpload(`${BASE}/netscan/check`, file),
-      create: (file, o) => rawUpload(`${BASE}/netscan?${new URLSearchParams({ network: o.networkId ?? '', contact: o.contactId ?? '', name: o.name })}`, file),
+    netscan: { overview: () => call('GET', '/netscan') },
+    netscans: {
+      ...resource('netscans'),
+      status: (id) => call('GET', `/netscans/${encodeURIComponent(id)}/status`),
+      targets: (contactId) => call('GET', `/netscan/targets/${encodeURIComponent(contactId)}`),
+      send: (id, via, to) => call('POST', `/netscans/${encodeURIComponent(id)}/send`, { via, to }),
+      newLink: (id) => call('POST', `/netscans/${encodeURIComponent(id)}/link`),
+      upload: (id, file) => rawUpload(`${BASE}/netscans/${encodeURIComponent(id)}/result`, file),
+      createReceipt: (id) => call('POST', `/netscans/${encodeURIComponent(id)}/receipt`),
     },
     webscan: {
       overview: (serverId) => call('GET', serverId ? `/webscan?server=${encodeURIComponent(serverId)}` : '/webscan'),

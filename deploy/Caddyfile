@@ -20,8 +20,8 @@
 	# gilt (services/vpn/lock.sh). Öffentlich bleiben die Anzeige der Bildschirme (Display), Gesundheit, Meldungen der
 	# Überwachung, Build-Meldungen der Websites, der Supportzugang, Formulare und der externe KI-Zugang (MCP, falls
 	# eingeschaltet) – alle mit eigener Prüfung (Schlüssel, Code, HMAC) – sowie die Visitenkarten (/user/) und die Kundenseiten der QR-Aufkleber (/artikel/, /geraet/), die Rechnungsseite aus der E-Mail
-	# (/beleg/), siehe unten, und „Online bezahlen“ samt Rückmeldung von Payrexx.
-	import /etc/caddy/vpn/sperre*.caddy /display /assets/* /favicon.svg /cmx-logo.png /api/v1/display/* /api/v1/health /api/v1/monitoring/* /api/v1/websites/hooks/* /api/v1/platform/support/* /api/v1/forms/* /mcp /artikel/* /geraet/* /beleg/* /api/v1/pay/* /api/v1/payrexx/webhook /api/v1/shop/payrexx /user/*
+	# (/beleg/) und die Links der Netzscans (/netscan/), siehe unten, und „Online bezahlen“ samt Rückmeldung von Payrexx.
+	import /etc/caddy/vpn/sperre*.caddy /display /assets/* /favicon.svg /cmx-logo.png /api/v1/display/* /api/v1/health /api/v1/monitoring/* /api/v1/websites/hooks/* /api/v1/platform/support/* /api/v1/forms/* /mcp /artikel/* /geraet/* /netscan/* /beleg/* /api/v1/pay/* /api/v1/payrexx/webhook /api/v1/shop/payrexx /user/*
 
 	header {
 		X-Content-Type-Options nosniff
@@ -37,6 +37,8 @@
 	coraza_waf {
 		load_owasp_crs
 		directives `
+			# Netzscans: sonst schriebe ein Treffer IP-Adresse und Link ins Protokoll (Regel 150)
+			SecRule REQUEST_URI "@beginsWith /netscan/" "id:150000,phase:1,pass,nolog,ctl:ruleEngine=Off"
 			# Rechnungsseite: sonst schriebe ein Treffer IP-Adresse und Link ins Protokoll (Regel 151)
 			SecRule REQUEST_URI "@beginsWith /beleg/" "id:151000,phase:1,pass,nolog,ctl:ruleEngine=Off"
 			Include @coraza.conf-recommended
@@ -98,6 +100,33 @@
 	}
 	@kundenseiteRest path /artikel/* /geraet/*
 	handle @kundenseiteRest {
+		respond 404
+	}
+
+	# Netzscans (Regel 150, 28.12.2026): Anleitung und Skript zum Link, Hochladen des Ergebnisses mit Schlüssel und das
+	# Ergebnis für den Kunden. Gleiche Bauweise wie /user/. Ohne Zugriffsprotokoll: keine IP-Adressen, keine Links.
+	@netscanAlle path /netscan/*
+	log_skip @netscanAlle
+	@netscan {
+		method GET HEAD
+		path_regexp netscan ^/netscan/([0-9a-f-]{36}|ergebnis/[0-9a-f-]{36})(/start|/skript|/pdf)?$
+	}
+	handle @netscan {
+		rewrite * /netscan/{re.netscan.1}{re.netscan.2}
+		reverse_proxy app:8080
+	}
+	@netscanSenden {
+		method POST
+		path_regexp netscanSenden ^/netscan/([0-9a-f-]{36})(/start|/ergebnis)$
+	}
+	handle @netscanSenden {
+		request_body {
+			max_size 50MB
+		}
+		rewrite * /netscan/{re.netscanSenden.1}{re.netscanSenden.2}
+		reverse_proxy app:8080
+	}
+	handle @netscanAlle {
 		respond 404
 	}
 

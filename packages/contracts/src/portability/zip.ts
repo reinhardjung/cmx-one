@@ -144,7 +144,29 @@ export async function writeZip(entries: ZipEntry[], now = new Date()): Promise<U
   return out;
 }
 
-export async function readZip(bytes: Uint8Array): Promise<ZipEntry[]> {
+/** Entpackt höchstens `max` Bytes; mehr bricht ab, bevor es den Speicher füllt */
+async function inflateMax(d: Uint8Array, max: number): Promise<Uint8Array> {
+  const reader = (new Blob([d as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate-raw')) as ReadableStream<Uint8Array>).getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error('ZIP-Eintrag ist entpackt zu gross.');
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let p = 0;
+  for (const x of parts) (out.set(x, p), (p += x.length));
+  return out;
+}
+
+/** `only` liest nur den ersten passenden Eintrag, entpackt höchstens `max` Bytes (für Dateien von aussen) */
+export async function readZip(bytes: Uint8Array, only?: { match: (name: string) => boolean; max: number }): Promise<ZipEntry[]> {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocd = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
@@ -174,17 +196,18 @@ export async function readZip(bytes: Uint8Array): Promise<ZipEntry[]> {
     const localOff = v.getUint32(p + 42, true);
     const name = dec.decode(bytes.subarray(p + 46, p + 46 + nameLen));
     p += 46 + nameLen + extraLen + commentLen;
-    if (name.endsWith('/')) continue;
+    if (name.endsWith('/') || (only && !only.match(name))) continue;
     const lNameLen = v.getUint16(localOff + 26, true);
     const lExtraLen = v.getUint16(localOff + 28, true);
     const start = localOff + 30 + lNameLen + lExtraLen;
     const raw = bytes.subarray(start, start + csize);
     let data: Uint8Array;
     if (method === 0) data = raw.slice();
-    else if (method === 8) data = await inflateRaw(raw);
+    else if (method === 8) data = only ? await inflateMax(raw, only.max) : await inflateRaw(raw);
     else throw new Error(`ZIP-Eintrag „${name}“: Kompressionsmethode ${method} wird nicht unterstützt.`);
     if (crc32(data) !== crc) throw new Error(`ZIP-Eintrag „${name}“ ist beschädigt (Prüfsumme).`);
     out.push({ name, data });
+    if (only) break;
   }
   return out;
 }

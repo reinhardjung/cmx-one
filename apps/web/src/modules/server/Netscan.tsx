@@ -1,27 +1,29 @@
-import { NETSCAN_COMMAND, NETSCAN_FILE, NETSCAN_VERSION, type NetscanCheck, type NetscanNetwork, type NetscanOverview, type NetscanOwner } from '@cmx/contracts';
-import { Button, ChevronDown, cx, Download, EmptyState, ErrorState, FileDrop, FileText, IconButton, LoadingState, Network, notify, PageHeader, SectionCard, SelectField, Terminal, Upload, useFormat } from '@cmx/core';
+import { NETSCAN_STATE_TEXT, type Netscan, type NetscanNetwork, type NetscanOverview, type NetscanState } from '@cmx/contracts';
+import { ChevronDown, cx, Download, ErrorState, FileText, IconButton, LoadingState, Network, notify, PageHeader, SectionCard, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
 import { useState } from 'react';
-import { useApp, useCan } from '../../app/context';
+import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
-import { href } from '../../app/router';
-import { CopyRow } from '../files/WebDavAccess';
+import { href, navigate } from '../../app/router';
 import { saveBlob } from '../files/FileContent';
-import { activeContactOption, useContactOptions } from '../shared/fields';
+import { useRegisterNew } from '../inventory/inventoryCommon';
+import { ResourceListPage } from '../shared/ResourceListPage';
 
-const FREE = 'free';
+const STATE_TONE: Record<NetscanState, Tone> = { new: 'neutral', running: 'accent', done: 'success', failed: 'danger', expired: 'warning' };
+const STATE_OPTIONS = (Object.keys(NETSCAN_STATE_TEXT) as NetscanState[]).map((value) => ({ value, label: NETSCAN_STATE_TEXT[value] }));
+export const NetscanStateChip = ({ state }: { state: NetscanState }) => (
+  <StatusChip tone={STATE_TONE[state]} dot>
+    {NETSCAN_STATE_TEXT[state]}
+  </StatusChip>
+);
 
 /**
- * NetScan (Reiny 24.12.2026, Regel 124): Skript auf dem Mac im Netz des Kunden laufen lassen, Ergebnisdatei hier
- * hochladen, angeben wessen Netz es ist, PDF erhalten. „Netze“ zeigt, wann welches Netz von wem gescannt wurde.
+ * NetScan (Regeln 124 und 150): Netzscans mit Link für Kunden, darunter „Netze“ mit allen Scans: wann welches Netz gescannt wurde.
  */
 export function NetscanPage() {
   const { api } = useApp();
-  const can = useCan();
-  const { value, status, error, reload } = useLoad<NetscanOverview>(() => api.netscan.overview(), [api]);
-  const [busy, setBusy] = useState(false);
-  const [upload, setUpload] = useState<{ file: File; check: NetscanCheck } | null>(null);
   const fmt = useFormat();
-
+  const { addFn, registerNew } = useRegisterNew();
+  const { value, status, error, reload } = useLoad<NetscanOverview>(() => api.netscan.overview(), [api]);
   const download = async (f: { id: string; name: string }) => {
     try {
       saveBlob(await api.files.content(f.id), f.name);
@@ -29,73 +31,36 @@ export function NetscanPage() {
       notify.error('Download fehlgeschlagen', errorMessage(e));
     }
   };
-  const script = async () => {
-    try {
-      saveBlob(new Blob([(await api.netscan.script()).content], { type: 'text/x-shellscript' }), NETSCAN_FILE);
-    } catch (e) {
-      notify.error('Download fehlgeschlagen', errorMessage(e));
-    }
-  };
-  const read = async (file: File | undefined) => {
-    if (!file) return;
-    setBusy(true);
-    try {
-      setUpload({ file, check: await api.netscan.check(file) });
-    } catch (e) {
-      notify.error('Datei nicht gelesen', errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const create = async (owner: NetscanOwner) => {
-    setBusy(true);
-    try {
-      const r = await api.netscan.create(upload!.file, owner);
-      notify.success('Bericht erstellt', `${r.devices} Geräte, ${r.findings} Hinweise.`);
-      setUpload(null);
-      reload();
-      await download({ id: r.fileId, name: r.name });
-    } catch (e) {
-      notify.error('Bericht nicht erstellt', errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  const columns: ColumnDef<Netscan>[] = [
+    { key: 'customer', label: 'Kunde', width: 260, primary: true, render: (n) => n.customer || '–' },
+    { key: 'state', label: 'Status', width: 150, filter: 'select', filterOptions: STATE_OPTIONS, render: (n) => <NetscanStateChip state={n.state} /> },
+    { key: 'createdAt', label: 'Erstellt', width: 170, filter: 'date', render: (n) => fmt.dateTime(n.createdAt) },
+    { key: 'finishedAt', label: 'Beendet', width: 170, filter: 'date', render: (n) => (n.finishedAt ? fmt.dateTime(n.finishedAt) : '–') },
+  ];
   return (
     <div className="space-y-4" data-testid="page-netscan">
-      <PageHeader title="NetScan" icon={Network} subtitle="Netzwerk eines Kunden von innen prüfen. Das Ergebnis ist ein Bericht als PDF." />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <SectionCard title="1. Im Netz des Kunden scannen" icon={Terminal}>
-          <div className="space-y-3">
-            <p className="text-sm text-[var(--muted)]">Skript (Version {NETSCAN_VERSION}) herunterladen, auf dem Mac das Programm Terminal öffnen und diese Zeile einfügen. Der Scan dauert meist 10 bis 20 Minuten, danach liegt eine ZIP-Datei neben dem Skript.</p>
-            <Button icon={Download} variant="secondary" isDisabled={!can('files.write')} onPress={() => void script()} data-testid="netscan-download">
-              Skript herunterladen
-            </Button>
-            <CopyRow label="Mac (auch Linux)" value={NETSCAN_COMMAND} testId="netscan-command" />
-            <p className="text-sm text-[var(--muted)]">Der Scan testet alle Geräte auch auf bekannte Lücken. Er verändert nichts, der Kunde muss aber damit einverstanden sein. Alte Drucker oder Kameras können dabei hängen bleiben und brauchen dann einen Neustart.</p>
-          </div>
-        </SectionCard>
-        <SectionCard title="2. Ergebnis hochladen" icon={Upload}>
-          {upload ? (
-            <OwnerForm key={upload.file.name + upload.check.scannedAt} check={upload.check} busy={busy} onCancel={() => setUpload(null)} onSubmit={(o) => void create(o)} />
-          ) : (
-            <FileDrop
-              onFiles={(f) => void read(f[0])}
-              accept=".zip,.json,application/zip,application/json"
-              multiple={false}
-              isDisabled={busy || !can('files.write')}
-              hint={busy ? 'Datei wird gelesen …' : 'ZIP-Datei von NetScan hier ablegen'}
-            />
-          )}
-        </SectionCard>
-      </div>
-      <SectionCard title="Netze" icon={Network}>
-        {status === 'error' ? (
-          <ErrorState message={error} onRetry={reload} />
-        ) : !value ? (
-          <LoadingState />
-        ) : value.networks.length || value.older.length ? (
+      <PageHeader title="NetScan" icon={Network} subtitle="Netzwerk eines Kunden von innen prüfen. Das Ergebnis ist ein Bericht als PDF." onAdd={addFn ?? undefined} addLabel="Netzscan: neu anlegen" />
+      <ResourceListPage<Netscan>
+        hideHeader
+        listKey="netscan"
+        pageKey="netscan"
+        perm="files"
+        entity="netscan"
+        service={api.netscans}
+        columns={columns}
+        rowLabel={(n) => `Netzscan ${n.customer}`}
+        defaultSort={{ field: 'createdAt', direction: 'desc' }}
+        onOpen={(n) => navigate(href(`netscan/${n.id}`, 'system'))}
+        onNew={() => navigate(href('netscan/new', 'system'))}
+        registerNew={registerNew}
+        emptyTitle="Noch keine Netzscans."
+      />
+      {status === 'error' ? (
+        <ErrorState message={error} onRetry={reload} />
+      ) : !value ? (
+        <LoadingState />
+      ) : value.networks.length || value.older.length ? (
+        <SectionCard title="Netze" icon={Network}>
           <ul className="divide-y divide-[var(--separator)] text-sm">
             {value.networks.map((n) => (
               <NetworkRow key={n.id} network={n} onDownload={(f) => void download(f)} />
@@ -110,10 +75,8 @@ export function NetscanPage() {
               </li>
             ))}
           </ul>
-        ) : (
-          <EmptyState title="Noch keine Netze" />
-        )}
-      </SectionCard>
+        </SectionCard>
+      ) : null}
     </div>
   );
 }
@@ -122,59 +85,6 @@ export function NetscanPage() {
 function useScanTime() {
   const fmt = useFormat();
   return (t: string) => `${fmt.date(t.slice(0, 10))} - ${t.slice(11, 16)}`;
-}
-
-/** Was in der Datei steht, und wessen Netz es ist: Kontakt wählen oder Namen eingeben */
-function OwnerForm({ check, busy, onCancel, onSubmit }: { check: NetscanCheck; busy: boolean; onCancel: () => void; onSubmit: (o: NetscanOwner) => void }) {
-  const time = useScanTime();
-  const { known } = check;
-  const [edited, setEdited] = useState<NetscanOwner | null>(null);
-  const contacts = useContactOptions((c) => activeContactOption(c, (edited ?? known)?.contactId ?? null));
-  // beim Scannen eingegebener Name: genau dieser Kontakt, sonst als freier Name
-  const named = contacts.find((c) => c.label.trim().toLowerCase() === check.name.toLowerCase());
-  const owner = edited ?? known ?? (named ? { networkId: null, contactId: named.value, name: named.label } : { networkId: null, contactId: null, name: check.name });
-  return (
-    <form
-      className="space-y-3"
-      data-testid="netscan-owner"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (owner.contactId || owner.name) onSubmit(owner);
-      }}
-    >
-      <p className="text-sm" data-testid="netscan-facts">
-        Netz <strong>{check.cidr}</strong>
-        <span className="text-[var(--muted)]">
-          {check.router ? ` · Router ${check.router}` : ''} · gescannt {time(check.scannedAt)} · {check.devices} Geräte
-        </span>
-      </p>
-      <div>
-        <SelectField
-          label="Wessen Netz?"
-          value={owner.contactId ?? (owner.name ? FREE : null)}
-          onChange={(v) => v !== FREE && setEdited({ networkId: null, contactId: v, name: contacts.find((c) => c.value === v)?.label ?? '' })}
-          options={[
-            ...(!owner.contactId && owner.name ? [{ value: FREE, label: owner.name, group: 'Freier Name' }] : []),
-            ...contacts.map((c) => ({ value: c.value, label: c.label, group: 'Kontakte' })),
-            ...(owner.contactId && !contacts.some((c) => c.value === owner.contactId) ? [{ value: owner.contactId, label: owner.name, group: 'Kontakte' }] : []),
-          ]}
-          onFreeText={(name) => setEdited({ networkId: null, contactId: null, name })}
-          placeholder="Kunde suchen oder Namen eingeben"
-          isDisabled={busy}
-          data-testid="netscan-customer"
-        />
-        <p className="mt-1 text-xs text-[var(--muted)]">{known && !edited ? 'Dieses Netz wurde schon einmal gescannt. Stimmt der Kunde noch?' : 'Bei einem Kontakt liegt der Bericht auch dort unter Dateien.'}</p>
-      </div>
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onPress={onCancel} isDisabled={busy}>
-          Abbrechen
-        </Button>
-        <Button type="submit" variant="primary" icon={FileText} isPending={busy} isDisabled={!owner.contactId && !owner.name} data-testid="netscan-create">
-          Bericht erstellen
-        </Button>
-      </div>
-    </form>
-  );
 }
 
 /** Ein Netz mit dem letzten Scan; Klick zeigt alle */

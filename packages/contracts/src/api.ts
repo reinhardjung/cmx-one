@@ -3,7 +3,7 @@ import type { PortableLookup } from './portability/lookups';
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
-import type { NetscanCheck, NetscanDocResult, NetscanOverview, NetscanOwner } from './netscan';
+import type { Netscan, NetscanDocResult, NetscanInput, NetscanOverview, NetscanStatus, NetscanTargets, NetscanVia } from './netscan';
 import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun, WebscanScannerInput, WebscanScannerResult } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
@@ -193,14 +193,20 @@ export interface CmxApi {
     sendReport(contactId: Id): Promise<{ fileId: Id; name: string; sentTo: string }>;
   };
   /** NetScan (24.12.2026): Seite unter System, Netze mit allen Scans; nur Administration */
-  netscan: {
-    overview(): Promise<NetscanOverview>;
-    /** Skript cmx-netscan.sh zum Herunterladen */
-    script(): Promise<{ content: string }>;
-    /** Ergebnisdatei lesen und zeigen, was darin steht und zu welchem Netz sie passt – noch nichts wird abgelegt */
-    check(file: File): Promise<NetscanCheck>;
-    /** ZIP bzw. inventur.json hochladen → PDF in Dateien → „Netzwerkdokumentationen“, bei einem Kontakt auch dort */
-    create(file: File, owner: NetscanOwner): Promise<NetscanDocResult>;
+  netscan: { overview(): Promise<NetscanOverview> };
+  /** Netzscans mit Link (28.12.2026, Regel 150); nur Administration */
+  netscans: ResourceService<Netscan, NetscanInput> & {
+    status(id: Id): Promise<NetscanStatus>;
+    /** E-Mail-Adressen und Handynummern des Kontakts samt Ansprechpartnern */
+    targets(contactId: Id): Promise<NetscanTargets>;
+    /** Link verschicken oder als kopiert vermerken; `to` muss zum Kontakt gehören */
+    send(id: Id, via: NetscanVia, to?: string): Promise<NetscanStatus>;
+    /** Neuer Link; der alte gilt sofort nicht mehr */
+    newLink(id: Id): Promise<NetscanStatus>;
+    /** Ergebnisdatei von Hand, falls das automatische Hochladen nicht geklappt hat */
+    upload(id: Id, file: File): Promise<NetscanStatus>;
+    /** Rechnung als Entwurf */
+    createReceipt(id: Id): Promise<{ id: Id; number: string }>;
   };
   /** WebScan (24.12.2026): Internetanschluss und Domains eines Kunden von aussen prüfen; nur Administration, nur mit dem echten Server */
   webscan: {

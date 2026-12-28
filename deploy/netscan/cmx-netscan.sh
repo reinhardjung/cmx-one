@@ -4,8 +4,10 @@
 #  Findet alle Geräte im lokalen Netz (IP, MAC, Hersteller, Namen, Modelle,
 #  Dienste, System) und schreibt alles in eine JSON-Datei.
 #
-#  Bezug:    in CMX One unter System → NetScan (nur Administration). Dort wird
-#            auch das Prüfprogramm für bekannte Lücken eingesetzt (@PRUEFUNG@).
+#  Bezug:    über den Link eines Netzscans aus CMX One (System → NetScan). CMX
+#            setzt dabei das Prüfprogramm für bekannte Lücken (@PRUEFUNG@) und
+#            die Adresse des Netzscans ein. Das Ergebnis geht am Schluss von
+#            selbst an CMX One; der Schlüssel dafür gilt ab dem Start 1 Stunde.
 #  Ablage:   neben dem Skript in einem Unterordner JJMMTT-HHMM,
 #            z. B. 261218-0248/inventur.json (+ alle Rohdaten)
 #  Aufruf:   ./cmx-netscan.sh                          fragt nach dem Namen
@@ -28,7 +30,10 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 set -u
-VERSION="3.3"
+VERSION="3.4"
+CMX_LINK="@LINK@"
+case "$CMX_LINK" in http://*|https://*) ;; *) CMX_LINK="";; esac
+CMX_SCHLUESSEL=""
 START_GESAMT=$(date +%s)
 
 # ── Argumente ────────────────────────────────────────────────────────────────
@@ -296,7 +301,9 @@ if [ -z "$GESPEICHERT" ]; then
   fi
   GESPEICHERT="${WLAN:-$RECHNER}"
 fi
-if [ -z "$NAME" ]; then
+if [ -n "$CMX_LINK" ]; then
+  NAME=""   # der Kunde steht schon im Netzscan
+elif [ -z "$NAME" ]; then
   if [ -n "$GESPEICHERT" ]; then
     printf "\n  %s?%s Name des Netzes oder Kunden %s[Enter = %s]%s " "$B$CYAN" "$R" "$DIM" "$GESPEICHERT" "$R"
   else
@@ -305,15 +312,31 @@ if [ -z "$NAME" ]; then
   read -r NAME
   NAME="${NAME:-$GESPEICHERT}"
 fi
-NAME="${NAME:-Unbenannt}"
-NAME="$(printf '%s' "$NAME" | tr -d '"\\')"
-printf 'NETSCAN_NAME="%s"\n' "$NAME" > "$ENVDATEI"
-chown "$BENUTZER" "$ENVDATEI" 2>/dev/null
-printf "  %s%s%s Name: %s%s%s\n" "$GRUEN" "$OK" "$R" "$B" "$NAME" "$R"
+if [ -z "$CMX_LINK" ]; then
+  NAME="${NAME:-Unbenannt}"
+  NAME="$(printf '%s' "$NAME" | tr -d '"\\')"
+  printf 'NETSCAN_NAME="%s"\n' "$NAME" > "$ENVDATEI"
+  chown "$BENUTZER" "$ENVDATEI" 2>/dev/null
+  printf "  %s%s%s Name: %s%s%s\n" "$GRUEN" "$OK" "$R" "$B" "$NAME" "$R"
+fi
 
 frage "Hast du die Erlaubnis, dieses Netz zu scannen und alle Geräte auf bekannte Lücken zu testen?"
 read -r antwort
 case "$antwort" in j|J|ja|Ja|y|Y) ;; *) printf "\n  Abgebrochen.\n\n"; rm -rf "$OUT"; exit 0;; esac
+
+# Start in CMX One melden: erst jetzt läuft die Stunde, und der Link ist verbraucht
+if [ -n "$CMX_LINK" ]; then
+  ANTWORT="$(curl -sS --max-time 30 -X POST -w '\n%{http_code}' "$CMX_LINK/start" 2>/dev/null)"
+  CMX_CODE="${ANTWORT##*$'\n'}"
+  CMX_SCHLUESSEL="$(printf '%s' "$ANTWORT" | head -n 1 | tr -cd '0-9a-f')"
+  if [ "$CMX_CODE" != "200" ] || [ ${#CMX_SCHLUESSEL} -ne 64 ]; then
+    rm -rf "$OUT"
+    case "$CMX_CODE" in
+      404|410) abbruch "Dieser Link gilt nicht mehr. Bitte lass dir einen neuen Link schicken.";;
+      *)       abbruch "CMX One ist nicht erreichbar. Bitte prüfe die Internetverbindung und starte die Zeile nochmals.";;
+    esac
+  fi
+fi
 
 # 2 · Geräte (ARP zweimal, Ping-Sweep, ARP-Speicher – auch für träge Handys)
 arp_speicher() {  # IP<TAB>MAC aus dem ARP-Speicher des Rechners, nur im eigenen Netz
@@ -790,15 +813,45 @@ zeile() { printf "  %s│%s  %s\n" "$VIOLETT" "$R" "$1"; }
 printf "\n  %s╭─────────────────────────────────────────────────────────────%s\n" "$VIOLETT" "$R"
 zeile "${B}${WEISS}Netz-Inventur fertig${R}"
 zeile ""
-zeile "${DIM}Name${R}        $NAME"
+[ -n "$NAME" ] && zeile "${DIM}Name${R}        $NAME"
 zeile "${DIM}Netz${R}        $CIDR"
 zeile "${DIM}Geräte${R}      $GERAETE gefunden, $MIT_NAMEN davon mit Namen"
 zeile "${DIM}Dauer${R}       $(dauer $GESAMT)"
-zeile ""
-zeile "${DIM}Übersicht${R}   $ANZEIGE/Netz-Uebersicht.txt"
-zeile "${DIM}ZIP-Datei${R}   $ZIP_ANZEIGE"
-zeile "${DIM}Rohdaten${R}    $ANZEIGE/"
+if [ -z "$CMX_LINK" ]; then
+  zeile ""
+  zeile "${DIM}Übersicht${R}   $ANZEIGE/Netz-Uebersicht.txt"
+  zeile "${DIM}ZIP-Datei${R}   $ZIP_ANZEIGE"
+  zeile "${DIM}Rohdaten${R}    $ANZEIGE/"
+fi
 printf "  %s╰─────────────────────────────────────────────────────────────%s\n" "$VIOLETT" "$R"
+
+# Ergebnis an CMX One übertragen (Schlüssel über stdin, damit er nicht in der Prozessliste steht)
+hochladen() {
+  local versuch code
+  for versuch in 1 2 3; do
+    code="$(printf 'header = "Authorization: Bearer %s"\n' "$CMX_SCHLUESSEL" |
+      curl -sS -K - --max-time 300 -o /dev/null -w '%{http_code}' -X POST \
+        -H "Content-Type: application/zip" --data-binary "@$ZIP" "$CMX_LINK/ergebnis" 2>/dev/null)"
+    case "$code" in
+      2??) return 0;;
+      400|401|403|404|410|413) return 1;;
+    esac
+    [ "$versuch" -lt 3 ] && sleep $((versuch * 5))
+  done
+  return 1
+}
+if [ -n "$CMX_LINK" ]; then
+  printf "\n  %s→%s Ergebnis wird übertragen …\n" "$CYAN" "$R"
+  if hochladen; then
+    rm -rf "$OUT" "$ZIP"
+    printf "  %s%s%s Ergebnis übertragen. Du kannst dieses Fenster jetzt schliessen.\n\n" "$GRUEN" "$OK" "$R"
+    exit 0
+  fi
+  printf "  %s%s%s Das Ergebnis konnte nicht übertragen werden.\n" "$ROT" "$X" "$R"
+  printf "    Bitte schicke diese Datei deiner IT-Betreuung: %s%s%s\n\n" "$B" "$ZIP_ANZEIGE" "$R"
+  [ "$OS" = "Darwin" ] && sudo -u "$BENUTZER" open -R "$ZIP" 2>/dev/null
+  exit 1
+fi
 [ "$OS" = "Darwin" ] && sudo -u "$BENUTZER" open -R "$ZIP" 2>/dev/null
 # inventur.json auf Wunsch in die Zwischenablage (als angemeldeter Benutzer)
 in_zwischenablage() {
@@ -877,6 +930,8 @@ printf "\n  %s→%s Lade die ZIP-Datei in CMX One unter %sSystem → NetScan%s h
 #  3.3  Neuer Schritt „Lücken“: Weboberflächen aller Geräte auf bekannte
 #       Lücken testen (nur lesend), Firmware von FRITZ!Box und QNAP lesen;
 #       Bezug nur noch über CMX One, kein Versand per Mail mehr
+#  3.4  Start über den Link eines Netzscans: keine Fragen nach Name und
+#       Zwischenablage mehr, das Ergebnis geht von selbst an CMX One
 #
 # ─────────────────────────────────────────────────────────────────────────────
 #  ERGEBNIS-DATEIEN (im Unterordner JJMMTT-HHMM)

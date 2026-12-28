@@ -24,6 +24,7 @@ import { InventoryScanPage } from './modules/inventory/InventoryScan';
 import { BackupPage } from './modules/misc/Backup';
 import { SystemDataPage } from './modules/system/SystemData';
 import { NetscanPage } from './modules/server/Netscan';
+import { NetscanEditor } from './modules/server/NetscanEditor';
 import { WebscanPage } from './modules/server/Webscan';
 import { MailScanBoxPage, MailScanPage } from './modules/mail/MailScan';
 import { SystemPackagesPage } from './modules/system/SystemPackages';
@@ -114,7 +115,7 @@ const ROUTES: Record<string, RouteDef> = {
   websites: { perm: 'instances', render: () => <InstancesList /> },
   snippets: { perm: 'snippets', render: (id) => (id ? <SnippetEditor id={id} key={id} /> : <SnippetsList />) },
   keys: { perm: 'sshkeys', render: (id) => (id ? <SshKeyEditor id={id} key={id} /> : <SshKeysPage />) },
-  netscan: { perm: 'files', adminOnly: true, render: () => <NetscanPage /> },
+  netscan: { perm: 'files', adminOnly: true, render: (id) => (id ? <NetscanEditor id={id} key={id} /> : <NetscanPage />) },
   webscan: { perm: 'servers', adminOnly: true, render: () => <WebscanPage /> },
   credentials: { perm: 'credentials', render: (id) => (id ? <CredentialEditor id={id} key={id} /> : <CredentialsPage />) },
   // aus den Einstellungen geöffnet (Regel 111)

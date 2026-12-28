@@ -100,7 +100,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, NETSCAN_STATE_TEXT, type Netscan, type NetscanInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import { articleInputIssues, checkPartsOnTouch, completeArticleInput, completeReceiptPositions, decorateNumberLock, refreshPartOwners, registerNumbers } from './article-parts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
@@ -169,7 +169,7 @@ export const noteChild = (ownerType: NoteOwnerType, max?: number): ChildDef => (
     { f: 'createdAt', c: 'created_at', t: 'date', nullable: true, readOnly: true },
   ],
 });
-type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template';
+type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template' | 'netscan';
 /** Kopien von Aufgaben, Tickets und Projekten beginnen ohne die Notizen des Originals (wie bisher ohne Kommentare) */
 const withoutNotes = (d: Record<string, unknown>) => {
   d.notes = [];
@@ -941,6 +941,17 @@ export const handovers: EntityDef<InventoryHandover, InventoryHandoverInput> = {
 };
 
 /* ================================================================== Dateien */
+/** Titel des Datensatzes, dem eine Datei zugeordnet ist (Alias `l` = file_link) */
+const LINK_TITLE = `CASE l.entity_type
+  WHEN 'contact' THEN (SELECT display_name FROM contact WHERE id = l.entity_id)
+  WHEN 'article' THEN (SELECT title FROM article WHERE id = l.entity_id)
+  WHEN 'receipt' THEN (SELECT coalesce(number, subject) FROM receipt WHERE id = l.entity_id)
+  WHEN 'project' THEN (SELECT name FROM project WHERE id = l.entity_id)
+  WHEN 'ticket' THEN (SELECT coalesce(number, subject) FROM ticket WHERE id = l.entity_id)
+  WHEN 'inventory' THEN (SELECT name FROM inventory_item WHERE id = l.entity_id)
+  WHEN 'server' THEN (SELECT name FROM server WHERE id = l.entity_id)
+  WHEN 'knowledge' THEN (SELECT title FROM knowledge_entry WHERE id = l.entity_id)
+  ELSE 'Übergabe' END`;
 export const files: EntityDef<FileRecord, FileInput> = {
   resource: 'files',
   entity: 'file',
@@ -970,7 +981,8 @@ export const files: EntityDef<FileRecord, FileInput> = {
     folder: `coalesce(t.folder_id::text, 'root')`,
     // Einheitliche Dateien-Seite (15.12.2026): Typfilter (Mehrfachauswahl, s. anyOfFilters) und „ohne Zuordnung“
     kind: `(CASE WHEN t.mime_type LIKE 'image/%' THEN 'bild' WHEN t.mime_type LIKE 'video/%' THEN 'video' ELSE 'dokument' END)`,
-    linked: `(CASE WHEN EXISTS (SELECT 1 FROM file_link l WHERE l.file_id = t.id) THEN 'ja' ELSE 'nein' END)`,
+    // «Zugeordnet»: nach Kunde, Beleg … filtern; ohne Zuordnung «nein»
+    linked: `coalesce((SELECT 'ja ' || string_agg(coalesce(${LINK_TITLE}, ''), ' ') FROM file_link l WHERE l.file_id = t.id), 'nein')`,
     modifiedAt: `to_char(t.modified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
     uploadedAt: `to_char(t.uploaded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
     documentType: `(SELECT label FROM lookup_value WHERE id = t.document_type_id)`,
@@ -990,16 +1002,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
     const titles = new Map<string, string>();
     if (r.rows.length) {
       const tr = await tx.query(
-        `SELECT l.entity_type, l.entity_id, CASE l.entity_type
-            WHEN 'contact' THEN (SELECT display_name FROM contact WHERE id = l.entity_id)
-            WHEN 'article' THEN (SELECT title FROM article WHERE id = l.entity_id)
-            WHEN 'receipt' THEN (SELECT coalesce(number, subject) FROM receipt WHERE id = l.entity_id)
-            WHEN 'project' THEN (SELECT name FROM project WHERE id = l.entity_id)
-            WHEN 'ticket' THEN (SELECT coalesce(number, subject) FROM ticket WHERE id = l.entity_id)
-            WHEN 'inventory' THEN (SELECT name FROM inventory_item WHERE id = l.entity_id)
-            WHEN 'server' THEN (SELECT name FROM server WHERE id = l.entity_id)
-            WHEN 'knowledge' THEN (SELECT title FROM knowledge_entry WHERE id = l.entity_id)
-            ELSE 'Übergabe' END AS title
+        `SELECT l.entity_type, l.entity_id, ${LINK_TITLE} AS title
            FROM file_link l WHERE l.file_id = ANY($1::uuid[])`,
         [recs.map((f) => f.id)],
       );
@@ -1586,6 +1589,65 @@ export const budgetItems: EntityDef<BudgetItem, BudgetItemInput> = {
   },
 };
 
+/* ================================================================== Netzscans (28.12.2026, Regel 150) */
+export const netscans: EntityDef<Netscan, NetscanInput> = {
+  resource: 'netscans',
+  entity: 'netscan',
+  module: 'files',
+  table: 'net_scan_request',
+  cols: [
+    ref('contactId', 'contact_id'),
+    ref('articleId', 'article_id'),
+    ref('variantId', 'variant_id'),
+    bool('autoInvoice', 'auto_invoice'),
+    ref('responsibleUserId', 'responsible_user_id'),
+    { f: 'state', c: 'state', t: 'text', readOnly: true },
+    { f: 'finishedAt', c: 'finished_at', t: 'text', readOnly: true },
+  ],
+  children: [noteChild('netscan')],
+  listExpr: {
+    customer: contactNameOf('t.contact_id'),
+    state: labelExpr('t.state', NETSCAN_STATE_TEXT),
+    article: `(SELECT a.title FROM article a WHERE a.id = t.article_id)`,
+    createdAt: `to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+    finishedAt: `to_char(t.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+  },
+  searchKeys: ['customer'],
+  titleExpr: `trim('Netzscan ' || coalesce(${contactNameOf('t.contact_id')}, ''))`,
+  title: (n) => `Netzscan ${n.customer}`.trim(),
+  href: (id) => `#/netscan/${id}?module=system`,
+  // nur Administration, wie die ganze Seite NetScan
+  rowAccess: (actor) => (actor.user.role === 'admin' ? null : '$UID IS NULL'),
+  /** Nur Kontakt und Artikel; Ergebnis, Rechnung, Link und Verlauf stehen nicht im Datensatz */
+  duplicate: (d) => {
+    withoutNotes(d);
+    d.autoInvoice = false;
+  },
+  async decorate(recs, { tx }) {
+    const names = new Map((await tx.query(`SELECT c.id::text, ${contactNameSql('c')} AS name FROM contact c WHERE c.id = ANY($1::uuid[])`, [recs.map((r) => r.contactId).filter(Boolean)])).rows.map((r) => [r.id as string, r.name as string]));
+    for (const r of recs) {
+      r.customer = names.get(r.contactId ?? '') ?? '';
+      r.finishedAt = r.finishedAt ? new Date(r.finishedAt).toISOString() : null;
+    }
+  },
+  async validate(n, existing, { tx, actor }) {
+    if (actor.user.role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+    const e: FieldError[] = [];
+    if (!n.contactId) e.push({ field: 'contactId', message: 'Bitte einen Kontakt wählen.' });
+    else if (n.contactId !== existing?.contactId) {
+      if (existing && existing.state !== 'new') e.push({ field: 'contactId', message: 'Der Link ist schon verschickt. Für einen anderen Kunden bitte einen neuen Netzscan anlegen.' });
+      else if (!(await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL', [n.contactId])).rowCount) e.push({ field: 'contactId', message: 'Kontakt nicht gefunden.' });
+    }
+    if (n.articleId || n.variantId) {
+      const known = existing?.articleId === n.articleId && existing?.variantId === n.variantId;
+      if (!known && !(await tx.query('SELECT 1 FROM article_variant v JOIN article a ON a.id = v.article_id WHERE a.id = $1 AND v.id = $2 AND a.deleted_at IS NULL', [n.articleId, n.variantId])).rowCount)
+        e.push({ field: 'articleId', message: 'Bitte einen Artikel aus der Liste wählen.' });
+    } else if (n.autoInvoice) e.push({ field: 'autoInvoice', message: 'Ohne Artikel entsteht keine Rechnung.' });
+    return e;
+  },
+  prepare: (_n, existing): Record<string, unknown> => (existing ? {} : { link_token: randomUUID() }),
+};
+
 /* ================================================================== Server, Instanzen, Snippets, Schlüssel (R10) */
 const health = ['active', 'warning', 'error', 'unknown'] as const;
 export const servers: EntityDef<Server, ServerInput> = {
@@ -1804,6 +1866,6 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials] as unknown as EntityDef[];
+export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials, netscans] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));
