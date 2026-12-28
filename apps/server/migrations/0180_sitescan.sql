@@ -17,13 +17,8 @@ CREATE TABLE site_scan (
   started_at timestamptz,
   scanned_at timestamptz,
   finished_at timestamptz,
-  -- Messung: Adresse nach Weiterleitungen, Werte 0 bis 100 (leer = nicht messbar), erkannte Besucherzähler
+  -- Messung: Adresse nach Weiterleitungen, erkannte Besucherzähler
   url text NOT NULL DEFAULT '',
-  speed smallint CHECK (speed BETWEEN 0 AND 100),
-  accessibility smallint CHECK (accessibility BETWEEN 0 AND 100),
-  technique smallint CHECK (technique BETWEEN 0 AND 100),
-  seo smallint CHECK (seo BETWEEN 0 AND 100),
-  load_seconds numeric(6,1),
   trackers text[] NOT NULL DEFAULT '{}',
   -- Vorschläge der lokalen KI waren möglich
   ai boolean NOT NULL DEFAULT false,
@@ -40,6 +35,23 @@ CREATE TABLE site_scan (
 CREATE INDEX site_scan_contact_idx ON site_scan (contact_id);
 -- höchstens ein Scan gleichzeitig
 CREATE UNIQUE INDEX site_scan_running_idx ON site_scan ((true)) WHERE state = 'running';
+
+-- Werte wie bei Google PageSpeed Insights, je einmal für Handy und Computer; leer = nicht messbar
+CREATE TABLE site_scan_measure (
+  scan_id uuid NOT NULL REFERENCES site_scan (id) ON DELETE CASCADE,
+  device text NOT NULL CHECK (device IN ('phone', 'desktop')),
+  performance smallint CHECK (performance BETWEEN 0 AND 100),
+  accessibility smallint CHECK (accessibility BETWEEN 0 AND 100),
+  best_practices smallint CHECK (best_practices BETWEEN 0 AND 100),
+  seo smallint CHECK (seo BETWEEN 0 AND 100),
+  -- Millisekunden, cls (Verrutschen) ohne Einheit
+  fcp int CHECK (fcp >= 0),
+  lcp int CHECK (lcp >= 0),
+  tbt int CHECK (tbt >= 0),
+  cls numeric(6,3) CHECK (cls >= 0),
+  si int CHECK (si >= 0),
+  PRIMARY KEY (scan_id, device)
+);
 
 -- Die acht Punkte: Vorschlag (leer = nicht sicher), Textstelle dazu und Bestätigung
 CREATE TABLE site_scan_point (

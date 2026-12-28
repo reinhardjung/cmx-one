@@ -31,8 +31,11 @@ const code = async (p: Promise<unknown>) => {
 };
 const MEASURED = {
   url: 'https://www.muster.example/',
-  scores: { speed: 41.6, accessibility: 90, technique: 100, seo: 80 },
-  loadSeconds: 5.2,
+  measures: {
+    phone: { scores: { performance: 41.6, accessibility: 90, bestPractices: 100, seo: 80 }, metrics: { fcp: 2100.4, lcp: 5200, tbt: 410, cls: 0.123, si: 5100 } },
+    // Unsinn aus dem Dienst wird verworfen
+    desktop: { scores: { performance: 88, accessibility: 190, bestPractices: 'x', seo: 80 }, metrics: { fcp: -1, lcp: 1500, tbt: 0, cls: 1e9 } },
+  },
   trackers: ['Google Analytics'],
   findings: [
     { area: 'seo', ok: true, title: 'Titel', detail: '«<b>Muster</b>»' },
@@ -91,7 +94,10 @@ describe('SiteScan', () => {
     const r = await x.api.sitescans.save({ data: x.input() });
     const now = await x.scan(r.id);
     expect(x.seen).toEqual(['www.muster.example']);
-    expect(now).toMatchObject({ state: 'review', report: null, previous: null, result: { url: 'https://www.muster.example/', ai: false, scores: { speed: 42, seo: 80 }, loadSeconds: 5.2, trackers: ['Google Analytics'] } });
+    expect(now).toMatchObject({ state: 'review', report: null, previous: null, result: { url: 'https://www.muster.example/', ai: false, measures: {
+      phone: { scores: { performance: 42, accessibility: 90, bestPractices: 100, seo: 80 }, metrics: { fcp: 2100, lcp: 5200, tbt: 410, cls: 0.123, si: 5100 } },
+      desktop: { scores: { performance: 88, accessibility: null, bestPractices: null, seo: 80 }, metrics: { fcp: null, lcp: 1500, tbt: 0, cls: null, si: null } },
+    }, trackers: ['Google Analytics'] } });
     expect(Object.fromEntries(now.result!.points.map((p) => [p.key, p.suggested]))).toEqual({ what: null, who: null, order: true, price: false, gift: false, giftShown: false, offer: null, nextShown: null });
     expect(now.result!.improvements.length).toBeGreaterThan(0);
     // die Texte der Website bleiben nirgends liegen
@@ -174,7 +180,7 @@ describe('SiteScan', () => {
     // mit und ohne www. ist es dieselbe Website
     const rec = await x.api.sitescans.get(b.id);
     await x.api.sitescans.save({ id: b.id, expectedVersion: rec.version, data: x.input({ address: 'muster.example' }) });
-    expect((await x.scan(b.id)).previous).toMatchObject({ score: 4, speed: 42, seo: 80 });
+    expect((await x.scan(b.id)).previous).toMatchObject({ score: 4, performance: 42, seo: 80 });
     await x.api.sitescans.confirm(b.id, { answers: answers(), improvements: [] });
     expect(x.pdfs[1]).toContain('Vorher und nachher');
     // der ältere Scan vergleicht sich nicht mit dem neueren

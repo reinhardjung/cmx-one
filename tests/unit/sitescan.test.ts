@@ -1,4 +1,4 @@
-import { sitescanAddress, sitescanImprovements, sitescanKnown, sitescanMessages, sitescanSuggestion, SITESCAN_POINTS, SITESCAN_PRICE, type SitescanReading } from '@cmx/contracts';
+import { sitescanAddress, sitescanGrade, sitescanImprovements, sitescanKnown, sitescanMessages, sitescanMetricGrade, sitescanNoMeasure, sitescanSuggestion, SITESCAN_POINTS, SITESCAN_PRICE, type SitescanReading } from '@cmx/contracts';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { chooseLinks, findTrackers, measured, orderPath, seoFindings, type RawPage } from '../../apps/server/src/sitescan/detect';
@@ -42,13 +42,14 @@ describe('Adresse und Punkte', () => {
   it('nennt drei Verbesserungen, Gesperrtes zuerst und nichts doppelt', () => {
     const all = Object.fromEntries(SITESCAN_POINTS.map((p) => [p.key, true]));
     const none = Object.fromEntries(SITESCAN_POINTS.map((p) => [p.key, false]));
-    const scores = { speed: 95, accessibility: 95, technique: 95, seo: 95 };
-    expect(sitescanImprovements({ scores, findings: [] }, all)).toEqual([]);
+    const good = { ...sitescanNoMeasure(), scores: { performance: 95, accessibility: 95, bestPractices: 95, seo: 95 } };
+    const measures = { phone: good, desktop: good };
+    expect(sitescanImprovements({ measures, findings: [] }, all)).toEqual([]);
     const blocked = seoFindings(raw({ robots: 'noindex, follow' }), null);
-    const list = sitescanImprovements({ scores, findings: blocked }, none);
+    const list = sitescanImprovements({ measures, findings: blocked }, none);
     expect(list).toHaveLength(3);
     expect(list[0]).toContain('Google freigeben');
-    expect(sitescanImprovements({ scores, findings: [] }, { ...all, gift: false, giftShown: false })).toHaveLength(1);
+    expect(sitescanImprovements({ measures, findings: [] }, { ...all, gift: false, giftShown: false })).toHaveLength(1);
   });
 });
 
@@ -77,8 +78,8 @@ describe('Erkennung', () => {
   });
   it('übernimmt Werte und höchstens acht Hinweise, die grössten zuerst', () => {
     const audits = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`a${i}`, { score: i / 20, scoreDisplayMode: 'binary', title: `T${i} <b>`, displayValue: 'Einsparung 1.240 KiB, 4,6 s' }]));
-    const m = measured({ categories: { performance: { score: 0.415, auditRefs: Object.keys(audits).map((id) => ({ id, weight: 1 })) }, seo: { score: null, auditRefs: [] } }, audits: { ...audits, 'largest-contentful-paint': { score: 0.1, scoreDisplayMode: 'numeric', title: 'LCP', numericValue: 4567 } } });
-    expect(m).toMatchObject({ scores: { speed: 42, seo: null, accessibility: null }, loadSeconds: 4.6, crawlable: null });
+    const m = measured({ categories: { performance: { score: 0.415, auditRefs: Object.keys(audits).map((id) => ({ id, weight: 1 })) }, seo: { score: null, auditRefs: [] } }, audits: { ...audits, 'largest-contentful-paint': { score: 0.1, scoreDisplayMode: 'numeric', title: 'LCP', numericValue: 4567.4 }, 'cumulative-layout-shift': { score: 0.9, scoreDisplayMode: 'numeric', title: 'CLS', numericValue: 0.12345 } } });
+    expect(m).toMatchObject({ scores: { performance: 42, seo: null, accessibility: null, bestPractices: null }, metrics: { fcp: null, lcp: 4567, cls: 0.123 }, crawlable: null });
     expect(m.hints).toHaveLength(8);
     expect(m.hints[0]!.title).toBe('T0 b');
     expect(m.hints[0]!.detail).toBe("Einsparung 1'240 KiB, 4.6 s");
@@ -86,14 +87,22 @@ describe('Erkennung', () => {
 });
 
 describe('Bericht und Betrieb', () => {
-  it('zeigt eigene Firma, Umfang und keine Werkzeuge', () => {
+  it('benotet mit denselben Grenzen wie Google', () => {
+    expect([90, 89, 50, 49, null].map(sitescanGrade)).toEqual(['good', 'medium', 'medium', 'poor', 'none']);
+    expect([2500, 2501, 4000, 4001].map((v) => sitescanMetricGrade('lcp', 'phone', v))).toEqual(['good', 'medium', 'medium', 'poor']);
+    expect(sitescanMetricGrade('lcp', 'desktop', 2500)).toBe('poor');
+    expect(sitescanMetricGrade('cls', 'desktop', 0)).toBe('good');
+  });
+  it('zeigt eigene Firma, Umfang und die Werte wie bei Google', () => {
     const points = SITESCAN_POINTS.map((p) => ({ key: p.key, suggested: true, quote: 'Zitat <x>', answer: p.key !== 'price' }));
-    const html = sitescanReportHtml({ company: 'IT Muster GmbH', customer: 'Kunde', address: 'muster.example', scannedAt: new Date('2026-12-28T10:00:00Z'), previous: null, result: { url: 'https://muster.example/', scores: { speed: null, accessibility: 90, technique: 90, seo: 90 }, loadSeconds: null, trackers: [], findings: [], points, improvements: [], ai: true } });
+    const html = sitescanReportHtml({ company: 'IT Muster GmbH', customer: 'Kunde', address: 'muster.example', scannedAt: new Date('2026-12-28T10:00:00Z'), previous: null, result: { url: 'https://muster.example/', measures: { phone: { scores: { performance: 49, accessibility: 50, bestPractices: 90, seo: 90 }, metrics: { fcp: 1800, lcp: 4001, tbt: 210, cls: 0.05, si: 3000 } }, desktop: sitescanNoMeasure() }, trackers: [], findings: [], points, improvements: [], ai: true } });
     expect(html).toContain('IT Muster GmbH');
     expect(html).not.toContain('CLOUD Meister');
     expect(html).toContain('7 von 8');
     expect(html).toContain('Zitat &lt;x&gt;');
-    expect(html.match(/class="seite"/g)).toHaveLength(2);
+    expect(html.match(/class="seite"/g)).toHaveLength(3);
+    for (const s of ['Leistung', 'Barrierefreiheit', 'Best Practices', 'SEO', 'First Contentful Paint', 'Google PageSpeed Insights', '>1.8 s</b>', '>4.0 s</b>', '>210 ms</b>', '>0.05</b>', 'nicht messbar']) expect(html).toContain(s);
+    expect(html).toContain('href="https://pagespeed.web.dev/analysis?url=https%3A%2F%2Fmuster.example%2F"');
     expect(html).not.toMatch(/lighthouse|puppeteer|chromium/i);
   });
   it('läuft abgeschottet: eigener Dienst ohne Geheimnisse, Volumes, Ports und Datenbanknetz', () => {

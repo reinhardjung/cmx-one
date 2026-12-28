@@ -1,5 +1,5 @@
 /** SiteScan (Regel 160): reine Auswertung dessen, was der Browser von einer Website gelesen hat. Ohne Netz und Browser prüfbar. */
-import { SITESCAN_SEO, type SitescanFinding, type SitescanReading, type SitescanScores } from '@cmx/contracts';
+import { SITESCAN_SEO, type SitescanFinding, type SitescanMeasure, type SitescanReading } from '@cmx/contracts';
 
 /** Rohdaten einer Seite, siehe PAGE_SCRIPT */
 export interface RawPage {
@@ -204,13 +204,20 @@ export interface Lhr {
   audits: Record<string, { score: number | null; scoreDisplayMode: string; title: string; displayValue?: string; numericValue?: number } | undefined>;
 }
 const HINTS_MAX = 8;
+/** passt in die Spalten der Datenbank */
+export const SITESCAN_MS_MAX = 999_999;
+export const SITESCAN_CLS_MAX = 99;
 /** „1.240 KiB“ → „1'240 KiB“, „4,6 s“ → „4.6 s“ */
 const swiss = (s: string) => s.replace(/(\d)\.(?=\d{3}(?!\d))/g, "$1'").replace(/(\d),(\d)/g, '$1.$2');
 const percent = (n: number | null | undefined) => (typeof n === 'number' && n >= 0 && n <= 1 ? Math.round(n * 100) : null);
 
-export function measured(l: Lhr): { scores: SitescanScores; loadSeconds: number | null; crawlable: boolean | null; hints: SitescanFinding[] } {
+export function measured(l: Lhr): SitescanMeasure & { crawlable: boolean | null; hints: SitescanFinding[] } {
   const c = l.categories;
-  const lcp = l.audits['largest-contentful-paint']?.numericValue;
+  const metric = (id: string, max: number, round: (n: number) => number) => {
+    const n = l.audits[id]?.numericValue;
+    return typeof n === 'number' && n >= 0 ? Math.min(max, round(n)) : null;
+  };
+  const ms = (id: string) => metric(id, SITESCAN_MS_MAX, Math.round);
   const crawl = l.audits['is-crawlable']?.score;
   // Titel stehen schon bei SEO, reine Messwerte sind keine Hinweise
   const skip = new Set(['is-crawlable', 'document-title', 'meta-description', 'html-has-lang', 'first-contentful-paint', 'largest-contentful-paint', 'speed-index', 'total-blocking-time', 'cumulative-layout-shift', 'interactive', 'max-potential-fid', 'is-on-https']);
@@ -224,8 +231,8 @@ export function measured(l: Lhr): { scores: SitescanScores; loadSeconds: number 
     }
   }
   return {
-    scores: { speed: percent(c.performance?.score), accessibility: percent(c.accessibility?.score), technique: percent(c['best-practices']?.score), seo: percent(c.seo?.score) },
-    loadSeconds: typeof lcp === 'number' && lcp >= 0 ? Math.min(999, Math.round(lcp / 100) / 10) : null,
+    scores: { performance: percent(c.performance?.score), accessibility: percent(c.accessibility?.score), bestPractices: percent(c['best-practices']?.score), seo: percent(c.seo?.score) },
+    metrics: { fcp: ms('first-contentful-paint'), lcp: ms('largest-contentful-paint'), tbt: ms('total-blocking-time'), cls: metric('cumulative-layout-shift', SITESCAN_CLS_MAX, (n) => Math.round(n * 1000) / 1000), si: ms('speed-index') },
     crawlable: crawl === null || crawl === undefined ? null : crawl > 0,
     hints: hints.sort((a, b) => a.rank - b.rank).slice(0, HINTS_MAX).map((h) => h.f),
   };

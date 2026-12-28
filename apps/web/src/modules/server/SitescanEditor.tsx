@@ -1,6 +1,6 @@
 import {
-  sitescanGrade, sitescanImprovements, sitescanScore, SITESCAN_IMPROVEMENT_MAX, SITESCAN_IMPROVEMENTS, SITESCAN_MAX_SCORE, SITESCAN_POINTS, SITESCAN_QUESTIONS,
-  type Sitescan, type SitescanAnswers, type SitescanInput, type SitescanPoint, type SitescanPointKey, type SitescanResult, type SitescanStatus,
+  sitescanGrade, sitescanImprovements, sitescanMetricGrade, sitescanMetricText, sitescanPagespeedUrl, sitescanScore, SITESCAN_CATEGORIES, SITESCAN_DEVICES, SITESCAN_GRADE_TEXT, SITESCAN_IMPROVEMENT_MAX, SITESCAN_IMPROVEMENTS, SITESCAN_MAX_SCORE, SITESCAN_METHOD, SITESCAN_METRICS, SITESCAN_POINTS, SITESCAN_QUESTIONS,
+  type Sitescan, type SitescanAnswers, type SitescanCategory, type SitescanGrade, type SitescanInput, type SitescanPoint, type SitescanPointKey, type SitescanResult, type SitescanStatus,
 } from '@cmx/contracts';
 import {
   Button, Check, cx, EditorHeader, ErrorState, Folder, ForbiddenState, Gauge, Globe, History, IconButton, ListChecks, LoadingState, notify, Receipt as ReceiptIcon, SectionCard, StatusChip, TextField, useFormat, Users, type Tone,
@@ -303,34 +303,67 @@ function YesNo({ label, value, onChange, disabled, testId }: { label: string; va
   );
 }
 
-const GRADE_TONE: Record<ReturnType<typeof sitescanGrade>, Tone> = { good: 'success', medium: 'warning', poor: 'danger', none: 'neutral' };
-const GRADE_TEXT = { good: 'gut', medium: 'mittel', poor: 'schwach', none: 'nicht messbar' };
+const GRADE_TONE: Record<SitescanGrade, Tone> = { good: 'success', medium: 'warning', poor: 'danger', none: 'neutral' };
 
-/** Tempo, Google und Besucherzählung: gemessen, nichts zu bestätigen */
+function Grade({ grade }: { grade: SitescanGrade }) {
+  return <StatusChip tone={GRADE_TONE[grade]}>{SITESCAN_GRADE_TEXT[grade]}</StatusChip>;
+}
+
+/** Werte wie bei Google PageSpeed Insights, SEO-Grundlagen und Besucherzählung: gemessen, nichts zu bestätigen */
 function Values({ result: r, previous }: { result: SitescanResult; previous: SitescanStatus['previous'] }) {
   const fmt = useFormat();
-  const list: [string, number | null, number | null | undefined][] = [
-    ['Tempo am Handy', r.scores.speed, previous?.speed],
-    ['Google', r.scores.seo, previous?.seo],
-    ['Lesbarkeit', r.scores.accessibility, undefined],
-    ['Technik', r.scores.technique, undefined],
-  ];
+  const before = { performance: previous?.performance, seo: previous?.seo } as Partial<Record<SitescanCategory, number | null>>;
   return (
-    <SectionCard title="Tempo, Technik und Google" icon={Gauge}>
+    <SectionCard title="Werte wie bei Google" icon={Gauge}>
       <div className="space-y-4 text-sm" data-testid="sitescan-values">
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {list.map(([name, value, before]) => (
-            <div key={name} className="rounded-lg border border-[var(--separator)] p-3">
-              <dt className="text-[var(--muted)]">{name}</dt>
-              <dd className="flex flex-wrap items-center gap-2">
-                <span className="text-xl font-semibold tabular-nums">{value ?? '–'}</span>
-                <StatusChip tone={GRADE_TONE[sitescanGrade(value)]}>{GRADE_TEXT[sitescanGrade(value)]}</StatusChip>
-              </dd>
-              {typeof before === 'number' ? <dd className="text-xs text-[var(--muted)]">vorher {before}</dd> : null}
-            </div>
-          ))}
-        </dl>
-        {r.loadSeconds !== null ? <p>Der Hauptinhalt erscheint unterwegs nach {r.loadSeconds.toLocaleString('de-CH')} Sekunden.</p> : null}
+        {SITESCAN_DEVICES.map((d) => (
+          <div key={d.key} className="space-y-2" data-testid={`sitescan-values-${d.key}`}>
+            <h3 className="font-semibold">{d.label}</h3>
+            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {SITESCAN_CATEGORIES.map((c) => {
+                const value = r.measures[d.key].scores[c.key];
+                const old = d.key === 'phone' ? before[c.key] : null;
+                return (
+                  <div key={c.key} className="rounded-lg border border-[var(--separator)] p-3">
+                    <dt className="text-[var(--muted)]">{c.label}</dt>
+                    <dd className="flex flex-wrap items-center gap-2">
+                      <span className="text-xl font-semibold tabular-nums">{value ?? '–'}</span>
+                      <Grade grade={sitescanGrade(value)} />
+                    </dd>
+                    {typeof old === 'number' ? <dd className="text-xs text-[var(--muted)]">vorher {old}</dd> : null}
+                  </div>
+                );
+              })}
+            </dl>
+          </div>
+        ))}
+        <div>
+          <h3 className="font-semibold">Messwerte zur Leistung</h3>
+          <ul className="divide-y divide-[var(--separator)]" data-testid="sitescan-metrics">
+            {SITESCAN_METRICS.map((m) => (
+              <li key={m.key} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <span className="min-w-0">
+                  <span className="font-medium">{m.label}</span> <span className="text-[var(--muted)]">{m.text}</span>
+                </span>
+                <span className="flex shrink-0 flex-wrap gap-x-4 gap-y-1">
+                  {SITESCAN_DEVICES.map((d) => {
+                    const v = r.measures[d.key].metrics[m.key];
+                    return (
+                      <span key={d.key} className="inline-flex items-center gap-2 tabular-nums">
+                        <span className="text-[var(--muted)]">{d.label}</span> {sitescanMetricText(m.key, v)} <Grade grade={sitescanMetricGrade(m.key, d.key, v)} />
+                      </span>
+                    );
+                  })}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-[var(--muted)]">{SITESCAN_METHOD}{' '}
+            <a className="text-[var(--accent)] hover:underline" href={sitescanPagespeedUrl(r.url)} target="_blank" rel="noopener noreferrer" data-testid="sitescan-pagespeed">
+              Bei Google PageSpeed Insights nachmessen
+            </a>
+          </p>
+        </div>
         <p data-testid="sitescan-trackers">
           <span className="font-medium">Besucherzählung:</span> {r.trackers.length ? r.trackers.join(', ') : 'keine erkannt'}
         </p>

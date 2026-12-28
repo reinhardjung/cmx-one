@@ -24,6 +24,9 @@ test('SiteScan: anlegen, scannen, Punkte bestätigen, in der Liste sehen', async
   await expect(address).toHaveValue('bergwerk.example');
   await expect(address).toHaveAttribute('readonly', '');
   await expect(page.getByTestId('sitescan-values')).toContainText('Google Analytics');
+  await expect(page.getByTestId('sitescan-values-desktop')).toContainText('Barrierefreiheit');
+  await expect(page.getByTestId('sitescan-metrics')).toContainText('Largest Contentful Paint');
+  await expect(page.getByTestId('sitescan-pagespeed')).toHaveAttribute('href', /^https:\/\/pagespeed\.web\.dev\/analysis\?url=https%3A%2F%2F/);
 
   // Vorschläge stehen da, ein Punkt ist offen: erst mit Antwort geht es weiter
   await expect(page.getByTestId('sitescan-quote-what')).toHaveText('«Frisches Brot aus Musterdorf»');
@@ -58,7 +61,6 @@ test('SiteScan: passt auf das Handy', async ({ page }) => {
   await page.getByTestId('sitescan-start').click();
   await expect(page.getByTestId('sitescan-values')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-handy.png`, fullPage: true });
 });
 
 test('SiteScan: nicht ohne Administrationsrecht', async ({ page }) => {

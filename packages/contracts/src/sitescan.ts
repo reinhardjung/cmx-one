@@ -109,19 +109,50 @@ export interface SitescanFinding {
   title: string;
   detail: string;
 }
-export interface SitescanScores {
-  /** 0 bis 100; null = nicht messbar */
-  speed: number | null;
-  accessibility: number | null;
-  technique: number | null;
-  seo: number | null;
+/** Gemessen wird wie bei Google PageSpeed Insights: einmal als Handy, einmal als Computer */
+export const SITESCAN_DEVICES = [
+  { key: 'phone', label: 'Handy' },
+  { key: 'desktop', label: 'Computer' },
+] as const;
+export type SitescanDevice = (typeof SITESCAN_DEVICES)[number]['key'];
+
+/** Die vier Werte, Namen und Reihenfolge wie bei Google PageSpeed Insights */
+export const SITESCAN_CATEGORIES = [
+  { key: 'performance', label: 'Leistung', text: 'Wie schnell die Seite erscheint und reagiert.' },
+  { key: 'accessibility', label: 'Barrierefreiheit', text: 'Ob alle die Seite lesen und bedienen können.' },
+  { key: 'bestPractices', label: 'Best Practices', text: 'Ob die Seite sicher und sauber gebaut ist.' },
+  { key: 'seo', label: 'SEO', text: 'Ob Google die Seite lesen und verstehen kann.' },
+] as const;
+export type SitescanCategory = (typeof SITESCAN_CATEGORIES)[number]['key'];
+/** 0 bis 100; null = nicht messbar */
+export type SitescanScores = Record<SitescanCategory, number | null>;
+
+/**
+ * Die fünf Messwerte hinter der Leistung. `limits`: bis zum ersten Wert gut, bis zum zweiten mittel; dieselben Grenzen wie in
+ * der Messung selbst, für Handy und Computer verschieden.
+ */
+export const SITESCAN_METRICS = [
+  { key: 'fcp', label: 'First Contentful Paint', text: 'bis der erste Text oder das erste Bild erscheint', limits: { phone: [1800, 3000], desktop: [934, 1600] } },
+  { key: 'lcp', label: 'Largest Contentful Paint', text: 'bis der grösste Inhalt zu sehen ist', limits: { phone: [2500, 4000], desktop: [1200, 2400] } },
+  { key: 'tbt', label: 'Total Blocking Time', text: 'wie lange die Seite beim Laden nicht auf Tippen reagiert', limits: { phone: [200, 600], desktop: [150, 350] } },
+  { key: 'cls', label: 'Cumulative Layout Shift', text: 'wie stark Inhalte beim Laden verrutschen', limits: { phone: [0.1, 0.25], desktop: [0.1, 0.25] } },
+  { key: 'si', label: 'Speed Index', text: 'wie schnell sich die Seite sichtbar füllt', limits: { phone: [3387, 5800], desktop: [1311, 2300] } },
+] as const;
+export type SitescanMetric = (typeof SITESCAN_METRICS)[number]['key'];
+/** Millisekunden, `cls` ohne Einheit; null = nicht messbar */
+export type SitescanMetrics = Record<SitescanMetric, number | null>;
+export interface SitescanMeasure {
+  scores: SitescanScores;
+  metrics: SitescanMetrics;
 }
+export const sitescanNoMeasure = (): SitescanMeasure => ({ scores: { performance: null, accessibility: null, bestPractices: null, seo: null }, metrics: { fcp: null, lcp: null, tbt: null, cls: null, si: null } });
+/** Zum Nachmessen bei Google; geöffnet wird der Link nur von Menschen, CMX One selbst schickt nichts an Google */
+export const sitescanPagespeedUrl = (url: string) => `https://pagespeed.web.dev/analysis?url=${encodeURIComponent(url)}`;
+export const SITESCAN_METHOD = 'Gemessen mit derselben Technik wie Google PageSpeed Insights, aber von unserem Server aus. Die Zahlen weichen darum etwas von Google ab, auch von Messung zu Messung.';
 export interface SitescanResult {
   /** Adresse nach Weiterleitungen */
   url: string;
-  scores: SitescanScores;
-  /** Sekunden, bis das grösste Element am Handy zu sehen ist */
-  loadSeconds: number | null;
+  measures: Record<SitescanDevice, SitescanMeasure>;
   /** erkannte Besucherzähler; leer = nicht erkennbar (manche starten erst nach der Zustimmung zu Cookies) */
   trackers: string[];
   findings: SitescanFinding[];
@@ -153,7 +184,8 @@ export interface SitescanStatus {
 export interface SitescanPrevious {
   scannedAt: string;
   score: number;
-  speed: number | null;
+  /** Leistung und SEO am Handy */
+  performance: number | null;
   seo: number | null;
 }
 export interface SitescanConfirm {
@@ -185,8 +217,9 @@ export function sitescanAddress(input: string): string | null {
  * Die drei wichtigsten Verbesserungen: zuerst, was die Website für Google unsichtbar macht, dann die Fragen mit «Nein» in
  * ihrer Reihenfolge, dann Tempo und SEO. Feste Texte, damit nie etwas Erfundenes im Bericht steht.
  */
-export function sitescanImprovements(r: Pick<SitescanResult, 'scores' | 'findings'>, answers: Partial<Record<SitescanPointKey, boolean | null>>): string[] {
+export function sitescanImprovements(r: Pick<SitescanResult, 'measures' | 'findings'>, answers: Partial<Record<SitescanPointKey, boolean | null>>): string[] {
   const out: string[] = [];
+  const { performance, accessibility } = r.measures.phone.scores;
   const seo = r.findings.filter((f) => f.area === 'seo' && f.ok === false);
   if (seo.some((f) => f.title === SITESCAN_SEO.index)) out.push('Die Website für Google freigeben, sie ist im Moment gesperrt.');
   if (seo.some((f) => f.title === SITESCAN_SEO.https)) out.push('Die Website auf eine sichere Verbindung (https) umstellen.');
@@ -196,11 +229,11 @@ export function sitescanImprovements(r: Pick<SitescanResult, 'scores' | 'finding
     if (p.key === 'giftShown' && answers.gift === false) continue;
     out.push(p.improve);
   }
-  if (r.scores.speed !== null && r.scores.speed < 50) out.push('Die Website am Handy schneller machen, vor allem Bilder verkleinern.');
+  if (performance !== null && performance < 50) out.push('Die Website am Handy schneller machen, vor allem Bilder verkleinern.');
   if (seo.some((f) => f.title === SITESCAN_SEO.title)) out.push('Der Startseite einen klaren Titel für die Google-Suche geben.');
   if (seo.some((f) => f.title === SITESCAN_SEO.description)) out.push('Eine kurze Beschreibung für die Google-Suche ergänzen.');
-  if (r.scores.speed !== null && r.scores.speed >= 50 && r.scores.speed < 90) out.push('Das Tempo am Handy weiter verbessern.');
-  if (r.scores.accessibility !== null && r.scores.accessibility < 90) out.push('Die Lesbarkeit verbessern, zum Beispiel mit stärkeren Kontrasten.');
+  if (performance !== null && performance >= 50 && performance < 90) out.push('Das Tempo am Handy weiter verbessern.');
+  if (accessibility !== null && accessibility < 90) out.push('Die Barrierefreiheit verbessern, zum Beispiel mit stärkeren Kontrasten.');
   return out.slice(0, SITESCAN_IMPROVEMENTS);
 }
 export const SITESCAN_SEO = {
@@ -213,8 +246,16 @@ export const SITESCAN_SEO = {
   preview: 'Vorschau beim Teilen',
 } as const;
 
-/** Note eines Messwerts, Grenzen wie in der Messung selbst */
-export const sitescanGrade = (n: number | null): 'good' | 'medium' | 'poor' | 'none' => (n === null ? 'none' : n >= 90 ? 'good' : n >= 50 ? 'medium' : 'poor');
+export type SitescanGrade = 'good' | 'medium' | 'poor' | 'none';
+export const SITESCAN_GRADE_TEXT: Record<SitescanGrade, string> = { good: 'gut', medium: 'mittel', poor: 'schwach', none: 'nicht messbar' };
+/** „1.8 s“, „210 ms“, „0.05“ */
+export const sitescanMetricText = (key: SitescanMetric, v: number | null): string => (v === null ? '–' : key === 'cls' ? String(Math.round(v * 1000) / 1000) : key === 'tbt' ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(1)} s`);
+export function sitescanMetricGrade(key: SitescanMetric, device: SitescanDevice, v: number | null): SitescanGrade {
+  const [good, medium] = SITESCAN_METRICS.find((m) => m.key === key)!.limits[device];
+  return v === null ? 'none' : v <= good ? 'good' : v <= medium ? 'medium' : 'poor';
+}
+/** Note eines Werts, Grenzen wie bei Google: ab 90 gut, 50 bis 89 mittel, darunter schwach */
+export const sitescanGrade = (n: number | null): SitescanGrade => (n === null ? 'none' : n >= 90 ? 'good' : n >= 50 ? 'medium' : 'poor');
 
 /** Bericht als Link, gleich wie beim WebScan */
 export const sitescanResultSmsText = (address: string, url: string, until: string) => `Dein Website-Check${address.length > 40 ? '' : ` für ${address}`} ist fertig: ${url} Der Bericht ist bis ${until} abrufbar.`;

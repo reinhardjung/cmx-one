@@ -6,8 +6,8 @@
  * Die fremde Website öffnet nur der abgeschottete Dienst (worker.ts). Was von dort kommt, gilt als fremd und wird geprüft.
  */
 import {
-  ApiError, employeeLevel, regionTimeZone, sitescanImprovements, sitescanKnown, sitescanMessages, sitescanScore, sitescanSuggestion, SITESCAN_AI_SCHEMA, SITESCAN_AI_TOKENS, SITESCAN_IMPROVEMENT_MAX, SITESCAN_IMPROVEMENTS, SITESCAN_POINTS,
-  type SitescanAnswers, type SitescanConfirm, type SitescanFinding, type SitescanPoint, type SitescanPrevious, type SitescanReading, type SitescanResult, type SitescanState, type SitescanStatus,
+  ApiError, employeeLevel, regionTimeZone, sitescanImprovements, sitescanKnown, sitescanMessages, sitescanScore, sitescanSuggestion, SITESCAN_AI_SCHEMA, SITESCAN_AI_TOKENS, SITESCAN_IMPROVEMENT_MAX, SITESCAN_DEVICES, SITESCAN_IMPROVEMENTS, SITESCAN_POINTS, sitescanNoMeasure,
+  type SitescanAnswers, type SitescanConfirm, type SitescanDevice, type SitescanFinding, type SitescanMeasure, type SitescanPoint, type SitescanPrevious, type SitescanReading, type SitescanResult, type SitescanState, type SitescanStatus,
 } from '@cmx/contracts';
 import { ollamaCheck, ollamaForm } from '../ai/ollama';
 import { aiQueue } from '../ai/queue';
@@ -20,12 +20,13 @@ import { isRecord, UUID_RE } from '../engine/values';
 import { druckePdf, legeAb } from '../netscan/create';
 import { ownCompany } from '../scan-consent';
 import { sitescanLog } from './customer';
+import { SITESCAN_CLS_MAX, SITESCAN_MS_MAX } from './detect';
 import type { Measured } from './measure';
 import { sitescanReportHtml } from './report';
 
 type Config = Pick<ServerConfig, 'storageDir' | 'ai' | 'sitescanUrl'>;
 export const SITESCAN_FOLDER = 'Website-Checks';
-const SCAN_MS = 5 * 60_000;
+const SCAN_MS = 7 * 60_000;
 /** für alle Fragen zusammen; danach bleibt der Rest offen */
 const AI_MS = 10 * 60_000;
 const ANSWER_MAX = 2 * 1024 * 1024;
@@ -43,7 +44,6 @@ const arr = (v: unknown, max: number): Record<string, unknown>[] => (Array.isArr
 /** Antwort des Dienstes auf das Erwartete beschränken */
 export function parseMeasured(v: unknown): Measured {
   const r = isRecord(v) ? v : {};
-  const s = isRecord(r.scores) ? r.scores : {};
   const reading = isRecord(r.reading) ? r.reading : {};
   const pages = arr(reading.pages, 6).map((p) => ({ path: line(p.path, 200), title: line(p.title, 300), text: str(p.text, 20_000) }));
   const url = line(r.url, 500);
@@ -52,10 +52,22 @@ export function parseMeasured(v: unknown): Measured {
     const n = num(x, 100);
     return n === null ? null : Math.round(n);
   };
+  const ms = (x: unknown) => {
+    const n = num(x, SITESCAN_MS_MAX);
+    return n === null ? null : Math.round(n);
+  };
+  const measure = (device: SitescanDevice): SitescanMeasure => {
+    const d = isRecord(r.measures) && isRecord(r.measures[device]) ? r.measures[device] : {};
+    const s = isRecord(d.scores) ? d.scores : {};
+    const m = isRecord(d.metrics) ? d.metrics : {};
+    return {
+      scores: { performance: score(s.performance), accessibility: score(s.accessibility), bestPractices: score(s.bestPractices), seo: score(s.seo) },
+      metrics: { fcp: ms(m.fcp), lcp: ms(m.lcp), tbt: ms(m.tbt), cls: num(m.cls, SITESCAN_CLS_MAX), si: ms(m.si) },
+    };
+  };
   return {
     url,
-    scores: { speed: score(s.speed), accessibility: score(s.accessibility), technique: score(s.technique), seo: score(s.seo) },
-    loadSeconds: num(r.loadSeconds, 999),
+    measures: { phone: measure('phone'), desktop: measure('desktop') },
     trackers: (Array.isArray(r.trackers) ? r.trackers : []).slice(0, 20).map((t) => line(t, 60)).filter(Boolean),
     findings: arr(r.findings, 40).map((f): SitescanFinding => ({ area: f.area === 'seo' ? 'seo' : 'hint', ok: typeof f.ok === 'boolean' ? f.ok : null, title: line(f.title, 200), detail: line(f.detail, 300) })).filter((f) => f.title),
     reading: { firstScreen: str(reading.firstScreen, 5000), pages, order: line(reading.order, 300) },
@@ -106,17 +118,24 @@ const HOST = (c: string) => `regexp_replace(split_part(${c}, '/', 1), '^www\\.',
 export async function sitescanPrevious(q: Queryable, id: string): Promise<SitescanPrevious | null> {
   const r = (
     await q.query(
-      `SELECT w.scanned_at, w.score, w.speed, w.seo FROM site_scan w JOIN site_scan me ON me.id = $1
+      `SELECT w.scanned_at, w.score, m.performance, m.seo FROM site_scan w JOIN site_scan me ON me.id = $1 LEFT JOIN site_scan_measure m ON m.scan_id = w.id AND m.device = 'phone'
         WHERE w.id <> me.id AND w.contact_id = me.contact_id AND ${HOST('w.address')} = ${HOST('me.address')} AND w.state = 'done' AND w.deleted_at IS NULL AND w.scanned_at < coalesce(me.scanned_at, now())
         ORDER BY w.scanned_at DESC LIMIT 1`,
       [id],
     )
   ).rows[0];
-  return r ? { scannedAt: new Date(r.scanned_at).toISOString(), score: r.score, speed: r.speed, seo: r.seo } : null;
+  return r ? { scannedAt: new Date(r.scanned_at).toISOString(), score: r.score, performance: r.performance, seo: r.seo } : null;
 }
 
 async function resultOf(q: Queryable, r: Row): Promise<SitescanResult | null> {
   if (!r.scanned_at || (r.state !== 'review' && r.state !== 'done')) return null;
+  const measures = { phone: sitescanNoMeasure(), desktop: sitescanNoMeasure() };
+  for (const m of (await q.query('SELECT device, performance, accessibility, best_practices, seo, fcp, lcp, tbt, cls, si FROM site_scan_measure WHERE scan_id = $1', [r.id])).rows) {
+    measures[m.device as SitescanDevice] = {
+      scores: { performance: m.performance, accessibility: m.accessibility, bestPractices: m.best_practices, seo: m.seo },
+      metrics: { fcp: m.fcp, lcp: m.lcp, tbt: m.tbt, cls: m.cls === null ? null : Number(m.cls), si: m.si },
+    };
+  }
   const [points, findings, improvements] = [
     (await q.query('SELECT key, suggested, quote, answer FROM site_scan_point WHERE scan_id = $1', [r.id])).rows as SitescanPoint[],
     (await q.query('SELECT area, ok, title, detail FROM site_scan_finding WHERE scan_id = $1 ORDER BY position', [r.id])).rows as SitescanFinding[],
@@ -124,8 +143,7 @@ async function resultOf(q: Queryable, r: Row): Promise<SitescanResult | null> {
   ];
   const x: SitescanResult = {
     url: r.url as string,
-    scores: { speed: r.speed as number | null, accessibility: r.accessibility as number | null, technique: r.technique as number | null, seo: r.seo as number | null },
-    loadSeconds: r.load_seconds === null ? null : Number(r.load_seconds),
+    measures,
     trackers: r.trackers as string[],
     findings,
     points: SITESCAN_POINTS.map((p) => points.find((y) => y.key === p.key) ?? { key: p.key, suggested: null, quote: '', answer: null }),
@@ -200,13 +218,16 @@ async function scan(db: Db, config: Config, id: string, address: string): Promis
   step('Punkte werden vorgeschlagen …');
   const { points, ai } = await suggest(config.ai, m.reading);
   await withTx(db, async (tx) => {
-    const { speed, accessibility, technique, seo } = m.scores;
     const r = await tx.query(
-      `UPDATE site_scan SET state = 'review', step = '', scanned_at = now(), finished_at = now(), url = $2, speed = $3, accessibility = $4, technique = $5, seo = $6, load_seconds = $7, trackers = $8, ai = $9, score = NULL WHERE id = $1 AND state = 'running'`,
-      [id, m.url, speed, accessibility, technique, seo, m.loadSeconds, m.trackers, ai],
+      `UPDATE site_scan SET state = 'review', step = '', scanned_at = now(), finished_at = now(), url = $2, trackers = $3, ai = $4, score = NULL WHERE id = $1 AND state = 'running'`,
+      [id, m.url, m.trackers, ai],
     );
     if (!r.rowCount) return;
-    for (const t of ['point', 'finding', 'improvement']) await tx.query(`DELETE FROM site_scan_${t} WHERE scan_id = $1`, [id]);
+    for (const t of ['measure', 'point', 'finding', 'improvement']) await tx.query(`DELETE FROM site_scan_${t} WHERE scan_id = $1`, [id]);
+    for (const { key } of SITESCAN_DEVICES) {
+      const { scores: s, metrics: v } = m.measures[key];
+      await tx.query('INSERT INTO site_scan_measure (scan_id, device, performance, accessibility, best_practices, seo, fcp, lcp, tbt, cls, si) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)', [id, key, s.performance, s.accessibility, s.bestPractices, s.seo, v.fcp, v.lcp, v.tbt, v.cls, v.si]);
+    }
     for (const p of points) await tx.query('INSERT INTO site_scan_point (scan_id, key, suggested, quote) VALUES ($1, $2, $3, $4)', [id, p.key, p.suggested, p.quote]);
     for (const [i, f] of m.findings.entries()) await tx.query('INSERT INTO site_scan_finding (scan_id, position, area, ok, title, detail) VALUES ($1, $2, $3, $4, $5, $6)', [id, i, f.area, f.ok, f.title, f.detail]);
     await sitescanLog(tx, id, 'Website gemessen, Punkte bereit zum Bestätigen');

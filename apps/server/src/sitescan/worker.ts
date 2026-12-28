@@ -8,7 +8,7 @@ import { sitescanAddress } from '@cmx/contracts';
 import { createServer } from 'node:http';
 import { measureSite, SiteError } from './measure';
 
-const SCAN_MS = 4 * 60_000;
+const SCAN_MS = 6 * 60_000;
 let busy = false;
 
 const server = createServer((req, res) => {

@@ -3,8 +3,8 @@
  * nie im Server selbst. Aller Verkehr geht durch den Filter (filter-proxy.ts). Es wird nur gelesen: nichts ausgefüllt,
  * nichts abgeschickt, keine Cookies angenommen.
  */
-import type { SitescanFinding, SitescanReading, SitescanScores } from '@cmx/contracts';
-import lighthouse from 'lighthouse';
+import { sitescanNoMeasure, type SitescanFinding, type SitescanReading, type SitescanResult } from '@cmx/contracts';
+import lighthouse, { desktopConfig } from 'lighthouse';
 import { launch, type Browser, type HTTPResponse, type Page } from 'puppeteer-core';
 import { chromiumPath } from '../wordpress/visual';
 import { chooseLinks, findTrackers, measured, PAGE_SCRIPT, reading, seoFindings, type Lhr, type RawPage } from './detect';
@@ -12,8 +12,7 @@ import { FILTER_HEADER, startFilterProxy, type FilterOptions } from './filter-pr
 
 export interface Measured {
   url: string;
-  scores: SitescanScores;
-  loadSeconds: number | null;
+  measures: SitescanResult['measures'];
   trackers: string[];
   findings: SitescanFinding[];
   reading: SitescanReading;
@@ -105,13 +104,23 @@ export async function measureSite(address: string, onStep: (s: string) => void, 
     }
     await page.close();
 
+    const chrome = browser;
+    const run = async (config?: typeof desktopConfig) => {
+      signal.throwIfAborted();
+      const tab = await chrome.newPage();
+      const r = await lighthouse(home.url, { logLevel: 'silent', output: 'json', locale: 'de', onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'], maxWaitForLoad: 45_000 }, config, tab);
+      await tab.close().catch(() => undefined);
+      const lhr = r?.lhr as unknown as Lhr | undefined;
+      return lhr && !lhr.runtimeError ? measured(lhr) : null;
+    };
+    onStep('Die Werte am Handy werden gemessen …');
+    const phone = await run();
+    onStep('Die Werte am Computer werden gemessen …');
+    // Der Bericht stützt sich auf das Handy; ohne Werte vom Computer bleibt er brauchbar
+    const desktop = await run(desktopConfig).catch(() => null);
     signal.throwIfAborted();
-    onStep('Tempo und Technik werden gemessen …');
-    const tab = await browser.newPage();
-    const run = await lighthouse(home.url, { logLevel: 'silent', output: 'json', locale: 'de', onlyCategories: ['performance', 'accessibility', 'best-practices', 'seo'], maxWaitForLoad: 45_000 }, undefined, tab);
-    const lhr = run?.lhr as unknown as Lhr | undefined;
-    const m = lhr && !lhr.runtimeError ? measured(lhr) : { scores: { speed: null, accessibility: null, technique: null, seo: null }, loadSeconds: null, crawlable: null, hints: [] };
-    return { url: home.url, scores: m.scores, loadSeconds: m.loadSeconds, trackers, findings: [...seoFindings(home, m.crawlable), ...m.hints], reading: reading(pages) };
+    const only = (m: typeof phone) => (m ? { scores: m.scores, metrics: m.metrics } : sitescanNoMeasure());
+    return { url: home.url, measures: { phone: only(phone), desktop: only(desktop) }, trackers, findings: [...seoFindings(home, phone?.crawlable ?? null), ...(phone?.hints ?? [])], reading: reading(pages) };
   } catch (e) {
     if (signal.aborted) throw new SiteError('Der Scan hat zu lange gedauert. Bitte nochmals versuchen.');
     throw e;

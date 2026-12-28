@@ -1854,8 +1854,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   // SiteScan (Regel 160): fester Musterscan, damit sich die Seite ohne Server bedienen lässt; das PDF entsteht nur mit dem echten Server
   const sampleSitescan = (address: string): SitescanResult => ({
     url: `https://${address}/`,
-    scores: { speed: 58, accessibility: 91, technique: 96, seo: 83 },
-    loadSeconds: 4.6,
+    measures: {
+      phone: { scores: { performance: 58, accessibility: 91, bestPractices: 96, seo: 83 }, metrics: { fcp: 2400, lcp: 4600, tbt: 560, cls: 0.14, si: 4900 } },
+      desktop: { scores: { performance: 91, accessibility: 93, bestPractices: 96, seo: 83 }, metrics: { fcp: 820, lcp: 1700, tbt: 60, cls: 0.05, si: 1500 } },
+    },
     trackers: ['Google Analytics'],
     findings: [
       { area: 'seo', ok: true, title: SITESCAN_SEO.index, detail: 'Suchmaschinen dürfen die Seite aufnehmen.' },

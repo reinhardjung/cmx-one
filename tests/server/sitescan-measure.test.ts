@@ -83,14 +83,16 @@ describe.skipIf(!chromiumPath())('Messung', () => {
     expect(r.reading.pages[0]!.text).toContain('Newsletter');
     expect(r.reading.order).toBe('Formular auf /kontakt');
     expect(r.trackers).toEqual(['Google Analytics']);
-    expect(r.scores.speed).toBeGreaterThan(50);
-    expect(r.scores.seo).toBeGreaterThan(50);
-    expect(r.loadSeconds).toBeGreaterThan(0);
+    for (const m of [r.measures.phone, r.measures.desktop]) {
+      for (const v of Object.values(m.scores)) expect(v).toBeGreaterThan(50);
+      expect(m.metrics.lcp).toBeGreaterThan(0);
+      for (const v of Object.values(m.metrics)) expect(v).toBeGreaterThanOrEqual(0);
+    }
     expect(r.findings.find((f) => f.title === 'Sichere Verbindung')!.ok).toBe(false);
     expect(r.findings.find((f) => f.title === 'Titel')!.ok).toBe(true);
     // der direkte Verweis auf 127.0.0.1 kam beim Filter an und nicht beim Server
     expect(denied).toContain(`127.0.0.1:${port}`);
     expect(hits.some((h) => h.includes('geheim'))).toBe(false);
-    expect(steps.at(-1)).toContain('gemessen');
+    expect(steps.at(-1)).toContain('Computer');
   }, 180_000);
 });
