@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# CMX One einrichten: lädt den aktuellen Installer und startet ihn. So bleibt auch eine ältere Server-Vorlage richtig.
+set -euo pipefail
+[[ $EUID -eq 0 ]] || { echo "Bitte so starten: sudo cmx-start" >&2; exit 1; }
+f="$(mktemp)"
+trap 'rm -f "$f"' EXIT
+curl -fsSL --retry 3 https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.sh -o "$f" \
+  || { echo "Der Installer lässt sich nicht laden. Bitte die Internetverbindung des Servers prüfen und nochmals starten." >&2; exit 1; }
+bash "$f"

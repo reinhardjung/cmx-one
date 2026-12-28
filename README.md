@@ -72,7 +72,7 @@ npm run dev:backend -w @cmx/web                 # Web auf http://localhost:5173 
 Struktur: `packages/contracts` (Verträge, Fachregeln, PDF, CAMT, ZIP), `packages/core` (Designsystem CMX Core),
 `packages/fixtures` (synthetische Testdaten), `apps/web` (Shell und Module, Mock- und HTTP-Adapter), `apps/server`
 (Backend, SQL-Migrationen `apps/server/migrations`), `tests/` (Unit, Vertragssuite, Server, E2E, visuelle Referenzen),
-`deploy/` (Betrieb), `docs/` (Abgleich, Status, Phasenberichte).
+`deploy/` (Betrieb), `marketplace/` (Server-Vorlage für den Marktplatz von Exoscale), `docs/` (Abgleich, Status, Phasenberichte).
 
 ## Prüfungen
 
