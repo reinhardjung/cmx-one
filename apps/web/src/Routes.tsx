@@ -40,6 +40,7 @@ import { DisplaysPage } from './modules/integrations/Display';
 import { TemplatesPage } from './modules/displays/Templates';
 import { TilesPage } from './modules/displays/Tiles';
 import { MonitorDashboard, MonitorDetailPage } from './modules/monitor/Monitor';
+import { VisitorsPage } from './modules/monitor/Visitors';
 import { AppointmentEditor } from './modules/projects/Appointments';
 import { TimePage } from './modules/projects/TimeTracking';
 import { CalendarPage } from './modules/projects/Calendar';
@@ -148,7 +149,7 @@ const ROUTES: Record<string, RouteDef> = {
   'display-templates': { render: () => <TemplatesPage /> },
   'display-tiles': { render: () => <TilesPage /> },
   // nur Administration (Entscheid 15.12.2026)
-  monitoring: { perm: 'servers', adminOnly: true, render: (id) => (id ? <MonitorDetailPage source={id} key={id} /> : <MonitorDashboard />) },
+  monitoring: { perm: 'servers', adminOnly: true, render: (id) => (id === 'umami' ? <VisitorsPage /> : id ? <MonitorDetailPage source={id} key={id} /> : <MonitorDashboard />) },
   ...(ADAPTER_KIND === 'mock' ? { catalog: { render: () => <Catalog /> } } : {}),
 };
 

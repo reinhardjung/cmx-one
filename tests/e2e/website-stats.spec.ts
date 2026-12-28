@@ -66,4 +66,32 @@ test('Instanz: Besucher mit Zeitraum und Link nach Umami', async ({ page }) => {
   await page.getByRole('row', { name }).first().click();
   await expect(page).toHaveURL(/#\/contacts\//);
   await expect(sum.getByTestId('visitors-sites')).toContainText('Blog Kunde');
+  // Monitor → Umami: alle Websites zusammen, von dort zur Website und nach Umami
+  await page.evaluate(() => (location.hash = '#/monitoring?module=monitoring'));
+  await page.getByTestId('monitor-tile-umami').click();
+  await expect(page).toHaveURL(/#\/monitoring\/umami/);
+  await expect(page.getByTestId('visitors-total')).toContainText(/1.284/);
+  await expect(page.getByTestId('visitors-bars').locator('svg.tabular-nums path')).toHaveCount(30);
+  await expect(page.getByTestId('visitors-share').getByRole('img', { name: /Blog Kunde 1284/ })).toBeVisible();
+  await selectOption(page, 'website-stats-period', 'Letzte 7 Tage');
+  await expect(page.getByTestId('visitors-total')).toContainText('321');
+  const list = page.getByTestId('visitors-list');
+  await list.getByRole('button', { name: 'Blog Kunde in Umami öffnen' }).last().click();
+  await expect(page).toHaveTitle('offen https://stats.example.invalid/');
+  // eine Website auswählen: alle Einzelheiten auf derselben Seite, der Zeitraum bleibt
+  await selectOption(page, 'visitors-pick', 'Blog Kunde');
+  await expect(page).toHaveURL(/#\/monitoring\/umami.*site=/);
+  const one = page.getByTestId('visitors-site');
+  await expect(one.getByTestId('visitors-total')).toContainText('321');
+  await expect(one.getByTestId('visitors-bars').locator('svg.tabular-nums path')).toHaveCount(7);
+  await expect(one.getByTestId('visitors-origin')).toContainText('google.com');
+  await expect(one.getByTestId('visitors-pages')).toContainText('/angebot');
+  await expect(one.getByTestId('visitors-links')).toContainText('instagram.com/blumio');
+  await expect(one.getByTestId('visitors-events')).toContainText('Formular abgeschickt');
+  await expect(one.getByTestId('visitors-site-umami')).toHaveAttribute('href', 'https://stats.example.invalid/');
+  // zurück zu allen, aus der Liste wieder hinein, von dort zur Instanz
+  await page.goBack();
+  await list.getByRole('link', { name: 'Blog Kunde' }).click();
+  await one.getByRole('link', { name: 'Blog Kunde öffnen' }).click();
+  await expect(page).toHaveURL(instance);
 });

@@ -23,7 +23,7 @@ const BADGE: Record<MonitorHealth, string> = { ok: 'OK', warning: 'Beobachten', 
 const detailHref = (key: MonitorSourceKey) => href(`monitoring/${key}`, key === 'alarms' ? 'tickets' : 'monitoring');
 
 /** Laden mit stiller Aktualisierung (die letzte Anzeige bleibt stehen, kein Flackern) */
-function usePolled<T>(fn: () => Promise<T>, deps: unknown[]) {
+export function usePolled<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [value, setValue] = useState<T | null>(null);
   const [error, setError] = useState<{ text: string; forbidden: boolean } | null>(null);
   const [tick, setTick] = useState(0);
@@ -79,7 +79,7 @@ function AttentionRow({ t }: { t: MonitorTile }) {
   );
 }
 
-const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel, onTitle, rootId = 'monitoring' }: { rootId?: string; title: string; subtitle: string; simulated?: boolean; actions?: ReactNode; onAdd?: () => void; addLabel?: string; onTitle?: () => void }) => (
+export const Header = ({ title, subtitle, simulated, actions, onAdd, addLabel, onTitle, rootId = 'monitoring' }: { rootId?: string; title: string; subtitle: string; simulated?: boolean; actions?: ReactNode; onAdd?: () => void; addLabel?: string; onTitle?: () => void }) => (
   <PageHeader
     title={title}
     onTitle={onTitle}

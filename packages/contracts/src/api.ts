@@ -272,7 +272,7 @@ export interface CmxApi {
     testForms(instanceId: Id, input?: Omit<WebsiteFormsInput, 'expectedVersion'>): Promise<{ sentTo: string[] }>;
     /** Besucher (Regel 153): Zahlen des Zeitraums */
     stats(instanceId: Id, period: WebsiteStatsPeriod): Promise<WebsiteStats>;
-    /** dasselbe zusammen für alle Websites eines Servers oder eines Kunden */
+    /** dasselbe zusammen für alle Websites, die eines Servers oder die eines Kunden */
     visitors(scope: VisitorsScope, period: WebsiteStatsPeriod): Promise<VisitorsOverview>;
     deploys(instanceId: Id): Promise<WebsiteDeploy[]>;
     /** Vorschau zum Ausliefern eines gebauten Commits (erneut oder zurücksetzen) */

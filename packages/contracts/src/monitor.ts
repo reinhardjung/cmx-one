@@ -15,6 +15,7 @@ export const MONITOR_SOURCES = [
   { key: 'alarms', name: 'CMX Alarme', label: 'Offene Vorfälle' },
   { key: 'fleet', name: 'FleetDM', label: 'Geräte' },
   { key: 'frigate', name: 'Frigate', label: 'Videoüberwachung' },
+  { key: 'umami', name: 'Umami', label: 'Besucherstatistik' },
   { key: 'mail', name: 'Stalwart', label: 'Mail & Kalender' },
   { key: 'meet', name: 'MiroTalk', label: 'Videokonferenz' },
   { key: 'terminal', name: 'Termix', label: 'Terminal' },

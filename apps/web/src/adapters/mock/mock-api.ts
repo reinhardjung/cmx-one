@@ -6059,8 +6059,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async visitors(scope, period) {
         await gate('instances.read', 'read');
-        const hosted = db.state.collections.instances.filter((x) => !x.archived && !x.deletedAt && isHosted(x, db.state) && ('serverId' in scope ? x.serverId === scope.serverId : x.contactId === scope.contactId));
-        const sites = hosted.map((x, n) => ({ instanceId: x.id, name: x.name, ...visitorSample(period, 1 / (n + 1)) })).sort((a, b) => b.visitors - a.visitors);
+        const hosted = db.state.collections.instances.filter((x) => !x.archived && !x.deletedAt && isHosted(x, db.state) && ('serverId' in scope ? x.serverId === scope.serverId : 'contactId' in scope ? x.contactId === scope.contactId : true));
+        const sites = hosted.map((x, n) => ({ instanceId: x.id, name: x.name, domain: x.domain, url: 'https://stats.example.invalid/', ...visitorSample(period, 1 / (n + 1)) })).sort((a, b) => b.visitors - a.visitors);
         const series = visitorSample(period).series.map((p, k) => ({ at: p.at, visitors: sites.reduce((n, x) => n + x.series[k]!.visitors, 0), pageviews: sites.reduce((n, x) => n + x.series[k]!.pageviews, 0) }));
         return { available: sites.length > 0, visitors: sites.reduce((n, x) => n + x.visitors, 0), pageviews: sites.reduce((n, x) => n + x.pageviews, 0), series, sites: sites.map(({ series: _, ...x }) => x), error: null };
       },
