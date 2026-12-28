@@ -71,8 +71,8 @@ function fakeClaude(script: Script) {
   };
   return seen;
 }
-const INDEX = "---\nimport Base from '../layouts/Base.astro';\n---\n<Base title=\"Blumen\"><h1>Blumen</h1><p>[Bitte ergänzen: Telefonnummer]</p></Base>\n";
-const NOTFOUND = "---\nimport Base from '../layouts/Base.astro';\n---\n<Base title=\"Nicht gefunden\"><h1>Nicht gefunden</h1></Base>\n";
+const INDEX = "---\nimport Base from '../layouts/BaseLayout.astro';\n---\n<Base title=\"Blumen\"><h1>Blumen</h1><p>[Bitte ergänzen: Telefonnummer]</p></Base>\n";
+const NOTFOUND = "---\nimport Base from '../layouts/BaseLayout.astro';\n---\n<Base title=\"Nicht gefunden\"><h1>Nicht gefunden</h1></Base>\n";
 const site = () => answer([{ type: 'thinking', thinking: '', signature: 'geheimer-denkblock' }, use('write_file', { path: 'src/pages/index.astro', content: INDEX }), use('write_file', { path: 'src/pages/404.astro', content: NOTFOUND })]);
 const finish = (placeholders: string[] = []) => answer([use('finish', { summary: 'Eine helle Website.', placeholders })]);
 const lastText = (p: MessageCreateParamsNonStreaming) => JSON.stringify(p.messages.at(-1)!.content);
@@ -156,7 +156,7 @@ describe('Website mit Claude generieren (Astro)', () => {
     const img = await t.api.siteGeneration.uploadImage(w.id, new File([PNG], 'Laden vorne.png', { type: 'image/png' }));
     const saved = await t.api.siteGeneration.saveBrief(w.id, { description: 'Blumenladen in Bern', pages: '', style: 'hell', language: 'Deutsch (Schweiz)', contact: '', images: [{ id: img.id, alt: 'Der Laden von vorne' }], expectedVersion: 0 });
     expect(saved).toMatchObject({ version: 1, images: [{ name: 'Laden vorne.png', alt: 'Der Laden von vorne', size: PNG.length }] });
-    const seen = fakeClaude([() => answer([use('list_files', {}), use('read_file', { path: 'src/layouts/Base.astro' })]), site, () => finish(['Öffnungszeiten'])]);
+    const seen = fakeClaude([() => answer([use('list_files', {}), use('read_file', { path: 'src/layouts/BaseLayout.astro' })]), site, () => finish(['Öffnungszeiten'])]);
     await t.api.siteGeneration.start(w.id, { changeRequest: '' });
     await expect(t.api.siteGeneration.start(w.id, { changeRequest: '' })).rejects.toMatchObject({ code: 'conflict' });
     const r = await t.done(w.id);

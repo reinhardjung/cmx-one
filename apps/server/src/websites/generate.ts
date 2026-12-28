@@ -19,6 +19,8 @@ import { claudeClient, claudeErrorText } from './claude-client';
 import { ClaudeConversation, GenerationError, type LoopHost, type Usage } from './claude-loop';
 import { branchHead, commitFiles, commitsBetween, deleteBranch, fastForward, ForgejoError, readBlob, repoTree, type FileChange } from './forgejo';
 import astroPrompt from './prompts/astro.md?raw';
+import lumosPrompt from './prompts/astro-lumos.md?raw';
+import tailwindPrompt from './prompts/astro-tailwind.md?raw';
 import wordpressPrompt from './prompts/wordpress.md?raw';
 import commonPrompt from './prompts/gemeinsam.md?raw';
 import { isTextPath, MAX_TEXT_BYTES, Workspace, type SiteFile, type SiteKind } from './site-rules';
@@ -30,7 +32,8 @@ const BUDGET_LOCK = 814_230_01;
 /** Testersatz: Abfrage-Pause, Laufzeit */
 export const generationHooks = { pollMs: 3000, runMs: RUN_MS };
 
-const PROMPTS: Record<SiteKind, string> = { astro: commonPrompt + astroPrompt, wordpress: commonPrompt + wordpressPrompt };
+/** Neue Astro-Websites bauen auf Lumos auf, ältere Repos behalten Tailwind */
+const promptFor = (ws: Workspace) => commonPrompt + (ws.kind === 'wordpress' ? wordpressPrompt : astroPrompt + (ws.lumos ? lumosPrompt : tailwindPrompt));
 /** Ablage der Bilder aus der Beschreibung */
 const IMAGE_DIR: Record<SiteKind, string> = { astro: 'src/assets/bilder', wordpress: 'theme/assets/bilder' };
 const active = new Map<string, AbortController>();
@@ -279,7 +282,7 @@ async function run(x: Ctx): Promise<void> {
     first.push({ type: 'text', text: parts.filter(Boolean).join('\n\n') });
     await ok(`${files.size} Dateien gelesen${state === 'outdated' ? ', Bau-Datei wird aktualisiert' : ''}`);
 
-    const talk = new ClaudeConversation(loopHost(x, PROMPTS[t.kind], (msg) => setStep(db, x.id, 'gen_design', 'running', msg)), ws, first);
+    const talk = new ClaudeConversation(loopHost(x, promptFor(ws), (msg) => setStep(db, x.id, 'gen_design', 'running', msg)), ws, first);
     let commit = '';
     for (let round = 0; ; round++) {
       await enter('gen_design', round ? `Reparatur ${round} von ${REPAIRS}` : '');

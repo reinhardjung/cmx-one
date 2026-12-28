@@ -41,7 +41,10 @@ if st == 404:
     if st not in (200, 201):
         sys.exit(f'✗ Organisation {a.sites_org}: {st} {out}')
 
-TEXT = {'astro-starter': 'Vorlage für Kunden-Websites (Astro, Starwind, Keystatic) – CMX One', 'wordpress-starter': 'Vorlage für Kunden-Websites (WordPress, Block-Theme) – CMX One'}
+TEXT = {'astro-starter': 'Vorlage für Kunden-Websites (Astro, Lumos, Keystatic) – CMX One', 'wordpress-starter': 'Vorlage für Kunden-Websites (WordPress, Block-Theme) – CMX One'}
+
+# Früher ausgelieferte Dateien, die es in der Vorlage nicht mehr gibt (eigene Ergänzungen im Repo bleiben unberührt)
+REMOVED = {'astro-starter': ['src/layouts/Base.astro']}
 
 
 def template(repo, folder):
@@ -73,6 +76,12 @@ def template(repo, folder):
         else:
             ops.append({'operation': 'create', 'path': rel, 'content': b64})
 
+    present = {rel for rel, _ in files}
+    for rel in REMOVED.get(repo, []):
+        st, cur = call('GET', f'/repos/{a.org}/{repo}/contents/{urllib.request.quote(rel)}?ref=main', ok=(200,))
+        if rel not in present and st == 200 and isinstance(cur, dict):
+            ops.append({'operation': 'delete', 'path': rel, 'sha': cur['sha']})
+
     if ops:
         st, out = call('POST', f'/repos/{a.org}/{repo}/contents', {'files': ops, 'branch': 'main', 'message': f'Vorlage aktualisiert ({len(ops)} Dateien)'})
         if st not in (200, 201):
@@ -81,7 +90,7 @@ def template(repo, folder):
     st, out = call('PATCH', f'/repos/{a.org}/{repo}', {'template': True, 'private': True})
     if st not in (200, 201):
         sys.exit(f'✗ Repo als Vorlage markieren: {st} {out}')
-    print(f'Vorlage {a.org}/{repo}: {len(ops)} Dateien geschrieben, {len(files) - len(ops)} unverändert')
+    print(f'Vorlage {a.org}/{repo}: {len(ops)} Dateien geändert, {len(files)} insgesamt')
 
 
 for spec in a.template:

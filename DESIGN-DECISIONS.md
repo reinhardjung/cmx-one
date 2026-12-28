@@ -383,3 +383,8 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - **Kein Schalter** (Reiny, 28.12.2026): CMX One zählt jede Website, die es hostet, von selbst. Astro bekommt das Zählskript in jede Seite der Live-Fassung, WordPress über eine eigene Datei, ohne Plugin. Gezählt wird nur live, nie auf der Temp-Domain.
     - **Kunden** haben kein Login. Die Zahlen stehen im monatlichen Kundenbericht unter „Websites und Anwendungen“.
     - **Datenschutz:** keine Cookies, keine gespeicherten IP-Adressen, auch nicht im Protokoll von Caddy. Die Kachel zeigt keinen Text zum Datenschutz (Reiny, 28.12.2026).
+154. **Astro-Websites mit Lumos** (28.12.2026, Reiny: „Bau mir Lumos überall ein, auf die aktuelle Blumio.ch-Webseite und auch für alle zukünftigen Webseiten, die ich mit Astro mache“): Jede neue Astro-Website entsteht aus der Vorlage mit „Lumos für Astro“ (1.0.7, MIT) statt Tailwind.
+    - **Nur Astro.** CMX One selbst, WordPress, Shop und Hilfeseite bleiben, wie sie sind.
+    - **Bestehende Websites** werden nicht von selbst umgestellt. Kennzeichen einer Lumos-Website ist die Datei `LUMOS.md` im Repo; ohne sie gelten für „Website mit Claude“ die bisherigen Regeln mit Tailwind weiter.
+    - **Bausteine bleiben unverändert**, damit sich eine neue Fassung von Lumos einspielen lässt. Das Aussehen des Betriebs steht in `src/styles/base.css`, eigene Bausteine liegen in `src/components/content/`.
+    - Keystatic, Formulare, Auslieferung und Temp-Domain bleiben gleich. Vorlesetexte der Bausteine sind deutsch.
