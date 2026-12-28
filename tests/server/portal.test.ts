@@ -201,6 +201,10 @@ describe('Kundenportal: Trennung der Kunden', () => {
     expect(Buffer.from(await own.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-');
     expect((await g.get(`/rechnung/${ra.id}/pdf`)).headers.get('content-disposition')).toMatch(/^attachment; /);
     expect((await g.get(`/firma/${a.id}`)).status).toBe(200);
+    // Aufrufe: Ansehen und Herunterladen der eigenen Rechnung, nur mit Datum und Uhrzeit; abgewiesene zählen nicht
+    const views = (await s.db.query('SELECT * FROM receipt_view')).rows;
+    expect(views.map((v) => v.receipt_id)).toEqual([ra.id, ra.id]);
+    expect(Object.keys(views[0]).filter((k) => !['id', 'receipt_id', 'viewed_at'].includes(k))).toEqual([]);
     // ohne Anmeldung: nur die Anmeldeseite
     const anon = new Guest(s);
     for (const p of [`/rechnung/${ra.id}`, `/rechnung/${ra.id}/pdf`, `/firma/${a.id}`]) expect((await anon.get(p)).status, p).toBe(303);

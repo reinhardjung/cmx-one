@@ -1,7 +1,7 @@
 import type { LetterProfile } from '../domain';
 import type { PaymentPart } from './payment';
 import { A4, BLACK, GRAY, mm, PdfDocument, textWidth, WHITE, wrapText, type PdfColor, type PdfFont, type PdfImage, type PdfPage } from './pdf-writer';
-import { isLightHtml, lightLines } from '../light-text';
+import { isLightHtml, lightLines, lightToHtml, linkUrls } from '../light-text';
 import { qrMatrix } from './qr';
 
 /**
@@ -62,7 +62,7 @@ export interface ReceiptPdfData {
   notes: { mwst: string; paymentTerms: string; footer: string; terms: string };
   /** Zahlungs-QR (Swiss QR-Rechnung oder EPC-QR), sonst null */
   payment?: PaymentPart | null;
-  /** 3.6 Payrexx: „Jetzt online bezahlen“ (VPOS-Link) mit QR-Code unter dem Datumsblock, sonst null */
+  /** Payrexx: QR-Code und Knopf „Online bezahlen“ unter dem Datumsblock, sonst null */
   onlinePayment?: { url: string } | null;
 }
 
@@ -108,7 +108,9 @@ const plainLine = (text: string, font: PdfFont = 'regular'): PdfLine => ({ parts
  * `marks`: im reinen Text gelten Zeilen in **Sternchen** als fett (Fusstexte).
  */
 function textLines(text: string, width: number, size: number, marks = false): PdfLine[] {
-  if (!isLightHtml(text))
+  // Adressen im Text sind anklickbar, auch ohne Formatierung (Regel 151)
+  const linked = !marks && /https?:\/\//i.test(text);
+  if (!isLightHtml(text) && !linked)
     return text
       .replace(/\r/g, '')
       .split('\n')
@@ -118,7 +120,7 @@ function textLines(text: string, width: number, size: number, marks = false): Pd
         return wrapText(m ? m[1]! : raw, width, size, font).map((l) => plainLine(l, font));
       });
   const out: PdfLine[] = [];
-  for (const l of lightLines(text)) {
+  for (const l of lightLines(linked ? linkUrls(lightToHtml(text)) : text)) {
     const left = l.indent * size * 1.2;
     let cur: PdfLine = { parts: l.marker ? [{ x: left - textWidth(`${l.marker} `, size), text: l.marker, font: 'regular' }] : [] };
     let x = left;
@@ -221,7 +223,7 @@ function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
     }
     metaBottom = my;
   }
-  if (d.onlinePayment) drawOnlinePayment(page, d.onlinePayment.url, g.right ? X0 : X1 - mm(59), metaBottom + mm(11));
+  if (d.onlinePayment) drawOnlinePayment(page, d.onlinePayment.url, g.right ? X0 : X1 - mm(40), metaBottom + mm(3), TOP1 + mm(g.hh + 2) - 51);
 
   // Brieffenster: Rücksendezeile (7,5 pt, bei Überlänge verkleinert) und Empfänger fett
   const wx = X0 + mm(g.rx - 13.23 + 8);
@@ -486,30 +488,29 @@ const PAY_BORDER: PdfColor = [0.075, 0.278, 0.506];
 const PAY_NOTE: PdfColor = [0.294, 0.333, 0.388];
 
 /**
- * 3.6 Payrexx-Kasten wie Altversion (59 mm breit, 11 mm unter dem Datumsblock): links 34 mm mit blauem Knopf
- * „Jetzt online bezahlen“ (fett 7,5 pt, Innenabstand 2,2/2,8 mm) und Hinweis „TWINT, Visa, Apple Pay etc.“ (6,75 pt),
- * rechts der QR-Code des Links (22,6 mm inkl. Ruhezone). Knopf und QR-Code sind anklickbar.
+ * Payrexx unter dem Datumsblock (Reiny 28.12.2026, Regel 151), 40 mm breit: QR-Code über dem Knopf „Online bezahlen“,
+ * darunter dünn „Kreditkarte, TWINT etc.“. Der QR-Code nutzt die Höhe bis zum Belegtitel (`bottom`); das weisse Papier
+ * rundherum ist seine Ruhezone. QR-Code und Knopf sind anklickbar.
  */
-function drawOnlinePayment(p: PdfPage, url: string, x: number, top: number) {
-  const label = 'Jetzt online bezahlen';
-  const note = 'TWINT, Visa, Apple Pay etc.';
-  const qrSize = mm(22.6);
-  const actionsW = mm(34);
-  const bw = textWidth(label, 7.5, 'bold') + mm(5.6);
-  const bh = 7.5 * 1.25 + mm(4.4);
-  const noteH = mm(1) + 6.75 * 1.25;
-  const by = top + (qrSize - bh - noteH) / 2;
-  const bx = x + (actionsW - bw) / 2;
-  p.rect(bx, by, bw, bh, { fill: PAY_BLUE, stroke: PAY_BORDER });
-  p.text(bx + mm(2.8), base(by + mm(2.2), 7.5, 1.25), label, { size: 7.5, font: 'bold', color: WHITE });
-  p.link(bx, by, bw, bh, url);
-  p.text(x + (actionsW - textWidth(note, 6.75)) / 2 - 2.25, base(by + bh + mm(1), 6.75, 1.25), note, { size: 6.75, color: PAY_NOTE });
+function drawOnlinePayment(p: PdfPage, url: string, x: number, top: number, bottom: number) {
+  const label = 'Online bezahlen';
+  const note = 'Kreditkarte, TWINT etc.';
+  const w = mm(40);
+  const bw = textWidth(label, 7.5, 'bold') + mm(8);
+  const bh = 7.5 * 1.25 + mm(2.8);
+  const gap = mm(1.8);
+  const noteH = mm(0.8) + 6 * 1.25;
+  const size = Math.max(mm(16), Math.min(mm(21), bottom - top - gap - bh - noteH - mm(0.5)));
   const matrix = qrMatrix(url);
-  const module = qrSize / (matrix.length + 8);
-  const qx = x + mm(59) - qrSize;
-  p.rect(qx, top, qrSize, qrSize, { fill: WHITE });
-  p.qr(matrix, qx + 4 * module, top + 4 * module, matrix.length * module);
-  p.link(qx, top, qrSize, qrSize, url);
+  const qx = x + (w - size) / 2;
+  p.qr(matrix, qx, top, size);
+  p.link(qx, top, size, size, url);
+  const bx = x + (w - bw) / 2;
+  const by = top + size + gap;
+  p.rect(bx, by, bw, bh, { fill: PAY_BLUE, stroke: PAY_BORDER });
+  p.text(bx + mm(4), base(by + mm(1.4), 7.5, 1.25), label, { size: 7.5, font: 'bold', color: WHITE });
+  p.link(bx, by, bw, bh, url);
+  p.text(x + (w - textWidth(note, 6)) / 2, base(by + bh + mm(0.8), 6, 1.25), note, { size: 6, color: PAY_NOTE });
 }
 
 /** Schweizerkreuz (7 × 7 mm) mittig auf dem QR-Code. */

@@ -19,8 +19,9 @@
 	# NetBird-Sperre (20.12.2026): die Verwaltung nur aus dem NetBird-Netz; die Datei gibt es nur, solange die Sperre
 	# gilt (services/vpn/lock.sh). Öffentlich bleiben die Anzeige der Bildschirme (Display), Gesundheit, Meldungen der
 	# Überwachung, Build-Meldungen der Websites, der Supportzugang, Formulare und der externe KI-Zugang (MCP, falls
-	# eingeschaltet) – alle mit eigener Prüfung (Schlüssel, Code, HMAC) – sowie die Visitenkarten (/user/) und die Kundenseiten der QR-Aufkleber (/artikel/, /geraet/), siehe unten.
-	import /etc/caddy/vpn/sperre*.caddy /display /assets/* /favicon.svg /cmx-logo.png /api/v1/display/* /api/v1/health /api/v1/monitoring/* /api/v1/websites/hooks/* /api/v1/platform/support/* /api/v1/forms/* /mcp /artikel/* /geraet/* /user/*
+	# eingeschaltet) – alle mit eigener Prüfung (Schlüssel, Code, HMAC) – sowie die Visitenkarten (/user/) und die Kundenseiten der QR-Aufkleber (/artikel/, /geraet/), die Rechnungsseite aus der E-Mail
+	# (/beleg/), siehe unten, und „Online bezahlen“ samt Rückmeldung von Payrexx.
+	import /etc/caddy/vpn/sperre*.caddy /display /assets/* /favicon.svg /cmx-logo.png /api/v1/display/* /api/v1/health /api/v1/monitoring/* /api/v1/websites/hooks/* /api/v1/platform/support/* /api/v1/forms/* /mcp /artikel/* /geraet/* /beleg/* /api/v1/pay/* /api/v1/payrexx/webhook /api/v1/shop/payrexx /user/*
 
 	header {
 		X-Content-Type-Options nosniff
@@ -36,6 +37,8 @@
 	coraza_waf {
 		load_owasp_crs
 		directives `
+			# Rechnungsseite: sonst schriebe ein Treffer IP-Adresse und Link ins Protokoll (Regel 151)
+			SecRule REQUEST_URI "@beginsWith /beleg/" "id:151000,phase:1,pass,nolog,ctl:ruleEngine=Off"
 			Include @coraza.conf-recommended
 			Include @crs-setup.conf.example
 			Include @owasp_crs/*.conf
@@ -54,6 +57,8 @@
 		}
 		format json
 	}
+	# Rechnungsseite (Regel 151): keine IP-Adressen und keine Links der Rechnungen im Protokoll
+	log_skip /beleg/*
 
 	# Visitenkarten (Regel 116, 27.12.2026): /user/<Anzeigename>, /foto, /logo und /kontakt.vcf, nur lesend und auch bei
 	# aktiver NetBird-Sperre. Die App zeigt nur eingeschaltete Karten. Der Pfad wird aus den geprüften Teilen neu gesetzt,
@@ -93,6 +98,31 @@
 	}
 	@kundenseiteRest path /artikel/* /geraet/*
 	handle @kundenseiteRest {
+		respond 404
+	}
+
+	# Rechnung online ansehen (Regel 151, 28.12.2026), Link aus der E-Mail: gleiche Bauweise. Nur lesend; einzig der Klick
+	# auf „Rechnung anzeigen“ ist ein POST (nur er zählt als Aufruf).
+	@beleg {
+		method GET HEAD
+		path_regexp beleg ^/beleg/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(/logo|/rechnung\.pdf)?$
+	}
+	handle @beleg {
+		rewrite * /beleg/{re.beleg.1}{re.beleg.2}
+		reverse_proxy app:8080
+	}
+	@belegAnzeigen {
+		method POST
+		path_regexp anzeigen ^/beleg/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/anzeigen$
+	}
+	handle @belegAnzeigen {
+		request_body {
+			max_size 1KB
+		}
+		rewrite * /beleg/{re.anzeigen.1}/anzeigen
+		reverse_proxy app:8080
+	}
+	handle /beleg/* {
 		respond 404
 	}
 

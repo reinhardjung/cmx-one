@@ -22,6 +22,7 @@ import { loadRecords } from '../engine/repo';
 import { UUID_RE } from '../engine/values';
 import { contactNameSql, receipts } from '../entities';
 import { RawResponse, readBody, type Req, type Router } from '../http/http';
+import { recordReceiptView } from '../mail/receipt-link';
 import { systemMailbox } from '../mail/senders';
 import { sendMail } from '../mail/smtp';
 import { notifyAdmins } from '../mail/ticket-inbound';
@@ -219,6 +220,8 @@ export function registerPortalRoutes(r: Router, { db, config, log }: AppDeps & {
       return serverReceiptPdf(tx, rec!, actor, { storageDir: config.storageDir, keys, config });
     });
     if ('error' in out) throw new Error(`PDF nicht erstellt: ${out.error}`);
+    // Aufruf festhalten: nur Datum und Uhrzeit, in derselben Tabelle wie „Rechnung online ansehen“ (Regel 151)
+    await recordReceiptView(db, hit.id);
     const name = out.fileName.replace(/[^A-Za-z0-9._-]/g, '-');
     return new RawResponse(200, { ...HEAD, 'Content-Type': 'application/pdf', 'Content-Length': String(out.bytes.length), 'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename="${name}"` }, Buffer.from(out.bytes));
   };

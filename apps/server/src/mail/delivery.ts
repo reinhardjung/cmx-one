@@ -1,6 +1,7 @@
 import {
   regionTimeZone,
   cleanLight,
+  fillReceiptMail,
   ApiError,
   DELIVERY_STATE_TEXT,
   EVERY5MIN_MAX_RUNS,
@@ -17,6 +18,7 @@ import {
   type DeliveryRuleInput,
   type MailSettings,
   type MailSettingsInput,
+  type Receipt,
   type ReceiptDelivery,
   type SendReceiptCommand,
 } from '@cmx/contracts';
@@ -25,11 +27,13 @@ import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { decField, encField, type KeyRing } from '../auth/keys';
 import { withTx, type Db, type Queryable } from '../db/pool';
-import { requirePerm } from '../engine/repo';
+import { loadRecords, requirePerm } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { readJson, type Router } from '../http/http';
-import type { AgreementSendOpts } from '../agreement-send';
+import { receiptMailMessage, type AgreementSendOpts } from '../agreement-send';
+import { receipts } from '../entities';
+import { systemActor, userActor } from '../routes/payrexx';
 import { createRecurringInvoice } from './recurring-invoice';
 import { sendMail, SmtpError, type MailMessage, type SmtpConfig } from './smtp';
 import { fileSentReceipts } from './sent-receipts';
@@ -155,6 +159,12 @@ async function requireSettings(q: Queryable, userId: string) {
   return s as { version: number; timezone: string };
 }
 
+/** Worker nach dieser Zeit wecken, statt auf den nächsten Durchgang zu warten (Senden-Knopf, Regel 151) */
+let wakeWorker: (() => void) | null = null;
+function wakeAfter(ms: number): void {
+  setTimeout(() => wakeWorker?.(), ms).unref();
+}
+
 /* ------------------------------------------------------------------------------- Routen */
 export function registerDeliveryRoutes(r: Router, { db }: AppDeps): void {
   r.get('/api/v1/mail/settings', async (req) => {
@@ -219,7 +229,8 @@ export function registerDeliveryRoutes(r: Router, { db }: AppDeps): void {
     const pdf = decodePdf(cmd.pdf.content);
     const atts = decodeAttachments(cmd.attachments);
     const fingerprint = sha(JSON.stringify([cmd.receiptId, cmd.receiptVersion, cmd.to, cmd.subject, cmd.body, cmd.sendLocal ?? null, cmd.timezone ?? null, sha(pdf), cmd.pdf.name, atts.map((a) => [a.name, a.mime, sha(a.bytes)])]));
-    return withTx(db, async (tx) => {
+    const delay = cmd.sendLocal ? 0 : (cmd.delaySeconds ?? 0);
+    const saved = await withTx(db, async (tx) => {
       // dieselbe Anfrage (z. B. nach Netzfehler) liefert denselben Auftrag; abweichender Inhalt wird abgelehnt
       const prev = (await tx.query('SELECT id, fingerprint FROM receipt_delivery WHERE user_id = $1 AND request_id = $2', [actor.user.id, cmd.requestId])).rows[0];
       if (prev) {
@@ -234,13 +245,15 @@ export function registerDeliveryRoutes(r: Router, { db }: AppDeps): void {
       const domain = (await tx.query('SELECT from_address FROM mail_settings WHERE user_id = $1', [actor.user.id])).rows[0].from_address.split('@')[1];
       await tx.query(
         `INSERT INTO receipt_delivery (id, user_id, receipt_id, receipt_version, request_id, fingerprint, settings_version, recipient, subject, body, pdf_name, pdf_bytes, pdf_sha256, message_id, scheduled_at, available_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($15, now()))`,
-        [id, actor.user.id, cmd.receiptId, cmd.receiptVersion, cmd.requestId, fingerprint, settings.version, cmd.to, cmd.subject, cleanLight(cmd.body), cmd.pdf.name, pdf, sha(pdf), `<${randomUUID()}@${domain}>`, at],
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($15, now() + make_interval(secs => $16)))`,
+        [id, actor.user.id, cmd.receiptId, cmd.receiptVersion, cmd.requestId, fingerprint, settings.version, cmd.to, cmd.subject, cleanLight(cmd.body), cmd.pdf.name, pdf, sha(pdf), `<${randomUUID()}@${domain}>`, at, delay],
       );
       await insertAttachments(tx, 'delivery_id', id, atts);
       await audit(tx, actor, 'receipt', cmd.receiptId, 'export', `Versand ${at ? `eingeplant (${at.toISOString()})` : 'beauftragt'} an ${cmd.to}: ${cmd.subject}`);
       return (await deliveries(tx, 'id = $1', [id]))[0]!;
     });
+    if (!cmd.sendLocal) wakeAfter(delay * 1000 + 100);
+    return saved;
   });
 
   r.post('/api/v1/deliveries/:id/cancel', async (req) => {
@@ -348,7 +361,7 @@ async function scheduleRules(db: Db, now: Date, opts: { keys: KeyRing; storageDi
       const id = randomUUID();
       const next = nextOccurrence({ frequency: x.frequency, startDate: x.start_date, endDate: x.end_date, sendTime: String(x.send_time).slice(0, 5), timezone: x.timezone }, new Date(Math.max(now.getTime(), due.getTime())));
       // Neue Rechnung je Termin (Vorlage = dieser Beleg); sonst das bestätigte PDF
-      let target = { receiptId: x.receipt_id as string, version: x.receipt_version as number, subject: x.subject as string, pdfName: x.pdf_name as string, pdf: x.pdf_bytes as Buffer, sha: x.pdf_sha256 as string };
+      let target = { receiptId: x.receipt_id as string, version: x.receipt_version as number, subject: x.subject as string, pdfName: x.pdf_name as string, pdf: x.pdf_bytes as Buffer, sha: x.pdf_sha256 as string, body: x.body as string };
       if (x.mode === 'invoice') {
         const inv = opts.storageDir === undefined ? 'Rechnungserstellung im Versand nicht verfügbar' : await createRecurringInvoice(tx, x, due, next, { storageDir: opts.storageDir, keys: opts.keys, config: opts.config });
         if (typeof inv === 'string') {
@@ -358,12 +371,14 @@ async function scheduleRules(db: Db, now: Date, opts: { keys: KeyRing; storageDi
         }
         const r = inv.receipt;
         const bytes = Buffer.from(inv.pdf.bytes);
-        target = { receiptId: r.id, version: r.version, subject: `${r.number} ${r.subject}`.trim(), pdfName: inv.pdf.fileName, pdf: bytes, sha: sha(bytes) };
+        // Vorlage mit Platzhaltern (Regel 151); ältere Pläne ohne Platzhalter behalten „Nummer Betreff“
+        const mail = fillReceiptMail({ subject: x.subject, body: x.body }, r);
+        target = { receiptId: r.id, version: r.version, subject: mail.subject !== x.subject ? mail.subject : `${r.number} ${r.subject}`.trim(), body: mail.body, pdfName: inv.pdf.fileName, pdf: bytes, sha: sha(bytes) };
       }
       await tx.query(
         `INSERT INTO receipt_delivery (id, user_id, receipt_id, receipt_version, request_id, fingerprint, rule_id, settings_version, recipient, subject, body, pdf_name, pdf_bytes, pdf_sha256, message_id, scheduled_at, available_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())`,
-        [id, x.user_id, target.receiptId, target.version, `rule:${x.id}:${due.toISOString()}`, target.sha, x.id, x.settings_version, x.recipient, target.subject, x.body, target.pdfName, target.pdf, target.sha, `<${randomUUID()}@${set.from_address.split('@')[1]}>`, due],
+        [id, x.user_id, target.receiptId, target.version, `rule:${x.id}:${due.toISOString()}`, target.sha, x.id, x.settings_version, x.recipient, target.subject, target.body, target.pdfName, target.pdf, target.sha, `<${randomUUID()}@${set.from_address.split('@')[1]}>`, due],
       );
       await tx.query('INSERT INTO receipt_delivery_attachment (delivery_id, position, name, mime, bytes, sha256) SELECT $1, position, name, mime, bytes, sha256 FROM receipt_delivery_attachment WHERE rule_id = $2', [id, x.id]);
       // Testlauf „alle 5 Minuten“: endet nach EVERY5MIN_MAX_RUNS Versänden
@@ -444,6 +459,16 @@ export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date;
       await finish('failed', 'SMTP-Passwort nicht lesbar (Instanzschlüssel?)');
       continue;
     }
+    // Kachel, Links und Signatur entstehen erst jetzt, damit jeder Weg (Knopf, Plan, Verträge, Shop, NetScan) gleich aussieht
+    let mail: { text: string; html?: string; light?: boolean } = { text: d.body, light: true };
+    try {
+      const actor = (await userActor(db, d.user_id)) ?? (await systemActor(db));
+      const [r] = await loadRecords<Receipt>(db as never, receipts as never, [d.receipt_id], actor);
+      if (r) mail = await receiptMailMessage(db as never, r, d.body, actor, { storageDir: opts.storageDir ?? '', keys, config: opts.config });
+    } catch (e) {
+      await finish(d.attempts + 1 >= MAX_DELIVERY_ATTEMPTS ? 'failed' : 'pending', `E-Mail nicht aufbereitet: ${(e as Error).message}`, new Date(now.getTime() + 60_000));
+      continue;
+    }
     // leased → sending atomar (mit Lease-Prüfung); ab hier gilt ein Abbruch als unklar
     const go = await db.query(
       `UPDATE receipt_delivery SET state = 'sending', lease_until = now() + make_interval(secs => ${LEASE_SECONDS}), updated_at = now() WHERE id = $1 AND lease_token = $2 AND state = 'leased'`,
@@ -458,8 +483,7 @@ export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date;
           from: { address: s.from_address, name: s.from_name },
           to: d.recipient,
           subject: d.subject,
-          text: d.body,
-          light: true,
+          ...mail,
           messageId: d.message_id,
           attachments: [{ name: d.pdf_name, mime: 'application/pdf', content: d.pdf_bytes }, ...atts.map((a) => ({ name: a.name, mime: a.mime, content: a.bytes }))],
         },
@@ -483,8 +507,9 @@ export async function runDeliveryTick(db: Db, keys: KeyRing, opts: { now?: Date;
 /** Hintergrund-Worker im Serverprozess (alle 15 s, Ende über die zurückgegebene Funktion). */
 export function startDeliveryWorker(db: Db, keys: KeyRing, log: (m: string) => void, opts: { storageDir?: string; config?: AgreementSendOpts['config'] } = {}, everyMs = Number(process.env.CMX_MAIL_TICK_MS) || 15_000): () => void {
   let running = false;
+  let again = false;
   const tick = async () => {
-    if (running) return;
+    if (running) return void (again = true);
     running = true;
     try {
       const r = await runDeliveryTick(db, keys, opts);
@@ -494,10 +519,18 @@ export function startDeliveryWorker(db: Db, keys: KeyRing, log: (m: string) => v
       log(`[mail] Worker-Fehler: ${(e as Error).message}`);
     } finally {
       running = false;
+      if (again) {
+        again = false;
+        void tick();
+      }
     }
   };
+  wakeWorker = () => void tick();
   const t = setInterval(() => void tick(), everyMs);
   t.unref();
   void tick();
-  return () => clearInterval(t);
+  return () => {
+    clearInterval(t);
+    wakeWorker = null;
+  };
 }

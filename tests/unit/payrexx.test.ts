@@ -6,7 +6,7 @@ import { MockDb } from '../../apps/web/src/adapters/mock/db';
 import { createMockApi } from '../../apps/web/src/adapters/mock/mock-api';
 import { buildReceiptPdf, type ReceiptPdfContext } from '../../apps/web/src/modules/receipts/receiptPdf';
 
-/** 3.6 Payrexx „Jetzt online bezahlen“ wie Altversion (Payrexx.php): Instanz, Betrag, VPOS-Link, Kasten im PDF. */
+/** 3.6 Payrexx „Online bezahlen“ wie Altversion (Payrexx.php): Instanz, Betrag, VPOS-Link, Kasten im PDF. */
 const ascii = (b: Uint8Array) => Array.from(b, (c) => String.fromCharCode(c)).join('');
 const contact = { company: 'Bergwerk Studio AG', forename: 'Anna', surname: 'Muster', email: 'anna@example.invalid' };
 
@@ -66,17 +66,17 @@ describe('Payrexx – Beleg-PDF', () => {
     const bytes = renderReceiptPdf({ ...data, onlinePayment: { url } });
     if (process.env.CMX_PDF_DUMP) writeFileSync(process.env.CMX_PDF_DUMP, bytes);
     const pdf = ascii(bytes);
-    expect(pdf).toContain('(Jetzt online bezahlen)');
-    expect(pdf).toContain('(TWINT, Visa, Apple Pay etc.)');
+    expect(pdf).toContain('(Online bezahlen)');
+    expect(pdf).toContain('(Kreditkarte, TWINT etc.)');
     expect(pdf.match(new RegExp(`/URI \\(${url.replace(/[?.()]/g, '\\$&')}\\)`, 'g'))).toHaveLength(2);
     // Kasten liegt rechts (Fenster links) und unter dem Datumsblock
-    const btnX = Number(/([\d.]+) [\d.]+ Td \(Jetzt online bezahlen\)/.exec(pdf)![1]);
+    const btnX = Number(/([\d.]+) [\d.]+ Td \(Online bezahlen\)/.exec(pdf)![1]);
     expect(btnX).toBeGreaterThan(400);
     const right = ascii(renderReceiptPdf({ ...data, profile: 'dl_right', onlinePayment: { url } }));
-    expect(Number(/([\d.]+) [\d.]+ Td \(Jetzt online bezahlen\)/.exec(right)![1])).toBeLessThan(150);
+    expect(Number(/([\d.]+) [\d.]+ Td \(Online bezahlen\)/.exec(right)![1])).toBeLessThan(150);
     expect(qrMatrix(url).length).toBeGreaterThan(20);
     const without = ascii(renderReceiptPdf(data));
-    expect(without).not.toContain('Jetzt online bezahlen');
+    expect(without).not.toContain('Online bezahlen');
     expect(without).not.toContain('/URI');
   });
 

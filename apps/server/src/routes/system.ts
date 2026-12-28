@@ -35,7 +35,10 @@ import {
   trashPurgeAt,
   type UserPreferences,
   type ReceiptType,
+  DEFAULT_RECEIPT_MAIL,
   DEFAULT_RECEIPT_PRINT,
+  receiptMailIssues,
+  sanitizeMailHtml,
   isValidPayrexxTerminalId,
   PAYREXX_INSTANCE_ERROR,
   payrexxInstance,
@@ -89,6 +92,9 @@ export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
   const moduleCountries = await loadModuleCountries(qx);
   const types = { ...DEFAULT_RECEIPT_PRINT.types };
   for (const r of (await qx.query('SELECT receipt_type, profile, footer FROM receipt_print_type')).rows) types[r.receipt_type as ReceiptType] = { profile: r.profile, footer: r.footer };
+  const mailTypes = { ...DEFAULT_RECEIPT_MAIL.types };
+  for (const r of (await qx.query('SELECT receipt_type, subject, body FROM receipt_mail_template')).rows) mailTypes[r.receipt_type as ReceiptType] = { subject: r.subject, body: r.body };
+  const signature = ((await qx.query('SELECT signature FROM receipt_mail_settings WHERE id = 1')).rows[0]?.signature as string | undefined) ?? '';
   const defaultCurrency = kv.get('default_currency') ?? 'CHF';
   const defaultCountry = homeCountry(countries, defaultCurrency);
   return {
@@ -100,6 +106,7 @@ export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
       payrexxInstance: kv.get('receipt_payrexx_instance') ?? '',
       payrexxTerminalId: kv.get('receipt_payrexx_terminal_id') ?? '',
     },
+    receiptMail: { types: mailTypes, signature },
     defaultCountry,
     timeZone: zoneOverride() ?? countryTimeZone(defaultCountry),
     defaultCurrency,
@@ -373,6 +380,16 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
             await tx.query('INSERT INTO receipt_print_type (receipt_type, profile, footer) VALUES ($1, $2, $3) ON CONFLICT (receipt_type) DO UPDATE SET profile = EXCLUDED.profile, footer = EXCLUDED.footer', [type, t.profile, cleanLight(t.footer)]);
           }
         }
+      }
+      if (b.receiptMail !== undefined) {
+        // Regel 151: Vorlagen je Belegtyp und HTML-Signatur der Beleg-Mails
+        const rm = b.receiptMail;
+        if (!isRecord(rm)) throw new ApiError('validation', 'Ungültige E-Mail-Vorlage.');
+        const issues = receiptMailIssues(rm);
+        if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+        for (const [type, t] of Object.entries((rm.types ?? {}) as Record<string, { subject: string; body: string }>))
+          await tx.query('INSERT INTO receipt_mail_template (receipt_type, subject, body) VALUES ($1, $2, $3) ON CONFLICT (receipt_type) DO UPDATE SET subject = EXCLUDED.subject, body = EXCLUDED.body', [type, t.subject.trim(), cleanLight(t.body)]);
+        if (rm.signature !== undefined) await tx.query('INSERT INTO receipt_mail_settings (id, signature) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET signature = EXCLUDED.signature', [sanitizeMailHtml(rm.signature as string)]);
       }
       if (b.moduleCountries !== undefined) {
         if (!isRecord(b.moduleCountries)) throw new ApiError('validation', 'Ungültige Länderauswahl.');
