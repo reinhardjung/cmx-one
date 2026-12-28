@@ -20,6 +20,7 @@ import { registerBudgetBookingRoutes } from './routes/budget-bookings';
 import { registerBookkeepingRoutes } from './routes/bookkeeping';
 import { registerAccountingRoutes } from './routes/accounting';
 import { registerCamtRoutes } from './routes/camt';
+import { registerPaymentOrderRoutes } from './routes/payment-orders';
 import { registerCommentRoutes } from './routes/comments';
 import { registerNoteRoutes } from './routes/notes';
 import { registerGrantRoutes } from './routes/grants';
@@ -98,6 +99,7 @@ export function createApp(deps: AppDeps) {
   registerAuthRoutes(router, { ...deps, log });
   registerFileRoutes(router, deps);
   registerCamtRoutes(router, deps);
+  registerPaymentOrderRoutes(router, deps);
   registerBookkeepingRoutes(router, deps);
   registerAccountingRoutes(router, { ...deps, log });
   registerBudgetBookingRoutes(router, deps);

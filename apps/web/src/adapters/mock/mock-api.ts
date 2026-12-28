@@ -232,6 +232,14 @@ import {
   ENTITY_LABEL,
   INTEGRATION_SERVICES,
   parseCamt,
+  buildPain001,
+  checkPaymentOrder,
+  PAYMENT_FILE_VOID,
+  paymentCandidates,
+  paymentFileNames,
+  withPaymentDetails,
+  type PaymentDetails,
+  type PaymentOrder,
   matchBills,
   matchInvoice,
   openBills,
@@ -1510,6 +1518,39 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       .flatMap((t) => (t.allocations ?? []).filter((a) => a.receiptId === receiptId).map((a) => ({ transactionId: t.id, date: t.bookingDate, amount: a.amount, counterparty: t.counterparty })))
       .sort((a, b) => a.date.localeCompare(b.date));
   const withAssigned = (st: DbState, r: Receipt): Receipt => ({ ...r, assignedPayments: assignedOf(st, r.id) });
+  /** Offene Lieferantenrechnungen für den Bankabgleich, mit den Angaben aus der Zahlungsdatei (Regel 155) */
+  const activePayments = (st: DbState) => (st.paymentOrders ?? []).flatMap((o) => o.items.filter((i) => !i.releasedAt).map((item) => ({ order: o, item, contactId: st.collections.receipts.find((r) => r.id === item.receiptId)?.contactId ?? null })));
+  const billsOf = (st: DbState) => withPaymentDetails(openBills(st.collections.receipts.map((r) => withAssigned(st, r))), new Map(activePayments(st).map((p) => [p.item.receiptId, p.item.details])));
+  const paymentCandidatesOf = (st: DbState) => {
+    const purchase = st.collections.receipts.filter((r) => !r.deletedAt && r.area === 'purchase' && (r.type === 'invoice' || r.type === 'receipt') && r.status !== 'cancelled' && r.status !== 'draft');
+    const active = activePayments(st);
+    const last = new Map<Id, PaymentDetails>();
+    const known = new Map<Id, string[]>();
+    const add = (contactId: Id | null | undefined, iban: string) => contactId && iban && known.set(contactId, [...new Set([...(known.get(contactId) ?? []), iban])]);
+    for (const p of active) {
+      if (p.contactId && !last.has(p.contactId)) last.set(p.contactId, p.item.details);
+      add(p.contactId, p.item.details.iban);
+    }
+    for (const t of st.collections.transactions) if (!t.deletedAt && t.amount < 0) for (const a of t.allocations ?? []) add(purchase.find((r) => r.id === a.receiptId)?.contactId, t.counterpartyIban ?? '');
+    return paymentCandidates({
+      receipts: purchase.map((r) => withAssigned(st, r)).sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9') || a.receiptDate.localeCompare(b.receiptDate) || a.number.localeCompare(b.number)),
+      contacts: new Map(st.collections.contacts.filter((c) => bookVisible(st, c.addressBookId)).map((c) => [c.id, c])),
+      active: new Map(active.map((p) => [p.item.receiptId, { orderId: p.order.id, fileName: p.order.fileName, createdAt: p.order.createdAt }])),
+      last,
+      known,
+      all: purchase.map((r) => {
+        const sent = active.find((p) => p.item.receiptId === r.id)?.item.details;
+        return { receiptId: r.id, contactId: r.contactId, number: r.number, externalNumber: r.intake?.externalNumber ?? '', iban: sent?.iban || (r.intake?.iban ?? ''), reference: sent?.reference || (r.intake?.reference ?? '') };
+      }),
+    });
+  };
+  const paymentOrderOut = (st: DbState, { xml: _xml, ...o }: PaymentOrder & { xml: string }): PaymentOrder =>
+    structuredClone({ ...o, items: o.items.map((i) => ({ ...i, paid: st.collections.receipts.find((r) => r.id === i.receiptId)?.paymentStatus === 'paid' })) });
+  const paymentOrderOf = (st: DbState, id: Id) => {
+    const o = st.paymentOrders?.find((x) => x.id === id);
+    if (!o) throw new ApiError('not_found', 'Zahlungsdatei nicht gefunden.');
+    return o;
+  };
   const PAYMENT_STATUS_LABEL = { not_recorded: 'nicht erfasst', open: 'offen', partial: 'teilweise bezahlt', paid: 'bezahlt', overdue: 'überfällig' } as const;
   /** Zahlungsstatus betroffener Belege nachführen (gleiche Regel wie Backend). */
   const syncReceiptPayments = (st: DbState, ids: (Id | null | undefined)[]) => {
@@ -3002,7 +3043,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         let open: OpenInvoice[] = st.collections.receipts
           .filter((r) => !r.deletedAt && r.type === 'invoice' && r.area !== 'purchase' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
           .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(withAssigned(st, r)).open }));
-        let bills = openBills(st.collections.receipts.map((r) => withAssigned(st, r)));
+        let bills = billsOf(st);
         const out = entries.map((e) => {
           const account = st.collections.bankAccounts.find((b) => b.iban.replace(/\s+/g, '').toUpperCase() === e.accountIban) ?? null;
           const duplicate = !!e.externalRef && st.collections.transactions.some((t) => t.externalRef === e.externalRef && t.bankAccountId === (account?.id ?? null));
@@ -3048,7 +3089,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             const open: OpenInvoice[] = st.collections.receipts
               .filter((r) => !r.deletedAt && r.type === 'invoice' && r.area !== 'purchase' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
               .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(withAssigned(st, r)).open }));
-            const hit = matchInvoice(e, open) ?? matchBills(e, openBills(st.collections.receipts.map((r) => withAssigned(st, r)))).find((m) => m.sure)?.bill ?? null;
+            const hit = matchInvoice(e, open) ?? matchBills(e, billsOf(st)).find((m) => m.sure)?.bill ?? null;
             st.collections.transactions.push({
               allocations: hit ? [{ id: uuid(), receiptId: hit.id, amount: e.amount }] : [],
               id: uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false,
@@ -3067,6 +3108,58 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           st.camtHashes = [...(st.camtHashes ?? []), hash];
           audit('payments', imp.id, 'import', `CAMT ${file.name}: ${imp.transactionCount} Buchungen, ${imp.matchedCount} zugeordnet, ${imp.duplicateCount} Duplikate`);
           return imp;
+        });
+      },
+    },
+    /* Regel 155: gleiche Prüfung und gleiche Datei wie das Backend */
+    paymentOrders: {
+      async candidates() {
+        for (const p of ['payments.read', 'receipts.read'] as const) await gate(p, 'read');
+        return structuredClone(paymentCandidatesOf(db.state));
+      },
+      async list() {
+        for (const p of ['payments.read', 'receipts.read'] as const) await gate(p, 'read');
+        return (db.state.paymentOrders ?? []).map((o) => paymentOrderOut(db.state, o));
+      },
+      async create(input) {
+        for (const p of ['payments.write', 'payments.export', 'receipts.read'] as const) await gate(p, 'write');
+        return db.transaction(() => {
+          const st = db.state;
+          const account = st.collections.bankAccounts.find((b) => b.id === input.bankAccountId);
+          const payments = checkPaymentOrder(input, account, paymentCandidatesOf(st), todayIso());
+          const id = uuid();
+          const createdAt = now();
+          const { messageId, fileName } = paymentFileNames(createdAt, input.executionDate, uuid().replaceAll('-', '').slice(0, 10).toUpperCase());
+          const o = {
+            id, fileName, createdAt, bankAccountId: account!.id, bankAccount: account!.label, executionDate: input.executionDate,
+            items: payments.map((p) => ({ receiptId: p.candidate.receiptId, number: p.candidate.number, amount: p.amount, currency: p.currency, details: p.details, releasedAt: null, paid: false })),
+            xml: buildPain001({ messageId, createdAt, softwareVersion: 'Vorschau', debtor: { name: account!.holder || account!.label, iban: account!.iban }, executionDate: input.executionDate, payments }),
+          };
+          st.paymentOrders = [o, ...(st.paymentOrders ?? [])];
+          for (const p of payments) audit('receipt', p.candidate.receiptId, 'update', `${p.candidate.number} in Zahlungsdatei ${fileName}${p.overruled ? ' (Warnung bestätigt)' : ''}`);
+          audit('payments', id, 'export', `Zahlungsdatei ${fileName}: ${payments.length} Zahlungen`);
+          return paymentOrderOut(st, o);
+        });
+      },
+      async file(id) {
+        for (const p of ['payments.export', 'receipts.read'] as const) await gate(p, 'read');
+        const o = paymentOrderOf(db.state, id);
+        if (o.items.some((i) => i.releasedAt)) throw new ApiError('conflict', PAYMENT_FILE_VOID);
+        return { fileName: o.fileName, blob: new Blob([o.xml], { type: 'application/xml' }) };
+      },
+      async release(id, receiptIds) {
+        for (const p of ['payments.write', 'receipts.read'] as const) await gate(p, 'write');
+        return db.transaction(() => {
+          const st = db.state;
+          const o = paymentOrderOf(st, id);
+          const items = o.items.filter((i) => receiptIds.includes(i.receiptId));
+          if (!items.length) throw new ApiError('validation', 'Bitte mindestens eine Zahlung wählen.');
+          if (paymentOrderOut(st, o).items.some((i) => receiptIds.includes(i.receiptId) && i.paid)) throw new ApiError('conflict', 'Eine bezahlte Rechnung lässt sich nicht zurücknehmen.');
+          for (const i of items.filter((x) => !x.releasedAt)) {
+            i.releasedAt = now();
+            audit('receipt', i.receiptId, 'update', `${i.number} aus Zahlungsdatei ${o.fileName} zurückgenommen`);
+          }
+          return paymentOrderOut(st, o);
         });
       },
     },
