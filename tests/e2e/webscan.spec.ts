@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BACKEND, boot, mockOnly } from './helpers';
+import { BACKEND, boot, mockOnly, selectOption } from './helpers';
 
 const target = (page: Page) => page.getByTestId('webscan-target').getByRole('combobox');
 /** nicht eingetragener Name: einfach eintippen und das Feld verlassen */
@@ -32,16 +32,16 @@ test('WebScan: nicht ohne Administrationsrecht', async ({ page }) => {
 
 test('WebScan: Scanner wählen, Adresse bestätigen, Fortschritt, Bericht, erneut scannen', async ({ page }) => {
   test.skip(!BACKEND, 'braucht die HTTP-Schnittstelle');
-  const run = { id: 'r1', name: 'Muster AG', targetServerId: null, serverId: 's1', scanner: 'Scanner', targets: ['203.0.113.10'], domains: ['muster.ch'], state: 'running', step: '203.0.113.10: alle 65535 TCP-Ports …', error: null, startedAt: '2026-12-24T01:00:00Z', finishedAt: null, actorName: 'Toni Fischer', reportFile: null, dataFile: null, ports: 0, findings: 0, urgent: 0, blocked: false };
+  const run = { id: 'r1', name: 'Muster AG', targetServerId: null, serverId: 's1', scanner: 'Scanner', targets: ['203.0.113.10'], domains: ['muster.ch'], state: 'running', step: '203.0.113.10: alle 65535 TCP-Ports …', error: null, startedAt: '2026-12-24T01:00:00Z', finishedAt: null, actorName: 'Toni Fischer', reportFile: null, dataFile: null, ports: 0, findings: 0, urgent: 0, blocked: false, contactId: null, customer: '', consent: null, articleId: null, variantId: null, receipt: null, log: [] };
   let runs: unknown[] = [];
   let started: unknown;
   await page.route('**/api/v1/webscan', async (route) => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { runs, servers: [{ id: 's1', name: 'Scanner' }], pending: [{ id: 's2', name: 'Scanner Bern', ipAddress: '198.51.100.20' }], publicKey: 'ssh-ed25519 AAAATEST cmx', candidates: [{ id: 's1', name: 'Scanner', external: false, self: false, target: '198.51.100.9', domains: [] }] } });
+    if (route.request().method() === 'GET') return route.fulfill({ json: { runs, consents: [], servers: [{ id: 's1', name: 'Scanner' }], pending: [{ id: 's2', name: 'Scanner Bern', ipAddress: '198.51.100.20' }], publicKey: 'ssh-ed25519 AAAATEST cmx', candidates: [{ id: 's1', name: 'Scanner', external: false, self: false, contactId: null, target: '198.51.100.9', domains: [] }] } });
     started = route.request().postDataJSON();
     runs = [run];
     return route.fulfill({ json: run });
   });
-  await page.route('**/api/v1/webscan/check', (route) => route.fulfill({ json: { scannerIp: '198.51.100.9', targets: [{ ip: '203.0.113.10', hostname: 'host.example', owner: 'Provider AG', country: 'CH' }] } }));
+  await page.route('**/api/v1/webscan/check', (route) => route.fulfill({ json: { consentNeeded: false, consent: null, scannerIp: '198.51.100.9', targets: [{ ip: '203.0.113.10', hostname: 'host.example', owner: 'Provider AG', country: 'CH' }] } }));
   await boot(page, 'webscan?module=system');
   // der einzige eingebundene Scanner ist vorgewählt
   await expect(page.getByTestId('webscan-own-hint')).toHaveCount(0);
@@ -103,9 +103,10 @@ test('WebScan: Scanner wählen, Adresse bestätigen, Fortschritt, Bericht, erneu
   if (process.env.SHOT) await page.screenshot({ path: '/tmp/ws1.png' });
   await page.getByTestId('webscan-start').click();
   await expect(page.getByTestId('webscan-running')).toContainText('alle 65535 TCP-Ports');
-  expect(started).toEqual({ name: 'Muster AG', targetServerId: null, serverId: 's1', targets: ['203.0.113.10'], domains: ['muster.example'], confirmed: ['203.0.113.10'] });
+  expect(started).toEqual({ name: 'Muster AG', contactId: null, targetServerId: null, serverId: 's1', targets: ['203.0.113.10'], domains: ['muster.example'], confirmed: ['203.0.113.10'] });
   const done = { ...run, state: 'succeeded', step: '', finishedAt: '2026-12-24T01:20:00Z', ports: 4, findings: 3, urgent: 1, reportFile: { id: 'f1', name: 'WebScan Muster AG.pdf' }, dataFile: { id: 'f2', name: 'WebScan Muster AG.zip' } };
   runs = [done, { ...done, id: 'r2', blocked: true, urgent: 0 }, { ...done, id: 'r3', state: 'failed', error: 'Der Scanner ist nicht erreichbar.', reportFile: null, dataFile: null, urgent: 0 }];
+  await page.getByTestId('webscan-customer-toggle').click();
   await expect(page.getByTestId('webscan-run')).toHaveCount(3);
   await expect(page.getByTestId('webscan-run').nth(0)).toContainText('1 dringend');
   await expect(page.getByTestId('webscan-run').nth(1)).toContainText('vermutlich gesperrt');
@@ -119,6 +120,73 @@ test('WebScan: Scanner wählen, Adresse bestätigen, Fortschritt, Bericht, erneu
   await page.getByTestId('webscan-again').first().click();
   await expect(page.getByTestId('webscan-target').getByTestId('creatable-value')).toHaveText('Muster AG');
   await expect(page.getByLabel('Domain')).toHaveValue('muster.ch');
+});
+
+test('WebScan: Kunde wählen, unterschreiben lassen, erst dann starten; Bericht senden und verrechnen', async ({ page }) => {
+  test.skip(!BACKEND, 'braucht die HTTP-Schnittstelle');
+  await page.clock.install();
+  const now = '2026-12-28T10:00:00Z';
+  const consent = { id: 'k1', scope: null as string | null, signer: '', signedAt: null as string | null, file: null as unknown, notify: null, contactId: '', customer: 'Atelier Nord GmbH', name: '', targetServerId: null, targets: [], domains: ['muster.ch'], url: 'http://localhost:5174/netscan/0b8f7c1e-1111-4222-8333-444455556666' as string | null };
+  let consents: unknown[] = [];
+  let runs: unknown[] = [];
+  let started = 0;
+  await page.route('**/api/v1/webscan', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { runs, consents, servers: [], pending: [], publicKey: '', candidates: [] } });
+    started++;
+    runs = [{ id: 'r1', name: 'Atelier Nord GmbH', targetServerId: null, serverId: null, scanner: 'CMX One (dieser Server)', targets: [], domains: ['muster.ch'], state: 'succeeded', step: '', error: null, startedAt: now, finishedAt: now, actorName: '', reportFile: { id: 'f1', name: 'WebScan.pdf' }, dataFile: null, ports: 0, findings: 3, urgent: 1, blocked: false, contactId: consent.contactId, customer: consent.customer, consent, articleId: null, variantId: null, receipt: null, log: [{ id: 'l1', at: now, text: 'Bericht geöffnet' }] }];
+    return route.fulfill({ json: runs[0] });
+  });
+  await page.route('**/api/v1/webscan/check', (route) => route.fulfill({ json: { scannerIp: '198.51.100.7', targets: [], consentNeeded: true, consent: null } }));
+  await page.route('**/api/v1/webscan/consents', (route) => {
+    consent.contactId = route.request().postDataJSON().contactId;
+    consents = [consent];
+    return route.fulfill({ json: consent });
+  });
+  await page.route('**/api/v1/netscan/targets/*', (route) => route.fulfill({ json: { emails: [{ value: 'info@kunde.example', name: '' }], mobiles: [], invoice: true } }));
+  await boot(page, 'webscan?module=system');
+  await selectOption(page, 'webscan-contact', 'Atelier Nord');
+  await page.getByLabel('Domain').fill('muster.ch');
+  await page.getByTestId('webscan-check').click();
+  await expect(page.getByTestId('webscan-start')).toHaveCount(0);
+  await page.getByTestId('webscan-consent').click();
+  const box = page.getByTestId('webscan-confirm');
+  await expect(box).toContainText('Sobald er unterschrieben hat');
+  await expect(page.getByTestId('webscan-start')).toBeDisabled();
+  const mailed = page.waitForRequest('**/api/v1/webscan/consents/k1/send');
+  await page.route('**/api/v1/webscan/consents/k1/send', (route) => route.fulfill({ status: 204 }));
+  await box.getByTestId('webscan-consent-email').click();
+  await page.getByRole('menuitem', { name: 'info@kunde.example' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Senden' }).click();
+  expect((await mailed).postDataJSON()).toEqual({ via: 'email', to: 'info@kunde.example' });
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/wc1.png', fullPage: true });
+  Object.assign(consent, { scope: 'always', signer: 'Mia Muster', signedAt: now, url: null, notify: 'info@kunde.example', file: { id: 'f9', name: 'Einverständnis.pdf' } });
+  await page.clock.runFor(11_000);
+  await expect(box).toContainText('Einverständnis von Mia Muster');
+  await expect(box).toContainText('kurze Info an info@kunde.example');
+  await expect(page.getByTestId('webscan-start')).toBeEnabled();
+  await page.getByTestId('webscan-start').click();
+  await expect(page.getByTestId('webscan-customer')).toContainText('Atelier Nord GmbH');
+  expect(started).toBe(1);
+  await page.getByTestId('webscan-customer-toggle').click();
+  await expect(page.getByTestId('webscan-run')).toContainText('gilt auch für künftige Scans');
+  await page.getByTestId('webscan-log').click();
+  await expect(page.getByTestId('webscan-log')).toContainText('Bericht geöffnet');
+  await expect(page.getByTestId('webscan-send-email')).toBeEnabled();
+  await expect(page.getByTestId('webscan-send-sms')).toBeDisabled();
+  if (process.env.SHOT) {
+    await page.screenshot({ path: '/tmp/wc2.png', fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: '/tmp/wc3.png', fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  await page.route('**/api/v1/webscan/r1/receipt', (route) => route.fulfill({ json: { id: 'b1', number: 'R-1' } }));
+  await page.getByTestId('webscan-receipt').click();
+  await expect(page.getByTestId('webscan-receipt-create')).toBeDisabled();
+  await page.getByTestId('webscan-article').getByRole('combobox').click();
+  await page.getByRole('option').first().click();
+  const billed = page.waitForRequest('**/api/v1/webscan/r1/receipt');
+  await page.getByTestId('webscan-receipt-create').click();
+  expect((await billed).postDataJSON()).toEqual({ articleId: expect.any(String), variantId: expect.any(String) });
 });
 
 test('WebScan: eingetragenen Server wählen, externen Server hinzufügen, „Extern“ in Liste und am Server', async ({ page }) => {
