@@ -255,6 +255,13 @@ describe('WebScan für Kunden', () => {
     expect(await code(x.api.webscan.createReceipt(run.id, { articleId: ARTICLE, variantId: ARTICLE }))).toMatch(/^validation/);
     const m = new Client(x.s.url);
     await m.login('member');
-    for (const p of [m.api().webscan.send(run.id, 'email', 'x'), m.api().webscan.createReceipt(run.id, { articleId: ARTICLE, variantId: ARTICLE }), m.api().webscan.createConsent({ ...x.input(), confirmed: [] }), m.api().webscan.sendConsent(run.id, 'email', 'x')]) expect(await code(p)).toMatch(/^forbidden/);
+    const w = m.api().webscan;
+    for (const call of [
+      () => w.send(run.id, 'email', 'x'),
+      () => w.createReceipt(run.id, { articleId: ARTICLE, variantId: ARTICLE }),
+      () => w.createConsent({ ...x.input(), confirmed: [] }),
+      () => w.sendConsent(run.id, 'email', 'x'),
+    ])
+      expect(await code(call())).toMatch(/^forbidden/);
   });
 });
