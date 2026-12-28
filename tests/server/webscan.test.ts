@@ -17,7 +17,7 @@ import { Client, startServer } from './helpers';
 const CONNECTOR = { username: 'cmx-connector', password: 'p'.repeat(32), userId: 'connector-1' };
 const PUB = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK0wmN/Cr3JXqmLW7u+g9pTh+wyqDHpSQEIQczXkVx9q cmx-one@test';
 const fp = (hex: string) => 'SHA256:' + createHash('sha256').update(Buffer.from(hex, 'hex')).digest('base64').replace(/=+$/, '');
-const input: WebscanInput = { name: 'Muster AG', targetServerId: null, serverId: null, targets: ['kunde.example'], domains: ['müster.ch'] };
+const input: WebscanInput = { name: 'Muster AG', contactId: null, targetServerId: null, serverId: null, targets: ['kunde.example'], domains: ['müster.ch'] };
 
 let fake: FakeTermix | null = null;
 afterEach(async () => {
@@ -72,7 +72,7 @@ describe('WebScan', () => {
     const st = scripts();
     const { s, api } = await setup();
     expect(await api.webscan.overview()).toMatchObject({ runs: [], servers: [] });
-    expect(await api.webscan.check(input)).toEqual({ scannerIp: '198.51.100.7', targets: [{ ip: '203.0.113.10', hostname: 'host.example', owner: 'Provider AG', country: 'CH' }] });
+    expect(await api.webscan.check(input)).toEqual({ consentNeeded: false, consent: null, scannerIp: '198.51.100.7', targets: [{ ip: '203.0.113.10', hostname: 'host.example', owner: 'Provider AG', country: 'CH' }] });
     expect(st.calls[0]).toEqual(['cmx-webscan.py', '--name=Prüfung', '--nur-ziel', '--ziel=kunde.example', '--domain=xn--mster-kva.ch']);
     const r = await api.webscan.start({ ...input, confirmed: ['203.0.113.10'] });
     expect(r).toMatchObject({ name: 'Muster AG', state: 'running', scanner: 'CMX One (dieser Server)', targets: ['kunde.example'] });
@@ -133,9 +133,9 @@ describe('WebScan', () => {
     expect(ext).toMatchObject({ external: true, status: 'unknown', ramUsagePercent: null });
     // ohne die Server der Startdaten
     expect((await api.webscan.overview()).candidates.filter((c) => !c.id.startsWith('00000000-0007'))).toEqual([
-      { id: own.id, name: 'Hosting', external: false, self: false, target: '203.0.113.20', domains: ['host.muster.ch', 'kunde.ch'] },
-      { id: expect.any(String), name: 'Intern', external: false, self: false, target: 'vpn.muster.ch', domains: ['vpn.muster.ch'] },
-      { id: ext.id, name: 'Muster AG, Firewall', external: true, self: false, target: '203.0.113.10', domains: ['muster.ch'] },
+      { id: own.id, name: 'Hosting', external: false, self: false, contactId: null, target: '203.0.113.20', domains: ['host.muster.ch', 'kunde.ch'] },
+      { id: expect.any(String), name: 'Intern', external: false, self: false, contactId: null, target: 'vpn.muster.ch', domains: ['vpn.muster.ch'] },
+      { id: ext.id, name: 'Muster AG, Firewall', external: true, self: false, contactId: null, target: '203.0.113.10', domains: ['muster.ch'] },
     ]);
     const x = { ...input, targetServerId: ext.id, targets: ['203.0.113.10'] };
     await api.webscan.start({ ...x, confirmed: ['203.0.113.10'] });

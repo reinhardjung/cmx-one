@@ -1788,7 +1788,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return n;
   };
   const netscanUrl = (n: MockNetscan) => `${window.location.origin}/netscan/${n.linkToken}`;
-  const netscanState = (n: MockNetscan): NetscanStatus => structuredClone({ state: n.state, finishedAt: n.finishedAt, url: netscanUrl(n), open: true, log: n.log, report: null, receipt: null, ticket: null });
+  const netscanState = (n: MockNetscan): NetscanStatus => structuredClone({ state: n.state, finishedAt: n.finishedAt, url: netscanUrl(n), consent: { id: null, scope: null, required: true, signer: '', signedAt: null, file: null }, open: true, log: n.log, report: null, receipt: null, ticket: null });
   const netscanTargetsOf = (id: Id): NetscanTargets => {
     const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
     const all = c ? [...(c.channels ?? []).map((x) => ({ ...x, name: '' })), ...c.persons.flatMap((p) => p.channels.map((x) => ({ ...x, name: `${p.firstName} ${p.lastName}`.trim() })))] : [];
@@ -3387,15 +3387,37 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     netscans,
+    scanConsents: {
+      async revoke() {
+        await gate('files.write', 'write');
+        throw new ApiError('not_found', 'Einverständnis nicht gefunden.');
+      },
+    },
     webscan: {
       async overview() {
         await gate('servers.read', 'read');
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         const candidates = db.state.collections.servers
           .filter((s) => !s.deletedAt && !s.archived)
-          .map((s) => ({ id: s.id, name: s.name, external: !!s.external, self: false, target: s.ipAddress || s.hostname, domains: s.external && s.hostname ? [s.hostname] : [] }))
+          .map((s) => ({ id: s.id, name: s.name, external: !!s.external, self: false, contactId: s.contactId, target: s.ipAddress || s.hostname, domains: s.external && s.hostname ? [s.hostname] : [] }))
           .sort((a, b) => Number(a.external) - Number(b.external) || a.name.localeCompare(b.name, 'de-CH'));
-        return { runs: [], servers: [], pending: [], publicKey: '', candidates };
+        return { runs: [], consents: [], servers: [], pending: [], publicKey: '', candidates };
+      },
+      async createConsent() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+      },
+      async sendConsent() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+      },
+      async send() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+      },
+      async createReceipt() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
       },
       async check() {
         await gate('servers.write', 'write');

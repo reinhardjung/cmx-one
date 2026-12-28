@@ -135,8 +135,8 @@ describe('Netzscans (Regel 150) – /netscan öffnet trotz NetBird-Sperre nur Li
     expect(block).toMatch(/handle @netscanAlle \{\n\t\trespond 404/);
     const id = '0b8f7c1e-1111-4222-8333-444455556666';
     for (const p of [`/netscan/${id}`, `/netscan/${id}/start`, `/netscan/${id}/skript`, `/netscan/ergebnis/${id}`, `/netscan/ergebnis/${id}/pdf`]) expect(get.test(p), p).toBe(true);
-    for (const p of ['/netscan/', '/netscan/x', `/netscan/${id}/`, `/netscan/${id}/../api`, `/netscan/${id}%2f..`, `/netscan/ergebnis/${id}/x`, '/api/v1/netscan']) expect(get.test(p), p).toBe(false);
-    for (const p of [`/netscan/${id}/start`, `/netscan/${id}/ergebnis`]) expect(post.test(p), p).toBe(true);
+    for (const p of ['/netscan/', '/netscan/x', `/netscan/${id}/`, `/netscan/${id}/unterschrift`, `/netscan/${id}/../api`, `/netscan/${id}%2f..`, `/netscan/ergebnis/${id}/x`, '/api/v1/netscan']) expect(get.test(p), p).toBe(false);
+    for (const p of [`/netscan/${id}/start`, `/netscan/${id}/ergebnis`, `/netscan/${id}/unterschrift`]) expect(post.test(p), p).toBe(true);
     for (const p of [`/netscan/${id}`, `/netscan/${id}/skript`, `/netscan/ergebnis/${id}`, `/netscan/ergebnis/${id}/pdf`]) expect(post.test(p), p).toBe(false);
   });
 });

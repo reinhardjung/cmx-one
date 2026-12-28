@@ -6,7 +6,7 @@ den Bericht als PDF im CLOUD-Meister-Look. Gegenstück zu netscan_doku.py.
   python3 webscan_doku.py <scan.zip|webscan.json> [-o ausgabe.pdf]
                              [--vorher letzter-scan.zip] [--html seiten.html]
 
---vorher zeigt, welche offenen Ports seit dem letzten Scan neu oder weg sind.
+--vorher zeigt, welche offenen Ports seit dem letzten Scan neu oder weg sind, bei reinen Domain-Scans die Hinweise.
 Braucht: pip install playwright, dazu Chrome oder Chromium.
 """
 import argparse, base64, datetime, html, json, math, os, re, sys, zipfile
@@ -251,8 +251,25 @@ def bewerte(d):
     F.sort(key=lambda f: RANG[f[0]])
     return F, P
 
+def vergleiche_domains(neu, alt):
+    """Hinweise neu/erledigt, wenn kein Anschluss geprüft wurde. Nur bei gleich vollständigen Scans: Was nicht prüfbar war, gilt nie als erledigt."""
+    def stand(d):
+        L = d.get("luecken")
+        return ["%s %s %s" % (x["domain"], bool(x["web"]), (x.get("unteradressen") or {}).get("abgefragt")) for x in sorted(d["domains"], key=lambda x: x["domain"])], L is None or L.get("fehler") == "ausgeschaltet"
+    def offen(d):
+        L = d.get("luecken") or {}
+        return any(x["fehler"] for x in d["domains"]) or L.get("gesperrt") or L.get("fehler") not in (None, "", "ausgeschaltet")
+    if offen(neu) or offen(alt) or stand(neu) != stand(alt): return None
+    namen = sorted((x["domain"] for x in neu["domains"]), key=len, reverse=True)
+    def menge(d):   # Titel und betroffene Domain; Sammeltitel wie „3 weitere Lücken“ zählen nicht
+        return {(f[1], next((n for n in namen if n in f[2]), "") if len(namen) > 1 else "") for f in bewerte(d)[0] if not f[1][0].isdigit()}
+    a, b = menge(neu), menge(alt)
+    t = lambda m: ["%s%s" % (x, " (%s)" % n if n else "") for x, n in sorted(m)]
+    return {"stand": datetime.datetime.fromisoformat(alt["erstellt"]).strftime("%d.%m.%Y"), "neu": t(a - b), "weg": t(b - a)}
+
 def vergleiche(neu, alt):
     """Offene Ports neu/geschlossen. Bei je einem Anschluss zählt die wechselnde IP nicht."""
+    if not neu["ziele"] and not alt["ziele"]: return vergleiche_domains(neu, alt)
     einzeln = len(neu["ziele"]) == 1 and len(alt["ziele"]) == 1
     def menge(d, proto): return {("" if einzeln else z["ip"], p["port"], p["proto"]) for z in d["ziele"] for p in z["dienste"] if p["proto"] in proto}
     ok = lambda d: d["ziele"] and not any(z["fehler"] or z["hinweis"] for z in d["ziele"])
@@ -397,7 +414,8 @@ def baue(d, alt=None):
     if alt and v is None: vtext = '<div class="karte"><h2>Seit dem letzten Scan</h2><div class="leer">Nicht vergleichbar, weil ein Scan unvollständig war oder einen anderen Umfang hatte.</div></div>'
     elif v:
         vtext = '<div class="karte"><h2>Seit dem Scan vom %s</h2><div class="leer">%s<br>%s</div></div>' % (v["stand"],
-            "<b>Neu offen:</b> " + e(aufzaehlen(v["neu"], 5)) if v["neu"] else "Keine neuen offenen Ports.", "<b>Geschlossen:</b> " + e(aufzaehlen(v["weg"], 5)) if v["weg"] else "Keine Ports geschlossen.")
+            "<b>%s:</b> " % ("Neu offen" if ziele else "Neu") + e(aufzaehlen(v["neu"], 5)) if v["neu"] else "Keine neuen offenen Ports." if ziele else "Keine neuen Hinweise.",
+            "<b>%s:</b> " % ("Geschlossen" if ziele else "Erledigt") + e(aufzaehlen(v["weg"], 5)) if v["weg"] else "Keine Ports geschlossen." if ziele else "Nichts erledigt.")
     dring = sum(1 for f in funde if f[0] == "DRINGEND")
     stats = []
     if ziele: stats.append('<div class="stat"><b>%d</b><span>offene Ports</span></div>' % len(ports))

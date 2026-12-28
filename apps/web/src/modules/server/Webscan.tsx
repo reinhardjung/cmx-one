@@ -1,12 +1,16 @@
-import { ApiError, isIpv4, webscanEntries, type WebscanCandidate, type WebscanCheck, type WebscanOverview, type WebscanRun } from '@cmx/contracts';
-import { Button, Dialog, Download, EmptyState, ErrorState, FileText, IconButton, LoadingState, notify, PageHeader, Radar, RotateCcw, SectionCard, SelectField, StatusChip, TextField, useFormat } from '@cmx/core';
+import { ApiError, isIpv4, webscanEntries, type WebscanCandidate, type WebscanCheck, type WebscanConsent, type WebscanOverview, type WebscanRun } from '@cmx/contracts';
+import { Button, ChevronDown, Copy, cx, Dialog, Download, EmptyState, ErrorState, FileText, IconButton, LoadingState, notify, PageHeader, NotebookPen, Radar, Receipt as ReceiptIcon, RotateCcw, SectionCard, SelectField, StatusChip, TextField, useFormat } from '@cmx/core';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
+import { pageInstalled } from '../../app/nav';
 import { href, navigate, useRoute } from '../../app/router';
 import { HostKeyCheck } from './CmxAccess';
 import { saveBlob } from '../files/FileContent';
+import { ArticleVariantSelect } from '../shared/ArticleVariantSelect';
 import { CopyField } from '../shared/CopyField';
+import { ContactField, useArticles } from '../shared/fields';
+import { ConsentLine, SendIcons, useScanTargets } from './ScanConsent';
 
 const HERE = 'cmx';
 const FREE = 'free';
@@ -16,7 +20,8 @@ const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fie
 
 /**
  * WebScan (Reiny 24.12.2026, Regel 123): eingetragenen Server wählen (IP und Domain sind dann ausgefüllt) oder einen Namen
- * eingeben, prüfen wem die Adresse gehört, scannen. Der Bericht steht danach in der Liste. Der Scan läuft auf dem Server weiter, auch wenn die Seite verlassen wird.
+ * eingeben, prüfen wem die Adresse gehört, scannen. Für einen Kunden (28.12.2026) startet der Scan erst, wenn er über seinen
+ * Link unterschrieben hat. Der Bericht steht danach beim Kunden in der Liste. Der Scan läuft auf dem Server weiter, auch wenn die Seite verlassen wird.
  */
 export function WebscanPage() {
   const { api } = useApp();
@@ -29,6 +34,7 @@ export function WebscanPage() {
   const [target, setTarget] = useState<string | null>(null);
   const [entering, setEntering] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [contactId, setContactId] = useState<string | null>(null);
   const [targets, setTargets] = useState('');
   const [domains, setDomains] = useState('');
   const [found, setFound] = useState<WebscanCheck | null>(null);
@@ -66,6 +72,24 @@ export function WebscanPage() {
     return () => clearInterval(t);
   }, [running, load]);
 
+  // offener Link: nachsehen, ob der Kunde inzwischen unterschrieben hat
+  const waiting = found?.consent && !found.consent.signedAt ? found.consent.id : null;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      api.webscan.overview().then(
+        (d) => {
+          setData(d);
+          const c = d.consents.find((x) => x.id === waiting);
+          if (c?.signedAt) setFound((f) => (f?.consent?.id === waiting ? { ...f, consent: c } : f));
+        },
+        () => undefined,
+      );
+    }, 10_000);
+    return () => clearInterval(t);
+  }, [api, waiting]);
+
   const chosen = data?.candidates.find((c) => c.id === target);
   const all = [...(data?.servers ?? []).map((s) => ({ value: s.id, label: s.name })), { value: HERE, label: 'CMX One (dieser Server)' }];
   // nie von dem Server aus, der geprüft wird: Er sähe sich selbst nicht von aussen
@@ -74,7 +98,7 @@ export function WebscanPage() {
   const from = scannerOptions.some((o) => o.value === scanner) ? scanner : scannerOptions[0]!.value;
   // eingetragen, aber ohne geprüften Zugang: steht mit in der Liste, die Wahl führt direkt zum Verbinden
   const pending = allowed ? (data?.pending ?? []).filter((s) => s.id !== chosen?.id) : [];
-  const input = { name: name.trim(), targetServerId: chosen?.id ?? null, serverId: from === HERE ? null : from, targets: webscanEntries(targets), domains: webscanEntries(domains) };
+  const input = { name: name.trim(), contactId, targetServerId: chosen?.id ?? null, serverId: from === HERE ? null : from, targets: webscanEntries(targets), domains: webscanEntries(domains) };
   const reset = () => (setFound(null), setErr(null));
   const edit = (set: (v: string) => void) => (v: string) => (set(v), reset());
   const choose = (c: WebscanCandidate | null) => {
@@ -82,6 +106,7 @@ export function WebscanPage() {
     setName(c?.name ?? '');
     setTargets(c?.target ?? '');
     setDomains(c?.domains.join(', ') ?? '');
+    if (c?.contactId) setContactId(c.contactId);
     reset();
   };
   /** nicht eingetragen: Der Text ist der Name, eine Adresse steht gleich auch im passenden Feld */
@@ -118,17 +143,29 @@ export function WebscanPage() {
       setFound(null);
       await load();
     });
-  const again = (r: WebscanRun) => {
+  const askConsent = () => act(async () => setFound({ ...found!, consent: await api.webscan.createConsent({ ...input, confirmed: found!.targets.map((t) => t.ip) }) }));
+  /** Formular aus einem früheren Scan oder einem Einverständnis ausfüllen */
+  const refill = (r: Pick<WebscanRun, 'contactId' | 'targetServerId' | 'name' | 'targets' | 'domains'>) => {
     setTarget(data?.candidates.some((c) => c.id === r.targetServerId) ? r.targetServerId : null);
     setName(r.name);
     setTargets(r.targets.join(', '));
     setDomains(r.domains.join(', '));
-    const id = r.serverId ?? HERE;
-    if (id === HERE || data?.servers.some((s) => s.id === id)) setScanner(id);
+    setContactId(r.contactId);
     reset();
     top.current?.scrollIntoView({ behavior: 'smooth' });
   };
-  const done = data?.runs.filter((r) => r.state !== 'running') ?? [];
+  const again = (r: WebscanRun) => {
+    refill(r);
+    const id = r.serverId ?? HERE;
+    if (id === HERE || data?.servers.some((s) => s.id === id)) setScanner(id);
+  };
+  const customers = new Map<string, WebscanRun[]>();
+  for (const r of data?.runs ?? []) {
+    if (r.state === 'running') continue;
+    const key = r.contactId ?? `name:${r.name.toLowerCase()}`;
+    customers.set(key, [...(customers.get(key) ?? []), r]);
+  }
+  const lastArticle = data?.runs.find((r) => r.variantId);
   return (
     <div ref={top} className="space-y-4" data-testid="page-webscan">
       <PageHeader title="WebScan" icon={Radar} subtitle="Internetanschluss und Domain eines Kunden von aussen prüfen. Das Ergebnis ist ein Bericht als PDF." />
@@ -147,6 +184,10 @@ export function WebscanPage() {
               </div>
             ) : (
               <div className="space-y-3">
+                <div>
+                  <ContactField label="Kunde" value={contactId} onChange={(v) => (setContactId(v), reset())} disabled={busy} error={fieldError(err, 'contactId')} testId="webscan-contact" />
+                  <p className="mt-1 text-xs text-[var(--muted)]">Für eigene Anschlüsse und Domains leer lassen. Ein Kunde muss vor dem Scan zustimmen.</p>
+                </div>
                 <SelectField
                   label="Was soll geprüft werden?"
                   value={target ?? (name ? FREE : null)}
@@ -225,12 +266,32 @@ export function WebscanPage() {
                     ) : (
                       <div className="font-medium">Nur Domain-Prüfung: {input.domains.join(', ')}</div>
                     )}
-                    <p className="text-[var(--muted)]">Der Scan stellt auch Testanfragen für bekannte Lücken. Sie verändern nichts, der Kunde muss aber damit einverstanden sein. Für die Unteradressen wird der Domainname bei öffentlichen Verzeichnissen abgefragt.</p>
+                    <p className="text-[var(--muted)]">Der Scan stellt auch Testanfragen für bekannte Lücken. Sie verändern nichts. Für die Unteradressen wird der Domainname bei öffentlichen Verzeichnissen abgefragt.</p>
+                    {!contactId ? <p className="text-[var(--muted)]">Ohne Kunde nur für eigene Anschlüsse und Domains.</p> : null}
+                    {found.consentNeeded ? (
+                      found.consent?.signedAt ? (
+                        <>
+                          <ConsentLine consent={found.consent} />
+                          {found.consent.notify ? <p className="text-[var(--muted)]">Beim Start geht eine kurze Info an {found.consent.notify}.</p> : found.consent.notify === '' ? <p className="text-[var(--muted)]">Beim Kontakt steht keine E-Mail-Adresse. Bitte informiere den Kunden selbst.</p> : null}
+                        </>
+                      ) : found.consent ? (
+                        <>
+                          <p>Schick dem Kunden diesen Link. Sobald er unterschrieben hat, lässt sich der Scan starten.</p>
+                          <ConsentLink consent={found.consent} />
+                        </>
+                      ) : (
+                        <p>Der Kunde hat diesen Adressen und Domains noch nicht zugestimmt. Er unterschreibt über einen Link mit dem Finger.</p>
+                      )
+                    ) : null}
                   </div>
                 ) : null}
                 <div className="flex justify-end">
-                  {found ? (
-                    <Button variant="primary" icon={Radar} isPending={busy} onPress={() => void start()} data-testid="webscan-start">
+                  {found?.consentNeeded && !found.consent ? (
+                    <Button variant="primary" icon={NotebookPen} isPending={busy} onPress={() => void askConsent()} data-testid="webscan-consent">
+                      Link für die Unterschrift
+                    </Button>
+                  ) : found ? (
+                    <Button variant="primary" icon={Radar} isPending={busy} isDisabled={found.consentNeeded && !found.consent?.signedAt} onPress={() => void start()} data-testid="webscan-start">
                       Scan starten
                     </Button>
                   ) : (
@@ -268,11 +329,37 @@ export function WebscanPage() {
               }}
             />
           ) : null}
-          <SectionCard title="Berichte" icon={FileText}>
-            {done.length ? (
+          {data.consents.length ? (
+            <SectionCard title="Einverständnisse" icon={NotebookPen}>
               <ul className="divide-y divide-[var(--separator)] text-sm">
-                {done.map((r) => (
-                  <RunRow key={r.id} run={r} again={<IconButton icon={RotateCcw} label="Erneut scannen" size="sm" isDisabled={!!running || !allowed} onPress={() => again(r)} data-testid="webscan-again" />} />
+                {data.consents.map((c) => (
+                  <li key={c.id} className="py-2 space-y-1" data-testid="webscan-consent-row">
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium break-words">{c.customer || c.name}</div>
+                        <div className="text-xs text-[var(--muted)] break-words">{[...c.targets, ...c.domains].join(', ')}</div>
+                      </div>
+                      <StatusChip tone={c.signedAt ? 'success' : 'warning'}>{c.signedAt ? 'Unterschrieben' : 'Wartet auf Unterschrift'}</StatusChip>
+                      <IconButton icon={RotateCcw} label="In das Formular übernehmen" size="sm" isDisabled={!!running || !allowed} onPress={() => refill(c)} data-testid="webscan-consent-use" />
+                    </div>
+                    {c.signedAt ? <ConsentLine consent={c} readOnly={!allowed} onRevoked={() => (reset(), void load().catch(() => undefined))} /> : <ConsentLink consent={c} />}
+                  </li>
+                ))}
+              </ul>
+            </SectionCard>
+          ) : null}
+          <SectionCard title="Berichte" icon={FileText}>
+            {customers.size ? (
+              <ul className="divide-y divide-[var(--separator)] text-sm">
+                {[...customers].map(([key, runs]) => (
+                  <CustomerRow
+                    key={key}
+                    runs={runs}
+                    lastArticle={lastArticle}
+                    allowed={allowed}
+                    onChanged={() => void load().catch(() => undefined)}
+                    again={(r) => <IconButton icon={RotateCcw} label="Erneut scannen" size="sm" isDisabled={!!running || !allowed} onPress={() => again(r)} data-testid="webscan-again" />}
+                  />
                 ))}
               </ul>
             ) : (
@@ -282,6 +369,156 @@ export function WebscanPage() {
         </>
       )}
     </div>
+  );
+}
+
+/** Link für die Unterschrift: kopieren oder an eine Adresse des Kontakts schicken, wie beim Netzscan */
+function ConsentLink({ consent: c }: { consent: WebscanConsent }) {
+  const { api } = useApp();
+  const targets = useScanTargets(c.contactId);
+  const [busy, setBusy] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(c.url!);
+      notify.success('Link kopiert');
+    } catch {
+      notify.error('Nicht kopiert', 'Der Browser erlaubt das Kopieren nicht.');
+    }
+  };
+  const send = async (via: 'email' | 'sms', to: string) => {
+    setBusy(true);
+    try {
+      await api.webscan.sendConsent(c.id, via, to);
+      notify.success(via === 'email' ? 'E-Mail verschickt' : 'SMS verschickt');
+    } catch (e) {
+      notify.error('Nicht verschickt', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-end gap-1">
+      <div className="min-w-0 flex-1">
+        <TextField label="Link für den Kunden" value={c.url ?? ''} onChange={() => undefined} readOnly data-testid="webscan-consent-link" endContent={<IconButton icon={Copy} label="Link kopieren" size="sm" onPress={() => void copy()} tooltip={false} data-testid="webscan-consent-copy" />} />
+      </div>
+      <SendIcons what="Link" targets={targets} hasContact={!!c.contactId} disabled={busy} onSend={(via, to) => void send(via, to)} testId="webscan-consent" />
+    </div>
+  );
+}
+
+/** Ein Kunde mit dem letzten Scan; Klick zeigt alle. Gleich aufgebaut wie „Netze“ bei NetScan. */
+function CustomerRow({ runs, lastArticle, allowed, onChanged, again }: { runs: WebscanRun[]; lastArticle: WebscanRun | undefined; allowed: boolean; onChanged: () => void; again: (r: WebscanRun) => ReactNode }) {
+  const fmt = useFormat();
+  const [open, setOpen] = useState(false);
+  const last = runs[0]!;
+  const targets = useScanTargets(open ? last.contactId : null);
+  return (
+    <li className="py-2" data-testid="webscan-customer">
+      <button type="button" className="w-full flex items-center gap-2 text-left rounded-lg" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="webscan-customer-toggle">
+        <span className="flex-1 min-w-0">
+          <span className="block font-medium break-words">{last.customer || last.name}</span>
+          <span className="block text-xs text-[var(--muted)]">
+            zuletzt {fmt.dateTime(last.startedAt)} · {runs.length === 1 ? '1 Scan' : `${runs.length} Scans`}
+          </span>
+        </span>
+        {last.urgent ? <StatusChip tone="danger">{last.urgent} dringend</StatusChip> : null}
+        <ChevronDown size={16} className={cx('shrink-0 text-[var(--muted)]', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open ? (
+        <div className="mt-2 ps-3 border-s-2 border-[var(--separator)]">
+          {last.contactId ? (
+            <a className="text-xs text-[var(--accent)] hover:underline" href={href(`contacts/${last.contactId}`, 'start')}>
+              Kontakt öffnen
+            </a>
+          ) : null}
+          <ul className="divide-y divide-[var(--separator)]">
+            {runs.map((r) => (
+              <RunRow
+                key={r.id}
+                run={r}
+                again={
+                  <>
+                    {r.contactId && r.reportFile ? <ReportActions run={r} targets={targets} lastArticle={lastArticle} allowed={allowed} onChanged={onChanged} /> : null}
+                    {again(r)}
+                  </>
+                }
+              />
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** Bericht als Link senden und verrechnen (28.12.2026, wie beim Netzscan) */
+function ReportActions({ run: r, targets, lastArticle, allowed, onChanged }: { run: WebscanRun; targets: ReturnType<typeof useScanTargets>; lastArticle: WebscanRun | undefined; allowed: boolean; onChanged: () => void }) {
+  const { api, settings } = useApp();
+  const can = useCan();
+  const [busy, setBusy] = useState(false);
+  const [billing, setBilling] = useState(false);
+  const send = async (via: 'email' | 'sms', to: string) => {
+    setBusy(true);
+    try {
+      await api.webscan.send(r.id, via, to);
+      notify.success(via === 'email' ? 'E-Mail verschickt' : 'SMS verschickt');
+    } catch (e) {
+      notify.error('Nicht verschickt', errorMessage(e));
+    } finally {
+      setBusy(false);
+      onChanged();
+    }
+  };
+  return (
+    <>
+      <SendIcons what="Bericht" targets={targets} hasContact disabled={!allowed || busy} onSend={(via, to) => void send(via, to)} testId="webscan-send" />
+      {can('receipts.write') && pageInstalled('receipts', settings.packages) ? (
+        <IconButton icon={ReceiptIcon} label={r.receipt ? `Rechnung ${r.receipt.number} öffnen` : 'Rechnung erstellen'} size="sm" isDisabled={!allowed && !r.receipt} onPress={() => (r.receipt ? navigate(href(`receipts/${r.receipt.id}`, 'business')) : setBilling(true))} data-testid="webscan-receipt" />
+      ) : null}
+      {billing ? <ReceiptDialog run={r} preset={r.variantId ? r : lastArticle} onClose={() => setBilling(false)} /> : null}
+    </>
+  );
+}
+
+function ReceiptDialog({ run, preset, onClose }: { run: WebscanRun; preset: WebscanRun | undefined; onClose: () => void }) {
+  const { api } = useApp();
+  const articles = useArticles();
+  const [pick, setPick] = useState({ articleId: preset?.articleId ?? null, variantId: preset?.variantId ?? null });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const create = async () => {
+    setBusy(true);
+    try {
+      const r = await api.webscan.createReceipt(run.id, { articleId: pick.articleId!, variantId: pick.variantId! });
+      notify.success(`Rechnung ${r.number} erstellt`);
+      navigate(href(`receipts/${r.id}`, 'business'));
+    } catch (e) {
+      setErr(e);
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Rechnung erstellen"
+      testId="webscan-receipt-dialog"
+      footer={
+        <>
+          <Button variant="ghost" onPress={onClose}>
+            Abbrechen
+          </Button>
+          <Button variant="primary" isPending={busy} isDisabled={!pick.articleId || !pick.variantId} onPress={() => void create()} data-testid="webscan-receipt-create">
+            Rechnung erstellen
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <ArticleVariantSelect label="Wird verrechnet mit" articles={articles.filter((a) => a.active || a.id === pick.articleId)} value={pick.variantId} onChange={(articleId, variantId) => (setPick({ articleId, variantId }), setErr(null))} error={err ? errorMessage(err) : undefined} hideDiscontinued testId="webscan-article" />
+        <p className="text-sm text-[var(--muted)]">Die Rechnung entsteht als Entwurf und enthält den Link zum Bericht.</p>
+      </div>
+    </Dialog>
   );
 }
 
@@ -302,6 +539,19 @@ function RunRow({ run: r, again }: { run: WebscanRun; again?: ReactNode }) {
         <div className="text-xs text-[var(--muted)] break-words">
           {fmt.dateTime(r.startedAt)} · {[...r.targets, ...r.domains].join(', ')} · {r.state === 'succeeded' ? `${r.ports} offene Ports, ${r.findings} Hinweise` : r.state === 'running' ? 'Scan läuft' : r.error}
         </div>
+        {r.consent ? <ConsentLine consent={r.consent} /> : null}
+        {r.log.length ? (
+          <details className="text-xs text-[var(--muted)]" data-testid="webscan-log">
+            <summary className="cursor-pointer">Verlauf</summary>
+            <ul>
+              {r.log.map((l) => (
+                <li key={l.id}>
+                  {fmt.dateTime(l.at)} · {l.text}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
       </div>
       {r.state === 'failed' ? <StatusChip tone="danger">Fehlgeschlagen</StatusChip> : null}
       {r.blocked ? <StatusChip tone="warning">Unvollständig, vermutlich gesperrt</StatusChip> : null}
