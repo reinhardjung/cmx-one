@@ -257,7 +257,7 @@ export function NetscanEditor({ id }: { id: string }) {
   );
 }
 
-const FileLink = ({ onOpen, text }: { onOpen: () => void; text: string }) => (
+export const FileLink = ({ onOpen, text }: { onOpen: () => void; text: string }) => (
   <li>
     <button type="button" onClick={onOpen} className="inline-flex items-start gap-2 text-left text-[var(--accent)] hover:underline">
       <FileText size={16} className="mt-0.5 shrink-0" aria-hidden />

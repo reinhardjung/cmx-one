@@ -22,6 +22,7 @@ import {
   CreditCard,
   Files,
   FolderKanban,
+  Gauge,
   Globe,
   LockKeyhole,
   LayoutDashboard,
@@ -256,7 +257,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration; Updates seit 17.12.2026
-  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'system-packages', label: 'Pakete', icon: Blocks, path: 'system-packages' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files', group: 2 }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'servers', group: 2 }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan', group: 2 }] },
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'system-packages', label: 'Pakete', icon: Blocks, path: 'system-packages' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files', group: 2 }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'servers', group: 2 }, { key: 'sitescan', label: 'SiteScan', icon: Gauge, path: 'sitescan', perm: 'files', group: 2 }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan', group: 2 }] },
 ];
 
 /**
@@ -269,7 +270,7 @@ const PAGE_NEED: Record<string, PackageKey[]> = {
   projects: ['team'], tasks: ['team'], time: ['team'], meetings: ['team'], 'remote-support': ['team'],
   tickets: TICKET_PACKAGES, support: TICKET_PACKAGES, knowledge: TICKET_PACKAGES,
   servers: ['web', 'guard'], instances: ['web', 'guard'], keys: ['web', 'guard'], snippets: ['web', 'guard'],
-  mail: ['mail'], newsletter: ['web'], video: ['display'], netscan: ['guard'], webscan: ['guard'], mailscan: ['guard'],
+  mail: ['mail'], newsletter: ['web'], video: ['display'], netscan: ['guard'], webscan: ['guard'], sitescan: ['guard', 'web'], mailscan: ['guard'],
   monitoring: ['guard'], 'monitoring/umami': ['web'], 'monitoring/mail': ['mail'], 'monitoring/meet': ['team'], 'monitoring/frigate': ['display'],
 };
 /** Kacheln, deren Kennung nicht wie ihre Seite heisst */

@@ -38,6 +38,8 @@ services:
       # Gewählte Pakete und Grösse der KI (Menüs, System → Pakete); leer = alles
       CMX_PACKAGES: ${CMX_PACKAGES:-}
       CMX_KI: ${CMX_KI:-}
+      # SiteScan (Regel 160): abgeschotteter Dienst, der fremde Websites öffnet
+      CMX_SITESCAN_URL: http://sitescan:8090
     secrets: [database_url, oidc_client_secret, instance_key]
     volumes:
       - storage:/data/storage
@@ -47,7 +49,35 @@ services:
       - ./hostsec/inbox:/data/hostsec/inbox
     depends_on:
       db: { condition: service_healthy }
-    networks: [internal]
+    networks: [internal, sitescan]
+
+  # SiteScan (28.12.2026, Regel 160): öffnet fremde Websites in Chromium und misst sie. Darum ganz für sich: keine .env, keine
+  # Geheimnisse, keine Volumes, kein Hostport, nur lesbares Dateisystem, eigenes Netz ohne Datenbank. Ein Filter im Dienst
+  # lässt nur öffentliche Adressen und die Ports 80 und 443 zu.
+  sitescan:
+    image: ${CMX_REGISTRY:-cmx-one-}app:${CMX_TAG:-latest}
+    build: { context: .., dockerfile: deploy/Dockerfile, target: app }
+    command: ["node", "dist/sitescan-worker.js"]
+    restart: unless-stopped
+    init: true
+    environment:
+      # Chromium schreibt nur hierhin
+      HOME: /tmp
+    read_only: true
+    tmpfs: ["/tmp:size=1g,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 400
+    healthcheck:
+      # statt der Prüfung der App im Abbild (Port 8080)
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 3s
+    networks: [sitescan]
 
   web:
     image: ${CMX_REGISTRY:-cmx-one-}web:${CMX_TAG:-latest}
@@ -87,3 +117,4 @@ volumes:
 
 networks:
   internal:
+  sitescan:

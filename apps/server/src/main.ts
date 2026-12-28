@@ -8,6 +8,7 @@ import { startMeetingTranscriptWorker } from './meetings/transcript';
 import { startWebsiteDeployWorker } from './websites/deploy';
 import { closeGenerationsAtStart } from './websites/generate';
 import { closeWebscansAtStart } from './webscan/run';
+import { closeSitescansAtStart } from './sitescan/scan';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app';
@@ -110,6 +111,7 @@ async function main(): Promise<void> {
   // Website mit Claude generieren: Läufe des vorigen Prozesses gelten als unterbrochen
   await closeGenerationsAtStart(db);
   await closeWebscansAtStart(db);
+  await closeSitescansAtStart(db);
   // Modul „Websites“: Auslieferungen über den CMX-Zugang
   // Server ohne Klick in Termix eintragen (beim Start, dann stündlich)
   const stopTermix = config.env === 'test' ? () => undefined : startTermixAutoSync(db, config.termix, (m) => console.log(m));

@@ -24,6 +24,8 @@ import { InventoryScanPage } from './modules/inventory/InventoryScan';
 import { BackupPage } from './modules/misc/Backup';
 import { SystemDataPage } from './modules/system/SystemData';
 import { NetscanPage } from './modules/server/Netscan';
+import { SitescanPage } from './modules/server/Sitescan';
+import { SitescanEditor } from './modules/server/SitescanEditor';
 import { NetscanEditor } from './modules/server/NetscanEditor';
 import { WebscanPage } from './modules/server/Webscan';
 import { MailScanBoxPage, MailScanPage } from './modules/mail/MailScan';
@@ -117,6 +119,7 @@ const ROUTES: Record<string, RouteDef> = {
   snippets: { perm: 'snippets', render: (id) => (id ? <SnippetEditor id={id} key={id} /> : <SnippetsList />) },
   keys: { perm: 'sshkeys', render: (id) => (id ? <SshKeyEditor id={id} key={id} /> : <SshKeysPage />) },
   netscan: { perm: 'files', adminOnly: true, render: (id) => (id ? <NetscanEditor id={id} key={id} /> : <NetscanPage />) },
+  sitescan: { perm: 'files', adminOnly: true, render: (id) => (id ? <SitescanEditor id={id} key={id} /> : <SitescanPage />) },
   webscan: { perm: 'servers', adminOnly: true, render: () => <WebscanPage /> },
   credentials: { perm: 'credentials', render: (id) => (id ? <CredentialEditor id={id} key={id} /> : <CredentialsPage />) },
   // aus den Einstellungen geöffnet (Regel 111)

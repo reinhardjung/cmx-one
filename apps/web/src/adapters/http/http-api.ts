@@ -277,6 +277,14 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       check: () => call('POST', '/claude/check'),
     },
     netscan: { overview: () => call('GET', '/netscan') },
+    sitescans: {
+      ...resource('sitescans'),
+      status: (id) => call('GET', `/sitescans/${encodeURIComponent(id)}/status`),
+      start: (id) => call('POST', `/sitescans/${encodeURIComponent(id)}/start`),
+      confirm: (id, x) => call('POST', `/sitescans/${encodeURIComponent(id)}/confirm`, x),
+      send: (id, via, to) => call('POST', `/sitescans/${encodeURIComponent(id)}/send`, { via, to }),
+      createReceipt: (id) => call('POST', `/sitescans/${encodeURIComponent(id)}/receipt`),
+    },
     netscans: {
       ...resource('netscans'),
       status: (id) => call('GET', `/netscans/${encodeURIComponent(id)}/status`),

@@ -16,10 +16,12 @@
     "@anthropic-ai/sdk": "1.25.0",
     "@cmx/contracts": "0.1.0",
     "jsqr": "1.4.0",
-    "pg": "8.23.1"
+    "lighthouse": "13.9.1",
+    "pg": "8.23.1",
+    "puppeteer-core": "26.2.0"
   },
   "devDependencies": {
-    "@types/pg": "8.23.1",
-    "@cmx/fixtures": "0.1.0"
+    "@cmx/fixtures": "0.1.0",
+    "@types/pg": "8.23.1"
   }
 }

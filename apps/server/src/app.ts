@@ -65,6 +65,7 @@ import { registerWordPressRoutes } from './routes/wordpress';
 import { registerSiteBackupRoutes } from './routes/site-backups';
 import { registerNetscanRoutes } from './routes/netscan';
 import { registerWebscanRoutes } from './routes/webscan';
+import { registerSitescanRoutes } from './routes/sitescan';
 import { registerContactReportRoutes } from './routes/contact-report';
 import { registerSecurityNoticeRoutes } from './routes/security-notices';
 import { registerResourceRoutes } from './routes/resources';
@@ -161,6 +162,7 @@ export function createApp(deps: AppDeps) {
   registerSiteBackupRoutes(router, deps);
   registerNetscanRoutes(router, deps);
   registerWebscanRoutes(router, deps);
+  registerSitescanRoutes(router, deps);
   registerContactReportRoutes(router, deps);
   registerSecurityNoticeRoutes(router, deps);
   registerResourceRoutes(router, deps);

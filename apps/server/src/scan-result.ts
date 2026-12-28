@@ -1,5 +1,5 @@
 /**
- * Ergebnis eines Scans für den Kunden (Regeln 123 und 150), gleich für NetScan und WebScan: ein Link je Ergebnis, 14 Tage gültig,
+ * Ergebnis eines Scans für den Kunden (Regeln 123 und 150), gleich für NetScan, WebScan und SiteScan: ein Link je Ergebnis, 14 Tage gültig,
  * nie verlängert, und die Rechnung mit diesem Link in der Notiz der Position.
  */
 import { addDays, ApiError, DEFAULT_VAT_PERCENT, defaultVariant, lightFromPlain, NETSCAN_RESULT_DAYS, positionTitle, regionTimeZone, type Article, type Receipt } from '@cmx/contracts';
@@ -11,7 +11,7 @@ import { loadRecords } from './engine/repo';
 import type { Actor } from './engine/types';
 import { articles } from './entities';
 
-type Table = 'net_scan_request' | 'web_scan';
+type Table = 'net_scan_request' | 'web_scan' | 'site_scan';
 export const swissDate = (d: string) => d.split('-').reverse().join('.');
 
 export async function resultLink(tx: Tx, config: Pick<ServerConfig, 'publicOrigin'>, table: Table, id: string): Promise<{ url: string; until: string; expired: boolean }> {

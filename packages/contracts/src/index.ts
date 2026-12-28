@@ -76,6 +76,7 @@ export * from './fleet';
 export * from './netscan';
 export * from './scan-consent';
 export * from './webscan';
+export * from './sitescan';
 export * from './shop';
 export * from './portal';
 export * from './contact-report';
