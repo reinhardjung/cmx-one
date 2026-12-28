@@ -31,6 +31,31 @@ export function contractSuite(make: () => Promise<Harness>) {
     api = harness.api;
   });
 
+  describe('Belege verschicken (Regel 151)', () => {
+    it('Vorlage je Belegtyp und Signatur: einzeln änderbar, Signatur bereinigt', async () => {
+      const before = (await api.settings.get()).receiptMail;
+      expect(before.types.invoice.subject).toBe('{Belegart} {Nummer} {Betreff}');
+      const s = await api.settings.update({ receiptMail: { signature: '<b>Gruss</b><script>x</script>', types: { quote: { subject: 'Offerte', body: 'Hallo' } } } } as never);
+      expect(s.receiptMail.signature).toBe('<b>Gruss</b>');
+      expect(s.receiptMail.types.quote).toEqual({ subject: 'Offerte', body: 'Hallo' });
+      expect(s.receiptMail.types.invoice).toEqual(before.types.invoice);
+    });
+    it('Rechnung über 0 ist sofort bezahlt, mit Betrag wieder offen', async () => {
+      const r = await api.receipts.get(sid(5, 2));
+      const save = (x: Receipt, unitPrice: number) =>
+        api.receipts.save({ id: x.id, expectedVersion: x.version, data: { ...x, type: 'invoice', area: 'sales', origin: 'created', status: 'draft', paymentStatus: 'open', paidOn: null, partialPayments: [], manualAmount: null, positions: [{ ...r.positions.find((p) => p.kind === 'article')!, quantity: 1, unitPrice, discountPercent: null, discountAmount: null }] } as never });
+      const free = await save(r, 0);
+      expect(free).toMatchObject({ paymentStatus: 'paid', paidOn: free.receiptDate });
+      expect(await save(free, 10)).toMatchObject({ paymentStatus: 'open', paidOn: null });
+    });
+    it('Link zur Rechnung erst nach dem Versand', async () => {
+      expect(await api.deliveries.online(sid(5, 2))).toBeNull();
+      const r = await api.receipts.get(sid(5, 2));
+      await api.receipts.save({ id: r.id, expectedVersion: r.version, data: { ...r, type: 'invoice', area: 'sales', origin: 'created', status: 'sent' } as never });
+      expect(await api.deliveries.online(r.id)).toMatchObject({ url: expect.stringMatching(/\/beleg\/[0-9a-f-]{36}$/), views: [] });
+    });
+  });
+
   describe('R13 Nachschlagewerte beim Speichern', () => {
     it('legt neuen Wert atomar an und ersetzt die temporäre ID', async () => {
       const c = await api.contacts.get(sid(3, 1));

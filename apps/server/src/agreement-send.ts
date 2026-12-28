@@ -16,6 +16,7 @@ import {
   letterheadContact,
   receiptEmails,
   receiptMail,
+  sanitizeMailHtml,
   receiptMailData,
   receiptMailTemplate,
   regionTimeZone,
@@ -117,7 +118,7 @@ export async function receiptMailFacts(tx: Tx, r: Receipt, actor: Actor, opts: A
 /** Fertige E-Mail zu einem Beleg: Text, Kachel mit den Angaben und Signatur (Regel 151) */
 export async function receiptMailMessage(tx: Tx, r: Receipt, body: string, actor: Actor, opts: AgreementSendOpts): Promise<{ html: string; text: string }> {
   const { facts, own, settings, lookupLabel } = await mailFacts(tx, r, actor, opts);
-  return receiptMail(body, facts, settings.receiptMail.signature || defaultMailSignature(own, lookupLabel));
+  return receiptMail(body, facts, sanitizeMailHtml(settings.receiptMail.signature) || defaultMailSignature(own, lookupLabel));
 }
 
 export interface SendTarget {
