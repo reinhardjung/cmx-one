@@ -239,8 +239,8 @@ export const contacts: Contact[] = [
         greeting: `Liebe:r ${first}`,
         birthday: `198${i}-0${(i % 9) + 1}-1${i}`,
         channels: [
-          { id: sid(33, i * 2 + 1), type: 'email', value: email, isDefault: true, label: 'Geschäftlich' },
-          { id: sid(33, i * 2 + 2), type: 'phone', value: phone, isDefault: true, label: i % 3 === 2 ? 'Privat' : 'Geschäftlich' },
+          { id: sid(33, i * 2 + 1), type: 'email', value: email, isDefault: true, label: 'Geschäftlich', portal: false },
+          { id: sid(33, i * 2 + 2), type: 'phone', value: phone, isDefault: true, label: i % 3 === 2 ? 'Privat' : 'Geschäftlich', portal: false },
         ],
       }),
     ],
@@ -266,8 +266,8 @@ export const contacts: Contact[] = [
       channels:
         id === ORG.bergwerk
           ? [
-              { id: sid(34, 1), type: 'phone', value: '+41 44 555 02 00', isDefault: true, label: 'Geschäftlich' },
-              { id: sid(34, 2), type: 'email', value: 'zentrale@bw-studio.example.invalid', isDefault: true, label: 'Geschäftlich' },
+              { id: sid(34, 1), type: 'phone', value: '+41 44 555 02 00', isDefault: true, label: 'Geschäftlich', portal: false },
+              { id: sid(34, 2), type: 'email', value: 'zentrale@bw-studio.example.invalid', isDefault: true, label: 'Geschäftlich', portal: false },
             ]
           : [],
       addresses: [

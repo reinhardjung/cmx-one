@@ -124,6 +124,8 @@ export interface CommunicationChannel {
    * LinkedIn …). Werte aus den Nachschlagetabellen, als Bezeichnung gespeichert wie in der Altversion.
    */
   label?: string;
+  /** Kundenportal (Regel 152): diese E-Mail-Adresse darf sich anmelden und sieht die Rechnungen des Kontakts */
+  portal?: boolean;
 }
 
 /** Nachschlagetabelle für die Art bzw. den Dienst eines Kanals. */

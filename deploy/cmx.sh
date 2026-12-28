@@ -335,21 +335,23 @@ runner_enable() {
   export CMX_SERVICES="$CMX_SERVICES gitrunner"; set_env CMX_SERVICES "\"$CMX_SERVICES\""
   echo "Forgejo-Runner (Website-Builds) wird eingerichtet."
 }
-# Online-Shop (shop.<Domain>), Hilfeseite (help.<Domain>) und Visitenkarten (karte.<Domain>, 22.12.2026) gehören zum Standard. Bestehende
+# Online-Shop (shop.<Domain>), Hilfeseite (help.<Domain>), Visitenkarten (karte.<Domain>, 22.12.2026) und Kundenportal
+# (portal.<Domain>, 28.12.2026) gehören zum Standard. Bestehende
 # Installationen bekommen sie beim nächsten up/Update (Eintrag in CMX_SERVICES und Adresse), ohne services/setup.sh.
-# Nur Caddy-Seiten im CMX-Frontend, kein eigener Container. Abschalten mit CMX_NO_SHOP=1, CMX_NO_HELP=1 bzw. CMX_NO_KARTE=1.
+# Nur Caddy-Seiten im CMX-Frontend, kein eigener Container. Abschalten mit CMX_NO_SHOP=1, CMX_NO_HELP=1,
+# CMX_NO_KARTE=1 bzw. CMX_NO_PORTAL=1.
 sites_enable() {
   [[ -n "${CMX_SERVICES:-}" ]] || return 0
   local base="${CMX_BASE_DOMAIN:-}" sv var
   [[ "$base" =~ ^[A-Za-z0-9.-]+$ ]] || return 0
-  for sv in shop help karte; do
+  for sv in shop help karte portal; do
     var="CMX_NO_${sv^^}"
     [[ "${!var:-0}" != "1" && -f "services/$sv/compose.yaml" ]] || continue
     var="CMX_${sv^^}_HOST"
     if [[ -z "${!var:-}" ]]; then set_env "$var" "$sv.$base"; export "$var=$sv.$base"; fi
     [[ " $CMX_SERVICES " == *" $sv "* ]] && continue
     export CMX_SERVICES="$CMX_SERVICES $sv"; set_env CMX_SERVICES "\"$CMX_SERVICES\""
-    echo "$(case $sv in shop) echo Online-Shop;; help) echo Hilfeseite;; *) echo Visitenkarten;; esac) ($sv.$base) wird eingerichtet."
+    echo "$(case $sv in shop) echo Online-Shop;; help) echo Hilfeseite;; portal) echo Kundenportal;; *) echo Visitenkarten;; esac) ($sv.$base) wird eingerichtet."
   done
 }
 runner_finish() {
@@ -1075,7 +1077,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     # Bei gewählten Paketen gilt nur, was dazugehört; alles andere ist kein Mangel (Regel 136)
     soll=''; [[ -z "${CMX_PACKAGES:-}" ]] || soll=" $(pakete_dienste) "
     [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
-    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help|karte|forms|vpn) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
+    for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help|karte|portal|forms|vpn) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
     dns_missing=0; https_bad=0
     web_c="$(compose ps -q web 2>/dev/null | head -1 || true)"
     web_ready=$(($(date -d "$(docker inspect -f '{{.State.StartedAt}}' "$web_c" 2>/dev/null)" +%s 2>/dev/null || echo 0) + 240))
@@ -1095,7 +1097,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     echo; echo "Dienste (Container)"
     # je Zusatzdienst: nicht eingerichtet, Abbild fehlt, Container gestoppt, ungesund oder OK – mit passendem Befehl
     cfg="$(compose config --format json 2>/dev/null || echo '{}')"
-    for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git gitrunner vpn shop help karte forms; do
+    for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git gitrunner vpn shop help karte portal forms; do
       [[ -f "services/$sv/compose.yaml" ]] || continue
       if [[ " ${CMX_SERVICES:-} " != *" $sv "* ]]; then
         [[ -z "$soll" || "$soll" == *" $sv "* ]] || continue

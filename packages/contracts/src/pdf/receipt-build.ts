@@ -4,6 +4,7 @@ import type { ReceiptPdfData, ReceiptPdfLogo, ReceiptPdfRow } from './receipt-pd
 import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, pickReceiptAddress, positionHasAmount, positionTotal, receiptPrintFor, receiptTotals, swissNumber } from '../rules';
 import { escapeHtml } from '../light-text';
 import { pickVariant, positionNumber, receiptPartLines } from '../parts';
+import { hasPortalAccess } from '../portal';
 import { servicePeriodText } from '../service-period';
 import { contactChannels, type Article, type BankAccount, type Contact, type Instance, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
 
@@ -83,6 +84,8 @@ export interface ReceiptPdfContext {
    * undefined = kein API-Zugang → VPOS wie Altversion; null = API-Zugang, aber kein Link → kein Kasten.
    */
   payrexxUrl?: string | null;
+  /** Kundenportal (Regel 152): Adresse unter Telefon und E-Mail, nur bei Kunden mit freigeschalteter Adresse */
+  portalUrl?: string | null;
 }
 
 /** Mahnung möglich: eigene Rechnung mit Nummer, offener Betrag und überschrittene Fälligkeit. */
@@ -212,6 +215,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     ...(servicePeriodText(r) ? [{ label: 'Leistungszeitraum', value: servicePeriodText(r) }] : []),
   ];
   const mwst = r.type === 'delivery_note' || (incoming && r.type === 'invoice') ? '' : taxable ? (issuer?.vatNumber.trim() ? `MWST-Nr: ${issuer.vatNumber.trim()}` : '') : tpl.exemptNote;
+  const portalLine = ctx.portalUrl && !incoming && counterparty && hasPortalAccess(counterparty) ? [{ text: ctx.portalUrl.replace(/^https?:\/\//, ''), uri: ctx.portalUrl }] : [];
   const website = headContact ? websiteUri(headContact.website) : null;
 
   return {
@@ -221,7 +225,7 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
     data: {
       title,
       profile: tpl.profile,
-      letterhead: { lines: headLines, contact: contactColumn(headContact), logo: ctx.logo, logoUri: website },
+      letterhead: { lines: headLines, contact: [...contactColumn(headContact), ...portalLine], logo: ctx.logo, logoUri: website },
       senderLine: headLines.join(' • '),
       recipientLines: incoming ? issuerLines : postal,
       meta: dun

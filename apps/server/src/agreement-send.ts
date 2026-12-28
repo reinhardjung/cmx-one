@@ -35,7 +35,7 @@ export interface AgreementSendOpts {
   storageDir: string;
   keys: KeyRing | null;
   /** für den Payrexx-Link „Jetzt online bezahlen“ (mit API-Zugang ein fester CMX-Link je Rechnung) */
-  config?: Pick<ServerConfig, 'publicOrigin' | 'payrexxApi'>;
+  config?: Pick<ServerConfig, 'publicOrigin' | 'payrexxApi' | 'portalOrigin'>;
 }
 
 const sha = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
@@ -75,7 +75,7 @@ export async function serverReceiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: A
   const instances = (await tx.query('SELECT id::text, name, domain FROM instance WHERE id = ANY($1::uuid[])', [posIds('instanceId')])).rows as { id: string; name: string; domain: string }[];
   const labels = new Map((await tx.query('SELECT id::text, label FROM lookup_value')).rows.map((x) => [x.id as string, x.label as string]));
   const pay = opts.config && opts.keys ? await payrexxLinkFor(tx, opts.config, opts.keys, r.id) : null;
-  const out = buildReceiptPdf(r, { contacts: all, banks, servers, instances, articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
+  const out = buildReceiptPdf(r, { contacts: all, banks, servers, instances, articles: arts, lookupLabel: (id) => (id ? (labels.get(id) ?? '') : ''), date: fmtDate(settings.dateFormat), print: settings.receiptPrint, logo, portalUrl: opts.config?.portalOrigin, ...(pay?.api ? { payrexxUrl: pay.url } : {}) });
   if (out.missingIssuer) return { error: 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert' };
   const bytes = renderReceiptPdf(out.data);
   try {

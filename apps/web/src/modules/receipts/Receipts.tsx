@@ -185,9 +185,9 @@ function useReceiptActions() {
 
 const NO_RECEIPT = '00000000-0000-4000-8000-000000000000';
 /** Payrexx mit API-Zugang: fester CMX-Link je Rechnung statt VPOS; ohne Zugang (oder Fehler) wie bisher */
-async function payrexxCtx(api: CmxApi, id: string): Promise<{ payrexxUrl?: string | null }> {
+async function payrexxCtx(api: CmxApi, id: string): Promise<{ payrexxUrl?: string | null; portalUrl?: string | null }> {
   const p = await api.payrexx.link(id).catch(() => null);
-  return p?.api ? { payrexxUrl: p.url } : {};
+  return { portalUrl: p?.portalUrl, ...(p?.api ? { payrexxUrl: p.url } : {}) };
 }
 
 export function ReceiptsList() {
@@ -529,7 +529,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   );
   const areaText: Record<string, string> = { sales: 'Geschäftsvorgang mit einem Kunden', purchase: 'Geschäftsvorgang mit einem Lieferanten', other: 'Allgemeiner Geschäftsvorgang' };
   const pdf = (dunning?: boolean) => {
-    const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, instances, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(payLink?.api ? { payrexxUrl: ed.record ? payLink.url : null } : {}), ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
+    const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, instances, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, portalUrl: payLink?.portalUrl, ...(payLink?.api ? { payrexxUrl: ed.record ? payLink.url : null } : {}), ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
     if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
     if (paymentError && !dunning) notify.error('Ohne Zahlungs-QR erstellt', paymentError);
     deliverPdf(renderReceiptPdf(data), fileName);

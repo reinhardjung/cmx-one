@@ -6,6 +6,7 @@ import {
   channelLabelLookup,
   CONTACT_STATUS,
   contactChannels,
+  canPortal,
   contactListName,
   type Activity,
   type Address,
@@ -59,11 +60,12 @@ import { DateField,
   Phone,
   Send,
   Globe,
+  DoorOpen,
   Share2,
   X,
   FileText,
 } from '@cmx/core';
-import { openMailCompose } from '../../app/nav';
+import { openMailCompose, pageInstalled } from '../../app/nav';
 import { useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -168,7 +170,7 @@ const HEAD_ROW = 'grid gap-3 grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-4';
 const ADDRESS_KINDS = (Object.keys(ADDRESS_KIND_LABEL) as AddressKind[]).map((value) => ({ value, label: ADDRESS_KIND_LABEL[value] }));
 
 export function ContactEditor({ id }: { id: string }) {
-  const { api, session, lookups } = useApp();
+  const { api, session, lookups, settings } = useApp();
   const can = useCan();
   const fmt = useFormat();
   // Tätigkeit: Artikel-Bezug aus der gewählten Dienstleistung (sonst Produkt) – 17.12.2026
@@ -239,7 +241,11 @@ export function ContactEditor({ id }: { id: string }) {
   const customerSinceField = <DateField label="Kunde seit" value={d.customerSince ?? ''} onChange={(v) => set({ customerSince: v || null })} disabled={ro} data-testid="field-customer-since" />;
   const customerNumberField = <TextField label="KundenNr." value={d.customerNumber} onChange={(v) => set({ customerNumber: v })} disabled={ro} />;
   /** Kanalzeilen (E-Mail, Telefon, Messenger …) – für Ansprechpartner und die allgemeinen Kontaktdaten der Organisation (G11). */
-  const channelEditor = (channels: CommunicationChannel[], onChange: (next: CommunicationChannel[]) => void, errAt: (j: number) => string | undefined, testScope?: string) => (
+  const channelEditor = (channels: CommunicationChannel[], onChange: (next: CommunicationChannel[]) => void, errAt: (j: number) => string | undefined, testScope?: string) => {
+    // Regel 152: Kundenportal je E-Mail-Adresse; die übrigen Zeilen lassen den Platz frei, damit alle Felder gleich breit bleiben
+    const portalAt = (ch: CommunicationChannel) => canPortal(ch) && (!ro || !!ch.portal);
+    const portalColumn = pageInstalled('receipts', settings.packages) && !d.isOwnCompany && channels.some(portalAt);
+    return (
     <div className="space-y-2 @container" data-testid={testScope}>
       {channels.map((ch, j) => {
         const upCh = (patch: Partial<CommunicationChannel>) => onChange(channels.map((c) => (c.id === ch.id ? { ...c, ...patch } : c)));
@@ -250,7 +256,7 @@ export function ContactEditor({ id }: { id: string }) {
               aria-label="Kanal"
               value={ch.type}
               required
-              onChange={(v) => v && upCh({ type: v, label: channelLabelLookup(v) === channelLabelLookup(ch.type) ? ch.label : channelLabelLookup(v) === 'contact.channelPurpose' ? 'Geschäftlich' : '' })}
+              onChange={(v) => v && upCh({ type: v, portal: false, label: channelLabelLookup(v) === channelLabelLookup(ch.type) ? ch.label : channelLabelLookup(v) === 'contact.channelPurpose' ? 'Geschäftlich' : '' })}
               options={CHANNEL_TYPES}
               isDisabled={ro}
             />
@@ -280,7 +286,23 @@ export function ContactEditor({ id }: { id: string }) {
                 endContent={ch.type === 'email' && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(ch.value) ? <IconButton icon={Send} label={`Mail an ${ch.value} schreiben`} size="sm" variant="ghost" onPress={() => openMailCompose(ch.value)} data-testid="channel-mail" /> : undefined}
               />
             </div>
-            {!ro ? <IconButton icon={Trash2} label="Kanal entfernen" size="sm" onPress={() => onChange(channels.filter((c) => c.id !== ch.id))} tooltip={false} /> : null}
+            <div className="flex items-center gap-1">
+              {portalColumn && portalAt(ch) ? (
+                <IconButton
+                  icon={DoorOpen}
+                  size="sm"
+                  label={ch.portal ? 'Kundenportal ist freigeschaltet' : 'Kundenportal freischalten'}
+                  aria-pressed={!!ch.portal}
+                  onPress={() => upCh({ portal: !ch.portal })}
+                  isDisabled={ro}
+                  className={cx('border border-[var(--accent)]', ch.portal ? 'bg-[var(--accent)] text-[var(--accent-foreground)]' : 'text-[var(--accent)]')}
+                  data-testid="channel-portal"
+                />
+              ) : portalColumn ? (
+                <span className="w-9 md:w-8" aria-hidden />
+              ) : null}
+              {!ro ? <IconButton icon={Trash2} label="Kanal entfernen" size="sm" onPress={() => onChange(channels.filter((c) => c.id !== ch.id))} tooltip={false} /> : null}
+            </div>
           </div>
         );
       })}
@@ -292,7 +314,8 @@ export function ContactEditor({ id }: { id: string }) {
         </div>
       ) : null}
     </div>
-  );
+    );
+  };
   const setAddresses = (addresses: Address[]) => set({ addresses: normalizeDeliveryFlag(addresses) });
   /** „+“ oben fügt am Schluss an, „+“ neben einer Adresse direkt darunter (Regel 141) */
   const addAddress = (afterId?: string) => {
