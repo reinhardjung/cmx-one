@@ -568,6 +568,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       saveForms: (id, input) => call('PUT', `/websites/${encodeURIComponent(id)}/forms`, input),
       testForms: (id, input) => call('POST', `/websites/${encodeURIComponent(id)}/forms/test`, input ?? {}),
       stats: (id, period) => call('GET', `/websites/${encodeURIComponent(id)}/stats?period=${period}`),
+      visitors: (scope, period) => call('GET', `/website-visitors?${'serverId' in scope ? `server=${encodeURIComponent(scope.serverId)}` : `contact=${encodeURIComponent(scope.contactId)}`}&period=${period}`),
       deploys: (id) => call('GET', `/websites/${encodeURIComponent(id)}/deploys`),
       previewDeploy: (id, commit) => call('POST', `/websites/${encodeURIComponent(id)}/deploys/preview`, { commit }),
       deploy: (id, commit, intentHash, requestKey) => call('POST', `/websites/${encodeURIComponent(id)}/deploys`, { commit, intentHash, requestKey }),

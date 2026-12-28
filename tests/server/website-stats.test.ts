@@ -29,7 +29,7 @@ afterEach(async () => {
 
 /** nachgestelltes Umami: Antworten wie Version 3.5.1 (unbekannte Website = 401) */
 function umami() {
-  const st = { sites: new Set<string>(), calls: [] as string[], spans: [] as [number, number][], down: false, auth: '' };
+  const st = { sites: new Set<string>(), calls: [] as string[], spans: [] as [number, number][], series: [] as string[], down: false, auth: '' };
   umamiHooks.fetch = async (url, init) => {
     if (st.down) throw new Error('ECONNREFUSED');
     const u = new URL(String(url));
@@ -40,11 +40,19 @@ function umami() {
       st.sites.add(SITE);
       return json({ id: SITE, ...(JSON.parse(String(init.body)) as object) });
     }
-    const m = /^\/api\/websites\/([^/]+)(?:\/(stats|metrics))?$/.exec(u.pathname);
+    const m = /^\/api\/websites\/([^/]+)(?:\/(stats|metrics|pageviews|event-data\/values))?$/.exec(u.pathname);
     if (!m || !st.sites.has(m[1]!)) return json({ error: { message: 'Unauthorized' } }, 401);
     if (m[2] === 'stats') st.spans.push([Number(u.searchParams.get('startAt')), Number(u.searchParams.get('endAt'))]);
     if (m[2] === 'stats') return json({ pageviews: 3967, visitors: 1284, visits: 1500, bounces: 1, totaltime: 1, comparison: {} });
-    if (m[2] === 'metrics') return json(u.searchParams.get('type') === 'path' ? [{ x: '/', y: 1012 }, { x: '/angebot', y: 431 }] : [{ x: 'google.com', y: 534 }, { x: '', y: 9 }]);
+    const type = u.searchParams.get('type') ?? '';
+    if (m[2] === 'metrics') return json({ path: [{ x: '/', y: 1012 }, { x: '/angebot', y: 431 }], domain: [{ x: 'google.com', y: 534 }, { x: '', y: 9 }, ...['a.ch', 'b.ch', 'c.ch', 'd.ch', 'e.ch'].map((x) => ({ x, y: 10 }))], event: [{ x: 'Link angeklickt', y: 12 }, { x: 'Formular abgeschickt', y: 3 }] }[type]);
+    if (m[2] === 'event-data/values') return json(u.searchParams.get('propertyName') === 'link' ? [{ value: 'instagram.com/kunde', total: 9, grandTotal: 12 }, { value: '+41440000000', total: 3, grandTotal: 12 }] : []);
+    if (m[2] === 'pageviews') {
+      st.series.push(`${u.searchParams.get('unit')} ${u.searchParams.get('timezone')}`);
+      // Umami lässt leere Tage weg und schreibt die Ortszeit mit „Z“
+      const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
+      return json({ pageviews: [{ x: `${day}T${u.searchParams.get('unit') === 'hour' ? '09' : '00'}:00:00Z`, y: 7 }], sessions: [{ x: `${day}T${u.searchParams.get('unit') === 'hour' ? '09' : '00'}:00:00Z`, y: 4 }] });
+    }
     return json({ id: m[1] });
   };
   return st;
@@ -114,8 +122,14 @@ describe('Besucher', () => {
     expect(x.jobs[0]).toMatch(new RegExp(`^stats wordpress .*kunde\\.ch.* on .*https://stats\\.example\\.ch/script\\.js.* .*${SITE}`));
     expect(u.auth).toBe('Bearer umami_test');
     const st = await x.api.websites.stats(x.inst.id, '7d');
-    expect(st).toMatchObject({ available: true, installed: true, live: true, error: null, numbers: { visitors: 1284, pageviews: 3967, pages: [{ name: '/', visitors: 1012 }, { name: '/angebot', visitors: 431 }], sources: [{ name: 'google.com', visitors: 534 }] } });
+    expect(st).toMatchObject({ available: true, installed: true, live: true, error: null, numbers: { visitors: 1284, pageviews: 3967, pages: [{ name: '/', visitors: 1012 }, { name: '/angebot', visitors: 431 }], otherSources: 20, direct: 1284 - 584, links: [{ name: 'instagram.com/kunde', count: 9 }, { name: '+41440000000', count: 3 }], events: [{ name: 'Link angeklickt', count: 12 }, { name: 'Formular abgeschickt', count: 3 }] } });
+    expect(st.numbers!.sources.map((e) => e.name)).toEqual(['google.com', 'a.ch', 'b.ch', 'c.ch']);
+    // Verlauf ohne Lücken, auch für Tage und Stunden ohne Besucher
+    expect(st.numbers!.series).toHaveLength(7);
+    expect(st.numbers!.series.at(-1)).toMatchObject({ visitors: 4, pageviews: 7 });
+    expect(st.numbers!.series[0]).toMatchObject({ visitors: 0, pageviews: 0 });
     // Umami öffnet genau denselben Zeitraum
+    expect(u.series).toEqual(['day Europe/Zurich']);
     const [from, to] = u.spans.at(-1)!;
     expect(st.url).toBe(`https://stats.example.ch/websites/${SITE}?date=range:${from}:${to}`);
     // gleich nochmals: nichts fällig; eine Stunde später nur geprüft
@@ -133,6 +147,29 @@ describe('Besucher', () => {
     expect(x.jobs).toHaveLength(2);
     const log = (await x.s.db.query("SELECT summary FROM audit_log WHERE entity_id = $1 AND summary LIKE 'Besucher%'", [x.inst.id])).rows.map((r) => r.summary);
     expect(log).toEqual(['Besucherstatistik eingebaut']);
+  });
+
+  it('Server und Kunde: alle gezählten Websites zusammen; ohne gezählte Website und ohne Recht nichts', async () => {
+    const x = await setup();
+    await x.host();
+    const u = umami();
+    const server = (await x.s.db.query('SELECT server_id FROM instance WHERE id = $1', [x.inst.id])).rows[0].server_id as string;
+    expect(await x.api.websites.visitors({ serverId: server }, '30d')).toMatchObject({ available: false, sites: [] });
+    await x.tick();
+    // zweite Website desselben Servers, ohne Kunde
+    const two = await x.api.instances.save({ data: { name: 'Zweite', status: 'unknown', serverId: server, domain: 'zwei.ch', application: 'WordPress', appVersion: '', contactId: null, notes: [], responsibleUserId: null, installPath: '' } });
+    await x.s.db.query('INSERT INTO website_stats (instance_id, umami_website_id, installed) VALUES ($1, $2, true)', [two.id, SITE]);
+    const all = await x.api.websites.visitors({ serverId: server }, 'today');
+    expect(all).toMatchObject({ available: true, visitors: 2568, pageviews: 7934, error: null });
+    expect(all.sites.map((e) => e.name).sort()).toEqual(['Website Kunde', 'Zweite']);
+    expect(all.series).toHaveLength(24);
+    expect(all.series[9]).toEqual({ at: '9', visitors: 8, pageviews: 14 });
+    expect(u.series.at(-1)).toBe('hour Europe/Zurich');
+    expect(await x.api.websites.visitors({ contactId: x.contact }, '30d')).toMatchObject({ visitors: 1284, sites: [{ instanceId: x.inst.id }] });
+    u.down = true;
+    expect(await x.api.websites.visitors({ serverId: server }, '30d')).toMatchObject({ available: true, visitors: 0, sites: [], error: 'Umami ist nicht erreichbar.' });
+    expect((await x.c.req('GET', '/api/v1/website-visitors?server=x')).status).toBe(404);
+    expect((await new Client(x.s.url).req('GET', `/api/v1/website-visitors?server=${server}`)).status).toBe(401);
   });
 
   it('Zeiträume immer inklusive heute, in der Zeitzone der Installation, auch über die Zeitumstellung', async () => {

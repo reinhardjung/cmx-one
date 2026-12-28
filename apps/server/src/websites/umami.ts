@@ -2,7 +2,7 @@
  * Besucherstatistik (Regel 153, Reiny 28.12.2026): Anbindung an Umami. CMX legt je Website einen Eintrag an und liest
  * die Zahlen eines Zeitraums. Jede Abfrage mit Zeitgrenze, ohne Weiterleitungen, mit begrenzter Antwortgrösse.
  */
-import type { WebsiteStatsNumbers } from '@cmx/contracts';
+import type { VisitorSeriesPoint, WebsiteStatsDetail, WebsiteStatsNumbers } from '@cmx/contracts';
 import type { UmamiConfig } from '../config';
 
 export class UmamiFailure extends Error {
@@ -24,10 +24,23 @@ const TIMEOUT_MS = 10_000;
 const MAX_BYTES = 1024 * 1024;
 const ID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const TOP = 5;
+/** im Kuchen: vier Websites, dazu „Übrige“ und „Direkt“ */
+const TOP_SOURCES = 4;
 const count = (v: unknown): number => {
   const n = typeof v === 'string' ? Number(v) : v;
   if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) throw new UmamiFailure('invalid_response');
   return Math.round(n);
+};
+
+const spanOf = (from: Date, to: Date) => `startAt=${from.getTime()}&endAt=${to.getTime() - 1}`;
+/** Liste aus Name und Anzahl; Einträge ohne Namen fallen weg */
+const rows = (v: unknown, name = 'x', n = 'y'): { name: string; n: number }[] => {
+  if (!Array.isArray(v)) throw new UmamiFailure('invalid_response');
+  return (v as (Record<string, unknown> | null)[]).filter((x) => typeof x?.[name] === 'string' && x[name] !== '').map((x) => ({ name: (x![name] as string).slice(0, 300), n: count(x![n]) }));
+};
+const totals = (v: unknown) => {
+  const s = v as { visitors?: unknown; pageviews?: unknown } | null;
+  return { visitors: count(s?.visitors), pageviews: count(s?.pageviews) };
 };
 
 export class UmamiClient {
@@ -78,17 +91,51 @@ export class UmamiClient {
 
   /** Zahlen von `from` bis vor `to`; Seiten und Herkunft nach Anzahl Besucher */
   async numbers(id: string, from: Date, to: Date): Promise<WebsiteStatsNumbers> {
-    const span = `startAt=${from.getTime()}&endAt=${to.getTime() - 1}`;
+    const span = spanOf(from, to);
     const metric = (type: string) => this.request('GET', `/websites/${id}/metrics?${span}&type=${type}&limit=${TOP}`);
     const [stats, pages, sources] = await Promise.all([this.request('GET', `/websites/${id}/stats?${span}`), metric('path'), metric('domain')]);
-    const list = (v: unknown) => {
-      if (!Array.isArray(v)) throw new UmamiFailure('invalid_response');
-      return v
-        .filter((x): x is { x: string; y: unknown } => typeof x?.x === 'string' && x.x !== '')
-        .slice(0, TOP)
-        .map((x) => ({ name: x.x.slice(0, 300), visitors: count(x.y) }));
+    const list = (v: unknown) => rows(v).slice(0, TOP).map((x) => ({ name: x.name, visitors: x.n }));
+    return { ...totals(stats), pages: list(pages), sources: list(sources) };
+  }
+
+  /** Besucher, Seitenaufrufe und Verlauf; `slots` = alle Tage bzw. Stunden des Zeitraums, damit keiner fehlt */
+  async traffic(id: string, from: Date, to: Date, timezone: string, slots: string[]): Promise<{ visitors: number; pageviews: number; series: VisitorSeriesPoint[] }> {
+    const span = spanOf(from, to);
+    const hourly = !slots[0]?.includes('-');
+    const [stats, v] = await Promise.all([this.request('GET', `/websites/${id}/stats?${span}`), this.request('GET', `/websites/${id}/pageviews?${span}&unit=${hourly ? 'hour' : 'day'}&timezone=${encodeURIComponent(timezone)}`)]);
+    const by = (x: unknown) => {
+      const m = new Map<string, number>();
+      // Umami schreibt die Ortszeit als „2026-12-28T09:00:00Z“
+      for (const r of rows(x)) m.set(hourly ? String(Number(r.name.slice(11, 13))) : r.name.slice(0, 10), r.n);
+      return m;
     };
-    const s = stats as { visitors?: unknown; pageviews?: unknown } | null;
-    return { visitors: count(s?.visitors), pageviews: count(s?.pageviews), pages: list(pages), sources: list(sources) };
+    const d = v as { pageviews?: unknown; sessions?: unknown } | null;
+    const [views, visitors] = [by(d?.pageviews), by(d?.sessions)];
+    return { ...totals(stats), series: slots.map((at) => ({ at, visitors: visitors.get(at) ?? 0, pageviews: views.get(at) ?? 0 })) };
+  }
+
+  /** alles für die Kachel einer Website */
+  async detail(id: string, from: Date, to: Date, timezone: string, slots: string[]): Promise<WebsiteStatsDetail> {
+    const span = spanOf(from, to);
+    const metric = async (type: string, limit: number) => rows(await this.request('GET', `/websites/${id}/metrics?${span}&type=${type}&limit=${limit}`));
+    const [traffic, pages, sources, events, links] = await Promise.all([
+      this.traffic(id, from, to, timezone, slots),
+      metric('path', TOP),
+      metric('domain', 500),
+      metric('event', 10),
+      // Ziel des Klicks, siehe klicks.js in deploy/services/stats/site.caddy
+      this.request('GET', `/websites/${id}/event-data/values?${span}&propertyName=link`),
+    ]);
+    const known = sources.reduce((s, x) => s + x.n, 0);
+    const top = sources.slice(0, TOP_SOURCES);
+    return {
+      ...traffic,
+      pages: pages.slice(0, TOP).map((x) => ({ name: x.name, visitors: x.n })),
+      sources: top.map((x) => ({ name: x.name, visitors: x.n })),
+      otherSources: known - top.reduce((s, x) => s + x.n, 0),
+      direct: Math.max(0, traffic.visitors - known),
+      links: rows(links, 'value', 'total').slice(0, 10).map((x) => ({ name: x.name, count: x.n })),
+      events: events.slice(0, 10).map((x) => ({ name: x.name, count: x.n })),
+    };
   }
 }

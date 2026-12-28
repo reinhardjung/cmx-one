@@ -434,6 +434,8 @@ import {
   type ReceiptInbox,
   NO_MAILBOX,
   NO_SYSTEM_MAILBOX,
+  addDays,
+  type WebsiteStatsPeriod,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook, type MockNetscan } from './db';
 import { mockDisplayTiles } from './display-tiles';
@@ -1948,6 +1950,24 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       return e;
     },
   });
+  /** Beispielzahlen der Besucherstatistik (Regel 153): die Summe des Zeitraums, auf Tage bzw. Stunden verteilt */
+  const visitorSample = (period: WebsiteStatsPeriod, share = 1) => {
+    const f = { today: 0.04, '7d': 0.25, '14d': 0.5, '30d': 1, '3m': 2.8 }[period] * share;
+    const [visitors, pageviews] = [Math.round(1284 * f), Math.round(3967 * f)];
+    const days = { today: 1, '7d': 7, '14d': 14, '30d': 30, '3m': 91 }[period];
+    const at = period === 'today' ? Array.from({ length: 24 }, (_, h) => String(h)) : Array.from({ length: days }, (_, k) => addDays(todayIso(), k - days + 1));
+    const weight = at.map((_, k) => (period === 'today' ? (k < 7 ? 0 : 8 - Math.abs(14 - k) / 2) : 5 + ((k * 7) % 5) - (k % 7 > 4 ? 3 : 0)));
+    const all = weight.reduce((n, x) => n + x, 0);
+    let done = 0;
+    // laufend gerundet, damit die Summe stimmt
+    const series = at.map((x, k) => {
+      const before = done;
+      done += weight[k]!;
+      const part = (n: number) => Math.round((n * done) / all) - Math.round((n * before) / all);
+      return { at: x, visitors: part(visitors), pageviews: part(pageviews) };
+    });
+    return { visitors, pageviews, series };
+  };
   /** wie Backend (Regel 149): auf dem zugeordneten Server angelegt und dort nicht wieder entfernt */
   const isHosted = (i: { id: Id; serverId: Id | null }, st: DbState) => {
     if (!i.serverId || !st.collections.servers.some((s) => s.id === i.serverId && !s.deletedAt)) return false;
@@ -6010,17 +6030,39 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const i = db.state.collections.instances.find((x) => x.id === instanceId)!;
         const st = hostingState().stages?.[instanceId];
         const live = !st || !!st.liveAt;
-        const f = live ? { today: 0.04, '7d': 0.25, '14d': 0.5, '30d': 1, '3m': 2.8 }[period] : 0;
-        const list = (x: [string, number][]) => (f ? x.map(([name, n]) => ({ name, visitors: Math.round(n * f) })) : []);
         const available = isHosted(i, db.state);
+        const t = visitorSample(period);
+        const f = t.visitors / 1284;
+        const list = (x: [string, number][]) => x.map(([name, n]) => ({ name, visitors: Math.round(n * f) }));
+        const counts = (x: [string, number][]) => x.map(([name, n]) => ({ name, count: Math.round(n * f) }));
+        const sources = list([['google.com', 534], ['instagram.com', 97], ['local.ch', 64], ['bing.com', 41]]);
+        const otherSources = Math.round(58 * f);
         return {
           available,
           installed: available,
           live,
-          numbers: available ? { visitors: Math.round(1284 * f), pageviews: Math.round(3967 * f), pages: list([['/', 1012], ['/angebot', 431], ['/kontakt', 208]]), sources: list([['google.com', 534], ['instagram.com', 97]]) } : null,
+          numbers:
+            available && live
+              ? {
+                  ...t,
+                  pages: list([['/', 1012], ['/angebot', 431], ['/kontakt', 208]]),
+                  sources,
+                  otherSources,
+                  direct: t.visitors - otherSources - sources.reduce((n, x) => n + x.visitors, 0),
+                  links: counts([['instagram.com/blumio', 86], ['+41 44 000 00 00', 52], ['/preisliste.pdf', 31]]),
+                  events: counts([['Link angeklickt', 104], ['Telefonnummer angeklickt', 52], ['Datei heruntergeladen', 31], ['Formular abgeschickt', 24]]),
+                }
+              : null,
           error: null,
           url: available ? 'https://stats.example.invalid/' : null,
         };
+      },
+      async visitors(scope, period) {
+        await gate('instances.read', 'read');
+        const hosted = db.state.collections.instances.filter((x) => !x.archived && !x.deletedAt && isHosted(x, db.state) && ('serverId' in scope ? x.serverId === scope.serverId : x.contactId === scope.contactId));
+        const sites = hosted.map((x, n) => ({ instanceId: x.id, name: x.name, ...visitorSample(period, 1 / (n + 1)) })).sort((a, b) => b.visitors - a.visitors);
+        const series = visitorSample(period).series.map((p, k) => ({ at: p.at, visitors: sites.reduce((n, x) => n + x.series[k]!.visitors, 0), pageviews: sites.reduce((n, x) => n + x.series[k]!.pageviews, 0) }));
+        return { available: sites.length > 0, visitors: sites.reduce((n, x) => n + x.visitors, 0), pageviews: sites.reduce((n, x) => n + x.pageviews, 0), series, sites: sites.map(({ series: _, ...x }) => x), error: null };
       },
       async deploys(instanceId) {
         await gate('instances.read', 'read');

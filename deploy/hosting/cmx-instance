@@ -668,12 +668,14 @@ wp_unpack() { # ordner slug host
 STATS_URL_RE='^https://([a-z0-9-]+\.)+[a-z0-9-]+/script\.js$'
 STATS_ID_RE='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
 is_live() { [ -z "$(stage_of "$1" "$2")" ] || [ -e "$CMX/$1/$2/.live" ]; } # typ domain
-stats_tag() { # typ domain – das Skript-Element oder nichts (aus)
+stats_tag() { # typ domain – die Skript-Elemente oder nichts (aus)
   local url id names
   read -r url id <"$CMX/$1/$2/.stats" 2>/dev/null || return 0
   [[ "$url" =~ $STATS_URL_RE && "$id" =~ $STATS_ID_RE ]] || return 0
   names=$(tr -s ' \n' ',,' <"$CMX/$1/$2/.names" 2>/dev/null); names=${names%,}
   printf '<script defer data-cmx-besucher src="%s" data-website-id="%s" data-domains="%s"></script>' "$url" "$id" "${names:-$2}"
+  # Klicks auf Links und abgeschickte Formulare; zählt über das erste Skript und darum auch nur auf den Live-Namen
+  printf '<script defer data-cmx-besucher src="%s"></script>' "${url%/script.js}/klicks.js"
 }
 stats_apply() { # typ domain
   local tag dir f tmp

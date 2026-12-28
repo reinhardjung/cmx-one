@@ -3,7 +3,7 @@
  * Hintergrundaufgabe legt sie in Umami an und hinterlegt das Zählskript auf dem Hosting-Server (cmx-instance stats): bei
  * Astro in den Seiten der Live-Fassung, bei WordPress ohne Plugin. Klappt es nicht, folgt nach einer Stunde der nächste Versuch.
  */
-import { WEBSITE_STATS_PERIODS, regionTimeZone, type WebsiteStats, type WebsiteStatsNumbers, type WebsiteStatsPeriod } from '@cmx/contracts';
+import { WEBSITE_STATS_PERIODS, regionTimeZone, type VisitorsOverview, type VisitorsScope, type WebsiteStats, type WebsiteStatsNumbers, type WebsiteStatsPeriod } from '@cmx/contracts';
 import { audit } from '../audit';
 import type { ServerConfig } from '../config';
 import type { Db, Queryable } from '../db/pool';
@@ -19,16 +19,17 @@ const HOSTED = `EXISTS (SELECT 1 FROM server_hosting h WHERE h.server_id = i.ser
 export const isStatsPeriod = (v: unknown): v is WebsiteStatsPeriod => WEBSITE_STATS_PERIODS.some((p) => p.value === v);
 
 /** Beginn und Ende (erster Moment von morgen) in der Zeitzone der Installation, immer inklusive heute */
-export async function statsSpan(q: Queryable, period: WebsiteStatsPeriod, now = new Date()): Promise<{ from: Date; to: Date }> {
+export async function statsSpan(q: Queryable, period: WebsiteStatsPeriod, now = new Date()): Promise<{ from: Date; to: Date; slots: string[] }> {
   const back = { today: '0 days', '7d': '6 days', '14d': '13 days', '30d': '29 days', '3m': '3 months' }[period];
   const r = (
     await q.query(
-      `SELECT (d - $3::interval) AT TIME ZONE $2 AS from, (d + interval '1 day') AT TIME ZONE $2 AS to
+      `SELECT (d - $3::interval) AT TIME ZONE $2 AS from, (d + interval '1 day') AT TIME ZONE $2 AS to,
+              ARRAY(SELECT to_char(t, 'YYYY-MM-DD') FROM generate_series(d - $3::interval, d, '1 day') t ORDER BY t) AS days
          FROM (SELECT date_trunc('day', $1::timestamptz AT TIME ZONE $2) AS d) x`,
       [now, regionTimeZone(), back],
     )
   ).rows[0];
-  return { from: new Date(r.from), to: new Date(r.to) };
+  return { from: new Date(r.from), to: new Date(r.to), slots: period === 'today' ? Array.from({ length: 24 }, (_, h) => String(h)) : r.days };
 }
 
 /** toolAccess: darf die Person Umami öffnen (Regel 97)? Nur dann mit Link */
@@ -45,14 +46,54 @@ export async function loadStats(db: Db, config: ServerConfig, instanceId: string
   const out: WebsiteStats = { available: !!config.umami && r.hosted, installed: r.installed, live: r.live, numbers: null, error: null, url: null };
   if (!config.umami || !out.available) return out;
   if (!r.installed) return { ...out, error: r.error };
-  const { from, to } = await statsSpan(db, period);
+  const { from, to, slots } = await statsSpan(db, period);
   if (toolAccess) out.url = `${config.umami.publicOrigin}/websites/${r.umami_website_id}?date=range:${from.getTime()}:${to.getTime() - 1}`;
   try {
-    out.numbers = await new UmamiClient(config.umami).numbers(r.umami_website_id, from, to);
+    out.numbers = await new UmamiClient(config.umami).detail(r.umami_website_id, from, to, regionTimeZone(), slots);
   } catch (e) {
     out.error = umamiErrorText(e);
   }
   return out;
+}
+
+/** Besucher aller gezählten Websites eines Servers oder eines Kunden zusammen */
+export async function loadVisitors(db: Db, config: ServerConfig, scope: VisitorsScope, period: WebsiteStatsPeriod): Promise<VisitorsOverview> {
+  const out: VisitorsOverview = { available: false, visitors: 0, pageviews: 0, series: [], sites: [], error: null };
+  if (!config.umami) return out;
+  const [column, id] = 'serverId' in scope ? ['server_id', scope.serverId] : ['contact_id', scope.contactId];
+  const sites = (
+    await db.query(
+      `SELECT i.id, i.name, x.umami_website_id FROM instance i JOIN website_stats x ON x.instance_id = i.id AND x.installed
+        WHERE i.${column} = $1 AND i.deleted_at IS NULL AND NOT i.archived ORDER BY i.name`,
+      [id],
+    )
+  ).rows;
+  if (!sites.length) return out;
+  out.available = true;
+  const { from, to, slots } = await statsSpan(db, period);
+  const umami = new UmamiClient(config.umami);
+  const sum = slots.map((at) => ({ at, visitors: 0, pageviews: 0 }));
+  try {
+    // in kleinen Gruppen, damit ein Server mit vielen Websites Umami nicht überrennt
+    for (let i = 0; i < sites.length; i += 5) {
+      const part = sites.slice(i, i + 5);
+      const res = await Promise.all(part.map((x) => umami.traffic(x.umami_website_id, from, to, regionTimeZone(), slots)));
+      res.forEach((r, k) => {
+        out.sites.push({ instanceId: part[k]!.id, name: part[k]!.name, visitors: r.visitors, pageviews: r.pageviews });
+        out.visitors += r.visitors;
+        out.pageviews += r.pageviews;
+        r.series.forEach((p, n) => {
+          sum[n]!.visitors += p.visitors;
+          sum[n]!.pageviews += p.pageviews;
+        });
+      });
+    }
+  } catch (e) {
+    // eine Teilsumme sähe wie das Ergebnis aus
+    return { ...out, visitors: 0, pageviews: 0, sites: [], error: umamiErrorText(e) };
+  }
+  out.sites.sort((a, b) => b.visitors - a.visitors);
+  return { ...out, series: sum };
 }
 
 /** eine Website in Umami anlegen, falls sie dort fehlt, und das Zählskript hinterlegen */

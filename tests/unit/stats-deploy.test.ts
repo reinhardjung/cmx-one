@@ -11,14 +11,41 @@ const compose = read('services/stats/compose.yaml');
 
 describe('Dienst stats (Umami)', () => {
   it('öffentlich nur Zählskript und Aufrufe, ohne Protokoll und auch bei aktiver NetBird-Sperre', () => {
-    expect(site).toContain('@zaehlen path /script.js /api/send\n');
+    expect(site).toContain('@zaehlen path /script.js /klicks.js /api/send\n');
     expect(site).toContain('log_skip @zaehlen');
-    expect(site).toContain('import /etc/caddy/vpn/sperre*.caddy /script.js /api/send');
+    expect(site).toContain('import /etc/caddy/vpn/sperre*.caddy /script.js /klicks.js /api/send');
     expect(site.match(/reverse_proxy umami:3000/g)).toHaveLength(2);
     // die Schranke steht vor allem anderen, in fester Reihenfolge
     const route = site.slice(site.indexOf('route {'));
     expect(route.indexOf('forward_auth gate:4180')).toBeLessThan(route.indexOf('reverse_proxy umami:3000'));
     expect(route).toContain('allowed_groups={$CMX_OIDC_GROUP_ADMIN},cmx_tool_visitors');
+  });
+  it('Klicks: Links nach aussen, Telefon, E-Mail, Dateien und Formulare; nie Angaben nach ? oder #', () => {
+    const code = /respond `([\s\S]*?)` 200/.exec(site)![1]!;
+    const on: Record<string, (e: unknown) => void> = {};
+    const sent: [string, string | undefined][] = [];
+    const window = { umami: { track: (n: string, d?: { link: string }) => sent.push([n, d?.link]) } };
+    new Function('window', 'document', 'location', code)(window, { addEventListener: (t: string, f: (e: unknown) => void) => (on[t] = f) }, { href: 'https://www.kunde.ch/angebot', host: 'www.kunde.ch' });
+    const click = (href: string, attrs: string[] = [], e: object = { type: 'click' }) => on.click!({ ...e, target: { closest: () => ({ href, hasAttribute: (a: string) => attrs.includes(a) }) } });
+    click('https://www.instagram.com/blumio?token=geheim#x');
+    click('https://partner.ch/');
+    click('tel:+41440000000');
+    click('mailto:info@kunde.ch?subject=Hallo');
+    click('https://kunde.ch/Preis%20liste.pdf?v=2');
+    click('https://kunde.ch/kontakt'); // eigene Seite: zählt schon als Seitenaufruf
+    click('https://partner.ch/', ['data-umami-event']); // zählt Umami selbst
+    click('javascript:void(0)');
+    click('https://partner.ch/', [], { type: 'auxclick', button: 2 });
+    on.submit!({ target: { method: 'post' } });
+    on.submit!({ target: { method: 'get' } });
+    expect(sent).toEqual([
+      ['Link angeklickt', 'instagram.com/blumio'],
+      ['Link angeklickt', 'partner.ch'],
+      ['Telefonnummer angeklickt', '+41440000000'],
+      ['E-Mail-Adresse angeklickt', 'info@kunde.ch'],
+      ['Datei heruntergeladen', '/Preis liste.pdf'],
+      ['Formular abgeschickt', undefined],
+    ]);
   });
   it('Sitzung und Zugang des Benutzers „cmx“ bleiben auf dem Server', () => {
     expect(site).toContain('header_up Authorization "Bearer {file./run/cmx/umami_ui_token}"');

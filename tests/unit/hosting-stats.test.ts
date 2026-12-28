@@ -26,7 +26,7 @@ function site(type: 'astro' | 'wordpress', o: { stage?: boolean; live?: boolean 
   const on = () => writeFileSync(join(dir, '.stats'), `${URL_} ${ID}\n`);
   return { dir, run, on };
 }
-const TAG = `<script defer data-cmx-besucher src="${URL_}" data-website-id="${ID}" data-domains="kunde.ch,www.kunde.ch"></script>`;
+const TAG = `<script defer data-cmx-besucher src="${URL_}" data-website-id="${ID}" data-domains="kunde.ch,www.kunde.ch"></script><script defer data-cmx-besucher src="https://stats.example.ch/klicks.js"></script>`;
 
 describe('cmx-instance stats', () => {
   const astro = (o = {}) => {
@@ -55,7 +55,7 @@ describe('cmx-instance stats', () => {
     writeFileSync(join(s.dir, '.names'), 'kunde.ch\n');
     s.run('stats_apply astro kunde.ch');
     expect(s.page()).toContain('data-domains="kunde.ch"></script>');
-    expect(s.page().match(/data-cmx-besucher/g)).toHaveLength(1);
+    expect(s.page().match(/data-cmx-besucher/g)).toHaveLength(2);
     s.run(`rm ${join(s.dir, '.stats')}; stats_apply astro kunde.ch`);
     expect(s.page()).toBe(before);
     expect(s.other()).toBe('<p>ohne Kopf</p>');

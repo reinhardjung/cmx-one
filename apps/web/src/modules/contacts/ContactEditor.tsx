@@ -88,6 +88,7 @@ import { useEditor } from '../shared/useEditor';
 import { insertPositions, revealPosition } from '../receipts/PositionCard';
 import { ContactPeopleCard } from './ContactPeople';
 import { AiCard } from '../shared/AiCard';
+import { VisitorsCard } from '../server/WebsiteStats';
 import { EditorAside } from '../shared/EditorAside';
 import { SmsDialog } from './Sms';
 import { AddressBookCard, invalidateAddressBooks, SyncConflictBanner, useAddressBooks } from './AddressBooks';
@@ -677,6 +678,8 @@ export function ContactEditor({ id }: { id: string }) {
           {/* Kundenbericht (20.12.2026, Regel 80): aktiv für den Lauf am 25. und Abschnitte, nur Administration */}
           {ed.record ? <ContactReportCard contactId={ed.record.id} ro={ro} /> : null}
           {ed.record ? <FleetCard contactId={ed.record.id} /> : null}
+          {/* Besucher aller Websites dieses Kunden (Regel 153) */}
+          {ed.record && can('instances.read') ? <VisitorsCard scope={{ contactId: ed.record.id }} /> : null}
           {/* 1.12 Adressbuch (Sichtbarkeit) und Abgleichstatus; R19: Kontaktbeziehungen darunter, vor Projektzuweisungen */}
           <AddressBookCard value={d.addressBookId} onChange={(addressBookId) => set({ addressBookId })} disabled={ro} sync={ed.record?.sync} error={err('addressBookId')} />
           <SectionCard title="Kontaktbeziehungen" icon={Users} onAdd={ro ? undefined : () => set({ relations: [...d.relations, { id: newId(), relatedContactId: '', relationTypeId: null, note: '' }] })} addLabel="Beziehung hinzufügen">
