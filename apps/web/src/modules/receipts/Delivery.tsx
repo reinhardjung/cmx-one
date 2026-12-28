@@ -6,6 +6,11 @@ import {
   DELIVERY_RULE_MODE_TEXT,
   DELIVERY_RULE_STATE_TEXT,
   DELIVERY_STATE_TEXT,
+  defaultSendTime,
+  fillReceiptMail,
+  receiptMailTemplate,
+  SEND_TIME,
+  sendAt,
   EVERY5MIN_MAX_RUNS,
   MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS,
@@ -18,6 +23,7 @@ import {
   type Receipt,
   type ReceiptDelivery,
   type SendReceiptCommand,
+  type SendTime,
   type SmtpTls,
 } from '@cmx/contracts';
 import { Button, Checkbox, Clock, DateField, Dialog, FormGrid, IconButton, Mail, notify, Paperclip, SectionCard, SelectField, TextField, useFormat, X } from '@cmx/core';
@@ -38,9 +44,9 @@ const zones = (current: string) => {
   const all = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? ['Europe/Zurich', 'Europe/Berlin', 'UTC'];
   return Array.from(new Set([current, 'UTC', ...all].filter(Boolean))).map((z) => ({ value: z, label: z }));
 };
-const requestId = () => [...globalThis.crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+export const requestId = () => [...globalThis.crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 /** Netz-/Serverfehler: unklar, ob der Auftrag angelegt wurde → dieselbe Anfrage erneut prüfen statt neu senden */
-const uncertainError = (e: unknown) => !(e instanceof ApiError) || e.code === 'internal' || e.code === 'unavailable';
+export const uncertainError = (e: unknown) => !(e instanceof ApiError) || e.code === 'internal' || e.code === 'unavailable';
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
 
 async function readAttachments(files: File[]): Promise<DeliveryAttachment[]> {
@@ -203,16 +209,17 @@ function History({ items, onCancel }: { items: ReceiptDelivery[]; onCancel?: (d:
   );
 }
 
-export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf }: { open: boolean; onClose: () => void; receipt: Receipt; emails: string[]; makePdf: MakePdf }) {
-  const { api } = useApp();
+/** Versand mit angepasstem Text (Pfeil neben „Senden“) und aus der Belegliste; `to` und `at` sind dort bereits gewählt. */
+export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf, to: preset, at }: { open: boolean; onClose: () => void; receipt: Receipt; emails: string[]; makePdf: MakePdf; to?: string; at?: SendTime | null }) {
+  const { api, settings: system } = useApp();
   const settings = useMailSettings();
-  const initialSubject = `${receipt.number} ${receipt.subject}`.trim();
-  const [to, setTo] = useState(emails[0] ?? '');
-  const [subject, setSubject] = useState(initialSubject);
-  const [body, setBody] = useState('Im Anhang findest Du den Beleg.');
+  const [template] = useState(() => fillReceiptMail(receiptMailTemplate(system.receiptMail, receipt.type), receipt));
+  const [to, setTo] = useState(preset ?? emails[0] ?? '');
+  const [subject, setSubject] = useState(template.subject);
+  const [body, setBody] = useState(template.body);
   const [scheduled, setScheduled] = useState(false);
   const [date, setDate] = useState('');
-  const [time, setTime] = useState('09:00');
+  const [time, setTime] = useState(SEND_TIME);
   const [zone, setZone] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [confirmed, setConfirmed] = useState(false);
@@ -225,8 +232,14 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf }: {
   const rid = useRef(requestId());
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (settings && !zone) setZone(settings.timezone);
-  }, [settings, zone]);
+    if (!settings || zone) return;
+    setZone(settings.timezone);
+    // gleiche Vorgabe wie der Knopf „Senden“ (Regel 151): vor 9:00 um 9:00, danach sofort
+    const t = at ?? defaultSendTime(settings.timezone);
+    setDate(t.date);
+    setTime(t.time);
+    setScheduled(!!sendAt(t, settings.timezone));
+  }, [settings, zone, at]);
   useEffect(() => {
     if (open) api.deliveries.list(receipt.id).then(setHistory, () => setHistory([]));
   }, [api, open, receipt.id]);
@@ -333,7 +346,7 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf }: {
           ))}
         </div>
       ) : null}
-      <LightTextField label="E-Mail-Text" required className="mt-3" rows={5} value={body} onChange={setBody} disabled={disabled} error={fieldError(err, 'body')} data-testid="send-body" />
+      <LightTextField label="E-Mail-Text" required className="mt-3" rows={5} value={body} onChange={setBody} disabled={disabled} error={fieldError(err, 'body')} hint="Die wichtigsten Angaben zum Beleg und die Signatur stehen automatisch darunter." data-testid="send-body" />
       <Checkbox className="mt-3" label="Zu einem bestimmten Termin versenden" checked={scheduled} onChange={setScheduled} isDisabled={disabled} data-testid="send-scheduled" />
       {scheduled ? (
         <FormGrid cols={3} className="mt-2">
@@ -387,7 +400,9 @@ const MODES = (Object.keys(DELIVERY_RULE_MODE_TEXT) as DeliveryRuleMode[]).map((
  * Nummern) oder – bei Rechnungen (Reiny 22.12.2026) – der Beleg als Vorlage, jeder Termin erstellt eine neue Rechnung.
  */
 export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { receipt: Receipt; emails: string[]; makePdf: MakePdf; disabled: boolean }) {
-  const { api, session } = useApp();
+  const { api, session, settings: system } = useApp();
+  // neue Rechnungen: Platzhalter bleiben stehen, der Server setzt sie je Rechnung ein
+  const template = receiptMailTemplate(system.receiptMail, receipt.type);
   const fmt = useFormat();
   const [settings, setSettings] = useState<MailSettings | null>(null);
   useMailSettingsSaved(setSettings);
@@ -411,7 +426,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
     setDraft(
       rule && rule.frequency !== 'never'
         ? { ...rule, mode: rule.mode ?? 'resend', receiptVersion: receipt.version }
-        : { receiptId: receipt.id, receiptVersion: receipt.version, version: rule?.version ?? 0, frequency: 'monthly', mode: isInvoice ? 'invoice' : 'resend', startDate: todayIn(tz), endDate: null, sendTime: '09:00', timezone: tz, to: rule?.to || emails[0] || '', subject: isInvoice ? receipt.subject : `${receipt.number} ${receipt.subject}`.trim(), body: isInvoice ? 'Im Anhang findest Du den Beleg.' : 'Im Anhang findest Du den gespeicherten Beleg.' },
+        : { receiptId: receipt.id, receiptVersion: receipt.version, version: rule?.version ?? 0, frequency: 'monthly', mode: isInvoice ? 'invoice' : 'resend', startDate: todayIn(tz), endDate: null, sendTime: '09:00', timezone: tz, to: rule?.to || emails[0] || '', ...(isInvoice ? template : fillReceiptMail(template, receipt)) },
     );
     setConfirmed(false);
     setErr(null);

@@ -147,11 +147,13 @@ export interface PayrexxSettings {
   instance: string;
   /** API-Schlüssel hinterlegt (wird nie zurückgegeben) */
   configured: boolean;
+  /** ID des Look-&-Feel-Profils für die Zahlungsseite, leer = Standard von Payrexx */
+  lookAndFeel: string;
   /** Adresse, die in Payrexx als Webhook eingetragen wird */
   webhookUrl: string;
   version: number;
 }
-/** Link „Jetzt online bezahlen“ einer Rechnung: api = mit API-Zugang (automatisch verbucht), sonst VPOS wie Altversion */
+/** Link „Online bezahlen“ einer Rechnung: api = mit API-Zugang (automatisch verbucht), sonst VPOS wie Altversion */
 export interface PayrexxLinkInfo {
   api: boolean;
   url: string | null;

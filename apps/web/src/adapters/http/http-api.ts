@@ -306,6 +306,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     payrexx: {
       settings: () => call('GET', '/payrexx-settings'),
       saveSecret: (input) => call('PUT', '/payrexx-settings', input),
+      saveLook: (input) => call('PUT', '/payrexx-settings/look', input),
       check: () => call('POST', '/payrexx-settings/check'),
       link: (receiptId) => call('GET', `/receipts/${encodeURIComponent(receiptId)}/payrexx-link`),
     },
@@ -461,6 +462,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       cancel: (id) => call('POST', `/deliveries/${encodeURIComponent(id)}/cancel`, {}),
       rule: async (receiptId) => (await call<{ rule: DeliveryRule | null }>('GET', `/receipts/${encodeURIComponent(receiptId)}/delivery-rule`)).rule,
       saveRule: (receiptId, input) => call('PUT', `/receipts/${encodeURIComponent(receiptId)}/delivery-rule`, input),
+      online: (receiptId) => call('GET', `/receipts/${encodeURIComponent(receiptId)}/online`),
     },
     ticketMail: {
       inboxes: () => call('GET', '/ticket-inboxes'),

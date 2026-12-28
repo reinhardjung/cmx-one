@@ -101,6 +101,7 @@ describe('Netzscans (Regel 150) – /netscan öffnet trotz NetBird-Sperre nur Li
   it('ohne Zugriffsprotokoll, Pfad neu gesetzt, Hochladen begrenzt, alles andere 404', () => {
     expect(site.match(/import \/etc\/caddy\/vpn\/sperre\*\.caddy (.*)\n/)![1]!.split(' ')).toContain('/netscan/*');
     expect(block).toContain('log_skip @netscanAlle');
+    expect(site).toMatch(/SecRule REQUEST_URI "@beginsWith \/netscan\/" "[^"]*ctl:ruleEngine=Off"/);
     expect(block.match(/method .*/g)).toEqual(['method GET HEAD', 'method POST']);
     expect(block).toContain('rewrite * /netscan/{re.netscan.1}{re.netscan.2}\n');
     expect(block).toContain('rewrite * /netscan/{re.netscanSenden.1}{re.netscanSenden.2}\n');
@@ -126,5 +127,26 @@ describe('Visitenkarten – one.<Domain>/user/<Name> öffnet trotz NetBird-Sperr
     expect(block).toContain('respond 404');
     for (const p of ['/user/reiny', '/user/Jürg.Müller', '/user/lina-muster-2/foto', '/user/reiny/logo', '/user/reiny/kontakt.vcf']) expect(re.test(p), p).toBe(true);
     for (const p of ['/user', '/user/', '/user/reiny/', '/user/reiny/x', '/user/../api', '/user/a?b', '/user/a%2fb', '/user/a b', '/api/v1/contacts', '/user/a/foto/x']) expect(re.test(p), p).toBe(false);
+  });
+});
+
+describe('Rechnung online ansehen (Regel 151) – /beleg/<Code> öffnet trotz NetBird-Sperre nur die Rechnungsseite, ohne Protokoll', () => {
+  const site = readFileSync('deploy/Caddyfile', 'utf8');
+  const get = new RegExp(site.match(/path_regexp beleg (\S+)/)![1]!);
+  const post = new RegExp(site.match(/path_regexp anzeigen (\S+)/)![1]!);
+  const id = '0b8f7c1e-1111-4222-8333-444455556666';
+  it('nur Seite, Logo, PDF und der Klick; alles andere 404', () => {
+    for (const p of [`/beleg/${id}`, `/beleg/${id}/logo`, `/beleg/${id}/rechnung.pdf`]) expect(get.test(p), p).toBe(true);
+    for (const p of ['/beleg/', '/beleg/1', `/beleg/${id}/`, `/beleg/${id}/x`, `/beleg/${id}/rechnung_pdf`, `/beleg/${id}/../x`, '/api/v1/contacts']) expect(get.test(p), p).toBe(false);
+    expect(post.test(`/beleg/${id}/anzeigen`)).toBe(true);
+    expect(post.test(`/beleg/${id}`)).toBe(false);
+    expect(site).toMatch(/handle \/beleg\/\* \{\n\t\trespond 404/);
+  });
+  it('von aussen erreichbar, ebenso «Online bezahlen» und die Rückmeldung von Payrexx', () => {
+    expect(site.match(/import \/etc\/caddy\/vpn\/sperre\*\.caddy (.*)\n/)![1]!.split(' ')).toEqual(expect.arrayContaining(['/beleg/*', '/api/v1/pay/*', '/api/v1/payrexx/webhook', '/api/v1/shop/payrexx']));
+  });
+  it('weder Zugriffsprotokoll noch Web-Firewall schreiben IP-Adresse und Link mit', () => {
+    expect(site).toContain('log_skip /beleg/*');
+    expect(site).toMatch(/SecRule REQUEST_URI "@beginsWith \/beleg\/" "[^"]*ctl:ruleEngine=Off"\n\t+Include @coraza/);
   });
 });

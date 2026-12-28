@@ -1,5 +1,5 @@
 /**
- * 3.6 Payrexx „Jetzt online bezahlen“ wie Altversion (`Receipts/Delivery/Payrexx.php`): Link auf das virtuelle
+ * 3.6 Payrexx „Online bezahlen“ wie Altversion (`Receipts/Delivery/Payrexx.php`): Link auf das virtuelle
  * Zahlungsterminal (VPOS) der eigenen Payrexx-Instanz mit dem offenen Betrag, dazu ein QR-Code im Beleg-PDF.
  * Das Erzeugen eines PDFs löst nie eine Zahlung aus; es gibt keinen API-Aufruf und keine Zugangsdaten.
  */
@@ -20,6 +20,10 @@ export function payrexxInstance(value: string): string | null {
 export const PAYREXX_INSTANCE_ERROR = 'Payrexx benötigt den Instanznamen oder https://Instanz.payrexx.com.';
 /** Terminal-ID: freier Text wie Altversion (max. 255 Zeichen), aber ohne Steuerzeichen */
 export const isValidPayrexxTerminalId = (v: string) => v.length <= 255 && !/[\x00-\x1f\x7f]/.test(v);
+
+/** ID eines Look-&-Feel-Profils (Payrexx → Einstellungen → Look & Feel), z. B. 144be481; leer = Standard */
+export const PAYREXX_LOOK_RE = /^[A-Za-z0-9_-]{0,64}$/;
+export const PAYREXX_LOOK_ERROR = 'ID des Profils aus Payrexx, z. B. 144be481.';
 
 /** Offener Betrag auf Rappen/Cent gerundet (Altversion: kaufmännisch auf zwei Stellen) als „123.45“; ≤ 0 → null. */
 export function payrexxAmount(open: number): string | null {

@@ -344,7 +344,7 @@ async function processScan(db: Db, config: Config, id: string): Promise<void> {
         why = 'Beim Artikel fehlt der Verkaufspreis';
         await tx.query("UPDATE receipt SET status = 'draft', version = version + 1, updated_at = now() WHERE id = $1", [receipt.id]);
       }
-      if (!why) why = await queueAgreementInvoice(tx, receipt, actor, { storageDir: config.storageDir, keys: new KeyRing(config.instanceKey), config }, target as Exclude<typeof target, string>, `netscan:${id}:${receipt.id}`, 'Netzscan');
+      if (!why) why = await queueAgreementInvoice(tx, receipt, actor, { storageDir: config.storageDir, keys: new KeyRing(config.instanceKey), config }, target as Exclude<typeof target, string>, `netscan:${id}:${receipt.id}`, 'Netzscan', 'nine');
       // «failed» auch ohne Auftrag: Geht der Entwurf später doch raus, ist der Netzscan in Ordnung
       await tx.query('UPDATE net_scan_request SET invoice_delivery = $2 WHERE id = $1', [id, why ? 'failed' : 'pending']);
       if (why) return fail(tx, config, now, `Rechnung ${receipt.number} ist ein Entwurf und wurde nicht verschickt: ${why}.`);

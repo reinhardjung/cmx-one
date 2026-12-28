@@ -40,6 +40,7 @@ import type { AddressDirectory, AddressSuggestion, GeoPoint, LocateInput, MapSet
 import type { ReceiptInbox, ReceiptInboxInput } from './receipt-intake';
 import type { SenderAccount, SenderAccountInput, SenderChoiceInput, SenderOverview } from './senders';
 import type { InboundAction, InboundMail, TicketConversation, TicketInbox, TicketInboxInput, TicketMailMessage, TicketReplyCommand } from './ticket-mail';
+import type { ReceiptOnline } from './receipt-page';
 import type { DeliveryRule, DeliveryRuleInput, MailSettings, MailSettingsInput, ReceiptDelivery, SendReceiptCommand } from './mail';
 import type { AuditEntry, ExportScope, Id, IsoDateTime, ListQuery, ListResult, PendingLookup, SaveCommand } from './common';
 import type {
@@ -468,11 +469,13 @@ export interface CmxApi {
     settings(): Promise<ShopSettings>;
     saveSettings(input: ShopSettingsInput): Promise<ShopSettings>;
   };
-  /** Payrexx-Zugang (API-Schlüssel nur schreibend) und Link „Jetzt online bezahlen“ je Rechnung */
+  /** Payrexx-Zugang (API-Schlüssel nur schreibend) und Link „Online bezahlen“ je Rechnung */
   payrexx: {
     settings(): Promise<PayrexxSettings>;
     /** '' entfernt den Schlüssel */
     saveSecret(input: { secret: string; version: number }): Promise<PayrexxSettings>;
+    /** Look-&-Feel-Profil der Zahlungsseite ('' = Standard von Payrexx) */
+    saveLook(input: { lookAndFeel: string; version: number }): Promise<PayrexxSettings>;
     check(): Promise<{ ok: true; instance: string }>;
     link(receiptId: string): Promise<PayrexxLinkInfo>;
   };
@@ -694,6 +697,8 @@ export interface CmxApi {
     cancel(id: Id): Promise<ReceiptDelivery>;
     rule(receiptId: Id): Promise<DeliveryRule | null>;
     saveRule(receiptId: Id, input: DeliveryRuleInput): Promise<DeliveryRule>;
+    /** Link „Rechnung online ansehen“ und seine Aufrufe; null = keine Verkaufsrechnung */
+    online(receiptId: Id): Promise<ReceiptOnline | null>;
   };
   /** Altversion „E-Mail-Eingänge“ (5.7): Postfächer (Administration), Eingangsprotokoll, Konversation je Ticket. */
   ticketMail: {

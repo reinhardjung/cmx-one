@@ -231,8 +231,11 @@ describe('Netzscan mit Link', () => {
     st = await scan(b.id);
     expect(st).toMatchObject({ state: 'done', ticket: null });
     expect((await x.api.receipts.get(st.receipt!.id)).status).toBe('sent');
+    // 9-Uhr-Regel (Regel 151): vor 9:00 wartet die E-Mail bis 9:00, sonst geht sie sofort
+    const due = (await x.s.db.query("SELECT to_char(available_at AT TIME ZONE 'Europe/Zurich', 'HH24:MI') AS at, available_at <= now() AS sofort FROM receipt_delivery WHERE receipt_id = $1", [st.receipt!.id])).rows[0];
+    expect(due.sofort ? due.at >= '09:00' : due.at === '09:00').toBe(true);
     const sent: MailMessage[] = [];
-    await runDeliveryTick(x.s.db, new KeyRing(x.s.config.instanceKey), { storageDir: x.s.config.storageDir, config: x.s.config, transport: async (_c, m) => (sent.push(m!), { messageId: 'x', response: '250 ok' }) });
+    await runDeliveryTick(x.s.db, new KeyRing(x.s.config.instanceKey), { now: new Date(Date.now() + 12 * 3_600_000), storageDir: x.s.config.storageDir, config: x.s.config, transport: async (_c, m) => (sent.push(m!), { messageId: 'x', response: '250 ok' }) });
     expect(sent.map((m) => m.to)).toEqual(['info@kunde.example']);
     await x.tick();
     expect((await x.api.netscans.status(b.id)).log[0]!.text).toBe('Rechnung per E-Mail an info@kunde.example verschickt');

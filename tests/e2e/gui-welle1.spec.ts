@@ -1814,7 +1814,8 @@ test('Altversion 3.5: Beleg per E-Mail versenden (SMTP-Einstellungen, bestätigt
   await plan.getByRole('button', { name: 'Abbrechen' }).click();
 
   // Versand: genau ein Empfänger, ausdrückliche Bestätigung, zusätzlicher Anhang
-  await page.getByTestId('receipt-send').click();
+  await page.getByTestId('receipt-send-menu').click();
+  await page.getByTestId('receipt-send-edit').click();
   const dlg = page.getByTestId('send-dialog');
   await expect(dlg.getByTestId('send-not-configured')).toHaveCount(0);
   await dlg.getByTestId('send-to').fill('kunde@example.invalid');
@@ -2306,7 +2307,7 @@ test('Integration 1.14: KI-Auswertung im Ticket, Kontakt und Server (Quellen get
   await expect(page.getByTestId('ai-card').getByTestId('ai-start')).toHaveText(/KI-Diagnose/);
 });
 
-test('Integration 3.6: Payrexx in der Druckvorlage → „Jetzt online bezahlen“ mit QR-Code auf der offenen Rechnung', async ({ page }) => {
+test('Integration 3.6: Payrexx in der Druckvorlage → „Online bezahlen“ mit QR-Code auf der offenen Rechnung', async ({ page }) => {
   test.slow(); // erzeugt zwei Beleg-PDFs (allein ~25 s), unter Last sonst über dem Zeitlimit
   await boot(page, 'dashboard?module=start');
   const openPrint = async () => {
@@ -2341,12 +2342,12 @@ test('Integration 3.6: Payrexx in der Druckvorlage → „Jetzt online bezahlen�
   };
   // offene Rechnung: Knopf, Hinweis und Link auf das VPOS der Instanz mit dem offenen Betrag
   const invoice = await pdfOf(/Hosting Übersicht/);
-  expect(invoice).toContain('(Jetzt online bezahlen)');
-  expect(invoice).toContain('(TWINT, Visa, Apple Pay etc.)');
+  expect(invoice).toContain('(Online bezahlen)');
+  expect(invoice).toContain('(Kreditkarte, TWINT etc.)');
   expect(invoice).toMatch(/\/URI \(https:\/\/meine-firma\.payrexx\.com\/de\/vpos\?tid=4711&amount=\d+\.\d{2}&currency=CHF&purpose=/);
   // Offerte: kein Bezahlknopf
   const quote = await pdfOf(/Website-Konzept/);
-  expect(quote).not.toContain('Jetzt online bezahlen');
+  expect(quote).not.toContain('Online bezahlen');
 
   // gemeinsamer Backend-Stand: Payrexx wieder ausschalten
   box = await (async () => {

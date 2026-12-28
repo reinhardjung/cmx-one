@@ -1,7 +1,7 @@
-import { Dropdown, Modal, Popover, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, toast as heroToast } from '@heroui/react';
+import { Dropdown, Modal, Popover, Skeleton as HSkeleton, Spinner, Tabs as HTabs, Toast, toast as heroToast, Tooltip } from '@heroui/react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
-import { AlertTriangle, Check, Inbox, Lock, MoreHorizontal, Plus, RefreshCw, type LucideIcon } from './icons';
+import { AlertTriangle, Check, ChevronDown, Inbox, Lock, MoreHorizontal, Plus, RefreshCw, X, type LucideIcon } from './icons';
 import { todayIso, useFormat } from './format';
 import { cx } from './util';
 
@@ -290,6 +290,89 @@ export function ToggleMenu({
         </Popover.Dialog>
       </Popover.Content>
     </Popover>
+  );
+}
+
+/**
+ * Knopf mit Pfeil (Regel 151): links die Handlung, rechts der Pfeil zu den Angaben dafür. Mit `onCancel` wird der Pfeil
+ * zum × und bricht die laufende Handlung ab. `labels` sind alle Texte, die vorkommen: Die Breite springt dadurch nicht.
+ */
+export function SplitButton({
+  icon: Icon,
+  label,
+  labels,
+  tooltip,
+  onPress,
+  isDisabled,
+  menuLabel,
+  isMenuDisabled,
+  onCancel,
+  cancelLabel = 'Abbrechen',
+  open,
+  onOpenChange,
+  children,
+  testId,
+}: {
+  icon: LucideIcon;
+  label: string;
+  labels?: string[];
+  tooltip: string;
+  onPress: () => void;
+  isDisabled?: boolean;
+  menuLabel: string;
+  isMenuDisabled?: boolean;
+  onCancel?: () => void;
+  cancelLabel?: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Inhalt des Pfeil-Menüs */
+  children: ReactNode;
+  testId?: string;
+}) {
+  const side = 'rounded-l-none border-l-0 min-w-0 w-8 px-0';
+  const main = (
+    <Button className="rounded-r-none px-3 disabled:opacity-60" onPress={onPress} isDisabled={isDisabled} aria-label={isDisabled ? `${label}: ${tooltip}` : undefined} data-testid={testId}>
+      <Icon size={16} aria-hidden />
+      <span className="grid text-left tabular-nums">
+        <span className="[grid-area:1/1]">{label}</span>
+        {(labels ?? []).map((l) => (
+          <span key={l} aria-hidden className="[grid-area:1/1] invisible">
+            {l}
+          </span>
+        ))}
+      </span>
+    </Button>
+  );
+  return (
+    <span className="inline-flex" role="group" aria-label={menuLabel}>
+      {/* ein gesperrter Knopf meldet kein Darüberfahren, darum dort der Hinweis am Rahmen */}
+      {isDisabled ? (
+        <span title={tooltip}>{main}</span>
+      ) : (
+        <Tooltip delay={300} closeDelay={0}>
+          <Tooltip.Trigger>{main}</Tooltip.Trigger>
+          <Tooltip.Content className="max-w-[min(30rem,90vw)]">{tooltip}</Tooltip.Content>
+        </Tooltip>
+      )}
+      {onCancel ? (
+        <span title={cancelLabel}>
+          <Button className={side} onPress={onCancel} aria-label={cancelLabel} data-testid={testId ? `${testId}-cancel` : undefined}>
+            <X size={16} aria-hidden />
+          </Button>
+        </span>
+      ) : (
+        <Popover isOpen={open} onOpenChange={onOpenChange}>
+          <Button className={side} isDisabled={isMenuDisabled} aria-label={menuLabel} data-testid={testId ? `${testId}-menu` : undefined}>
+            <ChevronDown size={16} aria-hidden />
+          </Button>
+          <Popover.Content placement="bottom end" className="max-w-[calc(100vw-2rem)]">
+            <Popover.Dialog aria-label={menuLabel} className="p-4 w-[22rem] max-w-full text-left" data-testid={testId ? `${testId}-panel` : undefined}>
+              {children}
+            </Popover.Dialog>
+          </Popover.Content>
+        </Popover>
+      )}
+    </span>
   );
 }
 
