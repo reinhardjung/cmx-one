@@ -127,7 +127,8 @@ textarea{min-height:130px;resize:vertical}.x{position:absolute;left:-9999px}.err
 a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--text);outline-offset:2px}
 .gone{padding:48px 24px 28px;text-align:center}.gone h1{font-size:22px}`;
 
-const page = (title: string, body: string) =>
+/** Rahmen der öffentlichen Seiten (Artikel, Gerät, Rechnung) */
+export const publicPage = (title: string, body: string) =>
   `<!doctype html><html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="format-detection" content="telephone=no"><title>${html(title)}</title><style>${CSS}</style></head><body><main><div class="card">${body}</div></main></body></html>`;
 
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -148,7 +149,7 @@ export function articlePageHtml(v: ArticlePageView, o: { base: string; draft?: b
     ...v.files.map((f) => fileRow(f, o.base)),
     ...v.links.map((l) => `<li><a href="${html(l.url)}" rel="noopener noreferrer nofollow"><span class="ic">${svg('link')}</span><span><span>${html(articleLinkTitle(l))}</span><small>Website</small></span></a></li>`),
   ];
-  return page(
+  return publicPage(
     [v.title, v.company].filter(Boolean).join(' · '),
     `${o.draft ? '<div class="note">Vorschau: Die Kundenseite ist noch ausgeschaltet. Nur Angemeldete sehen sie.</div>' : ''}${band(v, o.base)}${v.image ? `<img class="pic" src="${html(o.base)}/bild" alt="">` : ''}<div class="body"><h1>${html(v.title)}</h1>${v.number ? `<p class="sub">Artikel ${html(v.number)}</p>` : ''}${
       facts.length ? `<section class="dev"><h2>Dein Gerät</h2><dl>${facts.map(([k, x]) => `<dt>${k}</dt><dd>${html(x as string)}</dd>`).join('')}</dl></section>` : ''
@@ -161,14 +162,14 @@ export function articleHelpHtml(v: ArticlePageView, o: { base: string; stamp: st
   const x = o.values ?? { name: '', email: '', phone: '', message: '' };
   const field = (name: 'name' | 'email' | 'phone', label: string, type: string, auto: string, req = false) =>
     `<label>${label}<input name="${name}" type="${type}" autocomplete="${auto}" maxlength="${HELP_MAX[name]}" value="${html(x[name])}"${req ? ' required' : ''}></label>`;
-  return page(
+  return publicPage(
     `Hilfe zu ${v.title}`,
     `${band(v, o.base)}<div class="body"><h1>Hilfe anfordern</h1><p class="sub">${html([v.title, v.device?.serialNumber && `Seriennummer ${v.device.serialNumber}`].filter(Boolean).join(', '))}</p>${o.error ? `<p class="err" role="alert">${html(o.error)}</p>` : ''}<form method="post" action="${html(o.base)}/hilfe">${field('name', 'Dein Name', 'text', 'name', true)}${field('email', 'E-Mail', 'email', 'email', true)}${field('phone', 'Telefon (freiwillig)', 'tel', 'tel')}<label>Worum geht es?<textarea name="message" maxlength="${HELP_MAX.message}" required>${html(x.message)}</textarea></label><div class="x" aria-hidden="true"><label>Bitte leer lassen<input name="_falle" tabindex="-1" autocomplete="off"></label></div><input type="hidden" name="_t" value="${html(o.stamp)}"><button class="btn" type="submit">Absenden</button></form><p class="staff"><a href="${html(o.base)}">Zurück</a></p></div>`,
   );
 }
 export const articleHelpDoneHtml = (v: ArticlePageView, o: { base: string }): string =>
-  page('Anfrage gesendet', `${band(v, o.base)}<div class="gone"><h1>Danke, deine Anfrage ist angekommen</h1><p class="sub">Wir melden uns bei dir.</p><p class="staff"><a href="${html(o.base)}">Zurück zu ${html(v.title)}</a></p></div>`);
+  publicPage('Anfrage gesendet', `${band(v, o.base)}<div class="gone"><h1>Danke, deine Anfrage ist angekommen</h1><p class="sub">Wir melden uns bei dir.</p><p class="staff"><a href="${html(o.base)}">Zurück zu ${html(v.title)}</a></p></div>`);
 export const articleGoneHtml = (base?: string): string =>
-  page('Seite nicht verfügbar', `<div class="gone"><h1>Zu diesem Code gibt es keine Seite</h1><p class="sub">Der Code ist nicht mehr gültig oder die Seite ist ausgeschaltet.</p>${base ? staff(base) : ''}</div>`);
+  publicPage('Seite nicht verfügbar', `<div class="gone"><h1>Zu diesem Code gibt es keine Seite</h1><p class="sub">Der Code ist nicht mehr gültig oder die Seite ist ausgeschaltet.</p>${base ? staff(base) : ''}</div>`);
 export const articleBusyHtml = (base: string): string =>
-  page('Bitte später erneut versuchen', `<div class="gone"><h1>Gerade kommen zu viele Anfragen</h1><p class="sub">Bitte versuche es in einigen Minuten noch einmal.</p><p class="staff"><a href="${html(base)}">Zurück</a></p></div>`);
+  publicPage('Bitte später erneut versuchen', `<div class="gone"><h1>Gerade kommen zu viele Anfragen</h1><p class="sub">Bitte versuche es in einigen Minuten noch einmal.</p><p class="staff"><a href="${html(base)}">Zurück</a></p></div>`);

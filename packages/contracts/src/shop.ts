@@ -147,6 +147,8 @@ export interface PayrexxSettings {
   instance: string;
   /** API-Schlüssel hinterlegt (wird nie zurückgegeben) */
   configured: boolean;
+  /** ID des Look-&-Feel-Profils für die Zahlungsseite, leer = Standard von Payrexx */
+  lookAndFeel: string;
   /** Adresse, die in Payrexx als Webhook eingetragen wird */
   webhookUrl: string;
   version: number;

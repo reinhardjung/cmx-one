@@ -220,10 +220,27 @@ export function allocationIssues(t: Pick<PaymentTransaction, 'amount' | 'currenc
 }
 
 /**
+ * Rechnung über 0 (Regel 151): alle Preise eingetragen und Summe 0. Sie gilt sofort als erledigt, ohne Zahlungsfrist,
+ * Bankverbindung, QR-Code und Mahnung. Ein noch fehlender Preis ist kein Preis 0.
+ */
+export function isFreeInvoice(r: Pick<Receipt, 'positions' | 'manualAmount' | 'currency' | 'vatIncluded'> & Partial<Pick<Receipt, 'area' | 'type'>>): boolean {
+  if (r.type !== 'invoice' || r.area === 'purchase') return false;
+  const priced = r.positions.filter((p) => positionHasAmount(p.kind));
+  if (priced.length ? priced.some((p) => p.unitPrice == null) : r.manualAmount == null) return false;
+  return receiptTotals({ ...r, partialPayments: [] }).gross === 0;
+}
+/** Beim Speichern: Rechnung über 0 ist bezahlt; kommt später ein Betrag dazu, ist sie wieder offen. null = nichts zu ändern */
+export function freeInvoiceStatus(r: Pick<Receipt, 'positions' | 'partialPayments' | 'manualAmount' | 'currency' | 'vatIncluded' | 'receiptDate' | 'paymentStatus' | 'paidOn' | 'area' | 'type'>, before: Parameters<typeof isFreeInvoice>[0] | null): { paymentStatus: PaymentStatus; paidOn: string | null } | null {
+  if (isFreeInvoice(r)) return r.paymentStatus === 'paid' && r.paidOn ? null : { paymentStatus: 'paid', paidOn: r.paidOn || r.receiptDate };
+  return before && isFreeInvoice(before) && r.paymentStatus === 'paid' && !r.partialPayments.length ? { paymentStatus: 'open', paidOn: null } : null;
+}
+
+/**
  * Zahlungsstatus eines Belegs nach einer Änderung der Zuordnungen: bezahlt, teilweise oder wieder offen.
  * null = unverändert lassen (z. B. „nicht erfasst“ ohne Zahlungen).
  */
 export function derivedPaymentStatus(r: Pick<Receipt, 'positions' | 'partialPayments' | 'currency' | 'vatIncluded' | 'manualAmount' | 'assignedPayments' | 'paymentStatus' | 'paidOn'> & Partial<Pick<Receipt, 'area' | 'type'>>): { paymentStatus: PaymentStatus; paidOn: string | null } | null {
+  if (isFreeInvoice(r)) return null;
   const t = receiptTotals(r);
   const dates = [...r.partialPayments.map((p) => p.date), ...(r.assignedPayments ?? []).map((p) => p.date)].sort();
   let next: { paymentStatus: PaymentStatus; paidOn: string | null } | null = null;

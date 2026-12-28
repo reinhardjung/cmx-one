@@ -83,7 +83,7 @@ const lookupDefs: Array<[LookupType, string[]]> = [
   ['file.tag', ['Foto', 'Entwurf', 'Projekt', 'Vertrag']],
   ['project.group', ['Kundenprojekte', 'Intern']],
   // Am Ende angehängt, damit bestehende Seed-IDs stabil bleiben
-  ['contact.channelPurpose', ['Geschäftlich', 'Privat', 'Sonstige']],
+  ['contact.channelPurpose', ['Geschäftlich', 'Privat', 'Sonstige', 'Rechnung']],
   ['contact.messenger', ['WhatsApp', 'Signal', 'Telegram', 'Matrix', 'Skype']],
   ['contact.social', ['LinkedIn', 'X', 'Facebook', 'Instagram', 'Mastodon']],
   ['article.size', ['1TB', '512GB', '8GB', '16GB', '100GB', '300GB']],

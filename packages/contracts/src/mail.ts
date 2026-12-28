@@ -91,6 +91,8 @@ export interface SendReceiptCommand {
   /** Termin als lokale Zeit „YYYY-MM-DDTHH:mm“ in timezone; fehlt = sofort */
   sendLocal?: string;
   timezone?: string;
+  /** Sofortversand erst nach so vielen Sekunden übergeben (Zeit zum Abbrechen, höchstens 30) */
+  delaySeconds?: number;
   confirmed: boolean;
 }
 
@@ -232,6 +234,7 @@ function messageIssues(c: { to: string; subject: string; body: string; pdf: { na
 export function sendIssues(c: SendReceiptCommand): FieldError[] {
   const e = messageIssues(c);
   if (!/^[a-f0-9]{32}$/.test(c.requestId ?? '')) e.push({ field: 'requestId', message: 'Ungültige Anfrage-ID.' });
+  if (c.delaySeconds !== undefined && !(Number.isInteger(c.delaySeconds) && c.delaySeconds >= 0 && c.delaySeconds <= 30)) e.push({ field: 'delaySeconds', message: 'Höchstens 30 Sekunden.' });
   if (c.sendLocal !== undefined) {
     if (!c.timezone || !isTimeZone(c.timezone)) e.push({ field: 'timezone', message: 'Zeitzone wählen.' });
     else if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(c.sendLocal) || localToUtc(c.sendLocal.slice(0, 10), c.sendLocal.slice(11), c.timezone, true) === null) e.push({ field: 'sendLocal', message: 'Diese lokale Uhrzeit gibt es in der Zeitzone nicht.' });
@@ -287,6 +290,37 @@ export function localToUtc(date: string, time: string, tz: string, strict = fals
 export function todayIn(tz: string, now = new Date()): string {
   const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
   return ['year', 'month', 'day'].map((k) => p.find((x) => x.type === k)!.value).join('-');
+}
+
+/** Uhrzeit (HH:MM) in einer Zone */
+export function timeIn(tz: string, now = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+}
+
+/* ------------------------------------------------------------------------------- Versandzeit der Belege (Regel 151) */
+export const SEND_TIME = '09:00';
+/** Sekunden, in denen sich ein Sofortversand noch abbrechen lässt */
+export const SEND_UNDO_SECONDS = 5;
+export interface SendTime {
+  date: string;
+  time: string;
+}
+/** Vorgabe: vor 9:00 heute 9:00, danach jetzt */
+export function defaultSendTime(tz: string, now = new Date()): SendTime {
+  const time = timeIn(tz, now);
+  return { date: todayIn(tz, now), time: time < SEND_TIME ? SEND_TIME : time };
+}
+export const nowSendTime = (tz: string, now = new Date()): SendTime => ({ date: todayIn(tz, now), time: timeIn(tz, now) });
+/** Schnellwahl „Morgen“: nächster Tag, 9:00 */
+export function tomorrowSendTime(tz: string, now = new Date()): SendTime {
+  const d = new Date(`${todayIn(tz, now)}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return { date: d.toISOString().slice(0, 10), time: SEND_TIME };
+}
+/** Zeitpunkt, falls er in der Zukunft liegt; null = sofort senden */
+export function sendAt(t: SendTime, tz: string, now = new Date()): Date | null {
+  const at = localToUtc(t.date, t.time, tz);
+  return at && at.getTime() > now.getTime() ? at : null;
 }
 
 const MONTHS: Partial<Record<DeliveryFrequency, number>> = { monthly: 1, quarterly: 3, halfyearly: 6, yearly: 12 };

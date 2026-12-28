@@ -94,3 +94,5 @@ export * from './spam';
 export * from './spam-facts';
 export * from './data-groups';
 export * from './article-page';
+export * from './receipt-mail';
+export * from './receipt-page';

@@ -1,11 +1,11 @@
 import { buildPaymentPart, groupIban, partyFromAddress, type PaymentPart } from './payment';
 import { payrexxAmount, payrexxVposUrl } from './payrexx';
 import type { ReceiptPdfData, ReceiptPdfLogo, ReceiptPdfRow } from './receipt-pdf';
-import { companyNameWithLegalForm, contactListName, formatPostalAddress, pickBillingAddress, pickReceiptAddress, positionHasAmount, positionTotal, receiptPrintFor, receiptTotals, swissNumber } from '../rules';
+import { companyNameWithLegalForm, contactListName, formatPostalAddress, isFreeInvoice, pickBillingAddress, pickReceiptAddress, positionHasAmount, positionTotal, receiptPrintFor, receiptTotals, swissNumber } from '../rules';
 import { escapeHtml } from '../light-text';
 import { pickVariant, positionNumber, receiptPartLines } from '../parts';
 import { servicePeriodText } from '../service-period';
-import { contactChannels, type Article, type BankAccount, type Contact, type Instance, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
+import { billingChannels, receiptEmails, type Article, type BankAccount, type Contact, type Instance, type ReceiptInput, type ReceiptPrintSettings, type ReceiptType, type Server } from '../domain';
 
 /**
  * Liegt seit 20.12.2026 in den Verträgen, damit auch der Server (Rechnungslauf der Abos) Beleg-PDFs erzeugen kann.
@@ -39,10 +39,10 @@ export function formatSwissPhone(raw: string): string {
 const orgName = (c: Contact, lookupLabel: (id: string | null | undefined) => string) =>
   c.kind === 'organization' ? companyNameWithLegalForm(c.companyName || c.displayName, lookupLabel(c.legalFormId)) : contactListName(c);
 
-/** Telefon, E-Mail, Website eines Kontakts (Standardperson zuerst) für die rechte Briefkopfspalte. */
+/** Telefon, E-Mail, Website eines Kontakts (Art „Rechnung“ zuerst, sonst Standard) für die rechte Briefkopfspalte. */
 function contactColumn(c: Contact | null | undefined): { text: string; uri?: string }[] {
   if (!c) return [];
-  const channels = contactChannels(c);
+  const channels = billingChannels(c);
   const phone = channels.find((x) => x.type === 'phone' || x.type === 'mobile')?.value.trim() ?? '';
   const email = channels.find((x) => x.type === 'email')?.value.trim() ?? '';
   const web = (c.website || channels.find((x) => x.type === 'website')?.value || '').trim();
@@ -188,7 +188,6 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
   if (r.type === 'invoice' && r.area === 'sales' && r.origin === 'created' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && t.open > 0 && ctx.print?.payrexxInstance) {
     const org = counterparty?.kind === 'organization';
     const person = counterparty ? (org ? (counterparty.persons.find((p) => p.isDefault) ?? counterparty.persons[0] ?? null) : null) : null;
-    const channels = counterparty ? contactChannels(counterparty) : [];
     const url = ctx.payrexxUrl !== undefined ? (payrexxAmount(t.open) ? ctx.payrexxUrl : null) : payrexxVposUrl({
       instance: ctx.print.payrexxInstance,
       terminalId: ctx.print.payrexxTerminalId ?? '',
@@ -199,15 +198,17 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
         company: counterparty && org ? orgName(counterparty, ctx.lookupLabel) : '',
         forename: (person ?? counterparty)?.firstName ?? '',
         surname: (person ?? counterparty)?.lastName ?? '',
-        email: channels.find((c) => c.type === 'email')?.value.trim() ?? '',
+        email: receiptEmails(counterparty)[0] ?? '',
       },
     });
     if (url) onlinePayment = { url };
   }
 
+  // Rechnung über 0: nichts zu bezahlen, also weder Frist noch Bankverbindung (Regel 151)
+  const free = isFreeInvoice(r);
   const meta = [
     ...(r.receiptDate ? [{ label: 'Datum', value: ctx.date(r.receiptDate) }] : []),
-    ...(r.type === 'invoice' && r.dueDate ? [{ label: 'Fällig bis', value: ctx.date(r.dueDate) }] : []),
+    ...(r.type === 'invoice' && r.dueDate && !free ? [{ label: 'Fällig bis', value: ctx.date(r.dueDate) }] : []),
     ...(r.type === 'quote' && r.validUntil ? [{ label: 'Gültig bis', value: ctx.date(r.validUntil) }] : []),
     ...(servicePeriodText(r) ? [{ label: 'Leistungszeitraum', value: servicePeriodText(r) }] : []),
   ];
@@ -243,8 +244,8 @@ export function buildReceiptPdf(r: ReceiptInput, ctx: ReceiptPdfContext): { data
       rows,
       totals,
       payments,
-      bankLines: prices && bank && !payment ? [`${bank.bankName} ${bank.holder}`.trim(), `IBAN ${groupIban(bank.iban)}${bank.bic ? ` ${bank.bic}` : ''}`] : null,
-      notes: { mwst, paymentTerms: prices ? r.paymentTerms : '', footer: tpl.footer, terms: tpl.terms },
+      bankLines: prices && bank && !payment && !free ? [`${bank.bankName} ${bank.holder}`.trim(), `IBAN ${groupIban(bank.iban)}${bank.bic ? ` ${bank.bic}` : ''}`] : null,
+      notes: { mwst, paymentTerms: prices && !free ? r.paymentTerms : '', footer: tpl.footer, terms: tpl.terms },
       payment,
       onlinePayment,
     },

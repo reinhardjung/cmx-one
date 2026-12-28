@@ -334,6 +334,12 @@ import {
   sanitizeRichText,
   RICH_TEXT_MAX,
   derivedPaymentStatus,
+  freeInvoiceStatus,
+  PAYREXX_LOOK_ERROR,
+  PAYREXX_LOOK_RE,
+  receiptMailIssues,
+  receiptPageUrl,
+  sanitizeMailHtml,
   notesText,
   type Note,
   type RecordComment,
@@ -1555,13 +1561,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     prepare: (r, existing, st) => {
       const qr = { qrStandard: r.qrStandard || 'auto', positions: r.positions.map((p) => ({ ...p, articleNumber: p.articleNumber ?? '', parts: p.parts ?? [], showParts: p.showParts ?? false, partsCalculated: p.partsCalculated ?? false })) } as Partial<Receipt>; // ältere Sicherungen ohne Feld
       // Betreff leer → Belegnummer (wie Backend)
-      const subj = (n: string) => (r.subject.trim() ? {} : { subject: n });
+      // Rechnung über 0 ist sofort erledigt (Regel 151)
+      const free = freeInvoiceStatus(r, existing);
+      const subj = (n: string) => ({ ...(r.subject.trim() ? {} : { subject: n }), ...free });
       if (existing?.number) {
         const base = RECEIPT_RENUMBER_STATUS.includes(existing.status) ? retypeReceiptNumber(existing.number, r.type) : null;
         if (!base) return { ...qr, number: existing.number, ...subj(existing.number) } as Partial<Receipt>; // G18: sonst unveränderlich
         const taken = new Set(st.collections.receipts.filter((x) => x.id !== existing.id).map((x) => x.number));
         const number = uniqueReceiptNumber(base, (n) => taken.has(n));
-        return { ...qr, number, ...(!r.subject.trim() || r.subject.trim() === existing.number ? { subject: number } : {}) } as Partial<Receipt>;
+        return { ...qr, number, ...free, ...(!r.subject.trim() || r.subject.trim() === existing.number ? { subject: number } : {}) } as Partial<Receipt>;
       }
       if (r.number) return { ...qr, ...subj(r.number) };
       // G18: Typkürzel + JJMMTT + hhmmss der Erstellung (Zürich), gleiche Sekunde → „-2“ …
@@ -1937,7 +1945,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (r.archived) throw new ApiError('validation', 'Archivierte Belege werden nicht versendet.');
     if (r.version !== version) throw new ApiError('conflict', 'Der Beleg wurde inzwischen geändert. Bitte speichern bzw. neu laden und das PDF erneut prüfen.');
   };
-  const publicDelivery = ({ userId: _u, requestId: _r, fingerprint: _f, ...d }: NonNullable<DbState['deliveries']>[number]): ReceiptDelivery => ({ ...d });
+  /** Sofortversand mit Frist: nach Ablauf gilt er als übergeben (im Backend der Worker) */
+  const settleDeliveries = () => {
+    for (const d of db.state.deliveries ?? []) if (d.state === 'pending' && d.dueAt && d.dueAt <= now()) Object.assign(d, { state: 'accepted', acceptedAt: now(), attempts: 1, dueAt: undefined });
+    db.persist();
+  };
+  const publicDelivery = ({ userId: _u, requestId: _r, fingerprint: _f, dueAt: _d, ...d }: NonNullable<DbState['deliveries']>[number]): ReceiptDelivery => ({ ...d });
   const publicRule = ({ userId: _u, ...r }: NonNullable<DbState['deliveryRules']>[number]): DeliveryRule => ({ ...r });
   /* PDF-Signatur (Mock): WebCrypto statt Node-Crypto, gleiche Zertifikats-/CMS-/PDF-Logik aus contracts */
   const webCrypto = (key: CryptoKey): SignCrypto => ({
@@ -3354,7 +3367,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async settings() {
         await gate('settings.manage', 'read');
         const st = shopState().settings;
-        return { instance: db.state.settings.receiptPrint?.payrexxInstance ?? '', configured: st.payrexxConfigured, webhookUrl: st.payrexxWebhookUrl, version: st.version };
+        return { instance: db.state.settings.receiptPrint?.payrexxInstance ?? '', configured: st.payrexxConfigured, lookAndFeel: shopState().look ?? '', webhookUrl: st.payrexxWebhookUrl, version: st.version };
       },
       async saveSecret(input) {
         await gate('settings.manage', 'write');
@@ -3363,6 +3376,18 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (st.settings.version !== input.version) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
         st.settings = { ...st.settings, payrexxConfigured: input.secret.trim() !== '', version: st.settings.version + 1 };
         audit('settings', user().id, 'update', input.secret.trim() ? 'Payrexx-API-Schlüssel gesetzt' : 'Payrexx-API-Schlüssel entfernt');
+        db.persist();
+        return this.settings();
+      },
+      async saveLook(input) {
+        await gate('settings.manage', 'write');
+        const st = shopState();
+        const look = input.lookAndFeel.trim();
+        if (!PAYREXX_LOOK_RE.test(look)) throw new ApiError('validation', PAYREXX_LOOK_ERROR, [{ field: 'lookAndFeel', message: PAYREXX_LOOK_ERROR }]);
+        if (st.settings.version !== input.version) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+        st.look = look;
+        st.settings = { ...st.settings, version: st.settings.version + 1 };
+        audit('settings', user().id, 'update', look ? 'Payrexx Look & Feel gesetzt' : 'Payrexx Look & Feel entfernt');
         db.persist();
         return this.settings();
       },
@@ -4264,6 +4289,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     deliveries: {
       async list(receiptId) {
         await gate('receipts.read', 'read');
+        settleDeliveries();
         return (db.state.deliveries ?? []).filter((d) => d.userId === user().id && d.receiptId === receiptId).map(publicDelivery);
       },
       async send(cmd) {
@@ -4280,9 +4306,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         requireMail();
         const at = cmd.sendLocal ? localToUtc(cmd.sendLocal.slice(0, 10), cmd.sendLocal.slice(11), cmd.timezone!, true)! : null;
         if (at && at.getTime() < Date.now() - 60_000) throw new ApiError('validation', 'Der Versandtermin liegt in der Vergangenheit.', [{ field: 'sendLocal', message: 'Termin in der Zukunft wählen.' }]);
+        const waits = !!at || !!cmd.delaySeconds;
         const d = {
           id: uuid(), userId: user().id, requestId: cmd.requestId, fingerprint, receiptId: cmd.receiptId, receiptVersion: cmd.receiptVersion, recipient: cmd.to.trim(), subject: cmd.subject, body: cmd.body,
-          pdfName: cmd.pdf.name, attachments: cmd.attachments.map((a) => a.name), state: (at ? 'pending' : 'accepted') as DeliveryState, scheduledAt: at?.toISOString() ?? null, acceptedAt: at ? null : now(), createdAt: now(), attempts: at ? 0 : 1, error: '', ruleId: null,
+          pdfName: cmd.pdf.name, attachments: cmd.attachments.map((a) => a.name), state: (waits ? 'pending' : 'accepted') as DeliveryState, scheduledAt: at?.toISOString() ?? null, acceptedAt: waits ? null : now(), createdAt: now(), attempts: waits ? 0 : 1, error: '', ruleId: null,
+          ...(!at && cmd.delaySeconds ? { dueAt: new Date(Date.parse(now()) + cmd.delaySeconds * 1000).toISOString() } : {}),
         };
         db.transaction(() => {
           db.state.deliveries = [d, ...(db.state.deliveries ?? [])];
@@ -4292,6 +4320,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
       async cancel(id) {
         await gate('receipts.write', 'write');
+        settleDeliveries();
         const d = (db.state.deliveries ?? []).find((x) => x.id === id && x.userId === user().id);
         if (!d) throw new ApiError('not_found', 'Versandauftrag nicht gefunden.');
         if (d.state !== 'pending') throw new ApiError('conflict', `Nicht mehr abbrechbar (${DELIVERY_STATE_TEXT[d.state]}).`);
@@ -4341,6 +4370,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           audit('receipt', receiptId, cur ? 'update' : 'create', `Wiederkehrender Versand (${input.frequency}) an ${rule.to} bestätigt`);
         });
         return publicRule(rule);
+      },
+      async online(receiptId) {
+        await gate('receipts.read', 'read');
+        settleDeliveries();
+        const r = db.state.collections.receipts.find((x) => x.id === receiptId && !x.deletedAt);
+        const sent = r && (r.status === 'sent' || r.status === 'accepted' || (db.state.deliveries ?? []).some((d) => d.receiptId === r.id && d.state === 'accepted'));
+        return sent && r.type === 'invoice' && r.area === 'sales' && r.origin === 'created' && r.status !== 'cancelled' ? { url: receiptPageUrl(window.location.origin, r.id), views: [] } : null;
       },
     },
     signing: {
@@ -4586,6 +4622,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             if (!isValidPayrexxTerminalId(rp.payrexxTerminalId.trim())) throw new ApiError('validation', 'Ungültige Payrexx-Terminal-ID.', [{ field: 'receiptPrint.payrexxTerminalId', message: 'Höchstens 255 Zeichen ohne Steuerzeichen.' }]);
             patch = { ...patch, receiptPrint: { ...patch.receiptPrint!, payrexxTerminalId: rp.payrexxTerminalId.trim() } };
           }
+        }
+        if (patch.receiptMail) {
+          const issues = receiptMailIssues(patch.receiptMail);
+          if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
+          const old = db.state.settings.receiptMail;
+          patch = { ...patch, receiptMail: { types: { ...old.types, ...(patch.receiptMail.types ?? {}) }, signature: patch.receiptMail.signature === undefined ? old.signature : sanitizeMailHtml(patch.receiptMail.signature) } };
         }
         for (const [m, codes] of Object.entries(patch.moduleCountries ?? {})) {
           const msg = m in COUNTRY_MODULES ? checkCountrySelection(codes) : 'Ungültiger Fachbereich für die Länderauswahl.';

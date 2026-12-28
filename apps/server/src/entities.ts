@@ -76,6 +76,7 @@ import {
   isValidBic, positionIssues,
   allocationIssues,
   derivedPaymentStatus,
+  freeInvoiceStatus,
   sanitizeRichText,
   RICH_TEXT_MAX,
   resolveStatus,
@@ -659,7 +660,10 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
    */
   async prepare(r, existing, { tx }) {
     // Betreff leer → Belegnummer übernehmen (überschreibbar, Entscheid 14.12.2026)
-    const subject = (n: string) => (r.subject?.trim() ? {} : { subject: n });
+    // Rechnung über 0 ist sofort erledigt (Regel 151)
+    const settled = freeInvoiceStatus(r, existing);
+    const free = settled ? { payment_status: settled.paymentStatus, paid_on: settled.paidOn } : {};
+    const subject = (n: string) => ({ ...(r.subject?.trim() ? {} : { subject: n }), ...free });
     if (existing?.number) {
       // Belegtyp geändert, noch nicht versendet: Kürzel der Nummer anpassen (Entscheid 14.12.2026)
       const base = RECEIPT_RENUMBER_STATUS.includes(existing.status) ? retypeReceiptNumber(existing.number, r.type) : null;
@@ -668,7 +672,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       const taken = new Set((await tx.query(`SELECT number FROM receipt WHERE (number = $1 OR number LIKE $1 || '-%') AND id <> $2`, [base, existing.id])).rows.map((x) => x.number as string));
       const number = uniqueReceiptNumber(base, (n) => taken.has(n));
       // automatisch übernommener Betreff (= alte Nummer) zieht mit
-      return { number, ...(!r.subject?.trim() || r.subject.trim() === existing.number ? { subject: number } : {}) };
+      return { number, ...free, ...(!r.subject?.trim() || r.subject.trim() === existing.number ? { subject: number } : {}) };
     }
     await tx.query(`SELECT pg_advisory_xact_lock(hashtext('cmx.receipt_number'))`);
     const base = receiptNumberBase(r.type, new Date());
