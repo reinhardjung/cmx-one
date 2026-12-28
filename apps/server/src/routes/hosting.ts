@@ -42,7 +42,7 @@ import { withTx, type Db } from '../db/pool';
 import { requirePerm } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
-import type { Router } from '../http/http';
+import { Router } from '../http/http';
 import { withTermix, type TermixConfig } from '../termix/client';
 import { kumaEnsureWebsite, kumaRemoveWebsite } from '../monitoring/kuma-write';
 import { insertFile, objectPath } from './files';
@@ -565,7 +565,7 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
       await audit(db, actor, 'instance', inst.id, 'update', `Instanz vom Server entfernt (Backup: ${String(res.result?.backup ?? '').slice(0, 300)})`);
       await db.query('DELETE FROM instance_stage WHERE instance_id = $1', [inst.id]);
       // mit der Website ist auch das Zählskript weg; die bisherigen Zahlen bleiben in Umami (Regel 153)
-      await db.query('UPDATE website_stats SET enabled = false, updated_at = now() WHERE instance_id = $1', [inst.id]);
+      await db.query('UPDATE website_stats SET installed = false, checked_at = NULL, error = NULL WHERE instance_id = $1', [inst.id]);
       await kumaSync(db, actor, inst, kumaUrl, 'remove');
       if (wp) {
         await db.query('UPDATE wp_site SET oidc = false WHERE instance_id = $1', [inst.id]);
@@ -603,6 +603,9 @@ export interface HostingOps {
   /** Zählskript der Besucherstatistik einbauen, null = entfernen (Regel 153) */
   stats(instanceId: string, on: { script: string; website: string } | null): Promise<void>;
 }
+
+/** dieselben Abläufe für Hintergrundaufgaben, ohne Routen */
+export const hostingOps = (deps: AppDeps): HostingOps => registerHostingRoutes(new Router(), deps);
 
 /* -------------------------------------------------------------------------------------------- Routen */
 export function registerHostingRoutes(r: Router, { db, config }: AppDeps): HostingOps {

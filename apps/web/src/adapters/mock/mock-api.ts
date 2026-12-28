@@ -6005,27 +6005,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (!to.length) throw new ApiError('validation', 'Zuerst mindestens einen Empfänger eintragen.');
         return { sentTo: to };
       },
-      async stats(instanceId) {
+      async stats(instanceId, period) {
         await this.forms(instanceId); // prüft Recht und Art der Instanz
         const i = db.state.collections.instances.find((x) => x.id === instanceId)!;
         const st = hostingState().stages?.[instanceId];
-        const enabled = db.state.websiteStats?.[instanceId] === true;
         const live = !st || !!st.liveAt;
-        const numbers = {
-          visitors: 1284,
-          pageviews: 3967,
-          pages: [{ name: '/', visitors: 1012 }, { name: '/angebot', visitors: 431 }, { name: '/kontakt', visitors: 208 }],
-          sources: [{ name: 'google.com', visitors: 534 }, { name: 'instagram.com', visitors: 97 }],
+        const f = live ? { today: 0.04, '7d': 0.25, '14d': 0.5, '30d': 1, '3m': 2.8 }[period] : 0;
+        const list = (x: [string, number][]) => (f ? x.map(([name, n]) => ({ name, visitors: Math.round(n * f) })) : []);
+        const available = isHosted(i, db.state);
+        return {
+          available,
+          installed: available,
+          live,
+          numbers: available ? { visitors: Math.round(1284 * f), pageviews: Math.round(3967 * f), pages: list([['/', 1012], ['/angebot', 431], ['/kontakt', 208]]), sources: list([['google.com', 534], ['instagram.com', 97]]) } : null,
+          error: null,
+          url: available ? 'https://stats.example.invalid/' : null,
         };
-        return { available: isHosted(i, db.state), enabled, live, numbers: enabled ? (live ? numbers : { visitors: 0, pageviews: 0, pages: [], sources: [] }) : null, error: null };
-      },
-      async saveStats(instanceId, enabled) {
-        await hsAdmin('instances.write');
-        if (!(await this.stats(instanceId)).available) throw new ApiError('validation', 'Besucher zählen geht nur bei Websites, die CMX One hostet.');
-        (db.state.websiteStats ??= {})[instanceId] = enabled;
-        audit('instance', instanceId, 'update', `Besucher zählen ${enabled ? 'eingeschaltet' : 'ausgeschaltet'} (simuliert)`);
-        db.persist();
-        return this.stats(instanceId);
       },
       async deploys(instanceId) {
         await gate('instances.read', 'read');

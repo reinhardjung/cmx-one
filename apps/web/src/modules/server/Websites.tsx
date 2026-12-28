@@ -484,7 +484,7 @@ export function WebsiteCards({
 
       <WebsiteSettingsCard instanceId={instanceId} admin={admin} onSaved={reload} />
       <WebsiteFormsCard instanceId={instanceId} admin={admin} />
-      <WebsiteStatsCard instanceId={instanceId} admin={admin} />
+      <WebsiteStatsCard instanceId={instanceId} />
 
       <Dialog
         open={!!intent}

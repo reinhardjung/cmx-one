@@ -196,8 +196,6 @@ export interface DbState {
   /** Website mit Claude generieren (simuliert): Beschreibung und Läufe je Instanz */
   siteGeneration?: Record<string, { brief: import('@cmx/contracts').SiteBrief; runs: (import('@cmx/contracts').SiteGeneration & { pending: import('@cmx/contracts').HostingStep[] })[] }>;
   /** Formulare der Websites (simuliert, Regel 90) */
-  /** Besucher zählen je Instanz (Regel 153) */
-  websiteStats?: Record<string, boolean>;
   websiteForms?: Record<string, Omit<import('@cmx/contracts').WebsiteForms, 'endpoint' | 'mailServer' | 'kind' | 'applied'> & { key: string }>;
   /** 7.4 Host-Sicherheit (simuliert) */
   hostSec?: {

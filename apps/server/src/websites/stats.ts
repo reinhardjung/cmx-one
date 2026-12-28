@@ -1,76 +1,120 @@
 /**
- * Besucher zählen je Website (Regel 153, Reiny 28.12.2026): Schalter in der Kachel „Besucher“, am Anfang aus. CMX legt
- * die Website in Umami an und baut das Zählskript auf dem Hosting-Server ein (cmx-instance stats): bei Astro in die
- * Seiten der Live-Fassung, bei WordPress ohne Plugin. Nur für Websites, die CMX One hostet. Beim Ausschalten bleiben die
- * bisherigen Zahlen in Umami.
+ * Besucher je Website (Regel 153, Reiny 28.12.2026): CMX One zählt jede Website, die es hostet, von selbst. Eine
+ * Hintergrundaufgabe legt sie in Umami an und hinterlegt das Zählskript auf dem Hosting-Server (cmx-instance stats): bei
+ * Astro in den Seiten der Live-Fassung, bei WordPress ohne Plugin. Klappt es nicht, folgt nach einer Stunde der nächste Versuch.
  */
-import { ApiError, WEBSITE_STATS_DAYS, type WebsiteStats, type WebsiteStatsNumbers } from '@cmx/contracts';
+import { WEBSITE_STATS_PERIODS, regionTimeZone, type WebsiteStats, type WebsiteStatsNumbers, type WebsiteStatsPeriod } from '@cmx/contracts';
 import { audit } from '../audit';
 import type { ServerConfig } from '../config';
-import { withTx, type Db, type Queryable } from '../db/pool';
-import type { Actor } from '../engine/types';
+import type { Db, Queryable } from '../db/pool';
 import type { HostingOps } from '../routes/hosting';
 import { formKindOf } from './forms';
 import { UmamiClient, umamiErrorText } from './umami';
 
-interface Row {
-  enabled: boolean;
-  umami_website_id: string | null;
-  hosted: boolean;
-  live: boolean;
-}
-/** gehostet = auf einem bereiten Hosting-Server angelegt; live = ohne Temp-Domain oder schon auf Live übernommen */
-async function rowOf(q: Queryable, instanceId: string): Promise<Row> {
-  return (
+/** auf einem bereiten Hosting-Server angelegt und dort nicht wieder entfernt */
+const HOSTED = `EXISTS (SELECT 1 FROM server_hosting h WHERE h.server_id = i.server_id AND h.state = 'ready')
+  AND EXISTS (SELECT 1 FROM hosting_run c WHERE c.instance_id = i.id AND c.server_id = i.server_id AND c.kind = 'create' AND c.state = 'ok'
+        AND NOT EXISTS (SELECT 1 FROM hosting_run r WHERE r.instance_id = i.id AND r.server_id = i.server_id AND r.kind = 'remove' AND r.state = 'ok' AND r.started_at > c.started_at))`;
+
+export const isStatsPeriod = (v: unknown): v is WebsiteStatsPeriod => WEBSITE_STATS_PERIODS.some((p) => p.value === v);
+
+/** Beginn und Ende (erster Moment von morgen) in der Zeitzone der Installation, immer inklusive heute */
+export async function statsSpan(q: Queryable, period: WebsiteStatsPeriod, now = new Date()): Promise<{ from: Date; to: Date }> {
+  const back = { today: '0 days', '7d': '6 days', '14d': '13 days', '30d': '29 days', '3m': '3 months' }[period];
+  const r = (
     await q.query(
-      `SELECT coalesce(x.enabled, false) AS enabled, x.umami_website_id,
-              EXISTS (SELECT 1 FROM server_hosting h WHERE h.server_id = i.server_id AND h.state = 'ready')
-                AND EXISTS (SELECT 1 FROM hosting_run c WHERE c.instance_id = i.id AND c.server_id = i.server_id AND c.kind = 'create' AND c.state = 'ok'
-                      AND NOT EXISTS (SELECT 1 FROM hosting_run r WHERE r.instance_id = i.id AND r.server_id = i.server_id AND r.kind = 'remove' AND r.state = 'ok' AND r.started_at > c.started_at)) AS hosted,
-              st.instance_id IS NULL OR st.live_at IS NOT NULL AS live
+      `SELECT (d - $3::interval) AT TIME ZONE $2 AS from, (d + interval '1 day') AT TIME ZONE $2 AS to
+         FROM (SELECT date_trunc('day', $1::timestamptz AT TIME ZONE $2) AS d) x`,
+      [now, regionTimeZone(), back],
+    )
+  ).rows[0];
+  return { from: new Date(r.from), to: new Date(r.to) };
+}
+
+/** toolAccess: darf die Person Umami öffnen (Regel 97)? Nur dann mit Link */
+export async function loadStats(db: Db, config: ServerConfig, instanceId: string, period: WebsiteStatsPeriod, toolAccess: boolean): Promise<WebsiteStats> {
+  await formKindOf(db, instanceId);
+  const r = (
+    await db.query(
+      `SELECT coalesce(x.installed, false) AS installed, x.umami_website_id, x.error, ${HOSTED} AS hosted, st.instance_id IS NULL OR st.live_at IS NOT NULL AS live
          FROM instance i LEFT JOIN website_stats x ON x.instance_id = i.id LEFT JOIN instance_stage st ON st.instance_id = i.id
-        WHERE i.id = $1 AND i.deleted_at IS NULL`,
+        WHERE i.id = $1`,
       [instanceId],
     )
   ).rows[0];
-}
-
-export async function loadStats(db: Db, config: ServerConfig, instanceId: string): Promise<WebsiteStats> {
-  await formKindOf(db, instanceId);
-  const r = await rowOf(db, instanceId);
-  const out: WebsiteStats = { available: !!config.umami && r.hosted, enabled: r.enabled, live: r.live, numbers: null, error: null };
-  if (!config.umami || !out.available || !r.enabled || !r.umami_website_id) return out;
-  const to = new Date();
+  const out: WebsiteStats = { available: !!config.umami && r.hosted, installed: r.installed, live: r.live, numbers: null, error: null, url: null };
+  if (!config.umami || !out.available) return out;
+  if (!r.installed) return { ...out, error: r.error };
+  const { from, to } = await statsSpan(db, period);
+  if (toolAccess) out.url = `${config.umami.publicOrigin}/websites/${r.umami_website_id}?date=range:${from.getTime()}:${to.getTime() - 1}`;
   try {
-    out.numbers = await new UmamiClient(config.umami).numbers(r.umami_website_id, new Date(to.getTime() - WEBSITE_STATS_DAYS * 86_400_000), to);
+    out.numbers = await new UmamiClient(config.umami).numbers(r.umami_website_id, from, to);
   } catch (e) {
     out.error = umamiErrorText(e);
   }
   return out;
 }
 
-export async function saveStats(db: Db, config: ServerConfig, hosting: HostingOps, actor: Actor, instanceId: string, enabled: boolean): Promise<WebsiteStats> {
-  const site = await formKindOf(db, instanceId);
-  const r = await rowOf(db, instanceId);
-  if (!config.umami) throw new ApiError('unavailable', 'Die Besucherstatistik ist auf diesem Server nicht eingerichtet.');
-  if (!r.hosted) throw new ApiError('validation', 'Besucher zählen geht nur bei Websites, die CMX One hostet.');
-  let id = r.umami_website_id;
-  if (enabled) {
-    const umami = new UmamiClient(config.umami);
-    try {
-      if (!id || !(await umami.hasWebsite(id))) id = await umami.createWebsite(site.name || site.domain, site.domain);
-    } catch (e) {
-      throw new ApiError('unavailable', umamiErrorText(e));
+/** eine Website in Umami anlegen, falls sie dort fehlt, und das Zählskript hinterlegen */
+async function ensureStats(db: Db, config: ServerConfig, hosting: HostingOps, x: { id: string; name: string; domain: string; umami_website_id: string | null; installed: boolean }) {
+  const c = config.umami!;
+  const umami = new UmamiClient(c);
+  let id = x.umami_website_id;
+  let known = false;
+  try {
+    known = !!id && (await umami.hasWebsite(id));
+    if (!known) {
+      id = await umami.createWebsite(x.name || x.domain, x.domain);
+      // Kennung gleich merken: klappt der Einbau nicht, entsteht beim nächsten Versuch kein zweiter Eintrag
+      await db.query('UPDATE website_stats SET umami_website_id = $2 WHERE instance_id = $1', [x.id, id]);
     }
-    // Kennung gleich merken: klappt der Einbau nicht, entsteht beim nächsten Versuch kein zweiter Eintrag
-    await db.query('INSERT INTO website_stats (instance_id, umami_website_id) VALUES ($1, $2) ON CONFLICT (instance_id) DO UPDATE SET umami_website_id = $2, updated_at = now()', [instanceId, id]);
+  } catch (e) {
+    throw new Error(umamiErrorText(e));
   }
-  await hosting.stats(instanceId, enabled && id ? { script: `${config.umami.publicOrigin}/script.js`, website: id } : null);
-  await withTx(db, async (tx) => {
-    await tx.query('UPDATE website_stats SET enabled = $2, enabled_at = CASE WHEN $2 AND NOT enabled THEN now() ELSE enabled_at END, updated_at = now() WHERE instance_id = $1', [instanceId, enabled]);
-    if (enabled !== r.enabled) await audit(tx, actor, 'instance', instanceId, 'update', enabled ? 'Besucher zählen eingeschaltet' : 'Besucher zählen ausgeschaltet');
-  });
-  return loadStats(db, config, instanceId);
+  if (known && x.installed) return;
+  await hosting.stats(x.id, { script: `${c.publicOrigin}/script.js`, website: id! });
+  await db.query('UPDATE website_stats SET installed = true, error = NULL WHERE instance_id = $1', [x.id]);
+  if (!x.installed) await audit(db, null, 'instance', x.id, 'update', 'Besucherstatistik eingebaut');
+}
+
+/** alle gehosteten Websites: neue sofort, die übrigen stündlich prüfen; nie während ein Auftrag auf dem Server läuft */
+export async function websiteStatsTick(db: Db, config: ServerConfig, hosting: HostingOps, log: (m: string) => void = () => undefined): Promise<number> {
+  if (!config.umami) return 0;
+  const due = (
+    await db.query(
+      `SELECT i.id, i.name, i.domain, x.umami_website_id, coalesce(x.installed, false) AS installed
+         FROM instance i LEFT JOIN website_stats x ON x.instance_id = i.id
+        WHERE i.deleted_at IS NULL AND NOT i.archived AND i.domain <> '' AND ${HOSTED}
+          AND (x.checked_at IS NULL OR x.checked_at < now() - interval '1 hour')
+          AND NOT EXISTS (SELECT 1 FROM hosting_run a WHERE a.server_id = i.server_id AND a.state = 'running')
+        ORDER BY x.checked_at NULLS FIRST LIMIT 20`,
+    )
+  ).rows;
+  for (const x of due) {
+    await db.query('INSERT INTO website_stats (instance_id, checked_at) VALUES ($1, now()) ON CONFLICT (instance_id) DO UPDATE SET checked_at = now()', [x.id]);
+    try {
+      await ensureStats(db, config, hosting, x);
+    } catch (e) {
+      const msg = (e as Error).message.slice(0, 300);
+      await db.query('UPDATE website_stats SET error = $2 WHERE instance_id = $1', [x.id, msg]);
+      log(`[besucher] ${x.domain}: ${msg}`);
+    }
+  }
+  return due.length;
+}
+
+export function startWebsiteStatsWorker(db: Db, config: ServerConfig, hosting: HostingOps, log: (m: string) => void): () => void {
+  let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
+  const loop = async () => {
+    await websiteStatsTick(db, config, hosting, log).catch((e) => log(`[besucher] ${(e as Error).message}`));
+    if (!stopped) timer = setTimeout(() => void loop(), 30_000);
+  };
+  timer = setTimeout(() => void loop(), 60_000);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }
 
 /** Kundenbericht: Zahlen je Instanz, die zählt; „error“ = Umami antwortet gerade nicht */

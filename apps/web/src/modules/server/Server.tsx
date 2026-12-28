@@ -603,7 +603,7 @@ export function InstanceEditor({ id }: { id: string }) {
               </SectionCard>
               {/* WordPress: Mailversand über die SMTP-Zugangsdaten der Instanz (Regel 91) */}
               {wp ? <WebsiteFormsCard instanceId={ed.record!.id} admin={isAdmin && can('instances.write')} /> : null}
-              {wp ? <WebsiteStatsCard instanceId={ed.record!.id} admin={isAdmin && can('instances.write')} /> : null}
+              {wp ? <WebsiteStatsCard instanceId={ed.record!.id} /> : null}
               {/* Astro-Website: Auslieferungen, Domains und „Auf dem Server“ rechts (Regel 90) */}
               {site.side}
               {isSite ? hostingCard : null}

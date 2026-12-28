@@ -161,8 +161,15 @@ export function websiteFormsIssues(i: Omit<WebsiteFormsInput, 'expectedVersion'>
 }
 
 /* ---------------------------------------------------------------------------------- Besucher (Regel 153) */
-/** Zeitraum der Kachel „Besucher“ */
-export const WEBSITE_STATS_DAYS = 30;
+/** Zeiträume der Kachel „Besucher“, immer inklusive heute (7 Tage = heute und die sechs Tage davor) */
+export const WEBSITE_STATS_PERIODS = [
+  { value: 'today', label: 'Heute' },
+  { value: '7d', label: 'Letzte 7 Tage' },
+  { value: '14d', label: 'Letzte 14 Tage' },
+  { value: '30d', label: 'Letzte 30 Tage' },
+  { value: '3m', label: 'Letzte 3 Monate' },
+] as const;
+export type WebsiteStatsPeriod = (typeof WEBSITE_STATS_PERIODS)[number]['value'];
 export interface WebsiteStatsNumbers {
   visitors: number;
   pageviews: number;
@@ -174,16 +181,16 @@ export interface WebsiteStatsNumbers {
 export interface WebsiteStats {
   /** Umami ist eingerichtet und CMX One hostet diese Website; sonst gibt es keine Kachel */
   available: boolean;
-  enabled: boolean;
+  /** das Zählen ist eingebaut; sonst holt CMX One es von selbst nach */
+  installed: boolean;
   /** gezählt wird erst, wenn die Website live ist (nie auf der Temp-Domain) */
   live: boolean;
-  /** letzte 30 Tage; null = ausgeschaltet oder nicht abrufbar (dann mit error) */
+  /** Zahlen des gewählten Zeitraums; null = noch nicht eingebaut oder nicht abrufbar (dann mit error) */
   numbers: WebsiteStatsNumbers | null;
   error: string | null;
+  /** dieselbe Website mit demselben Zeitraum in Umami; null = ohne Zugang zum Tool */
+  url: string | null;
 }
-/** Absatz für die Datenschutzerklärung der Website (zum Kopieren); juristisch nicht geprüft */
-export const WEBSITE_STATS_PRIVACY =
-  'Besucherstatistik: Wir zählen, wie viele Personen diese Website besuchen, welche Seiten sie ansehen und über welche Website sie zu uns kommen. Dafür verwenden wir die Software Umami. Sie läuft auf einem Server unseres IT-Dienstleisters, die Daten gehen an keine weiteren Dritten. Es werden keine Cookies gesetzt und keine IP-Adressen gespeichert. Erfasst werden die besuchte Seite, der Zeitpunkt, die verweisende Website, Browser, Betriebssystem, Art des Geräts, Bildschirmgrösse, Sprache und die ungefähre Herkunft (Land, Region, Ort). Damit mehrere Aufrufe derselben Person nicht mehrfach zählen, wird aus IP-Adresse und Browser eine verschlüsselte Kennung berechnet, die jeden Monat wechselt. Rückschlüsse auf einzelne Personen ziehen wir daraus nicht.';
 
 export interface WebsiteIntent {
   intentHash: string;

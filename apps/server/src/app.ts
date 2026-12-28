@@ -120,7 +120,7 @@ export function createApp(deps: AppDeps) {
   const hosting = registerHostingRoutes(router, deps);
   registerWebsiteRoutes(router, deps);
   registerSiteTransferRoutes(router, deps, hosting);
-  registerWebsiteStatsRoutes(router, deps, hosting);
+  registerWebsiteStatsRoutes(router, deps);
   registerSiteGenerationRoutes(router, { ...deps, log });
   registerAddressBookRoutes(router, deps);
   registerCalendarSyncRoutes(router, deps);

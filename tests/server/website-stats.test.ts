@@ -5,13 +5,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { contactReportData, buildContactReportPdf } from '../../apps/server/src/reports/contact-report';
 import { hostingHooks } from '../../apps/server/src/routes/hosting';
 import type { TermixConfig } from '../../apps/server/src/termix/client';
+import { hostingOps } from '../../apps/server/src/routes/hosting';
+import { statsSpan, websiteStatsTick } from '../../apps/server/src/websites/stats';
 import { umamiHooks } from '../../apps/server/src/websites/umami';
 import { startFakeTermix, type FakeTermix } from './fake-termix';
 import { Client, startServer } from './helpers';
 
 /**
- * Besucher zählen (Regel 153): Schalter je Website, am Anfang aus. Einschalten legt die Website in Umami an und baut das
- * Zählskript auf dem Hosting-Server ein; Zahlen in der Kachel und im Kundenbericht. Nur für Websites, die CMX One hostet.
+ * Besucher (Regel 153): CMX One zählt jede gehostete Website von selbst – in Umami anlegen, Zählskript auf dem
+ * Hosting-Server hinterlegen. Zahlen je Zeitraum in der Kachel und im Kundenbericht, Link nach Umami.
  */
 const CONNECTOR = { username: 'cmx-connector', password: 'p'.repeat(32), userId: 'connector-1' };
 const SITE = '11111111-2222-4333-8444-555555555555';
@@ -27,7 +29,7 @@ afterEach(async () => {
 
 /** nachgestelltes Umami: Antworten wie Version 3.5.1 (unbekannte Website = 401) */
 function umami() {
-  const st = { sites: new Set<string>(), calls: [] as string[], down: false, auth: '' };
+  const st = { sites: new Set<string>(), calls: [] as string[], spans: [] as [number, number][], down: false, auth: '' };
   umamiHooks.fetch = async (url, init) => {
     if (st.down) throw new Error('ECONNREFUSED');
     const u = new URL(String(url));
@@ -40,6 +42,7 @@ function umami() {
     }
     const m = /^\/api\/websites\/([^/]+)(?:\/(stats|metrics))?$/.exec(u.pathname);
     if (!m || !st.sites.has(m[1]!)) return json({ error: { message: 'Unauthorized' } }, 401);
+    if (m[2] === 'stats') st.spans.push([Number(u.searchParams.get('startAt')), Number(u.searchParams.get('endAt'))]);
     if (m[2] === 'stats') return json({ pageviews: 3967, visitors: 1284, visits: 1500, bounces: 1, totaltime: 1, comparison: {} });
     if (m[2] === 'metrics') return json(u.searchParams.get('type') === 'path' ? [{ x: '/', y: 1012 }, { x: '/angebot', y: 431 }] : [{ x: 'google.com', y: 534 }, { x: '', y: 9 }]);
     return json({ id: m[1] });
@@ -77,84 +80,116 @@ async function setup(connected = true) {
     await s.db.query("INSERT INTO server_capability (server_id, capability) VALUES ($1, 'wordpress')", [server.id]);
     await s.db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state, finished_at) VALUES (gen_random_uuid(), $1, $2, 'create', 'kunde.ch', 'ok', now())", [server.id, inst.id]);
   };
-  return { s, c, api, inst, contact, host, jobs, answer };
+  const tick = () => websiteStatsTick(s.db, s.config, hostingOps({ db: s.db, config: s.config }));
+  const again = () => s.db.query("UPDATE website_stats SET checked_at = now() - interval '2 hours'");
+  return { s, c, api, inst, contact, host, jobs, answer, tick, again };
 }
 const report = async (x: Awaited<ReturnType<typeof setup>>) => {
   const d = await contactReportData(x.s.db, x.s.config, x.contact, { start: '2026-11-25', end: '2026-12-25' }, ['websites']);
   return { d, pdf: buildContactReportPdf(d, new Date()) };
 };
 
-describe('Besucher zählen', () => {
+const creates = (u: ReturnType<typeof umami>) => u.calls.filter((e) => e === 'POST /api/websites').length;
+
+describe('Besucher', () => {
   it('nur bei Websites auf einem Hosting-Server von CMX und nur mit eingerichtetem Umami', async () => {
     const x = await setup();
     umami();
-    expect(await x.api.websites.stats(x.inst.id)).toEqual({ available: false, enabled: false, live: true, numbers: null, error: null });
-    await expect(x.api.websites.saveStats(x.inst.id, true)).rejects.toMatchObject({ code: 'validation' });
+    expect(await x.tick()).toBe(0);
+    expect(await x.api.websites.stats(x.inst.id, '30d')).toEqual({ available: false, installed: false, live: true, numbers: null, error: null, url: null });
     await x.host();
-    expect((await x.api.websites.stats(x.inst.id)).available).toBe(true);
+    expect(await x.api.websites.stats(x.inst.id, '30d')).toMatchObject({ available: true, installed: false, url: null });
     x.s.config.umami = null;
-    expect((await x.api.websites.stats(x.inst.id)).available).toBe(false);
-    await expect(x.api.websites.saveStats(x.inst.id, true)).rejects.toMatchObject({ code: 'unavailable' });
+    expect(await x.tick()).toBe(0);
+    expect((await x.api.websites.stats(x.inst.id, '30d')).available).toBe(false);
     expect(x.jobs).toEqual([]);
   });
 
-  it('einschalten: in Umami anlegen, Skript einbauen, Zahlen zeigen; ausschalten behält den Eintrag', async () => {
+  it('zählt von selbst: in Umami anlegen, Skript hinterlegen, Zahlen zeigen; danach nur noch prüfen', async () => {
     const x = await setup();
     await x.host();
     const u = umami();
-    const on = await x.api.websites.saveStats(x.inst.id, true);
-    expect(on).toEqual({ available: true, enabled: true, live: true, error: null, numbers: { visitors: 1284, pageviews: 3967, pages: [{ name: '/', visitors: 1012 }, { name: '/angebot', visitors: 431 }], sources: [{ name: 'google.com', visitors: 534 }] } });
+    expect(await x.tick()).toBe(1);
     expect(x.jobs).toHaveLength(1);
     expect(x.jobs[0]).toMatch(new RegExp(`^stats wordpress .*kunde\\.ch.* on .*https://stats\\.example\\.ch/script\\.js.* .*${SITE}`));
     expect(u.auth).toBe('Bearer umami_test');
-    expect((await x.api.websites.saveStats(x.inst.id, false))).toMatchObject({ enabled: false, numbers: null });
-    expect(x.jobs[1]).toMatch(/ off/);
-    // wieder ein: gleicher Eintrag
-    await x.api.websites.saveStats(x.inst.id, true);
-    expect(u.calls.filter((e) => e === 'POST /api/websites')).toHaveLength(1);
-    // Umami neu eingerichtet: Eintrag fehlt, neuer entsteht
+    const st = await x.api.websites.stats(x.inst.id, '7d');
+    expect(st).toMatchObject({ available: true, installed: true, live: true, error: null, numbers: { visitors: 1284, pageviews: 3967, pages: [{ name: '/', visitors: 1012 }, { name: '/angebot', visitors: 431 }], sources: [{ name: 'google.com', visitors: 534 }] } });
+    // Umami öffnet genau denselben Zeitraum
+    const [from, to] = u.spans.at(-1)!;
+    expect(st.url).toBe(`https://stats.example.ch/websites/${SITE}?date=range:${from}:${to}`);
+    // gleich nochmals: nichts fällig; eine Stunde später nur geprüft
+    expect(await x.tick()).toBe(0);
+    await x.again();
+    expect(await x.tick()).toBe(1);
+    expect(creates(u)).toBe(1);
+    expect(x.jobs).toHaveLength(1);
+    // Umami neu eingerichtet: Eintrag fehlt, neuer entsteht und das Skript wird erneuert
     u.sites.clear();
-    expect(await x.api.websites.stats(x.inst.id)).toMatchObject({ enabled: true, numbers: null, error: 'Umami lehnt den Zugang von CMX ab.' });
-    await x.api.websites.saveStats(x.inst.id, true);
-    expect(u.calls.filter((e) => e === 'POST /api/websites')).toHaveLength(2);
-    const log = (await x.s.db.query("SELECT summary FROM audit_log WHERE entity_id = $1 AND summary LIKE 'Besucher%' ORDER BY id", [x.inst.id])).rows.map((r) => r.summary);
-    expect(log).toEqual(['Besucher zählen eingeschaltet', 'Besucher zählen ausgeschaltet', 'Besucher zählen eingeschaltet']);
+    expect(await x.api.websites.stats(x.inst.id, '30d')).toMatchObject({ installed: true, numbers: null, error: 'Umami lehnt den Zugang von CMX ab.' });
+    await x.again();
+    await x.tick();
+    expect(creates(u)).toBe(2);
+    expect(x.jobs).toHaveLength(2);
+    const log = (await x.s.db.query("SELECT summary FROM audit_log WHERE entity_id = $1 AND summary LIKE 'Besucher%'", [x.inst.id])).rows.map((r) => r.summary);
+    expect(log).toEqual(['Besucherstatistik eingebaut']);
   });
 
-  it('klappt der Einbau nicht oder antwortet Umami nicht, bleibt der Schalter, wie er war', async () => {
+  it('Zeiträume immer inklusive heute, in der Zeitzone der Installation, auch über die Zeitumstellung', async () => {
+    const x = await setup();
+    const now = new Date('2026-04-02T22:30:00Z'); // 3. April, 00:30 in Zürich
+    const span = async (p: Parameters<typeof statsSpan>[1]) => {
+      const r = await statsSpan(x.s.db, p, now);
+      expect(r.to.toISOString()).toBe('2026-04-03T22:00:00.000Z');
+      return r.from.toISOString();
+    };
+    expect(await span('today')).toBe('2026-04-02T22:00:00.000Z');
+    expect(await span('7d')).toBe('2026-03-27T23:00:00.000Z');
+    expect(await span('14d')).toBe('2026-03-20T23:00:00.000Z');
+    expect(await span('30d')).toBe('2026-03-04T23:00:00.000Z');
+    expect(await span('3m')).toBe('2026-01-02T23:00:00.000Z');
+    expect((await x.c.req('GET', `/api/v1/websites/${x.inst.id}/stats?period=alles`)).status).toBe(422);
+  });
+
+  it('klappt der Einbau nicht oder antwortet Umami nicht: Grund in der Kachel, später nächster Versuch; nie neben einem laufenden Auftrag', async () => {
     const x = await setup();
     await x.host();
     const u = umami();
     u.down = true;
-    await expect(x.api.websites.saveStats(x.inst.id, true)).rejects.toMatchObject({ message: 'Umami ist nicht erreichbar.' });
+    await x.tick();
+    expect(await x.api.websites.stats(x.inst.id, '30d')).toMatchObject({ installed: false, error: 'Umami ist nicht erreichbar.' });
     u.down = false;
     x.answer.ok = false;
-    await expect(x.api.websites.saveStats(x.inst.id, true)).rejects.toMatchObject({ message: 'Instanz fehlt (zuerst create).' });
-    expect((await x.api.websites.stats(x.inst.id)).enabled).toBe(false);
+    await x.again();
+    await x.tick();
+    expect(await x.api.websites.stats(x.inst.id, '30d')).toMatchObject({ installed: false, error: 'Instanz fehlt (zuerst create).' });
     x.answer.ok = true;
-    await x.api.websites.saveStats(x.inst.id, true);
-    expect(u.calls.filter((e) => e === 'POST /api/websites')).toHaveLength(1);
+    await x.again();
+    await x.s.db.query("UPDATE hosting_run SET state = 'ok'");
+    const srv = (await x.s.db.query('SELECT server_id FROM hosting_run LIMIT 1')).rows[0].server_id;
+    await x.s.db.query("INSERT INTO hosting_run (id, server_id, instance_id, kind, target, state) VALUES (gen_random_uuid(), $1, $2, 'deploy', 'kunde.ch', 'running')", [srv, x.inst.id]);
+    expect(await x.tick()).toBe(0);
+    await x.s.db.query("UPDATE hosting_run SET state = 'ok', finished_at = now() WHERE state = 'running'");
+    await x.tick();
+    expect(await x.api.websites.stats(x.inst.id, '30d')).toMatchObject({ installed: true, error: null });
+    expect(creates(u)).toBe(1);
   });
 
-  it('auf der Temp-Domain wird noch nicht gezählt', async () => {
+  it('auf der Temp-Domain wird noch nicht gezählt; Link nach Umami nur mit Zugang zum Tool', async () => {
     const x = await setup();
     await x.host();
     umami();
     await x.s.db.query("INSERT INTO instance_stage (instance_id, stage_domain) VALUES ($1, 'kunde-ch.example.ch')", [x.inst.id]);
-    expect((await x.api.websites.stats(x.inst.id)).live).toBe(false);
+    await x.tick();
+    expect((await x.api.websites.stats(x.inst.id, '30d')).live).toBe(false);
     await x.s.db.query('UPDATE instance_stage SET live_at = now()');
-    expect((await x.api.websites.stats(x.inst.id)).live).toBe(true);
-  });
-
-  it('Rechte: ohne Administration nur lesen', async () => {
-    const x = await setup();
-    await x.host();
-    umami();
+    expect((await x.api.websites.stats(x.inst.id, '30d')).live).toBe(true);
     const m = new Client(x.s.url);
     await m.login('member');
-    const r = await m.req('PUT', `/api/v1/websites/${x.inst.id}/stats`, { enabled: true });
-    expect(r.status).toBe(403);
-    expect(x.jobs).toEqual([]);
+    const mine = async () => (await m.api().websites.stats(x.inst.id, '30d')).url;
+    expect(await mine()).toBeNull();
+    await x.s.db.query("UPDATE app_user SET oidc_groups = '{cmx_tool_visitors}' WHERE role = 'member'");
+    expect(await mine()).toContain(SITE);
   });
 
   it('Kundenbericht: Zahlen des Zeitraums unter „Websites und Anwendungen“, nur wenn gezählt wird', async () => {
@@ -162,7 +197,7 @@ describe('Besucher zählen', () => {
     await x.host();
     const u = umami();
     expect((await report(x)).d.instances[0]!.visitors).toBeNull();
-    await x.api.websites.saveStats(x.inst.id, true);
+    await x.tick();
     const { d, pdf } = await report(x);
     expect(d.instances[0]!.visitors).toMatchObject({ visitors: 1284, pageviews: 3967 });
     const text = pdf.toString('latin1');

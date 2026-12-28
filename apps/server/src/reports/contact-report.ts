@@ -139,7 +139,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
               CASE WHEN w.instance_id IS NULL THEN NULL ELSE
                 (SELECT count(*)::int FROM wp_component x WHERE x.instance_id = i.id AND x.update_version IS NOT NULL) + (CASE WHEN w.core_update IS NOT NULL AND w.core_update <> '' THEN 1 ELSE 0 END) END AS updates_open,
               CASE WHEN w.instance_id IS NULL THEN NULL ELSE (SELECT count(*)::int FROM wp_vuln v WHERE v.instance_id = i.id) END AS vulns,
-              (SELECT x.umami_website_id FROM website_stats x WHERE x.instance_id = i.id AND x.enabled) AS stats_id
+              (SELECT x.umami_website_id FROM website_stats x WHERE x.instance_id = i.id AND x.installed) AS stats_id
          FROM instance i LEFT JOIN wp_site w ON w.instance_id = i.id AND w.checked_at IS NOT NULL
         WHERE i.contact_id = $1 AND i.deleted_at IS NULL AND NOT i.archived
         ORDER BY lower(i.name)`,
@@ -212,7 +212,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
   const scan = boxes ? (await db.query(`SELECT count(*)::int AS checked, count(*) FILTER (WHERE k.action = 'moved' AND k.verdict <> 'phishing')::int AS spam, count(*) FILTER (WHERE k.action = 'moved' AND k.verdict = 'phishing')::int AS phishing ${CHECKS}`, p)).rows[0] : null;
   const phishing = scan?.phishing ? (await db.query(`SELECT k.created_at, k.from_address, k.subject ${CHECKS} AND k.action = 'moved' AND k.verdict = 'phishing' ORDER BY k.created_at DESC LIMIT 10`, p)).rows : [];
 
-  // Besucher (Regel 153): nur Websites mit eingeschalteter Zählung
+  // Besucher (Regel 153): Websites, die CMX One zählt
   const span = (await db.query(`SELECT $1::date::timestamp AT TIME ZONE '${regionTimeZone()}' AS from, $2::date::timestamp AT TIME ZONE '${regionTimeZone()}' AS to`, [period.start, period.end])).rows[0];
   const visitors = await Promise.all(instances.map((i) => statsForReport(config, i.stats_id, new Date(span.from), new Date(span.to))));
 
