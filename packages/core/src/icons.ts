@@ -198,6 +198,7 @@ export {
   PieChart,
   // Visitenkarte (22.12.2026)
   IdCard,
+  DoorOpen,
   Smartphone,
   type LucideIcon,
 } from 'lucide-react';

@@ -5,7 +5,7 @@
  * Simuliert serverseitiges Verhalten: Transaktionen mit Rollback, optimistische Sperre, Rechteprüfung,
  * Papierkorb, Audit. Zustand liegt optional im sessionStorage (pro Browser-Tab, nie im Repo).
  */
-import { DEFAULT_RECEIPT_PRINT, DEFAULT_MODULE_COUNTRIES, completeArticle } from '@cmx/contracts';
+import { DEFAULT_RECEIPT_MAIL, DEFAULT_RECEIPT_PRINT, DEFAULT_MODULE_COUNTRIES, completeArticle } from '@cmx/contracts';
 import type {
   DisplayDevice, AuditEntry, LookupValue, Notification, Role, SystemSettings, UserPreferences, CustomFieldDefinition, CamtImport, BackupOverview, Credential, VaultItem, VaultFolder, RecordComment, TicketStatusChange, Folder } from '@cmx/contracts';
 import * as seed from '@cmx/fixtures';
@@ -73,7 +73,7 @@ export interface DbState {
   signing?: { certB64: string; keyB64: string; enabled: boolean; subject: string; serial: string; notBefore: string; notAfter: string; fingerprint: string; createdAt: string };
   /** E-Mail-Versand (Mock): Einstellungen je Benutzer ohne Passwort, Versandaufträge ohne PDF-Inhalt (Übergabe simuliert) */
   mail?: Record<string, Omit<import('@cmx/contracts').MailSettings, 'configured'>>;
-  deliveries?: (import('@cmx/contracts').ReceiptDelivery & { userId: string; requestId: string; fingerprint: string })[];
+  deliveries?: (import('@cmx/contracts').ReceiptDelivery & { userId: string; requestId: string; fingerprint: string; /** Sofortversand mit Frist zum Abbrechen */ dueAt?: string })[];
   /** Bankbuchungen im Budget (Regel 115), je Zahlung */
   budgetBookings?: Record<string, import('@cmx/contracts').BudgetBooking>;
   /** Verzeichnis aller je vergebenen Artikelnummern (wie article_number im Backend) */
@@ -119,7 +119,7 @@ export interface DbState {
   /** 8.5 Alarmierung (simuliert: kein Alarmeingang, Testversand nur angezeigt) */
   /** Regel 135: Übergabe an das Buchhaltungsprogramm */
   accounting?: { settings: import('@cmx/contracts').AccountingSettings; done: { program: string; kind: 'receipt' | 'payment'; id: string; gross: number; bookedOn: string; at: string; number?: number }[]; partners?: Record<string, number> };
-  shop?: { settings: import('@cmx/contracts').ShopSettings };
+  shop?: { settings: import('@cmx/contracts').ShopSettings; look?: string };
   alarms?: { settings: import('@cmx/contracts').AlarmSettings; keys: import('@cmx/contracts').AlarmKey[]; lastTest?: Record<string, number> };
   /** 6.4 Anwendungspasswörter (simuliert, ohne Passwort) */
   appPasswords?: (import('@cmx/contracts').AppPassword & { userId: string })[];
@@ -267,6 +267,7 @@ export function initialState(): DbState {
     settings: {
       dateFormat: 'dd.MM.yyyy',
       receiptPrint: structuredClone(DEFAULT_RECEIPT_PRINT),
+      receiptMail: structuredClone(DEFAULT_RECEIPT_MAIL),
       defaultCountry: 'CH',
       timeZone: 'Europe/Zurich',
       defaultCurrency: 'CHF',
@@ -333,6 +334,7 @@ export class MockDb {
     }
     // Ältere gespeicherte Zustände (vor G40) ergänzen
     if (st?.settings && !st.settings.receiptPrint) st.settings.receiptPrint = structuredClone(DEFAULT_RECEIPT_PRINT);
+    if (st?.settings) st.settings.receiptMail ??= structuredClone(DEFAULT_RECEIPT_MAIL);
     if (st?.settings && !st.settings.defaultCountry) Object.assign(st.settings, { defaultCountry: 'CH', timeZone: 'Europe/Zurich' });
     if (st?.settings?.receiptPrint) st.settings.receiptPrint = { ...DEFAULT_RECEIPT_PRINT, ...st.settings.receiptPrint };
     for (const f of st?.collections?.files ?? []) Object.assign(f, { revision: f.revision ?? 1, documentTypeId: f.documentTypeId ?? null, correspondent: f.correspondent ?? '', documentDate: f.documentDate ?? null, description: f.description ?? '' });

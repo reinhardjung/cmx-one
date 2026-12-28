@@ -14,7 +14,7 @@ const fn = (name: string) => cmx.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]
 
 const run = (env: string, extra = '') => {
   const dir = mkdtempSync(join(tmpdir(), 'cmx-sites-'));
-  for (const sv of ['shop', 'help', 'karte']) {
+  for (const sv of ['shop', 'help', 'karte', 'portal']) {
     mkdirSync(join(dir, 'services', sv), { recursive: true });
     writeFileSync(join(dir, 'services', sv, 'compose.yaml'), '');
   }
@@ -32,25 +32,27 @@ describe('Online-Shop, Hilfeseite und Visitenkarten – bei Update von selbst', 
 
   it('trägt fehlende Dienste und Adressen einmal ein', () => {
     const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate git"\n');
-    expect(r.env).toContain('CMX_SERVICES="gate git shop help karte"');
+    expect(r.env).toContain('CMX_SERVICES="gate git shop help karte portal"');
     expect(r.env).toContain('CMX_SHOP_HOST=shop.blumio.ch');
     expect(r.env).toContain('CMX_HELP_HOST=help.blumio.ch');
     expect(r.env).toContain('CMX_KARTE_HOST=karte.blumio.ch');
+    expect(r.env).toContain('CMX_PORTAL_HOST=portal.blumio.ch');
+    expect(r.out).toContain('Kundenportal (portal.blumio.ch) wird eingerichtet.');
     expect(r.out).toContain('Hilfeseite (help.blumio.ch) wird eingerichtet.');
     expect(r.out).toContain('Visitenkarten (karte.blumio.ch) wird eingerichtet.');
   });
 
   it('lässt Bestehendes und eigene Adressen stehen', () => {
-    const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate shop help karte"\nCMX_SHOP_HOST=laden.blumio.ch\n');
-    expect(r.env).toContain('CMX_SERVICES="gate shop help karte"');
+    const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate shop help karte portal"\nCMX_SHOP_HOST=laden.blumio.ch\n');
+    expect(r.env).toContain('CMX_SERVICES="gate shop help karte portal"');
     expect(r.env).toContain('CMX_SHOP_HOST=laden.blumio.ch');
     expect(r.out).toBe('');
   });
 
   it('abgewählte Dienste bleiben aus, nie eingerichtete Installation bleibt unberührt', () => {
-    const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate"\nCMX_NO_SHOP=1\nCMX_NO_KARTE=1\n');
+    const r = run('CMX_BASE_DOMAIN=blumio.ch\nCMX_SERVICES="gate"\nCMX_NO_SHOP=1\nCMX_NO_KARTE=1\nCMX_NO_PORTAL=1\n');
     expect(r.env).toContain('CMX_SERVICES="gate help"');
-    expect(r.env.some((l) => l.startsWith('CMX_SHOP_HOST') || l.startsWith('CMX_KARTE_HOST'))).toBe(false);
+    expect(r.env.some((l) => l.startsWith('CMX_SHOP_HOST') || l.startsWith('CMX_KARTE_HOST') || l.startsWith('CMX_PORTAL_HOST'))).toBe(false);
     const n = run('CMX_BASE_DOMAIN=blumio.ch\n');
     expect(n.env).toEqual(['CMX_BASE_DOMAIN=blumio.ch']);
   });
@@ -68,6 +70,30 @@ describe('Visitenkarten – karte.<Domain> öffnet nur die Karte', () => {
   });
   it('liegt nicht hinter der NetBird-Sperre und nicht hinter der Anmeldung', () => {
     expect(site).not.toMatch(/import|forward_auth/);
+  });
+});
+
+describe('Kundenportal (Regel 152) – portal.<Domain> öffnet nur die Seiten des Portals', () => {
+  const site = readFileSync('deploy/services/portal/site.caddy', 'utf8');
+  const get = new RegExp(site.match(/path_regexp seite (\S+)/)![1]!);
+  const post = new RegExp(site.match(/path_regexp senden (\S+)/)![1]!);
+  const id = '0b8f7c1e-1111-4222-8333-444455556666';
+  it('feste Wege, der Pfad wird neu gesetzt, alles andere 404', () => {
+    expect(site.match(/^\t\tmethod .*/gm)).toEqual(['\t\tmethod GET HEAD', '\t\tmethod POST']);
+    expect(site.match(/rewrite \* .*/g)).toEqual(['rewrite * /api/v1/portal/{re.seite.1}?', 'rewrite * /api/v1/portal/{re.senden.1}?']);
+    expect(site).toMatch(/max_size 8KB/);
+    expect(site).toContain('respond 404');
+    for (const p of ['/', '/logo', '/anmelden', `/anmelden/${id}`, `/firma/${id}`, `/rechnung/${id}`, `/rechnung/${id}/pdf`]) expect(get.test(p), p).toBe(true);
+    for (const p of ['/api/v1/contacts', '/api/v1/portal/', '/login', '/firma', `/rechnung/${id}/x`, `/rechnung/${id}/../x`, '/rechnung/..%2f..%2fcontacts', '/abmelden', '/index.html']) expect(get.test(p), p).toBe(false);
+    for (const p of ['/anmelden', `/anmelden/${id}`, '/abmelden']) expect(post.test(p), p).toBe(true);
+    for (const p of ['/', `/rechnung/${id}`, '/api/v1/portal/anmelden', '/anmelden/x']) expect(post.test(p), p).toBe(false);
+  });
+  it('ohne Schranke und NetBird-Sperre; keine IP-Adresse im Protokoll, auch nicht bei Fehlern', () => {
+    expect(site).not.toMatch(/^\s*(import|forward_auth|log)\b/m);
+    expect(site).toMatch(/^\thandle_errors \{/m);
+  });
+  it('überlässt die Referrer-Policy der App: „no-referrer“ würde die Anmeldung abweisen', () => {
+    expect(site).not.toMatch(/^\t\tReferrer-Policy/m);
   });
 });
 
@@ -105,5 +131,26 @@ describe('Visitenkarten – one.<Domain>/user/<Name> öffnet trotz NetBird-Sperr
     expect(block).toContain('respond 404');
     for (const p of ['/user/reiny', '/user/Jürg.Müller', '/user/lina-muster-2/foto', '/user/reiny/logo', '/user/reiny/kontakt.vcf']) expect(re.test(p), p).toBe(true);
     for (const p of ['/user', '/user/', '/user/reiny/', '/user/reiny/x', '/user/../api', '/user/a?b', '/user/a%2fb', '/user/a b', '/api/v1/contacts', '/user/a/foto/x']) expect(re.test(p), p).toBe(false);
+  });
+});
+
+describe('Rechnung online ansehen (Regel 151) – /beleg/<Code> öffnet trotz NetBird-Sperre nur die Rechnungsseite, ohne Protokoll', () => {
+  const site = readFileSync('deploy/Caddyfile', 'utf8');
+  const get = new RegExp(site.match(/path_regexp beleg (\S+)/)![1]!);
+  const post = new RegExp(site.match(/path_regexp anzeigen (\S+)/)![1]!);
+  const id = '0b8f7c1e-1111-4222-8333-444455556666';
+  it('nur Seite, Logo, PDF und der Klick; alles andere 404', () => {
+    for (const p of [`/beleg/${id}`, `/beleg/${id}/logo`, `/beleg/${id}/rechnung.pdf`]) expect(get.test(p), p).toBe(true);
+    for (const p of ['/beleg/', '/beleg/1', `/beleg/${id}/`, `/beleg/${id}/x`, `/beleg/${id}/rechnung_pdf`, `/beleg/${id}/../x`, '/api/v1/contacts']) expect(get.test(p), p).toBe(false);
+    expect(post.test(`/beleg/${id}/anzeigen`)).toBe(true);
+    expect(post.test(`/beleg/${id}`)).toBe(false);
+    expect(site).toMatch(/handle \/beleg\/\* \{\n\t\trespond 404/);
+  });
+  it('von aussen erreichbar, ebenso «Online bezahlen» und die Rückmeldung von Payrexx', () => {
+    expect(site.match(/import \/etc\/caddy\/vpn\/sperre\*\.caddy (.*)\n/)![1]!.split(' ')).toEqual(expect.arrayContaining(['/beleg/*', '/api/v1/pay/*', '/api/v1/payrexx/webhook', '/api/v1/shop/payrexx']));
+  });
+  it('weder Zugriffsprotokoll noch Web-Firewall schreiben IP-Adresse und Link mit', () => {
+    expect(site).toContain('log_skip /beleg/*');
+    expect(site).toMatch(/SecRule REQUEST_URI "@beginsWith \/beleg\/" "[^"]*ctl:ruleEngine=Off"\n\t+Include @coraza/);
   });
 });

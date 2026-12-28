@@ -1,0 +1,45 @@
+# Kundenportal (Regel 152): nur die Seiten unten, der Pfad wird aus geprüften Teilen neu zusammengesetzt. Alles andere
+# gibt es hier nicht – weder CMX One noch seine Schnittstelle noch Pocket ID.
+# Ohne IP-Adressen: absichtlich kein „log“ (Aufrufe werden nicht protokolliert), und Fehler behandelt handle_errors –
+# sonst schriebe Caddy sie samt IP-Adresse ins Protokoll des Containers.
+{$CMX_PORTAL_HOST} {
+	encode zstd gzip
+
+	# Referrer-Policy setzt die App: mit „no-referrer“ käme die Anmeldung ohne Herkunft an und würde abgelehnt
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		X-Robots-Tag "noindex, nofollow, noarchive"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+
+	@seite {
+		method GET HEAD
+		path_regexp seite ^/(logo|anmelden(?:/[0-9a-fA-F-]{36})?|firma/[0-9a-fA-F-]{36}|rechnung/[0-9a-fA-F-]{36}(?:/pdf)?)?$
+	}
+	handle @seite {
+		rewrite * /api/v1/portal/{re.seite.1}?
+		reverse_proxy app:8080
+	}
+
+	@senden {
+		method POST
+		path_regexp senden ^/(anmelden(?:/[0-9a-fA-F-]{36})?|abmelden)$
+	}
+	handle @senden {
+		request_body {
+			max_size 8KB
+		}
+		rewrite * /api/v1/portal/{re.senden.1}?
+		reverse_proxy app:8080
+	}
+
+	handle {
+		respond 404
+	}
+
+	handle_errors {
+		respond "Das Kundenportal ist gerade nicht verfügbar. Bitte versuche es in einigen Minuten noch einmal." {err.status_code}
+	}
+}

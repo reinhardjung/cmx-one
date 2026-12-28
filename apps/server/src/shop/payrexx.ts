@@ -7,6 +7,8 @@ export interface PayrexxConfig {
   api: string;
   instance: string;
   secret: string;
+  /** Look-&-Feel-Profil der Zahlungsseite, leer = Standard */
+  look?: string;
   /** nur Tests */
   fetch?: typeof fetch;
 }
@@ -67,6 +69,7 @@ export function createGateway(
   f.set('failedRedirectUrl', p.failedUrl);
   f.set('cancelRedirectUrl', p.cancelUrl);
   f.set('skipResultPage', '1');
+  if (cfg.look) f.set('lookAndFeelProfile', cfg.look);
   for (const [k, v] of [['email', p.email], ['company', p.company], ['forename', p.firstName], ['surname', p.lastName]] as const) if (v.trim()) f.set(`fields[${k}][value]`, v.trim());
   return call(cfg, 'POST', 'Gateway/', f);
 }

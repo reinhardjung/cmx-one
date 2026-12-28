@@ -1,5 +1,5 @@
 /**
- * Payrexx für alle Rechnungen (Reiny 22.12.2026): Mit API-Schlüssel zeigt „Jetzt online bezahlen“ auf einen festen
+ * Payrexx für alle Rechnungen (Reiny 22.12.2026): Mit API-Schlüssel zeigt „Online bezahlen“ auf einen festen
  * CMX-Link je Rechnung (/api/v1/pay/<Beleg>/<Prüfwert>). Erst beim Klick legt CMX bei Payrexx eine Zahlungsseite
  * („Gateway“) für den dann offenen Betrag an (oder nimmt die vorhandene mit gleichem Betrag) und leitet dorthin weiter.
  * So weiss CMX, zu welcher Rechnung eine Zahlung gehört, und verbucht sie automatisch. Ohne API-Schlüssel bleibt der
@@ -8,7 +8,7 @@
  * Der Zahlungseingang wird nie aus der Rückmeldung (Webhook) übernommen, sondern immer bei Payrexx nachgefragt.
  * Der API-Schlüssel liegt verschlüsselt in shop_settings.payrexx_secret (seit 20.12.2026, eine Stelle für Shop und Belege).
  */
-import { ApiError, receiptTotals, type PayrexxLinkInfo, type PayrexxSettings, type Receipt, type Role } from '@cmx/contracts';
+import { ApiError, PAYREXX_LOOK_ERROR, PAYREXX_LOOK_RE, receiptEmails, receiptTotals, type PayrexxLinkInfo, type PayrexxSettings, type Receipt, type Role } from '@cmx/contracts';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -48,11 +48,11 @@ export async function systemActor(q: Queryable): Promise<Actor> {
 
 /* ------------------------------------------------------------------------------- Zugang */
 export async function payrexxConfigOf(q: Queryable, config: Pick<AppDeps['config'], 'payrexxApi'>, keys: KeyRing): Promise<PayrexxConfig | null> {
-  const row = (await q.query('SELECT payrexx_secret FROM shop_settings WHERE id = 1')).rows[0] as { payrexx_secret: Buffer | null } | undefined;
+  const row = (await q.query('SELECT payrexx_secret, payrexx_look FROM shop_settings WHERE id = 1')).rows[0] as { payrexx_secret: Buffer | null; payrexx_look: string } | undefined;
   const instance = (await loadSettings(q)).receiptPrint.payrexxInstance;
   if (!row?.payrexx_secret || !instance || !keys.available) return null;
   const secret = decField(keys.sharedKey(), 'shop_settings', 'payrexx_secret', '1', row.payrexx_secret);
-  return secret ? { api: config.payrexxApi ?? 'https://api.payrexx.com/v1.0', instance, secret, fetch: payrexxHooks.fetch } : null;
+  return secret ? { api: config.payrexxApi ?? 'https://api.payrexx.com/v1.0', instance, secret, look: row.payrexx_look, fetch: payrexxHooks.fetch } : null;
 }
 
 /** Prüfwert des Zahlungslinks einer Rechnung (nicht erratbar, ohne Speicher) */
@@ -62,7 +62,7 @@ function payToken(keys: KeyRing, receiptId: string): string {
 export const payUrl = (config: Pick<AppDeps['config'], 'publicOrigin'>, keys: KeyRing, receiptId: string) => `${config.publicOrigin}/api/v1/pay/${receiptId.toLowerCase()}/${payToken(keys, receiptId)}`;
 const webhookUrl = (config: AppDeps['config']) => `${config.publicOrigin}/api/v1/payrexx/webhook`;
 
-/** Link für „Jetzt online bezahlen“: mit API-Zugang der CMX-Link, sonst null (dann VPOS wie Altversion) */
+/** Link für „Online bezahlen“: mit API-Zugang der CMX-Link, sonst null (dann VPOS wie Altversion) */
 export async function payrexxLinkFor(q: Queryable, config: Pick<AppDeps['config'], 'publicOrigin' | 'payrexxApi'>, keys: KeyRing, receiptId: string): Promise<PayrexxLinkInfo> {
   const cfg = await payrexxConfigOf(q, config, keys).catch(() => null);
   return cfg ? { api: true, url: payUrl(config, keys, receiptId) } : { api: false, url: null };
@@ -149,10 +149,10 @@ export function registerPayrexxRoutes(r: Router, { db, config, log }: AppDeps & 
     if (!actor.user.permissions.includes('receipts.read') && actor.user.role !== 'admin') throw new ApiError('forbidden', 'Keine Berechtigung.');
     const id = req.params.id ?? '';
     if (!UUID.test(id)) throw new ApiError('validation', 'Ungültiger Beleg.');
-    return payrexxLinkFor(db, config, keys, id);
+    return { ...(await payrexxLinkFor(db, config, keys, id)), portalUrl: config.portalOrigin ?? null };
   });
 
-  /* --------------------------------------------------------------------------- Klick auf „Jetzt online bezahlen“ */
+  /* --------------------------------------------------------------------------- Klick auf „Online bezahlen“ */
   r.get(
     '/api/v1/pay/:id/:token',
     async (req) => {
@@ -183,7 +183,7 @@ export function registerPayrexxRoutes(r: Router, { db, config, log }: AppDeps & 
       if (limited(`pay-new:${id}`, 10)) return page(429, 'Zu viele Aufrufe', 'Bitte in einigen Minuten erneut versuchen.');
       const [c] = rec.contactId ? await loadRecords<import('@cmx/contracts').Contact>(db, contacts as never, [rec.contactId], actor) : [];
       const person = c ? (c.persons.find((p) => p.isDefault) ?? c.persons[0] ?? null) : null;
-      const email = [...(c?.channels ?? []), ...(person?.channels ?? [])].find((x) => x.type === 'email')?.value.trim() ?? '';
+      const email = receiptEmails(c)[0] ?? '';
       const self = payUrl(config, keys, id);
       let gw: PayrexxGateway;
       try {
@@ -238,8 +238,8 @@ export function registerPayrexxRoutes(r: Router, { db, config, log }: AppDeps & 
     return actor;
   };
   const dto = async (q: Queryable): Promise<PayrexxSettings> => {
-    const s = (await q.query('SELECT payrexx_secret IS NOT NULL AS configured, version FROM shop_settings WHERE id = 1')).rows[0];
-    return { instance: (await loadSettings(q)).receiptPrint.payrexxInstance, configured: !!s.configured, webhookUrl: webhookUrl(config), version: Number(s.version) };
+    const s = (await q.query('SELECT payrexx_secret IS NOT NULL AS configured, payrexx_look, version FROM shop_settings WHERE id = 1')).rows[0];
+    return { instance: (await loadSettings(q)).receiptPrint.payrexxInstance, configured: !!s.configured, lookAndFeel: s.payrexx_look as string, webhookUrl: webhookUrl(config), version: Number(s.version) };
   };
   r.get('/api/v1/payrexx-settings', async (req) => {
     requireAdmin(req);
@@ -260,6 +260,20 @@ export function registerPayrexxRoutes(r: Router, { db, config, log }: AppDeps & 
         actor.user.id,
       ]);
       await audit(tx, actor, 'settings', actor.user.id, 'update', secret ? 'Payrexx-API-Schlüssel gesetzt' : 'Payrexx-API-Schlüssel entfernt');
+      return dto(tx);
+    });
+  });
+  r.put('/api/v1/payrexx-settings/look', async (req) => {
+    const actor = requireAdmin(req);
+    const b = await req.body();
+    if (!isRecord(b) || typeof b.version !== 'number' || typeof b.lookAndFeel !== 'string') throw new ApiError('validation', 'Angaben fehlen.');
+    const look = b.lookAndFeel.trim();
+    if (!PAYREXX_LOOK_RE.test(look)) throw new ApiError('validation', PAYREXX_LOOK_ERROR, [{ field: 'lookAndFeel', message: PAYREXX_LOOK_ERROR }]);
+    return withTx(db, async (tx: Tx) => {
+      const cur = (await tx.query('SELECT version FROM shop_settings WHERE id = 1 FOR UPDATE')).rows[0];
+      if (Number(cur.version) !== b.version) throw new ApiError('conflict', 'Die Einstellungen wurden inzwischen geändert. Bitte neu laden.');
+      await tx.query('UPDATE shop_settings SET payrexx_look = $1, version = version + 1, updated_at = now(), updated_by = $2 WHERE id = 1', [look, actor.user.id]);
+      await audit(tx, actor, 'settings', actor.user.id, 'update', look ? 'Payrexx Look & Feel gesetzt' : 'Payrexx Look & Feel entfernt');
       return dto(tx);
     });
   });

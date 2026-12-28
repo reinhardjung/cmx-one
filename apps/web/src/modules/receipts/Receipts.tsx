@@ -8,7 +8,7 @@ import {
   defaultReceiptOrigin,
   RECEIPT_ORIGIN_TEXT,
   moduleDefaultCurrency,
-  contactChannels,
+  receiptEmails,
   isReceiptOverdue,
   PAYMENT_STATUS_TEXT,
   RECEIPT_TYPE_TEXT,
@@ -105,6 +105,8 @@ import { ReceiptOriginal } from './ReceiptOriginal';
 import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
 import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
+import { ReceiptViews } from './ReceiptViews';
+import { SendButton } from './SendButton';
 import { insertPositions, revealPosition } from './PositionCard';
 import { ReceiptPositions } from './ReceiptPositions';
 import { ServicePeriodField } from './ServicePeriodField';
@@ -169,10 +171,7 @@ function useReceiptActions() {
     const signed = signing?.enabled && signing.certificate && can('receipts.write') ? await api.signing.sign(bytes, { reason: out.fileName.replace(/\.pdf$/i, ''), fileName: out.fileName }).catch(() => bytes) : bytes;
     return { fileName: out.fileName, bytes: signed };
   };
-  const emails = (r: Receipt) => {
-    const c = contacts.find((x) => x.value === r.contactId)?.contact;
-    return Array.from(new Set((c ? contactChannels(c) : []).filter((ch) => ch.type === 'email' && ch.value).map((ch) => ch.value)));
-  };
+  const emails = (r: Receipt) => receiptEmails(contacts.find((x) => x.value === r.contactId)?.contact);
   const showPdf = (r: Receipt) => {
     const target = window.open('', '_blank'); // beim Klick öffnen, sonst greift der Popup-Blocker
     make(r).then(
@@ -185,9 +184,9 @@ function useReceiptActions() {
 
 const NO_RECEIPT = '00000000-0000-4000-8000-000000000000';
 /** Payrexx mit API-Zugang: fester CMX-Link je Rechnung statt VPOS; ohne Zugang (oder Fehler) wie bisher */
-async function payrexxCtx(api: CmxApi, id: string): Promise<{ payrexxUrl?: string | null }> {
+async function payrexxCtx(api: CmxApi, id: string): Promise<{ payrexxUrl?: string | null; portalUrl?: string | null }> {
   const p = await api.payrexx.link(id).catch(() => null);
-  return p?.api ? { payrexxUrl: p.url } : {};
+  return { portalUrl: p?.portalUrl, ...(p?.api ? { payrexxUrl: p.url } : {}) };
 }
 
 export function ReceiptsList() {
@@ -333,7 +332,6 @@ export function ReceiptEditor({ id }: { id: string }) {
     );
   };
   const lookupLabel = useLookupLabel();
-  const [sendOpen, setSendOpen] = useState(false);
   /** Dialog „Leistungen“ offen; mit `afterId` kommen sie direkt unter diese Position */
   const [servicesFor, setServicesFor] = useState<{ afterId?: string } | null>(null);
   /** bei „Offen“ entfernte Teilzahlungen – bis zum Speichern wiederherstellbar */
@@ -343,6 +341,8 @@ export function ReceiptEditor({ id }: { id: string }) {
   const [articles, setArticles] = useState<Article[]>([]);
   const [banks, setBanks] = useState<BankAccount[]>([]);
   const [history, setHistory] = useState<AuditEntry[]>([]);
+  /** steigt nach jedem Versand: Aufrufhistorie neu laden */
+  const [sent, setSent] = useState(0);
   const ed = useEditor<Receipt, ReceiptInput>(api.receipts, id, () => ({
     area: 'sales',
     // Abrechnen aus Meeting: direkt als Rechnung
@@ -424,7 +424,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   }, [defaultBankId, applyDefaults]);
   useEffect(() => {
     if (ed.record) api.audit('receipt', ed.record.id).then(setHistory, () => setHistory([]));
-  }, [api, ed.record]);
+  }, [api, ed.record, sent]);
   // G40: Logo des Briefkopf-Kontakts (Aussteller, bei Eingangsbelegen Geschäftspartner) vorab aufbereiten
   // Briefkopf-Logo = Kontaktbild des Belegausstellers (Kamera-Symbol im Kontakt); früher hochgeladenes Logo nur als Rückfall
   const issuer = letterheadContact(ed.draft, contacts.map((c) => c.contact));
@@ -487,7 +487,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     return { fileName, bytes: signing?.enabled && signing.certificate ? await api.signing.sign(bytes, { reason: fileName.replace(/\.pdf$/i, ''), fileName }) : bytes };
   };
   const mailContact = contacts.find((c) => c.value === ed.record?.contactId)?.contact ?? null;
-  const contactEmails = Array.from(new Set((mailContact ? contactChannels(mailContact) : []).filter((c) => c.type === 'email' && c.value).map((c) => c.value)));
+  const contactEmails = receiptEmails(mailContact);
   const canSend = !ed.isNew && !ed.dirty && !ro && !ed.record?.archived;
 
   // MWST-Satz wie im Original zentral in „Gesamtsumme“: gilt für alle Positionen mit Betrag (je Position gespeichert)
@@ -529,7 +529,7 @@ export function ReceiptEditor({ id }: { id: string }) {
   );
   const areaText: Record<string, string> = { sales: 'Geschäftsvorgang mit einem Kunden', purchase: 'Geschäftsvorgang mit einem Lieferanten', other: 'Allgemeiner Geschäftsvorgang' };
   const pdf = (dunning?: boolean) => {
-    const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, instances, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, ...(payLink?.api ? { payrexxUrl: ed.record ? payLink.url : null } : {}), ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
+    const { data, missingIssuer, paymentError, fileName } = buildReceiptPdf(d, { contacts: contacts.map((c) => c.contact), banks, servers, instances, articles, lookupLabel, date: fmt.date, print: settings.receiptPrint, logo: logo?.forId === logoFileId ? logo.img : null, portalUrl: payLink?.portalUrl, ...(payLink?.api ? { payrexxUrl: ed.record ? payLink.url : null } : {}), ...(dunning ? { dunning: { date: todayIso(), days: 10 } } : {}) });
     if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
     if (paymentError && !dunning) notify.error('Ohne Zahlungs-QR erstellt', paymentError);
     deliverPdf(renderReceiptPdf(data), fileName);
@@ -581,9 +581,14 @@ export function ReceiptEditor({ id }: { id: string }) {
             canDelete={can('receipts.delete')}
             dirty={ed.dirty}
             actions={
-              <>
-                <IconButton icon={Mail} label={canSend ? 'Beleg per E-Mail senden' : 'Beleg per E-Mail senden (zuerst speichern)'} isDisabled={!canSend} onPress={() => setSendOpen(true)} data-testid="receipt-send" />
-              </>
+              <SendButton
+                key={ed.record?.id}
+                receipt={ed.record}
+                emails={contactEmails}
+                makePdf={mailPdf}
+                onSent={() => setSent((n) => n + 1)}
+                blocked={canSend ? null : ro ? 'Keine Berechtigung zum Versenden' : ed.record?.archived ? 'Archivierte Belege werden nicht versendet' : 'Zuerst speichern, dann senden'}
+              />
             }
             exports={
               <>
@@ -861,28 +866,11 @@ export function ReceiptEditor({ id }: { id: string }) {
           </SectionCard>
           {ed.record && !ro ? <DeliveryRuleCard key={`${ed.record.id}:${ed.record.version}`} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} disabled={!canSend} /> : null}
           <SectionCard title="Aufrufhistorie" icon={History}>
-            {/* Entscheid 14.12.2026: nur Aufrufe ausserhalb der App (Versand an den Kunden), keine internen Bearbeitungen;
-                Datum und Uhrzeit auf einer Zeile, daneben nur die Belegnummer (Details als Tooltip) */}
-            {(() => {
-              const external = history.filter((h) => h.action === 'export' || h.action === 'access');
-              return external.length === 0 ? (
-                <p className="text-sm text-[var(--muted)]">Noch nicht versendet.</p>
-              ) : (
-                <ul className="space-y-1.5 text-sm" data-testid="receipt-history">
-                  {external.slice(0, 30).map((h) => (
-                    <li key={h.id} className="flex justify-between gap-3" title={h.summary}>
-                      <time className="text-[var(--muted)] tabular-nums whitespace-nowrap">{fmt.dateTime(h.at).replace(',', '')}</time>
-                      <span className="truncate text-right tabular-nums">{ed.record?.number ?? ''}</span>
-                    </li>
-                  ))}
-                </ul>
-              );
-            })()}
+            <ReceiptViews receipt={ed.record} history={history} reloadKey={sent} />
           </SectionCard>
         </EditorAside>
       </div>
       {servicesFor ? <ServicesDialog receipt={d} receiptId={ed.record?.id ?? null} onClose={() => setServicesFor(null)} onAdd={(positions) => (insert(positions.map((p) => ({ ...p, ...partsOf(variantOf(p)) })), servicesFor.afterId), setServicesFor(null))} /> : null}
-      {sendOpen && ed.record ? <ReceiptSendDialog open onClose={() => setSendOpen(false)} receipt={ed.record} emails={contactEmails} makePdf={mailPdf} /> : null}
     </div>
   );
 }

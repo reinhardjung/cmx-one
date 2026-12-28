@@ -124,6 +124,8 @@ export interface CommunicationChannel {
    * LinkedIn …). Werte aus den Nachschlagetabellen, als Bezeichnung gespeichert wie in der Altversion.
    */
   label?: string;
+  /** Kundenportal (Regel 152): diese E-Mail-Adresse darf sich anmelden und sieht die Rechnungen des Kontakts */
+  portal?: boolean;
 }
 
 /** Nachschlagetabelle für die Art bzw. den Dienst eines Kanals. */
@@ -156,6 +158,18 @@ export function contactChannels(c: { channels?: CommunicationChannel[]; persons?
   const byDefault = <T extends { isDefault: boolean }>(xs: T[]) => [...xs].sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
   return [...byDefault(c.channels ?? []), ...byDefault(c.persons ?? []).flatMap((p) => byDefault(p.channels))];
 }
+
+/** Art „Rechnung“ (28.12.2026, Regel 151): beim Kunden geht der Beleg dorthin, bei der eigenen Firma steht der Kanal im Briefkopf */
+export const BILLING_CHANNEL = 'Rechnung';
+const isBillingChannel = (c: CommunicationChannel) => c.label?.trim().toLowerCase() === BILLING_CHANNEL.toLowerCase();
+/** Kanäle für Belege: die der Art „Rechnung“ zuerst, danach die übliche Reihenfolge */
+export function billingChannels(c: { channels?: CommunicationChannel[]; persons?: ContactPerson[] }): CommunicationChannel[] {
+  const all = contactChannels(c);
+  return [...all.filter(isBillingChannel), ...all.filter((x) => !isBillingChannel(x))];
+}
+/** E-Mail-Adressen eines Kontakts für Belege, ohne Doppelte; die erste ist der vorgewählte Empfänger */
+export const receiptEmails = (c: { channels?: CommunicationChannel[]; persons?: ContactPerson[] } | null | undefined): string[] =>
+  [...new Set((c ? billingChannels(c) : []).filter((x) => x.type === 'email').map((x) => x.value.trim()).filter(Boolean))];
 
 export type AddressKind = 'business' | 'billing' | 'delivery' | 'private' | 'other';
 
@@ -1191,15 +1205,26 @@ export interface ReceiptPrintSettings {
   /** AGB / Steuerhinweis am Belegende */
   terms: string;
   types: Record<ReceiptType, ReceiptPrintType>;
-  /** 3.6 Payrexx: Instanzname (leer = aus); offene Verkaufsrechnungen zeigen „Jetzt online bezahlen“ mit QR-Code */
+  /** 3.6 Payrexx: Instanzname (leer = aus); offene Verkaufsrechnungen zeigen „Online bezahlen“ mit QR-Code */
   payrexxInstance: string;
   /** 3.6 Payrexx: Terminal-ID des virtuellen Zahlungsterminals (VPOS) */
   payrexxTerminalId: string;
+}
+/** Betreff und Text der E-Mail je Belegtyp; Platzhalter {Belegart}, {Nummer}, {Betreff} (Regel 151) */
+export interface ReceiptMailTemplate {
+  subject: string;
+  body: string;
+}
+export interface ReceiptMailSettings {
+  types: Record<ReceiptType, ReceiptMailTemplate>;
+  /** HTML-Signatur unter jeder Beleg-Mail; leer = aus dem Kontakt „Unsere Firma“ */
+  signature: string;
 }
 
 export interface SystemSettings {
   dateFormat: DateFormat;
   receiptPrint: ReceiptPrintSettings;
+  receiptMail: ReceiptMailSettings;
   /** Land der Installation (Regel 140): Währung, Zahlenformat und Zeitzone folgen daraus */
   defaultCountry: string;
   /** Zeitzone dazu (nur lesen) */

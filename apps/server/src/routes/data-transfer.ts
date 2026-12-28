@@ -46,6 +46,9 @@ const KEEP = new Set([
   // Visitenkarte gehört zum Benutzerkonto; gedruckte QR-Codes bleiben gültig
   'business_card',
   'business_card_name',
+  // Kundenportal: offene Anmeldelinks und Sitzungen der Kunden; ohne freigeschalteten Kontakt öffnen sie nichts
+  'portal_token',
+  'portal_session',
   'oidc_login_state',
   'api_key',
   'app_password',
@@ -97,6 +100,8 @@ const SETTINGS: [table: string, keepIf: string][] = [
   ['ai_employee', 'true'],
   ['shop_settings', 'true'],
   ['receipt_print_type', 'true'],
+  ['receipt_mail_template', 'true'],
+  ['receipt_mail_settings', 'true'],
   // Firmenadressbuch: Vorgabe jedes neuen Kontakts (contact.address_book_id)
   ['address_book', 'k.is_default AND NOT EXISTS (SELECT 1 FROM address_book z WHERE z.is_default)'],
 ];

@@ -15,6 +15,7 @@ import {
   ApiError,
   contactListName,
   normalizeDeliveryFlag,
+  normalizePortal,
   HEALTH_TEXT,
   HANDOVER_KIND_TEXT,
   INVENTORY_PART_STATUSES,
@@ -76,6 +77,7 @@ import {
   isValidBic, positionIssues,
   allocationIssues,
   derivedPaymentStatus,
+  freeInvoiceStatus,
   sanitizeRichText,
   RICH_TEXT_MAX,
   resolveStatus,
@@ -241,14 +243,14 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   ],
   children: [
     // G11: allgemeine Kontaktdaten der Organisation
-    { f: 'channels', table: 'contact_channel', fk: 'contact_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label')] },
+    { f: 'channels', table: 'contact_channel', fk: 'contact_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label'), bool('portal', 'portal')] },
     {
       f: 'persons',
       table: 'contact_person',
       fk: 'contact_id',
       position: 'position',
       cols: [ID, bool('isDefault', 'is_default'), ref('salutationId', 'salutation_id', { lookup: 'contact.salutation' }), text('firstName', 'first_name'), text('lastName', 'last_name'), text('jobTitle', 'job_title'), text('department', 'department'), text('role', 'role'), text('greeting', 'greeting'), date('birthday', 'birthday'), text('label', 'label')],
-      children: [{ f: 'channels', table: 'communication_channel', fk: 'contact_person_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label')] }],
+      children: [{ f: 'channels', table: 'communication_channel', fk: 'contact_person_id', position: 'position', cols: [ID, oneOf('type', 'type', ['email', 'phone', 'mobile', 'fax', 'website', 'messenger', 'social', 'other']), text('value', 'value'), bool('isDefault', 'is_default'), text('label', 'label'), bool('portal', 'portal')] }],
     },
     {
       f: 'addresses',
@@ -297,6 +299,8 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   normalize: (c) => {
     if (!c.addressBookId) c.addressBookId = DEFAULT_ADDRESS_BOOK_ID;
     if (Array.isArray(c.addresses)) c.addresses = normalizeDeliveryFlag(c.addresses);
+    if (Array.isArray(c.channels)) c.channels = normalizePortal(c.channels);
+    if (Array.isArray(c.persons)) for (const p of c.persons) if (Array.isArray(p?.channels)) p.channels = normalizePortal(p.channels);
   },
   async decorate(recs, { tx, actor }) {
     const r = await tx.query('SELECT contact_id FROM user_self_contact WHERE user_id = $1', [actor.user.id]);
@@ -368,6 +372,8 @@ export const contacts: EntityDef<Contact, ContactInput> = {
   duplicate: (d) => {
     d.isOwnCompany = false;
     d.isMe = false;
+    // der Zugang zum Kundenportal gehört zum Ursprungskontakt (Regel 152)
+    for (const x of [d, ...((d.persons as Record<string, unknown>[]) ?? [])]) for (const ch of (x.channels as Record<string, unknown>[]) ?? []) ch.portal = false;
   },
 };
 
@@ -659,7 +665,10 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
    */
   async prepare(r, existing, { tx }) {
     // Betreff leer → Belegnummer übernehmen (überschreibbar, Entscheid 14.12.2026)
-    const subject = (n: string) => (r.subject?.trim() ? {} : { subject: n });
+    // Rechnung über 0 ist sofort erledigt (Regel 151)
+    const settled = freeInvoiceStatus(r, existing);
+    const free = settled ? { payment_status: settled.paymentStatus, paid_on: settled.paidOn } : {};
+    const subject = (n: string) => ({ ...(r.subject?.trim() ? {} : { subject: n }), ...free });
     if (existing?.number) {
       // Belegtyp geändert, noch nicht versendet: Kürzel der Nummer anpassen (Entscheid 14.12.2026)
       const base = RECEIPT_RENUMBER_STATUS.includes(existing.status) ? retypeReceiptNumber(existing.number, r.type) : null;
@@ -668,7 +677,7 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       const taken = new Set((await tx.query(`SELECT number FROM receipt WHERE (number = $1 OR number LIKE $1 || '-%') AND id <> $2`, [base, existing.id])).rows.map((x) => x.number as string));
       const number = uniqueReceiptNumber(base, (n) => taken.has(n));
       // automatisch übernommener Betreff (= alte Nummer) zieht mit
-      return { number, ...(!r.subject?.trim() || r.subject.trim() === existing.number ? { subject: number } : {}) };
+      return { number, ...free, ...(!r.subject?.trim() || r.subject.trim() === existing.number ? { subject: number } : {}) };
     }
     await tx.query(`SELECT pg_advisory_xact_lock(hashtext('cmx.receipt_number'))`);
     const base = receiptNumberBase(r.type, new Date());

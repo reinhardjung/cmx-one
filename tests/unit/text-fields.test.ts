@@ -10,6 +10,8 @@ const PLAIN: Record<string, string> = {
   'apps/web/src/modules/contacts/Sms.tsx': 'SMS kennt keine Formatierung',
   'apps/web/src/modules/misc/Meetings.tsx': 'Empfängerliste der Einladung',
   'apps/web/src/modules/projects/TicketInboxEditor.tsx': 'Liste zugelassener Absender',
+  // Freigabe Reiny 28.12.2026
+  'apps/web/src/modules/receipts/ReceiptMailEditor.tsx': 'HTML-Signatur der Beleg-Mails, mit Logo und Tabellen',
   'apps/web/src/modules/receipts/Receipts.tsx': 'Postanschrift: Adressfeld im PDF und QR-Rechnung',
   'apps/web/src/modules/server/Hosting.tsx': 'SSH-Schlüssel',
   'apps/web/src/modules/server/SnippetEditor.tsx': 'Snippet wird ausgeführt',

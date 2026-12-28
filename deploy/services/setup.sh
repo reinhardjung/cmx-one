@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 umask 077
 . ./.env
 BASE="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
-SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git gitrunner shop help forms karte}"
+SERVICES="${CMX_SERVICES:-gate uptime beszel patchmon wazuh fleet meet video display mail git gitrunner shop help forms karte portal}"
 HOSTNAME_FQDN="$(hostname -f 2>/dev/null || hostname)"
 . services/lib.sh
 . services/pakete.sh
@@ -82,6 +82,7 @@ dns_a() {
 # Hilfeseite (20.12.2026) gehört zum Standard, auch für ältere Installationen; sie zeigt nur sichtbare Anleitungen aus „Wissen“
 [[ " $SERVICES " == *" help "* || "${CMX_NO_HELP:-0}" == "1" ]] || SERVICES+=" help"
 [[ " $SERVICES " == *" karte "* || "${CMX_NO_KARTE:-0}" == "1" ]] || SERVICES+=" karte"
+[[ " $SERVICES " == *" portal "* || "${CMX_NO_PORTAL:-0}" == "1" ]] || SERVICES+=" portal"
 # Formulare auf Websites (20.12.2026, Regel 90) gehören zum Standard, auch für ältere Installationen
 [[ " $SERVICES " == *" forms "* || "${CMX_NO_FORMS:-0}" == "1" ]] || SERVICES+=" forms"
 # Newsletter (Listmonk, 16.12.2026) gehört zum Standard, wenn Mail eingerichtet ist; abschalten mit CMX_NO_NEWSLETTER=1
@@ -148,6 +149,8 @@ has shop && set_env CMX_SHOP_HOST "shop.$BASE"
 has help && set_env CMX_HELP_HOST "help.$BASE"
 # Visitenkarten: karte.<Domain>/<Adresse> zeigt die eingeschalteten Karten der Benutzer (Kachel am eigenen Kontakt)
 has karte && set_env CMX_KARTE_HOST "karte.$BASE"
+# Kundenportal: portal.<Domain> zeigt freigeschalteten Kunden ihre Rechnungen (Symbol neben der E-Mail-Adresse am Kontakt)
+has portal && set_env CMX_PORTAL_HOST "portal.$BASE"
 # Formulare: forms.<Domain> nimmt die Einsendungen der Website-Formulare an (Instanz-Editor → Formulare)
 has forms && set_env CMX_FORMS_HOST "forms.$BASE"
 if has mail; then
