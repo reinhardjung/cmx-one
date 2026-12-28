@@ -463,7 +463,7 @@ export interface CmxApi {
     settings(): Promise<ShopSettings>;
     saveSettings(input: ShopSettingsInput): Promise<ShopSettings>;
   };
-  /** Payrexx-Zugang (API-Schlüssel nur schreibend) und Link „Jetzt online bezahlen“ je Rechnung */
+  /** Payrexx-Zugang (API-Schlüssel nur schreibend) und Link „Online bezahlen“ je Rechnung */
   payrexx: {
     settings(): Promise<PayrexxSettings>;
     /** '' entfernt den Schlüssel */

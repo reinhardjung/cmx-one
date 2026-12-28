@@ -22,6 +22,7 @@ import { MapSettingsPanel } from './MapSettingsPanel';
 import { BackupSettingsPanel } from '../modules/misc/Backup';
 import { ShopSettingsPanel } from '../modules/articles/ShopSettings';
 import { PayrexxSettingsPanel } from '../modules/receipts/Payrexx';
+import { ReceiptMailEditor } from '../modules/receipts/ReceiptMailEditor';
 import { WpTemplatePanel } from '../modules/server/WpTemplate';
 import { Button, Dialog, IconButton, notify, SelectField, TextField, Trash2, useTheme, Tabs, useFormat, ForbiddenState, Settings } from '@cmx/core';
 import { useEffect, useState } from 'react';
@@ -236,6 +237,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
           <div className="space-y-5">
             <ModuleCurrencyEditor module="receipts" manage={manage} />
             <ReceiptPrintEditor manage={manage} />
+            <ReceiptMailEditor manage={manage} />
             <PayrexxSettingsPanel manage={manage} />
             <SigningSettings manage={manage} />
             <MailSettingsPanel />
@@ -363,7 +365,7 @@ function ReceiptPrintEditor({ manage }: { manage: boolean }) {
         />
         <TextField label="Payrexx-Terminal-ID" value={d.payrexxTerminalId} onChange={(v) => setD({ ...d, payrexxTerminalId: v })} disabled={!manage} maxLength={255} data-testid="print-payrexx-terminal" />
       </div>
-      <p className="-mt-2 text-xs text-[var(--muted)]">Bei eingerichteter Payrexx-Instanz zeigen offene ausgehende Rechnungen „Jetzt online bezahlen“ und einen QR-Code für den offenen Betrag (TWINT, Visa, Apple Pay etc.). Das PDF löst keine Zahlung aus.</p>
+      <p className="-mt-2 text-xs text-[var(--muted)]">Bei eingerichteter Payrexx-Instanz zeigen offene ausgehende Rechnungen „Online bezahlen“ und darüber einen QR-Code für den offenen Betrag (Kreditkarte, TWINT etc.). Das PDF löst keine Zahlung aus.</p>
       <div className="flex justify-end gap-2">
         <Button onPress={() => setD({ ...structuredClone(DEFAULT_RECEIPT_PRINT), payrexxInstance: d.payrexxInstance, payrexxTerminalId: d.payrexxTerminalId })} isDisabled={!manage}>
           Standardtexte

@@ -1205,7 +1205,7 @@ export interface ReceiptPrintSettings {
   /** AGB / Steuerhinweis am Belegende */
   terms: string;
   types: Record<ReceiptType, ReceiptPrintType>;
-  /** 3.6 Payrexx: Instanzname (leer = aus); offene Verkaufsrechnungen zeigen „Jetzt online bezahlen“ mit QR-Code */
+  /** 3.6 Payrexx: Instanzname (leer = aus); offene Verkaufsrechnungen zeigen „Online bezahlen“ mit QR-Code */
   payrexxInstance: string;
   /** 3.6 Payrexx: Terminal-ID des virtuellen Zahlungsterminals (VPOS) */
   payrexxTerminalId: string;
