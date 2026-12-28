@@ -99,7 +99,7 @@ export const portalFirmsHtml = (f: PortalFrame, firms: { id: string; name: strin
 const STATUS = { open: 'Offen', partial: 'Teilweise bezahlt', paid: 'Bezahlt' } as const;
 const row = (f: PortalFrame, r: PortalReceipt) => {
   const url = `${html(f.base)}/rechnung/${r.id}`;
-  return `<li><span class="date">${dateText(r.date)}</span><span class="no">${html(r.number)}</span><span class="sum">${html(r.amount)}</span><span class="st"><span class="chip ${r.status}">${STATUS[r.status]}</span>${r.rest ? `<span class="rest">offen ${html(r.rest)}</span>` : ''}</span><span class="do"><a href="${url}" target="_blank" rel="noopener" aria-label="${html(r.number)} ansehen">Ansehen</a><a href="${url}/pdf" aria-label="${html(r.number)} als PDF herunterladen">PDF</a></span></li>`;
+  return `<li><span class="date">${dateText(r.date)}</span><span class="no">${html(r.number)}</span><span class="sum">${html(r.amount)}</span><span class="st"><span class="chip ${r.status}">${STATUS[r.status]}</span>${r.rest ? `<span class="rest">offen ${html(r.rest)}</span>` : ''}</span><span class="do"><a href="${url}" target="_blank" rel="noopener" aria-label="${html(r.number)} ansehen">Ansehen</a><a href="${url}/pdf" aria-label="${html(r.number)} als PDF herunterladen">Download</a></span></li>`;
 };
 export function portalOverviewHtml(f: PortalFrame, o: { firm: string; more: boolean; receipts: PortalReceipt[] }): string {
   const one = PORTAL_RECEIPT_TYPES.length === 1;
