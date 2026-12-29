@@ -3,7 +3,7 @@ import { Button, CreditCard, FormGrid, notify, SelectField, TextField } from '@c
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
-import { listAll } from '../shared/DataBackup';
+import { listAll } from '../shared/backup';
 
 const LINK = 'text-[var(--accent)] hover:underline';
 type Draft = Omit<AccountingSettings, 'bexio' | 'version'> & { bexioClientId: string; bexioClientSecret: string };

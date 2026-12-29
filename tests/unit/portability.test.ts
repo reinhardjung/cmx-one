@@ -1,6 +1,6 @@
 import * as fx from '@cmx/fixtures';
 import { describe, expect, it } from 'vitest';
-import { listAll } from '../../apps/web/src/modules/shared/DataBackup';
+import { listAll } from '../../apps/web/src/modules/shared/backup';
 import { parseCsv, readZip, recordsToTables, tablesToRecords, toCsv, writeZip } from '@cmx/contracts';
 
 /** G37: Export → Import muss verlustfrei sein (Datensicherung). */

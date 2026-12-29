@@ -42,7 +42,7 @@ import { ARTICLE_DASHBOARD_TILES, ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { ArticlePageCard, ArticleStickerDialog, customerView, useArticlePages } from './ArticlePage';
-import { listAll } from '../shared/DataBackup';
+import { listAll } from '../shared/backup';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
 
 export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {

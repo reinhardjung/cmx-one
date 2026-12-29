@@ -64,6 +64,7 @@ export function KnowledgeList() {
   ];
   return (
     <ResourceListPage<KnowledgeEntry>
+      backup="knowledge"
       listKey="knowledge"
       pageKey="knowledge"
       perm="tickets"

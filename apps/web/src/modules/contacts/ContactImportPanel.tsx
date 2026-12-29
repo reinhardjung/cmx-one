@@ -22,6 +22,7 @@ export function ContactImportPanel({ onDone, onClose }: { onDone: () => void; on
   const { api, session, lookups, refreshLookups, settings } = useApp();
   const canImport = session.user.permissions.includes('contacts.import' as never);
   const [format, setFormat] = useState<'csv' | 'backup'>('csv');
+  const [zip, setZip] = useState<File | null>(null);
   const [file, setFile] = useState<{ name: string; text: string; kind: 'csv' | 'vcard' } | null>(null);
   const [sep, setSep] = useState<Sep>(',');
   const [map, setMap] = useState<CsvTarget[]>([]);
@@ -44,6 +45,12 @@ export function ContactImportPanel({ onDone, onClose }: { onDone: () => void; on
     if (!f) return;
     setErr('');
     const buf = new Uint8Array(await f.arrayBuffer());
+    // Datensicherung im falschen Reiter abgelegt: gleich dort weitermachen
+    if (/\.zip$/i.test(f.name) || (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 3 && buf[3] === 4)) {
+      setZip(f);
+      setFormat('backup');
+      return;
+    }
     let text: string;
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(buf);
@@ -109,7 +116,7 @@ export function ContactImportPanel({ onDone, onClose }: { onDone: () => void; on
           label={<span className="sr-only">Importformat</span>}
           orientation="horizontal"
           value={format}
-          onChange={(v) => (setFormat(v), setFile(null), setErr(''))}
+          onChange={(v) => (setFormat(v), setFile(null), setZip(null), setErr(''))}
           options={[
             { value: 'csv', label: 'CSV oder vCard' },
             { value: 'backup', label: 'Datensicherung (ZIP)' },
@@ -117,9 +124,9 @@ export function ContactImportPanel({ onDone, onClose }: { onDone: () => void; on
         />
       </div>
       {format === 'backup' ? (
-        <BackupImportPanel resource="contacts" perm="contacts" onDone={onDone} onClose={onClose} />
+        <BackupImportPanel resource="contacts" perm="contacts" initialFile={zip} onDone={onDone} onClose={onClose} />
       ) : !file ? (
-        <FileDrop onFiles={(f) => void pick(f)} accept=".csv,.txt,.vcf,.vcard" multiple={false} hint="CSV- oder vCard-Datei hier ablegen – vor dem Import siehst Du die Zuordnung und Vorschau" />
+        <FileDrop onFiles={(f) => void pick(f)} accept=".csv,.txt,.vcf,.vcard,.zip" multiple={false} hint="CSV- oder vCard-Datei hier ablegen – vor dem Import siehst Du die Zuordnung und Vorschau" />
       ) : (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3 text-sm">

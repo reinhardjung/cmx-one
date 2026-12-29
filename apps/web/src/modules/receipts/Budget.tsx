@@ -49,6 +49,7 @@ export function BudgetPage() {
       <PageHeader title={PAGE_TEXT.budget!.title} subtitle={PAGE_TEXT.budget!.subtitle} icon={Target} actions={<OverviewLockButton />} onAdd={addFn ?? undefined} addLabel="Budgetposten: neu anlegen" />
       <ResourceListPage<BudgetItem>
         hideHeader
+        backup="budgetItems"
         listKey="budget"
         pageKey="budget"
         perm="budget"

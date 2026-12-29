@@ -1,5 +1,6 @@
 import type { AiSize, PackageKey } from './packages';
 import type { PortableLookup } from './portability/lookups';
+import type { PortableImportResult, PortableOrigin } from './portability/import';
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
@@ -800,9 +801,15 @@ export interface CmxApi {
     existing(resource: string, ids: Id[]): Promise<{ id: Id; title: string; deleted: boolean }[]>;
     /**
      * G37: Datensätze mit ihren IDs anlegen; vorhandene überschreiben (aus dem Papierkorb geholt) oder überspringen.
-     * `lookups`: Auswahlwerte der Herkunft – was es hier unter anderer ID gibt, wird über den Namen zugeordnet, Fehlendes angelegt.
+     * `lookups`, `origin`: Namen der Herkunft – was es hier unter anderer ID gibt, wird über den Namen zugeordnet. Verknüpfungen auf
+     * hier nicht vorhandene Datensätze entfallen und stehen in `lost`.
      */
-    importRecords(resource: string, records: unknown[], mode: 'overwrite' | 'skip', lookups?: PortableLookup[]): Promise<{ created: number; updated: number; skipped: number; errors: string[] }>;
+    importRecords(resource: string, records: unknown[], mode: 'overwrite' | 'skip', lookups?: PortableLookup[], origin?: PortableOrigin): Promise<PortableImportResult>;
+    /**
+     * Verknüpfungen importierter Dateien (`<art>:<id>`) ergänzen, nachdem die Datensätze da sind. Ziele, die es hier nicht
+     * gibt, werden ausgelassen; bestehende Verknüpfungen bleiben. Liefert die Anzahl neuer Verknüpfungen.
+     */
+    linkFiles(files: { id: Id; links: string[] }[]): Promise<{ linked: number }>;
   };
   /** System → Daten (nur Administration): alle Arbeitsdaten als ZIP sichern, löschen, wieder einspielen */
   systemData: {

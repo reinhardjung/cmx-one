@@ -82,6 +82,8 @@ export interface HookCtx {
   takeover: boolean;
   /** Eingabe einer Person (Formular, Schnittstelle), nicht vom Server selbst erzeugt */
   manual: boolean;
+  /** Import einer Datensicherung: Folgeänderungen an anderen Datensätzen gab es schon beim Original, sie laufen nicht noch einmal */
+  restore: boolean;
 }
 
 export type Row = Record<string, unknown>;

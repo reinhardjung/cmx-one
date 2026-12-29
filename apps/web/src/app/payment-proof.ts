@@ -1,6 +1,6 @@
 /** Regel 133: Was es braucht, um je Zahlung zu sagen, ob ihr Beleg da ist. Liste und Kachel laden dasselbe. */
 import { cleanIban, exemptPayments, type CmxApi, type PaymentProofContext } from '@cmx/contracts';
-import { listAll } from '../modules/shared/DataBackup';
+import { listAll } from '../modules/shared/backup';
 
 export async function loadPaymentProof(api: CmxApi): Promise<PaymentProofContext> {
   const [receipts, accounts, exempt] = await Promise.all([

@@ -231,6 +231,7 @@ export function TimePage() {
   };
   return (
     <ResourceListPage<TimeEntry>
+      backup="timeEntries"
       listKey="time"
       pageKey="time"
       perm="tasks"

@@ -96,6 +96,7 @@ export function AgreementsPage() {
       <PageHeader title="Verträge" subtitle="Abos und Pakete je Kunde – Rechnungen entstehen automatisch als Entwurf." icon={ScrollText} actions={<OverviewLockButton />} onAdd={addFn ?? undefined} addLabel="Vertrag: neu anlegen" />
       <ResourceListPage<Agreement>
         hideHeader
+        backup="agreements"
         listKey="agreements"
         pageKey="agreements"
         perm="receipts"

@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href } from '../../app/router';
-import { listAll } from '../shared/DataBackup';
+import { listAll } from '../shared/backup';
 
 const TRANSFER = 'transfer';
 const TRANSFER_TEXT = 'Umbuchung zwischen eigenen Konten';

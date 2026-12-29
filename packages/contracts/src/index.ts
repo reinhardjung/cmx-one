@@ -38,6 +38,7 @@ export * from './host-security';
 export * from './portability/zip';
 export * from './portability/tables';
 export * from './portability/lookups';
+export * from './portability/import';
 export * from './vcard';
 export * from './regions';
 export * from './countries';
