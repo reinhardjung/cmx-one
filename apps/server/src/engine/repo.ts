@@ -606,19 +606,26 @@ function regenerateChildIds(defs: ChildDef[] | undefined, obj: Row): void {
   }
 }
 
-export async function duplicateRecord<T extends RecordMeta>(db: Db, def: EntityDef<T, unknown>, id: string, actor: Actor): Promise<T> {
+/** Änderungen an der Kopie vor dem Speichern (z. B. Beleg als anderer Typ) und eigener Ablauf ums Speichern */
+interface DuplicateOpts<T, I> {
+  adjust?: (data: I) => I;
+  saveWith?: (data: I, save: (data: I) => Promise<T>) => Promise<T>;
+}
+
+export async function duplicateRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityDef<T, I>, id: string, actor: Actor, opts: DuplicateOpts<T, I> = {}): Promise<T> {
   requirePerm(actor, `${def.module}.write`);
   if (def.creatable === false) throw new ApiError('validation', 'Dieser Datensatztyp kann nicht dupliziert werden.');
-  return withTx(db, async (tx) => {
-    const src = await getRecord(tx, def as never, id, actor);
-    const data: Row = { ...(src as unknown as Row) };
-    for (const k of ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived']) delete data[k];
-    regenerateChildIds(def.children, data);
-    def.duplicate?.(data);
-    const ownerType = notesChild(def as never)?.fixed?.owner_type;
-    const rec = await saveRecordTx(tx, def, { data }, actor, { takeover: true });
-    if (!ownerType || !Array.isArray(data.notes) || !data.notes.length) return rec;
-    await copyNoteAuthors(tx, ownerType, id, rec.id);
-    return (await getRecord(tx, def as never, rec.id, actor)) as T;
-  });
+  const src = await getRecord(tx, def as never, id, actor);
+  const data: Row = { ...(src as unknown as Row) };
+  for (const k of ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived']) delete data[k];
+  regenerateChildIds(def.children, data);
+  def.duplicate?.(data);
+  const ownerType = notesChild(def as never)?.fixed?.owner_type;
+  const input = opts.adjust ? opts.adjust(data as I) : (data as I);
+  const save = (d: I) => saveRecordTx(tx, def, { data: d }, actor, { takeover: true });
+  const rec = await (opts.saveWith ? opts.saveWith(input, save) : save(input));
+  if (!ownerType || !Array.isArray(data.notes) || !data.notes.length) return rec;
+  await copyNoteAuthors(tx, ownerType, id, rec.id);
+  return (await getRecord(tx, def as never, rec.id, actor)) as T;
 }
+export const duplicateRecord = <T extends RecordMeta>(db: Db, def: EntityDef<T, unknown>, id: string, actor: Actor): Promise<T> => withTx(db, (tx) => duplicateRecordTx(tx, def, id, actor));

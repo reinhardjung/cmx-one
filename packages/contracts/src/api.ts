@@ -122,6 +122,7 @@ import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostInt
 import type { WpOverview, WpPluginHit, WpSetupChoice, WpSite, WpTemplate, WpUpdateInput } from './wordpress';
 import type { ServerSiteBackups } from './site-backups';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
+import type { ReceiptCopyType } from './receipt-copy';
 import type { SiteExport, SiteImportInput } from './site-transfer';
 import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, ServerPrepareInput, ServerPrepareResult } from './hosting';
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput, VisitorsOverview, VisitorsScope, WebsiteStats, WebsiteStatsPeriod } from './websites';
@@ -377,7 +378,10 @@ export interface CmxApi {
     resolveConflict(contactId: Id, resolution: SyncResolution): Promise<Contact | null>;
   };
   articles: ResourceService<Article, ArticleInput>;
-  receipts: ResourceService<Receipt, ReceiptInput>;
+  receipts: ResourceService<Receipt, ReceiptInput> & {
+    /** Regel 165: als andere Typen duplizieren; liefert die neuen Belege in der Reihenfolge von `types` */
+    duplicateAs(id: Id, types: ReceiptCopyType[]): Promise<Receipt[]>;
+  };
   /** Verträge und Abos (20.12.2026): Rechnungslauf als Entwurf, Jahresrabatt, Kündigungsfrist */
   agreements: ResourceService<Agreement, AgreementInput> & {
     /** Nächste Periode sofort als Rechnung (Entwurf) anlegen; das Datum der nächsten Rechnung rückt vor */

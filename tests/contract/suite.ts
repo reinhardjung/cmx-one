@@ -56,6 +56,104 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Beleg als anderen Typ duplizieren (Regel 165)', () => {
+    const today = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich' }).format(new Date());
+    const edit = async (id: string, patch: Partial<Receipt>) => {
+      const r = await api.receipts.get(id);
+      return api.receipts.save({ id, expectedVersion: r.version, data: { ...r, ...patch } as never });
+    };
+
+    it('Offerte → Rechnung: Entwurf von heute mit eigener Nummer, Original unverändert, Link in beiden', async () => {
+      const src = await edit(sid(5, 1), { status: 'accepted', receiptDate: '2026-11-02', dueDate: '2026-11-12', validUntil: '2026-11-30', partialPayments: [{ id: crypto.randomUUID(), date: '2026-11-05', amount: 100, note: '' }], paymentStatus: 'partial', filingYear: 2025 });
+      const [r, ...more] = await api.receipts.duplicateAs(src.id, ['invoice']);
+      expect(more).toEqual([]);
+      const due = new Date(`${today()}T12:00:00Z`);
+      due.setUTCDate(due.getUTCDate() + 10);
+      expect(r).toMatchObject({ type: 'invoice', status: 'draft', receiptDate: today(), dueDate: due.toISOString().slice(0, 10), validUntil: null, paymentStatus: 'not_recorded', paidOn: null, partialPayments: [], filingYear: null, subject: src.subject, contactId: src.contactId, createdFrom: { id: src.id, type: 'quote', number: src.number } });
+      expect(r!.number).toMatch(/^RE-/);
+      expect(r!.positions.map((p) => [p.kind, p.title, p.quantity, p.unitPrice])).toEqual(src.positions.map((p) => [p.kind, p.title, p.quantity, p.unitPrice]));
+      expect(r!.positions[0]!.id).not.toBe(src.positions[0]!.id);
+      const after = await api.receipts.get(src.id);
+      expect(after).toMatchObject({ version: src.version, type: 'quote', status: 'accepted', receiptDate: '2026-11-02', number: src.number, partialPayments: src.partialPayments, copies: [{ id: r!.id, type: 'invoice', number: r!.number }] });
+      expect(after.createdFrom).toBeUndefined();
+      // gelöschte Kopie: kein Link mehr
+      await api.receipts.remove(r!.id);
+      expect((await api.receipts.get(src.id)).copies).toBeUndefined();
+    });
+
+    it('Rechnung und Lieferschein auf einmal; eigener oder nicht angebotener Typ wird abgelehnt', async () => {
+      const both = await api.receipts.duplicateAs(sid(5, 1), ['invoice', 'delivery_note']);
+      expect(both.map((r) => [r.type, r.number.slice(0, 3), r.createdFrom?.id])).toEqual([['invoice', 'RE-', sid(5, 1)], ['delivery_note', 'LS-', sid(5, 1)]]);
+      expect((await api.receipts.get(sid(5, 1))).copies?.map((c) => c.type).sort()).toEqual(['delivery_note', 'invoice']);
+      const n = (await api.receipts.list({ page: 1, pageSize: 1 })).total;
+      for (const types of [['quote'], ['credit_note'], ['receipt'], [], ['invoice', 'invoice']]) expect(await code(api.receipts.duplicateAs(sid(5, 1), types as never)), types.join()).toBe('validation');
+      expect((await api.receipts.list({ page: 1, pageSize: 1 })).total).toBe(n);
+      await h().setRole('readonly');
+      expect(await code(api.receipts.duplicateAs(sid(5, 1), ['invoice']))).toBe('forbidden');
+    });
+
+    it('Lieferschein nimmt die Lieferadresse, die Rechnung daraus wieder die Rechnungsadresse (Regel 141)', async () => {
+      const src = await api.receipts.get(sid(5, 1));
+      const { id, version, ...c } = await api.contacts.get(src.contactId!);
+      const delivery = crypto.randomUUID();
+      const billing = c.addresses.find((a) => a.id === src.billingAddressId)!;
+      await api.contacts.save({ id, expectedVersion: version, data: { ...c, addresses: [...c.addresses.map((a) => ({ ...a, isDelivery: false })), { ...billing, id: delivery, kind: 'delivery', street: 'Lagerweg', houseNumber: '9', isDelivery: false }] } as never });
+      const [note] = await api.receipts.duplicateAs(src.id, ['delivery_note']);
+      expect(note!.billingAddressId).toBe(delivery);
+      expect(note!.postalAddress).toContain('Lagerweg 9');
+      const [bill] = await api.receipts.duplicateAs(note!.id, ['invoice']);
+      expect(bill!.billingAddressId).toBe(src.billingAddressId);
+      expect(bill!.postalAddress).not.toContain('Lagerweg');
+    });
+
+    it('Kette: von jedem Beleg führt ein Verweis zu allen zugehörigen, auch über einen gelöschten hinweg', async () => {
+      const quote = sid(5, 1);
+      const [ab] = await api.receipts.duplicateAs(quote, ['order_confirmation']);
+      const [re, ls] = await api.receipts.duplicateAs(ab!.id, ['invoice', 'delivery_note']);
+      const all = [quote, ab!.id, re!.id, ls!.id];
+      const links = async (id: string) => {
+        const r = await api.receipts.get(id);
+        return { from: r.createdFrom?.id, copies: r.copies?.map((x) => x.id).sort(), related: r.related?.map((x) => x.id) };
+      };
+      expect(await links(quote)).toEqual({ from: undefined, copies: [ab!.id], related: expect.arrayContaining([re!.id, ls!.id]) });
+      expect(await links(ab!.id)).toEqual({ from: quote, copies: [re!.id, ls!.id].sort(), related: undefined });
+      expect(await links(re!.id)).toEqual({ from: ab!.id, copies: undefined, related: expect.arrayContaining([quote, ls!.id]) });
+      for (const id of all) {
+        const l = await links(id);
+        expect([id, l.from, ...(l.copies ?? []), ...(l.related ?? [])].filter(Boolean).sort()).toEqual([...all].sort());
+      }
+      await api.receipts.remove(ab!.id);
+      expect(await links(re!.id)).toEqual({ from: undefined, copies: undefined, related: expect.arrayContaining([quote, ls!.id]) });
+      expect((await links(quote)).related).toHaveLength(2);
+    });
+
+    it('Betreff = alte Nummer wird zur neuen; reines Duplizieren bleibt ohne Link', async () => {
+      const src = await edit(sid(5, 1), { subject: '' });
+      const [r] = await api.receipts.duplicateAs(src.id, ['order_confirmation']);
+      expect(r!.number).toMatch(/^AB-/);
+      expect(r!.subject).toBe(r!.number);
+      const copy = await api.receipts.duplicate(r!.id);
+      expect(copy.createdFrom).toBeUndefined();
+      expect((await api.receipts.get(r!.id)).copies).toBeUndefined();
+    });
+
+    it('Leistungen der Offerte sind mit der Rechnung verrechnet, aber nie zweimal (Regel 109)', async () => {
+      const x = await api.workItems.save({ data: { date: '2026-11-20', articleId: null, variantId: null, title: 'Netzteil', quantity: 2, unitId: null, unitPrice: 45.5, note: '', taskId: null, ticketId: null, projectId: sid(6, 4) } });
+      const { position } = (await api.services.open({ projectId: sid(6, 4) })).services.find((s) => s.key === `item:${x.id}`)!;
+      const offer = await edit(sid(5, 1), { positions: [{ ...position, id: crypto.randomUUID() }] });
+      const [confirmed] = await api.receipts.duplicateAs(offer.id, ['order_confirmation']);
+      expect((await api.workItems.get(x.id)).receiptId).toBeNull();
+      const [first] = await api.receipts.duplicateAs(confirmed!.id, ['invoice', 'delivery_note']);
+      expect((await api.workItems.get(x.id)).receiptId).toBe(first!.id);
+      const [second] = await api.receipts.duplicateAs(offer.id, ['invoice']);
+      expect(second!.positions[0]).toMatchObject({ title: 'Netzteil', quantity: 2, unitPrice: 45.5 });
+      expect(second!.positions[0]!.workItemId ?? null).toBeNull();
+      expect((await api.workItems.get(x.id)).receiptId).toBe(first!.id);
+      const [offer2] = await api.receipts.duplicateAs(first!.id, ['quote']);
+      expect(offer2!.positions[0]!.workItemId ?? null).toBeNull();
+    });
+  });
+
   describe('R13 Nachschlagewerte beim Speichern', () => {
     it('legt neuen Wert atomar an und ersetzt die temporäre ID', async () => {
       const c = await api.contacts.get(sid(3, 1));

@@ -528,7 +528,15 @@ export interface Receipt extends RecordMeta {
   sentFileIds?: Id[];
   /** berechnet: Ordner, in dem das PDF jetzt liegt («Business / 2026 / Lieferanten / Rechnungen») */
   filedIn?: string | null;
+  /** berechnet, Regel 165: Beleg, aus dem dieser als anderer Typ dupliziert wurde; fehlt ohne Ursprung */
+  createdFrom?: ReceiptRef;
+  /** berechnet, Regel 165: aus diesem Beleg als anderer Typ duplizierte Belege; fehlt, wenn es keine gibt */
+  copies?: ReceiptRef[];
+  /** berechnet, Regel 165: übrige Belege derselben Kette (z. B. Offerte zur Rechnung aus dem Lieferschein); fehlt, wenn es keine gibt */
+  related?: ReceiptRef[];
 }
+/** Verweis auf einen anderen Beleg («Erstellt aus Offerte OF-…») */
+export type ReceiptRef = Pick<Receipt, 'id' | 'type' | 'number'>;
 export type ReceiptInput = Omit<Receipt, keyof RecordMeta>;
 
 /* =========================================================================================

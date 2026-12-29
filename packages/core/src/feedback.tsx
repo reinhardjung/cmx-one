@@ -166,14 +166,14 @@ export interface MenuAction {
 }
 
 /** Kontextmenü „…“ (Zeilenaktionen) bzw. beliebiger Auslöser. */
-export function ActionMenu({ actions, label = 'Aktionen', trigger, testId, triggerClassName }: { actions: MenuAction[]; label?: string; trigger?: ReactNode; testId?: string; triggerClassName?: string }) {
+export function ActionMenu({ actions, label = 'Aktionen', trigger, testId, triggerClassName, align = 'end' }: { actions: MenuAction[]; label?: string; trigger?: ReactNode; testId?: string; triggerClassName?: string; /** Kante des Auslösers, an der das Menü beginnt */ align?: 'start' | 'end' }) {
   const disabledKeys = actions.filter((a) => a.isDisabled).map((a) => a.key);
   return (
     <Dropdown>
       <Dropdown.Trigger aria-label={label} className={triggerClassName ?? 'inline-flex size-8 items-center justify-center rounded-lg hover:bg-[var(--default)] text-[var(--muted)]'} data-testid={testId}>
         {trigger ?? <MoreHorizontal size={18} aria-hidden />}
       </Dropdown.Trigger>
-      <Dropdown.Popover placement="bottom end" className="min-w-48">
+      <Dropdown.Popover placement={`bottom ${align}`} className="min-w-48">
         <Dropdown.Menu
           aria-label={label}
           disabledKeys={disabledKeys}

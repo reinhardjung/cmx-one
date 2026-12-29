@@ -17,6 +17,8 @@ import {
   ADDRESS_KIND_LABEL,
   pickBillingAddress,
   receiptRecipient,
+  receiptCopyChoices,
+  type ReceiptRef,
   recipientForNewKind,
   usesDeliveryAddress,
   quickDueDate,
@@ -87,7 +89,7 @@ import { DateField,
   type Tone, StatusChip, AlertTriangle, ArrowUpRight, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
   exactOptions,
 } from '@cmx/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
@@ -181,6 +183,9 @@ function useReceiptActions() {
   };
   return { showPdf, emails, make, canSend: can('receipts.write') };
 }
+
+/** „Als Rechnung duplizieren“ usw. (Regel 165); bei mehreren neuen Belegen öffnet sich der erste */
+const duplicateChoices = (api: CmxApi, type: ReceiptType) => receiptCopyChoices(type).map(({ label, types }) => ({ label, run: async (id: string) => (await api.receipts.duplicateAs(id, types))[0]! }));
 
 const NO_RECEIPT = '00000000-0000-4000-8000-000000000000';
 /** Payrexx mit API-Zugang: fester CMX-Link je Rechnung statt VPOS; ohne Zugang (oder Fehler) wie bisher */
@@ -303,6 +308,7 @@ export function ReceiptsList() {
       defaultSort={{ field: 'number', direction: 'desc' }}
       onOpen={(r) => navigate(href(`receipts/${r.id}`, mod))}
       onNew={() => navigate(href('receipts/new', mod))}
+      duplicateAs={(r) => duplicateChoices(api, r.type)}
       above={dash.any ? (ctx) => <ReceiptDashboard reloadKey={ctx.reloadKey} reload={ctx.reload} show={dash.show} hide={dash.hide} /> : undefined}
       headerIcon={<DashboardMenu d={dash} />}
     />
@@ -539,6 +545,16 @@ export function ReceiptEditor({ id }: { id: string }) {
     if (missingIssuer) notify.error('Aussteller fehlt', 'Keine Organisation als „Unsere Firma / Belegaussteller“ markiert. Bitte im Kontakteditor festlegen.');
     openPdf(renderReceiptPdf(data), fileName);
   };
+  /** Verweise auf zugehörige Belege (Regel 165) */
+  const refLinks = (list: ReceiptRef[]) =>
+    list.map((x, i) => (
+      <Fragment key={x.id}>
+        {i ? ', ' : ''}
+        <a className="text-[var(--accent)] hover:underline" href={href(`receipts/${x.id}`, mod)}>
+          {RECEIPT_TYPE_TEXT[x.type]} {x.number}
+        </a>
+      </Fragment>
+    ));
   const shortcut = (label: string, onPress: () => void) => (
     <button key={label} type="button" className="text-xs font-medium text-[var(--foreground)] hover:text-[var(--accent)] px-1" onClick={onPress}>
       {label}
@@ -598,6 +614,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               </>
             }
             onDuplicate={(rid) => api.receipts.duplicate(rid)}
+            duplicateAs={ed.record ? duplicateChoices(api, ed.record.type) : undefined}
             onArchive={(rid, a) => api.receipts.setArchived(rid, a)}
             onRemove={(rid, v) => api.receipts.remove(rid, v)}
             onDuplicated={(nid) => navigate(href(`receipts/${nid}`, mod))}
@@ -617,6 +634,13 @@ export function ReceiptEditor({ id }: { id: string }) {
           <TextField label="Betreff" placeholder={d.number ? `Leer = ${(RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number}` : 'Leer = Belegnummer'} value={d.subject} onChange={(v) => set({ subject: v })} error={ed.fieldErrors.subject} disabled={ro} data-testid="field-subject" />
           <TextField label="Belegnummer" value={(d.number && RECEIPT_RENUMBER_STATUS.includes(ed.record?.status ?? d.status) && retypeReceiptNumber(d.number, d.type)) || d.number} onChange={() => undefined} readOnly placeholder="Wird beim Speichern vergeben" />
         </div>
+        {ed.record?.createdFrom || ed.record?.copies || ed.record?.related ? (
+          <div className="mt-3 space-y-1 text-sm text-[var(--muted)]">
+            {ed.record.createdFrom ? <p data-testid="receipt-created-from">Erstellt aus {refLinks([ed.record.createdFrom])}</p> : null}
+            {ed.record.copies ? <p data-testid="receipt-copies">Daraus erstellt: {refLinks(ed.record.copies)}</p> : null}
+            {ed.record.related ? <p data-testid="receipt-related">Gehört auch dazu: {refLinks(ed.record.related)}</p> : null}
+          </div>
+        ) : null}
       </section>
       <div className="grid gap-4 grid-cols-[minmax(0,1fr)] xl:grid-cols-[minmax(0,1fr)_320px] items-start">
         <div className="space-y-4 min-w-0">

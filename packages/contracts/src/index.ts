@@ -65,6 +65,7 @@ export * from './ai';
 export * from './employee';
 export * from './work';
 export * from './services';
+export * from './receipt-copy';
 export * from './dashboards';
 export * from './integrations';
 export * from './mailbox-address';
