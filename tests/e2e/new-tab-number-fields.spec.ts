@@ -18,7 +18,7 @@ for (const [name, hash, url] of [
   ['Artikel', 'articles?module=business', /#\/articles\/[0-9a-f-]{36}/],
   ['Belege', 'receipts?module=business', /#\/receipts\/[0-9a-f-]{36}/],
   ['Server', 'servers?module=server', /#\/servers\/[0-9a-f-]{36}/],
-  ['Displays', 'displays?module=display', /#\/displays\/[0-9a-f-]{36}/],
+  ['Aufgaben', 'tasks?module=projects', /#\/tasks\/[0-9a-f-]{36}/],
 ] as const)
   test(`Neuer Tab: ${name}`, async ({ page }) => {
     await boot(page, hash);
