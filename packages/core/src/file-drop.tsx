@@ -186,10 +186,13 @@ export function FileDropArea({
         if (!depth.current) setOver(false);
       }}
       onDrop={(e) => {
+        const taken = e.defaultPrevented;
         if (isDisabled || !hasFiles(e)) return;
         e.preventDefault();
         depth.current = 0;
         setOver(false);
+        // auf einem eigenen Ablagefeld innerhalb der Fläche losgelassen (z. B. Import): nur dieses nimmt die Datei
+        if (taken) return;
         const files = Array.from(e.dataTransfer.files ?? []);
         if (files.length) onFiles(files);
       }}

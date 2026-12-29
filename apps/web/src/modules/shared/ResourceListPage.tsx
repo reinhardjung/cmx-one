@@ -38,6 +38,7 @@ import { downloadText, errorMessage, useResourceList } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
 import { useRoute } from '../../app/router';
 import { clearTile } from '../../app/tile-filters';
+import { listAll } from './backup';
 import { BackupImportPanel, useBackupExport } from './DataBackup';
 import { defaultOverviewTiles, useModuleOverview, type OverviewTileDef } from './ModuleOverview';
 import { OverviewLockButton, useDashboardConfig } from '../../app/dashboard-config';
@@ -276,6 +277,10 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     setQuery((q) => ({ ...q, page: 1, filters: urlFilters, sort: recent ? { field: 'updatedAt', direction: 'desc' } : p.defaultSort }));
   });
   const { data, status, error, reload } = useResourceList<T>(tile.service, listQuery, [p.reloadKey, tile.key]);
+  // Board und Zeitleiste zeigen dieselben Einträge wie die Liste, auch mit Bestand, ODER und Suche
+  const { page: _p, pageSize: _ps, filters: _f, sort: _s, ...narrowing } = listQuery;
+  void _p, _ps, _f, _s;
+  const extraService = { list: (q: ListQuery) => tile.service.list({ ...narrowing, ...q }) };
   useEffect(() => setListReady(status !== 'loading'), [status]);
   bumpRef.current = reload;
   const write = can(`${p.perm}.write`);
@@ -329,19 +334,27 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     reload();
   }
 
-  /** G34: markierte → nur diese; sonst gefiltert → nur gefilterte; sonst alle (im Rahmen der Seite, z. B. Reiter). */
+  /**
+   * G34: Umfang des Exports. Gefiltert heisst alles, was die Liste eingrenzt: Spalten, Bestand, UND/ODER, Suche, Schalter der
+   * Seite und Kachel. Markierte → nur diese, innerhalb des Filters; sonst gefilterte; sonst alle (inkl. Archiv).
+   */
   const columnFilter = Object.values(query.filters).some((v) => v?.trim());
   const hasFilter = tile.on || columnFilter;
-  const scopeNow: ExportScope | undefined = selected.length
-    ? { ids: selected }
-    : columnFilter
-      ? { query: { filters: listQuery.filters, sort: query.sort } }
-      : p.baseFilters && Object.keys(p.baseFilters).length
-        ? { query: { filters: p.baseFilters, includeArchived: true } }
-        : undefined;
-  /** mit Kachel-Filter genau die Einträge der Liste, über alle Seiten */
-  const exportScope = async (): Promise<ExportScope | undefined> => (tile.on && !selected.length ? { ids: (await tile.matching(listQuery)).map((r) => r.id) } : scopeNow);
-  const exportWhat = selected.length ? `${selected.length} markierte` : hasFilter ? 'gefilterte' : 'alle';
+  const narrowed = hasFilter || !!p.search?.trim() || Object.values(p.baseFilters ?? {}).some((v) => v?.trim());
+  const exportScope = async (): Promise<ExportScope | undefined> => {
+    if (!narrowed) return selected.length ? { ids: selected } : undefined;
+    const { page: _page, pageSize: _size, ...shown } = listQuery;
+    void _page, _size;
+    if (!selected.length && !tile.on) return { query: shown };
+    const ids = (await listAll<T>(tile.service, shown)).map((r) => r.id);
+    if (!selected.length) return { ids };
+    const inFilter = new Set(ids);
+    const marked = selected.filter((id) => inFilter.has(id));
+    if (!marked.length) throw new Error('Keiner der markierten Einträge passt zum Filter. Bitte den Filter oder die Markierung aufheben.');
+    return { ids: marked };
+  };
+  const exportWhat = selected.length ? `${selected.length} markierte` : narrowed ? 'gefilterte' : 'alle';
+  const exportDone = (n: number) => `Export erstellt: ${n} ${n === 1 ? 'Eintrag' : 'Einträge'} (${selected.length ? 'markierte' : narrowed ? 'gefilterte' : 'alle'})`;
 
   async function run(fn: () => Promise<unknown>, ok: string, onFailed?: (errors: unknown[]) => unknown[]) {
     setBusy(true);
@@ -421,7 +434,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
                 setBusy(true);
                 try {
                   const r = await exportBackup(p.backup!, p.entity, svc as never, await exportScope());
-                  notify.success(`Export erstellt: ${r.count} ${r.count === 1 ? 'Eintrag' : 'Einträge'} (${selected.length ? 'markierte' : hasFilter ? 'gefilterte' : 'alle'})`, r.missingFiles ? `${r.fileName} · ${r.missingFiles} Dateien ohne Inhalt` : r.fileName);
+                  if (r.missingFiles) notify.warning(`${exportDone(r.count)}, ${r.missingFiles === 1 ? '1 Datei fehlt' : `${r.missingFiles} Dateien fehlen`}`, 'Sie liegen im Papierkorb, oder Dir fehlt das Recht auf Dateien.');
+                  else notify.success(exportDone(r.count), r.fileName);
                 } catch (e) {
                   notify.error('Export fehlgeschlagen', errorMessage(e));
                 } finally {
@@ -440,7 +454,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
                 try {
                   const f = await api.portability.exportCsv(p.exportResource!, await exportScope());
                   downloadText(f.fileName, f.content);
-                  notify.success(`Export erstellt: ${f.count} ${f.count === 1 ? 'Eintrag' : 'Einträge'} (${selected.length ? 'markierte' : hasFilter ? 'gefilterte' : 'alle'})`, f.fileName);
+                  notify.success(exportDone(f.count), f.fileName);
                 } catch (e) {
                   notify.error('Export fehlgeschlagen', errorMessage(e));
                 }
@@ -472,7 +486,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       <div className="min-w-0">
       {p.hideToolbar || p.asideStart ? null : toolbarNode}
       {extra ? (
-        <div data-testid={`view-${extra.key}`}>{extra.render({ filters: listQuery.filters, service: tile.service as never, reloadKey: `${String(p.reloadKey)}-${extraTick}-${tile.key}`, reload: () => setExtraTick((x) => x + 1) })}</div>
+        <div data-testid={`view-${extra.key}`}>{extra.render({ filters: listQuery.filters, service: extraService as never, reloadKey: `${String(p.reloadKey)}-${extraTick}-${tile.key}-${JSON.stringify(listQuery)}`, reload: () => setExtraTick((x) => x + 1) })}</div>
       ) : (
       <DataTable<T>
         rowMuted={(r) => !!(r as unknown as { archived?: boolean }).archived}

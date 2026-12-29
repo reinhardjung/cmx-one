@@ -22,11 +22,15 @@ afterEach(async () => {
 });
 
 /** Frische Datenbank als Kopie der Vorlage (Migrationen + Seed). */
-export async function freshDb(): Promise<{ db: Db; name: string }> {
+export const freshDb = () => createDb(TEMPLATE);
+/** Leere Datenbank ohne Migrationen */
+export const emptyDb = () => createDb('template0');
+
+async function createDb(template: string): Promise<{ db: Db; name: string }> {
   const name = `cmx_t_${randomBytes(6).toString('hex')}`;
   const admin = new pg.Client({ connectionString: ADMIN_URL });
   await admin.connect();
-  await admin.query(`CREATE DATABASE ${name} TEMPLATE ${TEMPLATE}`);
+  await admin.query(`CREATE DATABASE ${name} TEMPLATE ${template}`);
   await admin.end();
   const db = createPool(dbUrl(name), 12);
   cleanups.push(async () => {

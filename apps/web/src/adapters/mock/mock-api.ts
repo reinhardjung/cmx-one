@@ -286,6 +286,7 @@ import {
   type SshPublicKeyInput,
   type BankAccount,
   type BankAccountInput,
+  type PortableImportResult,
   type PaymentTransaction,
   type PaymentTransactionInput,
   type Credential,
@@ -5138,7 +5139,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async existing(resource, ids) {
         const e = entityRegistry.find((x) => x.coll === resource);
         if (!e) throw new ApiError('not_found', 'Unbekannte Ressource.');
-        await gate(`${e.module}.import`, 'read');
+        await gate(e.entity === 'file' ? 'files.write' : `${e.module}.import`, 'read');
         const set = new Set(ids);
         return (db.state.collections[e.coll] as unknown as AnyRecord[]).filter((r) => set.has(r.id as string)).map((r) => ({ id: r.id as string, title: e.title(r as never), deleted: !!r.deletedAt }));
       },
@@ -5150,7 +5151,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const svc = (api as unknown as Record<string, MockService<AnyRecord & RecordMeta, unknown>>)[resource]!;
         const rows = () => db.state.collections[e.coll] as unknown as AnyRecord[];
         const META = ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived', 'isMe'];
-        const res = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
+        const res: PortableImportResult = { created: 0, updated: 0, skipped: 0, errors: [], failed: [], lost: [], notes: [] };
+        const off: string[] = [];
         let pending = records as AnyRecord[];
         // Durchgänge, solange etwas gelingt: Bezüge innerhalb derselben Sicherung (z. B. Person → Organisation) lösen sich auf
         while (pending.length) {
@@ -5166,29 +5168,58 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
                 res.skipped++;
                 continue;
               }
+              // wie Backend: nie von selbst verrechnen, was die andere Installation vielleicht auch verrechnet
+              if (e.entity === 'agreement' && data.autoInvoice && !ex?.autoInvoice) {
+                Object.assign(data, { autoInvoice: false, autoSend: false });
+                off.push(e.title(rec));
+              }
+              // wie Backend: alte Übergaben ändern den heutigen Stand der Geräte nicht
+              const devices = e.entity === 'handover' ? structuredClone(db.state.collections.inventory) : null;
               if (ex) {
                 if (ex.deletedAt) await svc.restore(id);
                 const cur = rows().find((r) => r.id === id)!;
                 await svc.save({ id, expectedVersion: cur.version as number, data }, { takeover: true });
+                if (typeof rec.archived === 'boolean') rows().find((r) => r.id === id)!.archived = rec.archived;
                 res.updated++;
               } else {
                 const saved = await svc.save({ data }, { takeover: true, ...(/^[0-9a-f-]{36}$/i.test(id) ? { id } : {}) });
                 const row = rows().find((r) => r.id === saved.id)!;
                 if (/^[0-9a-f-]{36}$/i.test(id)) row.id = id;
+                if (typeof rec.archived === 'boolean') row.archived = rec.archived;
+                if (typeof rec.createdAt === 'string') row.createdAt = rec.createdAt;
                 res.created++;
               }
+              if (devices) db.state.collections.inventory = devices;
             } catch (err) {
-              failed.push({ rec, msg: `${String(rec.id)}: ${err instanceof Error ? err.message : String(err)}` });
+              failed.push({ rec, msg: `${e.title(rec)}: ${err instanceof ApiError && err.fieldErrors.length ? err.fieldErrors.map((f) => f.message).join(' ') : err instanceof Error ? err.message : String(err)}` });
             }
           }
           if (failed.length === pending.length) {
             res.errors.push(...failed.map((f) => f.msg));
+            res.failed.push(...failed.map((f) => String(f.rec.id)));
             break;
           }
           pending = failed.map((f) => f.rec);
         }
+        if (off.length) res.notes.push(`Automatisch verrechnen ist ausgeschaltet bei: ${off.join(', ')}. So stellen nicht zwei Installationen dieselbe Rechnung. Im Vertrag wieder einschalten, wenn er hier verrechnet werden soll.`);
         db.persist();
         return res;
+      },
+      async linkFiles(list) {
+        await gate('files.write', 'write');
+        let linked = 0;
+        for (const { id, links } of list) {
+          const f = db.state.collections.files.find((x) => x.id === id);
+          for (const l of f ? links : []) {
+            const [entity, target] = l.split(':');
+            const e = entityRegistry.find((x) => x.entity === entity);
+            if (!e || f!.links.includes(l) || !(db.state.collections[e.coll] as unknown as RecordMeta[]).some((r) => r.id === target)) continue;
+            f!.links = [...f!.links, l];
+            linked++;
+          }
+        }
+        db.persist();
+        return { linked };
       },
       async importCsv(resource, content) {
         if (resource !== 'contacts') throw new ApiError('validation', 'CSV-Import ist in der Frontend Edition nur für Kontakte umgesetzt.');

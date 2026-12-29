@@ -926,8 +926,9 @@ export const handovers: EntityDef<InventoryHandover, InventoryHandoverInput> = {
    * Verkauf → verkauft (Kunde), Rückgabe → Lager (Zuordnung leer). Gestohlen, defekt, verloren, entsorgt und
    * in Reparatur bleiben stehen.
    */
-  async after(h, _input, _existing, { tx }) {
-    if (!h.actualDate) return;
+  async after(h, _input, _existing, { tx, restore }) {
+    // Datensicherung: Status und Zuordnung der Geräte stehen in deren eigener Liste, alte Übergaben überschreiben sie nicht
+    if (!h.actualDate || restore) return;
     const status = h.kind === 'issue' ? 'lent' : h.kind === 'sale' ? 'sold' : 'stock';
     const contact = h.kind === 'return' ? null : h.contactId;
     const user = h.kind === 'issue' ? (h.userId ?? null) : null;
@@ -1037,7 +1038,7 @@ export const files: EntityDef<FileRecord, FileInput> = {
   },
 };
 
-const LINK_RE = /^(contact|article|receipt|project|ticket|inventory|handover|server|knowledge):([0-9a-f-]{36})$/i;
+export const LINK_RE = /^(contact|article|receipt|project|ticket|inventory|handover|server|knowledge):([0-9a-f-]{36})$/i;
 export async function writeFileLinks(tx: import('./db/pool').Tx, fileId: string, links: unknown): Promise<void> {
   if (links === undefined) return;
   if (!Array.isArray(links) || links.some((l) => typeof l !== 'string' || !LINK_RE.test(l))) throw new ApiError('validation', 'Ungültige Dateiverknüpfung.', [{ field: 'links', message: 'Ungültige Verknüpfung.' }]);

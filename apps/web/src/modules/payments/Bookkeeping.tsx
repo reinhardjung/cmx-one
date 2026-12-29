@@ -7,7 +7,7 @@ import { downloadBlob, errorMessage, useLoad } from '../../app/hooks';
 import { loadPaymentProof } from '../../app/payment-proof';
 import { href } from '../../app/router';
 import { tileHere } from '../../app/tile-filters';
-import { listAll } from '../shared/DataBackup';
+import { listAll } from '../shared/backup';
 import { OverviewCard } from '../shared/ModuleOverview';
 
 const REASON: Record<BillMatch['reason'], string> = { reference: 'gleiche Referenz', number: 'gleiche Rechnungsnummer', iban: 'gleiche IBAN', amount: 'gleicher Betrag' };

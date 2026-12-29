@@ -53,12 +53,11 @@ import { actorOf, type AppDeps } from '../app';
 import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
 import { loadModuleCountries } from '../engine/countries';
-import { cleanLabel, resolveImportedLookups, rowToLookup, upsertLookup } from '../engine/lookups';
-import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecordTx, searchKeysOf, type SaveOpts } from '../engine/repo';
+import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
+import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecordTx, searchKeysOf } from '../engine/repo';
 import type { EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { byEntity, byResource, contacts, ENTITIES } from '../entities';
-import { advanceSequences } from '../db/sequences';
 import { purgeRecord } from '../trash';
 import { meetingTrash } from './meetings';
 import { footerServiceList, visibleFor } from '../platform/footer-services';
@@ -705,7 +704,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         for (const [k, v] of Object.entries(q.filters)) if (typeof v === 'string' && v.trim()) filters[k] = v.slice(0, 200);
       }
       const sort = isRecord(q.sort) && typeof q.sort.field === 'string' ? { field: q.sort.field, direction: (q.sort.direction === 'desc' ? 'desc' : 'asc') as SortDirection } : undefined;
-      base = { page: 1, pageSize: 1000, filters, sort, search: typeof q.search === 'string' ? q.search.slice(0, 200) : undefined, includeArchived: q.includeArchived === true, archivedOnly: q.archivedOnly === true };
+      base = { page: 1, pageSize: 1000, filters, sort, search: typeof q.search === 'string' ? q.search.slice(0, 200) : undefined, includeArchived: q.includeArchived === true, archivedOnly: q.archivedOnly === true, ...(Array.isArray(q.orFilters) ? { orFilters: q.orFilters.filter((k): k is string => typeof k === 'string') } : {}) };
       what = 'gefilterte';
     }
     let rows: Record<string, unknown>[] = [];
@@ -729,107 +728,6 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     const content = [keys.join(';'), ...rows.map((x) => keys.map((k) => esc(x[k])).join(';'))].join('\n');
     await audit(db, actor, def.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert (${what})`);
     return { fileName: `cmx-${def.resource}-${new Date().toISOString().slice(0, 10)}.csv`, content, count: rows.length };
-  });
-
-  /* ------------------------------------------------------------ G37: Datensicherung (ZIP wird im Browser gepackt) */
-  const portDef = (res: string) => {
-    const def = byResource.get(res);
-    if (!def || def.resource === 'files') throw new ApiError('not_found', 'Unbekannte Ressource.');
-    if (def.entity === 'credential') throw new ApiError('validation', 'Zugangsdaten werden nicht exportiert oder importiert.');
-    return def;
-  };
-  const idList = (v: unknown): string[] => {
-    if (!Array.isArray(v) || v.length > 10_000 || !v.every((x) => typeof x === 'string' && UUID_RE.test(x))) throw new ApiError('validation', 'Ungültige ID-Liste.');
-    return (v as string[]).map((x) => x.toLowerCase());
-  };
-
-  /** Vom Server vergebene Nummer und Archivstand der Sicherung übernehmen – die Nummer nur, solange sie frei ist */
-  const importedValues = async (def: ReturnType<typeof portDef>, rec: Record<string, unknown>): Promise<Record<string, unknown>> => {
-    const out: Record<string, unknown> = typeof rec.archived === 'boolean' ? { archived: rec.archived } : {};
-    const col = def.cols.find((c) => c.readOnly && ['number', 'inventoryNumber', 'setNumber'].includes(c.f));
-    const no = col ? rec[col.f] : null;
-    if (col && typeof no === 'string' && /^[A-Z]{1,5}-[0-9A-Z-]{1,30}$/.test(no) && !(await db.query(`SELECT 1 FROM ${q(def.table)} WHERE ${q(col.c)} = $1`, [no])).rowCount) out[col.c] = no;
-    return out;
-  };
-
-  /** Belegliste: verrechnete Leistungen stehen nicht in der Datei; bestehende Verbindungen bleiben, fremde entfallen. */
-  const keepServiceSources = async (id: string | null, data: Record<string, unknown>) => {
-    if (!Array.isArray(data.positions)) return;
-    const rows = id ? (await db.query('SELECT id::text, time_entry_id, work_item_id, fixed_project_id FROM receipt_position WHERE receipt_id = $1', [id])).rows : [];
-    const by = new Map(rows.map((x) => [x.id as string, x]));
-    data.positions = data.positions.map((p: unknown) => {
-      if (!isRecord(p)) return p;
-      const x = by.get(String(p.id));
-      return { ...p, timeEntryId: x?.time_entry_id ?? null, workItemId: x?.work_item_id ?? null, fixedProjectId: x?.fixed_project_id ?? null };
-    });
-  };
-
-  r.post('/api/v1/portability/:res/existing', async (req) => {
-    const actor = actorOf(req);
-    const def = portDef(req.params.res!);
-    requirePerm(actor, `${def.module}.import`);
-    const b = await req.body();
-    const ids = idList(isRecord(b) ? b.ids : null);
-    if (!ids.length) return [];
-    const params: unknown[] = [ids];
-    const acc = accessSql(def as never, actor, 'read', params);
-    const rows = (await db.query(`SELECT t.id, ${def.titleExpr} AS title, t.deleted_at IS NOT NULL AS deleted FROM ${q(def.table)} t WHERE t.id = ANY($1::uuid[])${acc ? ` AND ${acc}` : ''}`, params)).rows;
-    return rows.map((x) => ({ id: x.id as string, title: String(x.title ?? ''), deleted: !!x.deleted }));
-  });
-
-  r.post('/api/v1/portability/:res/import', async (req) => {
-    const actor = actorOf(req);
-    const def = portDef(req.params.res!);
-    requirePerm(actor, `${def.module}.import`);
-    requirePerm(actor, `${def.module}.write`);
-    const b = await req.body();
-    if (!isRecord(b) || !Array.isArray(b.records) || (b.mode !== 'overwrite' && b.mode !== 'skip')) throw new ApiError('validation', 'Erwartet { records, mode }.');
-    if (b.records.length > 10_000) throw new ApiError('validation', 'Höchstens 10 000 Datensätze je Import.');
-    // Auswahlwerte der Herkunft (andere Installation = andere IDs); ältere Dateien haben keine
-    const lookups = new Map((Array.isArray(b.lookups) ? b.lookups : []).filter(isRecord).map((l) => [String(l.id).toLowerCase(), l]));
-    const META = ['id', 'version', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deletedAt', 'archived', 'isMe'];
-    const res = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
-    // Zuordnung und Datensatz in einer Transaktion: scheitert der Datensatz, bleibt kein neuer Auswahlwert zurück
-    const save = (data: Record<string, unknown>, cmd: { id?: string }, opts: SaveOpts) =>
-      withTx(db, async (tx) => saveRecordTx(tx, def as never, { ...cmd, data: await resolveImportedLookups(tx, actor, data, lookups), pendingLookups: [] } as never, actor, opts));
-    let pending = (b.records as unknown[]).filter(isRecord);
-    // Durchgänge, solange etwas gelingt: Bezüge innerhalb derselben Sicherung (z. B. Person → Organisation, verschachtelte Stücklisten) lösen sich auf
-    while (pending.length) {
-      const failed: { rec: Record<string, unknown>; msg: string }[] = [];
-      for (const rec of pending) {
-        const id = typeof rec.id === 'string' && UUID_RE.test(rec.id) ? rec.id.toLowerCase() : null;
-        const data: Record<string, unknown> = Object.fromEntries(Object.entries(rec).filter(([k]) => !META.includes(k)));
-        try {
-          // „Das bin ich“ ist benutzergebunden: aktuelle Zuordnung des Importierenden bleibt, wird nie aus der Sicherung übernommen
-          if (def.entity === 'contact') data.isMe = !!id && !!(await db.query('SELECT 1 FROM user_self_contact WHERE user_id = $1 AND contact_id = $2', [actor.user.id, id])).rowCount;
-          if (def.entity === 'receipt') await keepServiceSources(id, data);
-          const ex = id ? (await db.query(`SELECT deleted_at IS NOT NULL AS deleted FROM ${q(def.table)} WHERE id = $1`, [id])).rows[0] : undefined;
-          if (ex && b.mode === 'skip') {
-            res.skipped++;
-            continue;
-          }
-          if (ex) {
-            if (ex.deleted) await restoreRecord(db, def as never, id!, actor);
-            await save(data, { id: id! }, { takeover: true });
-            res.updated++;
-          } else {
-            await save(data, {}, { createId: id ?? undefined, createValues: await importedValues(def, rec), takeover: true });
-            res.created++;
-          }
-        } catch (e) {
-          const fe = e instanceof ApiError && e.fieldErrors.length ? ` (${e.fieldErrors.map((f) => `${f.field}: ${f.message}`).join('; ')})` : '';
-          failed.push({ rec, msg: `${String(rec.id ?? '?')}: ${e instanceof Error ? e.message : String(e)}${fe}` });
-        }
-      }
-      if (failed.length === pending.length) {
-        res.errors.push(...failed.map((f) => f.msg));
-        break;
-      }
-      pending = failed.map((f) => f.rec);
-    }
-    if (res.created) await advanceSequences(db, [def.table]);
-    await audit(db, actor, def.entity, 'import', 'import', `Datensicherung importiert: ${res.created} neu, ${res.updated} überschrieben, ${res.skipped} übersprungen, ${res.errors.length} Fehler`);
-    return res;
   });
 
   r.post('/api/v1/import/:file', async (req) => {

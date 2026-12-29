@@ -441,6 +441,8 @@ export interface SaveOpts {
   takeover?: boolean;
   /** siehe HookCtx.manual */
   manual?: boolean;
+  /** siehe HookCtx.restore */
+  restore?: boolean;
 }
 
 export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityDef<T, I>, cmd: SaveCommand<I>, actor: Actor, opts: SaveOpts = {}): Promise<T> {
@@ -461,7 +463,7 @@ export async function saveRecordTx<T extends RecordMeta, I>(tx: Tx, def: EntityD
   const data = (await resolvePendingLookups(tx, actor, cmd.data, cmd.pendingLookups)) as unknown as Record<string, unknown>;
   const kept = new Set((def.children ?? []).filter((cd) => cd.keepIfMissing && (data[cd.f] === undefined || data[cd.f] === null)).map((cd) => cd.f));
   const id = existing?.id ?? (opts.createId && UUID_RE.test(opts.createId) ? opts.createId.toLowerCase() : randomUUID());
-  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId), manual: !!opts.manual };
+  const ctx = { tx, actor, recordId: id, takeover: !!(opts.takeover || opts.createId), manual: !!opts.manual, restore: !!opts.restore };
   await def.complete?.(data as Partial<I>, existing, ctx);
   fillDefaults(def.cols, def.children, def.sets, data);
   def.normalize?.(data as I);
@@ -565,30 +567,31 @@ export async function saveRecord<T extends RecordMeta, I>(db: Db, def: EntityDef
 
 /* ======================================================================== Papierkorb, Archiv, Duplikat */
 
-async function touch(db: Db, def: EntityDef<never, never>, id: string, actor: Actor, perm: string, set: string, expectedVersion: number | undefined, action: 'delete' | 'restore' | 'archive', summary: (title: string) => string, mustBeDeleted?: boolean): Promise<RecordMeta> {
+type TouchAction = 'delete' | 'restore' | 'archive';
+async function touchTx(tx: Tx, def: EntityDef<never, never>, id: string, actor: Actor, perm: string, set: string, expectedVersion: number | undefined, action: TouchAction, summary: (title: string) => string, mustBeDeleted?: boolean): Promise<RecordMeta> {
   requirePerm(actor, perm);
-  return withTx(db, async (tx) => {
-    await serialize(tx, def);
-    const lock = await lockRow(tx, def, id, actor);
-    if (expectedVersion !== undefined && lock.version !== expectedVersion) throw new ApiError('conflict', CONFLICT_MSG);
-    if (mustBeDeleted === true && !lock.deleted) throw new ApiError('validation', 'Datensatz liegt nicht im Papierkorb.');
-    if (mustBeDeleted === false && lock.deleted) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
-    await tx.query(`UPDATE ${q(def.table)} SET ${set}, version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1`, [id, actor.user.id]);
-    const [rec] = await loadRecords(tx, def, [id], actor);
-    await def.afterTouch?.(rec as never, action, { tx, actor });
-    await audit(tx, actor, def.entity, id, action, summary(def.title(rec as never)));
-    return rec as RecordMeta;
-  });
+  await serialize(tx, def);
+  const lock = await lockRow(tx, def, id, actor);
+  if (expectedVersion !== undefined && lock.version !== expectedVersion) throw new ApiError('conflict', CONFLICT_MSG);
+  if (mustBeDeleted === true && !lock.deleted) throw new ApiError('validation', 'Datensatz liegt nicht im Papierkorb.');
+  if (mustBeDeleted === false && lock.deleted) throw new ApiError('not_found', 'Datensatz liegt im Papierkorb.');
+  await tx.query(`UPDATE ${q(def.table)} SET ${set}, version = version + 1, updated_at = now(), updated_by = $2 WHERE id = $1`, [id, actor.user.id]);
+  const [rec] = await loadRecords(tx, def, [id], actor);
+  await def.afterTouch?.(rec as never, action, { tx, actor });
+  await audit(tx, actor, def.entity, id, action, summary(def.title(rec as never)));
+  return rec as RecordMeta;
 }
 
 export const removeRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor, expectedVersion?: number) =>
-  touch(db, def, id, actor, `${def.module}.delete`, 'deleted_at = now()', expectedVersion, 'delete', (t) => `${t} in den Papierkorb verschoben`, false);
+  withTx(db, (tx) => touchTx(tx, def, id, actor, `${def.module}.delete`, 'deleted_at = now()', expectedVersion, 'delete', (t) => `${t} in den Papierkorb verschoben`, false));
 
-export const restoreRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor) =>
-  touch(db, def, id, actor, `${def.module}.write`, 'deleted_at = NULL', undefined, 'restore', (t) => `${t} wiederhergestellt`, true);
+export const restoreRecordTx = (tx: Tx, def: EntityDef<never, never>, id: string, actor: Actor) =>
+  touchTx(tx, def, id, actor, `${def.module}.write`, 'deleted_at = NULL', undefined, 'restore', (t) => `${t} wiederhergestellt`, true);
+export const restoreRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor) => withTx(db, (tx) => restoreRecordTx(tx, def, id, actor));
 
-export const archiveRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor, archived: boolean) =>
-  touch(db, def, id, actor, `${def.module}.write`, `archived = ${archived ? 'true' : 'false'}`, undefined, 'archive', (t) => `${t} ${archived ? 'archiviert' : 'aus Archiv geholt'}`, false);
+export const archiveRecordTx = (tx: Tx, def: EntityDef<never, never>, id: string, actor: Actor, archived: boolean) =>
+  touchTx(tx, def, id, actor, `${def.module}.write`, `archived = ${archived ? 'true' : 'false'}`, undefined, 'archive', (t) => `${t} ${archived ? 'archiviert' : 'aus Archiv geholt'}`, false);
+export const archiveRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor, archived: boolean) => withTx(db, (tx) => archiveRecordTx(tx, def, id, actor, archived));
 
 function regenerateChildIds(defs: ChildDef[] | undefined, obj: Row): void {
   for (const cd of defs ?? []) {

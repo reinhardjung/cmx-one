@@ -210,7 +210,7 @@ export function completePositions(r: { area?: string; positions: ReceiptPosition
   for (const p of r.positions) {
     if (p.kind !== 'article' || !p.articleId) continue;
     const before = existing?.positions.find((x) => x.id === p.id);
-    if (before && variantChanged(p, before)) {
+    if (before && !takeover && variantChanged(p, before)) {
       // andere Variante, aber noch die Nummer und die Teile der bisherigen (Schnittstelle, KI-Zugang)
       if (p.articleNumber === before.articleNumber) p.articleNumber = null;
       if (p.parts?.every((x) => before.parts?.some((y) => y.id === x.id))) Object.assign(p, { parts: null, partsCalculated: null });

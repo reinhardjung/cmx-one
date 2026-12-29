@@ -68,6 +68,7 @@ import { registerWebscanRoutes } from './routes/webscan';
 import { registerContactReportRoutes } from './routes/contact-report';
 import { registerSecurityNoticeRoutes } from './routes/security-notices';
 import { registerResourceRoutes } from './routes/resources';
+import { registerPortabilityRoutes } from './routes/portability';
 import { registerSystemRoutes } from './routes/system';
 import { registerVaultRoutes } from './routes/vault';
 import { registerServiceRoutes } from './routes/services';
@@ -139,6 +140,7 @@ export function createApp(deps: AppDeps) {
   registerBusinessCardRoutes(router, deps);
   registerSiteLogoRoutes(router, deps);
   registerSystemRoutes(router, deps);
+  registerPortabilityRoutes(router, deps);
   registerAppPasswordRoutes(router, deps);
   registerApiKeyRoutes(router, deps);
   registerClaudeRoutes(router, deps);
