@@ -102,8 +102,8 @@ export async function requestHostAction(db: Db, config: Pick<ServerConfig, 'host
 }
 
 /** Notiz am Server (oben in der Kachel); Version erhöhen, damit ein offener Editor nicht darüber speichert */
-export async function addServerNote(q: Queryable, serverId: string, text: string): Promise<void> {
-  await addSystemNote(q, 'server', serverId, lightFromPlain(text.slice(0, 100_000)));
+export async function addServerNote(q: Queryable, serverId: string, text: string, at?: Date): Promise<void> {
+  await addSystemNote(q, 'server', serverId, lightFromPlain(text.slice(0, 100_000)), at);
   await q.query('UPDATE server SET version = version + 1, updated_at = now() WHERE id = $1', [serverId]);
 }
 

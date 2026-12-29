@@ -7,3 +7,11 @@ ALTER TABLE server_job ADD CONSTRAINT server_job_action_check CHECK (action IN (
 DROP INDEX server_job_one_change;
 CREATE UNIQUE INDEX server_job_one_change ON server_job (server_id) WHERE state IN ('queued','running') AND action IN ('container_start','waf_apply','reboot','updates_reboot');
 ALTER TABLE monitor_patch_host ADD COLUMN own boolean NOT NULL DEFAULT false;
+-- Direkt in PatchMon gestartete Updates: welche Läufe schon als Notiz am Server stehen (jeder nur einmal)
+CREATE TABLE monitor_patch_run (
+  run_id      text PRIMARY KEY CHECK (length(run_id) BETWEEN 1 AND 80),
+  server_id   uuid NOT NULL REFERENCES server(id) ON DELETE CASCADE,
+  state       text NOT NULL CHECK (state IN ('succeeded','failed','cancelled','unknown_result')),
+  finished_at timestamptz NOT NULL
+);
+CREATE INDEX monitor_patch_run_server ON monitor_patch_run (server_id);

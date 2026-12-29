@@ -151,3 +151,53 @@ describe('cmx-updates', () => {
     expect(readFileSync('deploy/services/patchmon/alarms.py', 'utf8')).toContain("'own': bool(OWN) and str(h.get('api_id')) == OWN");
   });
 });
+
+describe('PatchMon: selbst gestartete Updates (services/patchmon/alarms.py)', () => {
+  // Antwort wie GET /api/v1/patching/runs in PatchMon 2.1.8
+  const raw = (o: Record<string, unknown>) => ({ id: 'r', host_id: 'h1', patch_type: 'patch_all', package_name: null, status: 'completed', shell_output: '', error_message: null, started_at: '2026-12-29T05:10:00Z', completed_at: '2026-12-29T05:20:00Z', updated_at: '2026-12-29T05:20:00Z', triggered_by_username: 'reiny', dry_run: false, ...o });
+  const read = (runs: unknown[]) => {
+    const r = spawnSync('python3', ['-B', '-c', "import sys,json,datetime as dt; sys.path.insert(0,'deploy/services/patchmon'); import alarms; print(json.dumps(alarms.patch_runs(json.load(sys.stdin), dt.datetime(2026,12,29,6,0,tzinfo=dt.timezone.utc))))"], { input: JSON.stringify({ runs }), encoding: 'utf8', env: { ...process.env, PATCHMON_HOST: 'patch.example.ch' } });
+    expect(r.stderr).toBe('');
+    return JSON.parse(r.stdout) as Record<string, unknown>[];
+  };
+
+  it('liest Pakete mit alter und neuer Version aus der Ausgabe von apt', () => {
+    const [r] = read([raw({ shell_output: 'Unpacking libc6:amd64 (2.39-2) over (2.39-1) ...\nUnpacking linux-image-6.8 (6.8.1) ...\nSetting up libc6:amd64 (2.39-2) ...\n' })]);
+    expect(r).toEqual({ id: 'r', host_id: 'h1', state: 'succeeded', user: 'reiny', started_at: '2026-12-29T05:10:00Z', finished_at: '2026-12-29T05:20:00Z', packages: [['libc6:amd64', '2.39-1', '2.39-2'], ['linux-image-6.8', '', '6.8.1']], error: '', output: '' });
+  });
+
+  it('ohne lesbare Ausgabe nur die Namen; die Ausgabe selbst kommt nur bei einem Fehler mit', () => {
+    const [a, b] = read([raw({ id: 'b', status: 'failed', error_message: 'exit status 100', shell_output: 'x'.repeat(9000) + 'E: kaputt', completed_at: '2026-12-29T05:30:00Z' }), raw({ id: 'a', package_names: ['curl'] })]);
+    expect(a).toMatchObject({ id: 'a', packages: [['curl', '', '']], output: '' });
+    expect(b).toMatchObject({ id: 'b', state: 'failed', error: 'exit status 100', output: expect.stringMatching(/E: kaputt$/) });
+    expect((b!.output as string).length).toBeLessThanOrEqual(4000);
+  });
+
+  it('Probeläufe, laufende, nie gestartete und alte Läufe zählen nicht', () => {
+    expect(read([raw({ dry_run: true }), raw({ status: 'running', completed_at: '' }), raw({ status: 'cancelled', started_at: '' }), raw({ status: 'validated' }), raw({ completed_at: '2026-11-01T05:00:00Z' })])).toEqual([]);
+    expect(read([raw({ status: 'agent_disconnected' }), raw({ status: 'cancelled' })]).map((r) => r.state)).toEqual(['unknown_result', 'cancelled']);
+  });
+
+  it('meldet jeden Lauf einmal; ohne passenden Server in CMX One beim nächsten Mal wieder', () => {
+    const code = `
+import sys, json, datetime as dt
+sys.path.insert(0, 'deploy/services/patchmon')
+import alarms
+alarms.NOW = dt.datetime(2026, 12, 29, 6, 0, tzinfo=dt.timezone.utc)
+runs = json.load(sys.stdin)
+sent = []
+stored = {'a': True, 'b': False}
+def req(method, url, body=None, headers=None):
+    if method == 'GET': return runs
+    sent.append(body['run']['id']); return {'stored': stored[body['run']['id']]}
+alarms.req = req
+state = {'h1': {'P1': True}}
+alarms.report_runs('t', 'k', state)
+alarms.report_runs('t', 'k', state)
+print(json.dumps([sent, state]))
+`;
+    const r = spawnSync('python3', ['-B', '-c', code], { input: JSON.stringify({ runs: [raw({ id: 'a' }), raw({ id: 'b' })] }), encoding: 'utf8', env: { ...process.env, PATCHMON_HOST: 'patch.example.ch' } });
+    expect(r.stderr).toBe('');
+    expect(JSON.parse(r.stdout)).toEqual([['a', 'b', 'b'], { h1: { P1: true }, _runs: { a: 'succeeded' } }]);
+  });
+});

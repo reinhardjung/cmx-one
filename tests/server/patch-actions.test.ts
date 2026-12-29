@@ -51,8 +51,13 @@ async function setup() {
     const r = await fetch(`${s.url}/api/v1/monitoring/patchmon`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ schema: 1, kind: 'patchmon-hosts', hosts: hosts.map((h) => ({ last_seen: new Date().toISOString(), ...h })) }) });
     expect(r.status).toBe(200);
   };
+  const patchRun = async (o: Record<string, unknown>) => {
+    const r = await fetch(`${s.url}/api/v1/monitoring/patchmon`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ schema: 1, kind: 'patchmon-run', run: o }) });
+    expect(r.status).toBe(200);
+    return r.json();
+  };
   const hosts = async () => Object.fromEntries((await api.monitor.detail('patchmon')).tables[0]!.rows.map((r) => [r.cells.name, r.patch!]));
-  return { s, c, api, web, own, dir, f: fake, report, hosts };
+  return { s, c, api, web, own, dir, f: fake, report, hosts, patchRun };
 }
 const drain = async (s: TestServer) => {
   for (let i = 0; i < 20 && (await serverJobTick(s.db, s.config)); i++);
@@ -256,5 +261,47 @@ describe('Updates installieren und neu starten, eigener CMX-Server', () => {
     await writeFile(join(dir, 'runs', `${again.id}.state`), 'state=failed\nexit=6\n');
     await hostActionTick(s.db, s.config);
     expect(await last(api, own.id)).toMatchObject({ state: 'failed', output: expect.stringContaining('Paketlisten') });
+  });
+});
+
+describe('Updates, die direkt in PatchMon gestartet wurden (29.12.2026)', () => {
+  const run = (o: Record<string, unknown> = {}) => ({ id: 'r-1', host_id: 'h1', state: 'succeeded', user: 'reiny', started_at: '2026-12-29T05:10:00Z', finished_at: '2026-12-29T05:20:00Z', packages: [['libc6', '2.39-1', '2.39-2'], ['curl', '', '']], error: '', output: '', ...o });
+
+  it('stehen einmal als Notiz am Server, mit wer, wann, was und Ergebnis', async () => {
+    const t = await setup();
+    const srv = t.web.id;
+    await t.report([{ id: 'h1', name: 'web1.kunde.ch', updates: 0, security: 0, reboot: false }]);
+    expect(await t.patchRun(run())).toMatchObject({ stored: true });
+    expect(await t.patchRun(run())).toMatchObject({ stored: true });
+    const notes = (await t.api.servers.get(srv)).notes!;
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ date: '2026-12-29' });
+    expect(notes[0]!.text).toContain('Updates aus PatchMon: erledigt (ausgelöst von reiny)');
+    expect(notes[0]!.text).toMatch(/29\.12\.2026,? 06:20/);
+    expect(notes[0]!.text).toContain('libc6 2.39-1 → 2.39-2');
+    expect(notes[0]!.text).toContain('curl');
+  });
+
+  it('unklares Ergebnis wird durch das spätere echte ergänzt, ein fertiges bleibt', async () => {
+    const t = await setup();
+    const srv = t.web.id;
+    await t.report([{ id: 'h1', name: 'web1.kunde.ch', updates: 0, security: 0, reboot: false }]);
+    await t.patchRun(run({ state: 'unknown_result', finished_at: '2026-12-29T05:15:00Z', error: 'agent disconnected' }));
+    await t.patchRun(run({ state: 'failed', error: 'exit status 100', output: 'E: Sub-process returned an error' }));
+    await t.patchRun(run());
+    const texts = (await t.api.servers.get(srv)).notes!.map((n) => n.text);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain('fehlgeschlagen');
+    expect(texts[0]).toContain('E: Sub-process returned an error');
+    expect(texts[1]).toContain('Ergebnis unklar');
+  });
+
+  it('ohne eindeutigen Server wird nichts gespeichert und später erneut versucht', async () => {
+    const t = await setup();
+    await t.report([{ id: 'h1', name: 'web1', updates: 0, security: 0, reboot: false }]);
+    expect(await t.patchRun(run())).toMatchObject({ stored: false });
+    await t.report([{ id: 'h1', name: 'web1.kunde.ch', updates: 0, security: 0, reboot: false }]);
+    expect(await t.patchRun(run())).toMatchObject({ stored: true });
+    expect((await t.api.servers.get(t.web.id)).notes).toHaveLength(1);
   });
 });

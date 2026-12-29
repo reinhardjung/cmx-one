@@ -525,12 +525,12 @@ export async function copyNoteAuthors(tx: Tx, ownerType: string, fromId: string,
 }
 
 /** Notiz vom System zuoberst in der Kachel „Interne Notizen“ (ohne Verfasser); die Version des Datensatzes erhöht der Aufrufer. */
-export async function addSystemNote(qx: Queryable, ownerType: string, ownerId: string, text: string): Promise<void> {
+export async function addSystemNote(qx: Queryable, ownerType: string, ownerId: string, text: string, at: Date = new Date()): Promise<void> {
   await qx.query(
     `INSERT INTO note (id, owner_type, owner_id, subject_id, noted_on, noted_at, text, position)
-     VALUES ($1, $2, $3, NULL, (now() AT TIME ZONE $5)::date, date_trunc('minute', (now() AT TIME ZONE $5)::time), $4,
+     VALUES ($1, $2, $3, NULL, ($6::timestamptz AT TIME ZONE $5)::date, date_trunc('minute', ($6::timestamptz AT TIME ZONE $5)::time), $4,
              (SELECT coalesce(min(position), 0) - 1 FROM note WHERE owner_type = $2 AND owner_id = $3))`,
-    [randomUUID(), ownerType, ownerId, text, regionTimeZone()],
+    [randomUUID(), ownerType, ownerId, text, regionTimeZone(), at],
   );
 }
 
