@@ -39,6 +39,7 @@ import { BillServicesAction, WorkItemsCard } from './Services';
 import { TimeEntriesCard } from './TimeTracking';
 import { rankOf, PRIORITY, TICKET_STATUS, useWorkflow } from './status';
 import { LightTextField } from '../shared/RichTextField';
+import { RecordLabel } from '../shared/RecordLabel';
 
 const formatMinutes = formatWorkMinutes;
 
@@ -229,7 +230,7 @@ function TicketServerField({ value, onChange, disabled }: { value: string | null
   const can = useCan();
   const { value: servers } = useLoad(async () => (can('servers.read') ? (await api.servers.list({ page: 1, pageSize: 500 })).items : []), [api]);
   if (!can('servers.read')) return null;
-  return <SelectField label="Server" value={value} onChange={onChange} options={(servers ?? []).map((x) => ({ value: x.id, label: x.name }))} isDisabled={disabled} data-testid="field-server" />;
+  return <SelectField label={<RecordLabel kind="server" id={value}>Server</RecordLabel>} aria-label="Server" value={value} onChange={onChange} options={(servers ?? []).map((x) => ({ value: x.id, label: x.name }))} isDisabled={disabled} data-testid="field-server" />;
 }
 
 const SLA_TONE: Record<SlaClockState, Tone> = { running: 'neutral', warning: 'warning', breached: 'danger', met: 'success', late: 'danger' };

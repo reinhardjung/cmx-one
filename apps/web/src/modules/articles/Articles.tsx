@@ -371,19 +371,8 @@ export function ArticleEditor({ id }: { id: string }) {
                 <SubCard key={s.id} title={`Lieferant ${i + 1}`} icon={Truck} onRemove={ro ? undefined : () => set({ suppliers: d.suppliers.filter((x) => x.id !== s.id) })}>
                   <FormGrid cols={3}>
                     <ContactField
-                      label={
-                        <a
-                          href={href('contacts', 'start', { cat: 'Lieferant' })}
-                          target="_blank"
-                          rel="noopener"
-                          title="Alle Lieferanten in neuem Tab öffnen"
-                          className="hover:text-[var(--accent)] hover:underline"
-                          onClick={(e) => e.stopPropagation()}
-                          data-testid="supplier-list-link"
-                        >
-                          Lieferant
-                        </a>
-                      }
+                      label="Lieferant"
+                      list={{ cat: 'Lieferant' }}
                       value={s.supplierContactId} onChange={(x) => setS(s.id, { supplierContactId: x })} error={fe(`suppliers.${i}.supplierContactId`)} disabled={ro} />
                     <TextField label="Lieferanten-Artikelnummer" value={s.supplierArticleNumber} onChange={(x) => setS(s.id, { supplierArticleNumber: x })} error={fe(`suppliers.${i}.supplierArticleNumber`)} disabled={ro} />
                     <NumberField label="Lieferanten-Einkaufspreis" value={s.supplierPrice} onChange={(x) => setS(s.id, { supplierPrice: x })} error={fe(`suppliers.${i}.supplierPrice`)} disabled={ro} />

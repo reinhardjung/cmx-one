@@ -38,6 +38,7 @@ import { BillServicesAction, WorkItemsCard } from './Services';
 import { newTimeEntryHref, TimeEntriesCard } from './TimeTracking';
 import { rankOf, TASK_STATUS, PRIORITY, useWorkflow } from './status';
 import { LightTextField } from '../shared/RichTextField';
+import { RecordLabel } from '../shared/RecordLabel';
 
 /** Aufgabe als eigene Seite wie der Kontakt-Editor (Designentscheid 30.11.2026, ersetzt den Dialog). */
 export function TaskEditor({ id }: { id: string }) {
@@ -143,7 +144,8 @@ export function TaskEditor({ id }: { id: string }) {
             <FormGrid cols={2} className="mt-3">
               <ProjectField value={d.projectId} onChange={(v) => set({ projectId: v })} disabled={ro} />
               <SelectField
-                label="Übergeordnete Aufgabe"
+                label={<RecordLabel kind="task" id={d.parentTaskId}>Übergeordnete Aufgabe</RecordLabel>}
+                aria-label="Übergeordnete Aufgabe"
                 placeholder="Keine"
                 value={d.parentTaskId}
                 onChange={(v) => set({ parentTaskId: v })}
@@ -222,7 +224,8 @@ export function TaskEditor({ id }: { id: string }) {
             )}
             {!ro ? (
               <SelectField
-                label="Erforderliche Aufgabe hinzufügen"
+                label={<RecordLabel kind="task" id={null}>Erforderliche Aufgabe hinzufügen</RecordLabel>}
+                aria-label="Erforderliche Aufgabe hinzufügen"
                 placeholder="Erforderliche Aufgabe wählen"
                 value={null}
                 onChange={(v) => v && set({ dependsOnIds: [...d.dependsOnIds, v] })}

@@ -13,6 +13,7 @@ import { LightTextField } from '../shared/RichTextField';
 import { useEditor } from '../shared/useEditor';
 import { listAll } from './boards';
 import { amountOf } from './TimeTracking';
+import { RecordLabel } from '../shared/RecordLabel';
 
 type TargetKey = `task:${string}` | `ticket:${string}` | `project:${string}`;
 const toKey = (x: Pick<TimeEntry, 'taskId' | 'ticketId' | 'projectId'>): TargetKey | null => (x.taskId ? `task:${x.taskId}` : x.ticketId ? `ticket:${x.ticketId}` : x.projectId ? `project:${x.projectId}` : null);
@@ -119,7 +120,8 @@ export function TimeEntryEditor({ id }: { id: string }) {
             <FormGrid cols={2}>
               {ed.isNew ? (
                 <SelectField
-                  label="Bezug"
+                  label={<RecordLabel kind={d.taskId ? 'task' : d.ticketId ? 'ticket' : 'project'} id={d.taskId ?? d.ticketId ?? d.projectId}>Bezug</RecordLabel>}
+                  aria-label="Bezug"
                   required
                   className="sm:col-span-2"
                   placeholder="Projekt, Aufgabe oder Ticket wählen"

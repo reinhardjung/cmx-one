@@ -10,6 +10,7 @@ import { useEditor } from '../shared/useEditor';
 import { useUnsavedGuard } from '../../app/hooks';
 import { billSuggestions, useSupplierNames } from './Bookkeeping';
 import { BudgetBookingCard, useBudgetBooking } from './BudgetBooking';
+import { RecordLabel } from '../shared/RecordLabel';
 
 /** Transaktion auf eigener Seite (Regel 111). Kontakt und Zuständig sind Zuordnungen; den Zahlungsstand der Belege bestimmen nur die Belegzuordnungen. */
 export function TransactionEditor({ id }: { id: string }) {
@@ -113,7 +114,8 @@ export function TransactionEditor({ id }: { id: string }) {
           {d.amount < 0 || d.reversalOfId ? (
             <SectionCard title="Rückbuchung" icon={Undo2}>
               <SelectField
-                label="Rückbuchung einer ursprünglichen Zahlung"
+                label={<RecordLabel kind="payment" id={d.reversalOfId}>Rückbuchung einer ursprünglichen Zahlung</RecordLabel>}
+                aria-label="Rückbuchung einer ursprünglichen Zahlung"
                 placeholder="Keine Rückbuchung"
                 value={d.reversalOfId}
                 onChange={(v) => {
@@ -189,7 +191,8 @@ function Allocations({ value, receipts, onChange, disabled }: { value: PaymentTr
             </div>
           ))}
       <SelectField
-        label={list.length ? 'Weiteren Beleg zuordnen' : 'Beleg zuordnen'}
+        label={<RecordLabel kind="receipt" id={null}>{list.length ? 'Weiteren Beleg zuordnen' : 'Beleg zuordnen'}</RecordLabel>}
+        aria-label={list.length ? 'Weiteren Beleg zuordnen' : 'Beleg zuordnen'}
         placeholder={remaining === 0 && value.amount !== 0 ? 'Vollständig zugeordnet' : 'Beleg wählen'}
         value={null}
         isDisabled={disabled || value.amount === 0 || remaining === 0}

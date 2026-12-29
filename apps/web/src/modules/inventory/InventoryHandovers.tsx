@@ -51,6 +51,7 @@ import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { PART_STATUS, KIND_TONE, useRegisterNew, SCAN_BASKET_KEY } from './inventoryCommon';
 import { NotesCard } from '../shared/NotesCard';
 import { LightText, LightTextField } from '../shared/RichTextField';
+import { RecordLabel } from '../shared/RecordLabel';
 
 /* ================================================================== Übergaben */
 
@@ -198,7 +199,8 @@ export function HandoverEditor({ id }: { id: string }) {
             />
             <FormGrid cols={3} className="mt-3">
               <SelectField
-                label="Set"
+                label={<RecordLabel kind="set" id={d.deviceId}>Set</RecordLabel>}
+                aria-label="Set"
                 value={d.deviceId}
                 onChange={(v) => set({ deviceId: v, itemIds: v ? [...new Set([...d.itemIds, ...(devices.find((x) => x.id === v)?.componentIds ?? [])])] : d.itemIds })}
                 options={devices.map((x) => ({ value: x.id, label: `${x.setNumber} ${x.name}` }))}

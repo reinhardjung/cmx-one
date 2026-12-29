@@ -86,14 +86,14 @@ import { DateField,
   Server as ServerIcon,
   Package,
   type ColumnDef,
-  type Tone, StatusChip, AlertTriangle, ArrowUpRight, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
+  type Tone, StatusChip, AlertTriangle, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
   exactOptions,
 } from '@cmx/core';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { activeContactOption, ContactListLabel, LookupLabel, LookupLabelField, lookupNumberKey, useAddContact, useContactOptions, useCurrencyOptions, useNumberLookup, UserField, ProjectField, useCurrencyFilterOptions } from '../shared/fields';
+import { activeContactOption, LookupLabel, LookupLabelField, lookupNumberKey, useAddContact, useContactOptions, useCurrencyOptions, useNumberLookup, UserField, ProjectField, useCurrencyFilterOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -114,6 +114,7 @@ import { ReceiptPositions } from './ReceiptPositions';
 import { ServicePeriodField } from './ServicePeriodField';
 import { ServicesDialog } from '../projects/Services';
 import { LightTextField } from '../shared/RichTextField';
+import { RecordLabel } from '../shared/RecordLabel';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -690,7 +691,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                 {/* Projekt gewählt, noch kein Kontakt: Kontakt des Projekts übernehmen (14.12.2026) */}
                 <ProjectField value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} />
                 <SelectField
-                  label={<ContactListLabel />}
+                  label={<RecordLabel kind="contact" id={d.contactId}>Kontakt</RecordLabel>}
                   aria-label="Kontakt"
                   value={d.contactId}
                   onChange={applyContact}
@@ -699,13 +700,6 @@ export function ReceiptEditor({ id }: { id: string }) {
                   error={ed.fieldErrors.contactId}
                   isDisabled={ro}
                   data-testid="field-receipt-contact"
-                  labelAction={
-                    d.contactId ? (
-                      <a href={href(`contacts/${d.contactId}`, 'start')} className="text-xs text-[var(--accent)] hover:underline mb-1.5 inline-flex items-center gap-0.5" data-testid="contact-open">
-                        öffnen <ArrowUpRight size={12} aria-hidden />
-                      </a>
-                    ) : undefined
-                  }
                 />
               </div>
               {contact && contact.addresses.length > 1 ? (

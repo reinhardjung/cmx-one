@@ -1,6 +1,7 @@
 import { articleVariantTitle, hasParts, type Article } from '@cmx/contracts';
 import { ListOrdered, SearchSelect } from '@cmx/core';
 import { useMemo } from 'react';
+import { RecordLabel } from './RecordLabel';
 
 /**
  * Artikelauswahl „Artikelnummer“ in Belegpositionen und bei erfassten Leistungen: alle Varianten der übergebenen
@@ -26,8 +27,14 @@ export function ArticleVariantSelect({ label = 'Artikelnummer', articles, value,
   const selected = options.find((o) => o.value === value);
   return (
     <SearchSelect
-      label={inTable ? undefined : label}
-      aria-label={ariaLabel}
+      label={
+        inTable ? undefined : (
+          <RecordLabel kind="article" id={selected?.articleId} open={selected ? { variant: selected.value } : undefined}>
+            {label}
+          </RecordLabel>
+        )
+      }
+      aria-label={ariaLabel ?? (inTable ? undefined : label)}
       className={className}
       value={value}
       onChange={(id) => onChange(options.find((o) => o.value === id)?.articleId ?? null, id)}

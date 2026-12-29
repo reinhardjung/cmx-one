@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { RecordLabel } from '../shared/RecordLabel';
 
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
 const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`);
@@ -201,7 +202,7 @@ export function useSiteImport(mod: string) {
             </p>
             {file && !file.name.toLowerCase().endsWith(SITE_FILE_EXT) ? <p className="text-[var(--warning)]">Export-Dateien enden auf {SITE_FILE_EXT}.</p> : null}
             <TextField label="Kennwort der Datei" type="password" required value={password} onChange={setPassword} disabled={busy} error={fieldError(err, 'password')} autoComplete="off" data-testid="site-import-password" />
-            <SelectField label="Server" required value={serverId} onChange={(v) => setServerId(v ?? '')} options={servers ?? []} error={fieldError(err, 'serverId') ?? (servers && !servers.length ? 'Kein Server mit Status „Bereit“.' : undefined)} data-testid="site-import-server" />
+            <SelectField label={<RecordLabel kind="server" id={serverId}>Server</RecordLabel>} aria-label="Server" required value={serverId} onChange={(v) => setServerId(v ?? '')} options={servers ?? []} error={fieldError(err, 'serverId') ?? (servers && !servers.length ? 'Kein Server mit Status „Bereit“.' : undefined)} data-testid="site-import-server" />
             <p className="text-[var(--muted)]">Die Website startet zuerst unter einer Temp-Domain. Die alte läuft weiter, bis du hier „Auf Live übernehmen“ drückst.</p>
             {busy ? (
               <p aria-live="polite" data-testid="site-import-progress">

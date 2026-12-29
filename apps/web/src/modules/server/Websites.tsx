@@ -54,6 +54,7 @@ import { KpiTiles } from '../shared/ModuleOverview';
 import { TileChip } from '../shared/useTileFilter';
 import { WebsiteFormsCard } from './WebsiteForms';
 import { WebsiteStatsCard } from './WebsiteStats';
+import { RecordLabel } from '../shared/RecordLabel';
 
 export const DEPLOY_TONE: Record<DeployState, Tone> = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger', unknown_result: 'warning', cancelled: 'neutral' };
 
@@ -280,7 +281,7 @@ export function NewWebsiteDialog({ open, onClose, onCreated }: { open: boolean; 
         <TextField label="Name" required value={name} onChange={setName} error={errors.name} data-testid="website-new-name" />
         <TextField label="Domain" required value={domain} onChange={setDomain} error={errors.domain} placeholder="www.beispiel.ch" hint="Daraus entsteht der Repo-Name." data-testid="website-new-domain" />
         <ContactField label="Kunde" value={contactId} onChange={setContactId} testId="website-new-contact" />
-        <SelectField label="Server" value={serverId} onChange={setServerId} options={servers} data-testid="website-new-server" />
+        <SelectField label={<RecordLabel kind="server" id={serverId}>Server</RecordLabel>} aria-label="Server" value={serverId} onChange={setServerId} options={servers} data-testid="website-new-server" />
       </FormGrid>
     </Dialog>
   );

@@ -8,6 +8,7 @@ import { saveBlob } from '../files/FileContent';
 import { useRegisterNew } from '../inventory/inventoryCommon';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useScanColumns } from './scan-ui';
+import { useContactOptions } from '../shared/fields';
 
 const STATE_TONE: Record<NetscanState, Tone> = { new: 'neutral', running: 'accent', done: 'success', failed: 'danger', expired: 'warning' };
 const STATE_OPTIONS = (Object.keys(NETSCAN_STATE_TEXT) as NetscanState[]).map((value) => ({ value, label: NETSCAN_STATE_TEXT[value] }));
@@ -90,6 +91,16 @@ function useScanTime() {
   return (t: string) => `${fmt.date(t.slice(0, 10))} - ${t.slice(11, 16)}`;
 }
 
+/** Kontakt des Netzes: Der Name selbst ist der Link (Regel 175) */
+function NetworkContact({ id }: { id: string }) {
+  const name = useContactOptions().find((c) => c.value === id)?.label;
+  return name ? (
+    <a className="text-xs hover:text-[var(--accent)] hover:underline" href={href(`contacts/${id}`, 'start')} data-testid="netscan-network-contact">
+      {name}
+    </a>
+  ) : null;
+}
+
 /** Ein Netz mit dem letzten Scan; Klick zeigt alle */
 function NetworkRow({ network: n, onDownload }: { network: NetscanNetwork; onDownload: (f: { id: string; name: string }) => void }) {
   const time = useScanTime();
@@ -108,11 +119,7 @@ function NetworkRow({ network: n, onDownload }: { network: NetscanNetwork; onDow
       </button>
       {open ? (
         <div className="mt-2 ps-3 border-s-2 border-[var(--separator)]">
-          {n.contactId ? (
-            <a className="text-xs text-[var(--accent)] hover:underline" href={href(`contacts/${n.contactId}`, 'start')}>
-              Kontakt öffnen
-            </a>
-          ) : null}
+          {n.contactId ? <NetworkContact id={n.contactId} /> : null}
           <ul className="divide-y divide-[var(--separator)]">
             {n.scans.map((s) => (
               <li key={s.id} className="py-2 flex items-center gap-2" data-testid="netscan-scan">

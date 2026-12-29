@@ -281,7 +281,7 @@ test('Ungespeicherte Änderungen: „Speichern und verlassen“ speichert und we
 
 test('Label „Verantwortlich“ öffnet den Kontakt bzw. die Kontaktliste in neuem Tab (17.12.2026)', async ({ page }) => {
   await boot(page, 'contacts/new?module=start');
-  const link = page.getByTestId('field-responsible-link').first();
+  const link = page.getByTestId('field-responsible').getByTestId('label-contact').first();
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('href', /#\/contacts(\/[0-9a-f-]+)?\?module=start/);
   await expect(link).toHaveAttribute('tabindex', '-1');

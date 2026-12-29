@@ -138,12 +138,12 @@ test('Display: Bildschirm mit Code anmelden, Tickets nach Gruppe, neu laden und 
   // rechte Spalte (22.12.2026): Zuständig, Kontakt, Status; beides freiwillig
   const ed = page.getByTestId('display-editor');
   await expect(ed.getByRole('heading', { level: 2 })).toHaveText(['Bildschirm', 'Tickets', 'Interne Notizen', 'Zuständig', 'Kontakt', 'Status']);
-  await expect(ed.getByTestId('contact-open')).toHaveCount(0);
+  await expect(ed.getByTestId('field-contact').getByTestId('label-contact')).toHaveAttribute('href', /#\/contacts\?/);
   await selectOption(page, 'field-contact', 'Atelier Nord');
   await page.getByTestId('editor-save').click();
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
-  await expect(ed.getByTestId('contact-open')).toBeVisible();
+  await expect(ed.getByTestId('field-contact').getByTestId('label-contact')).toHaveAttribute('href', /#\/contacts\/[0-9a-f-]{36}\?/);
   await page.getByTestId('display-reload').click();
   await expect(page.getByText('spätestens nach 2 Minuten').first()).toBeVisible();
   await page.getByTestId('display-trash').click();

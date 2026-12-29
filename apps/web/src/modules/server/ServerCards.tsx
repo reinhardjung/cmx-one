@@ -11,6 +11,7 @@ import { href, navigate } from '../../app/router';
 import { listAll } from '../projects/boards';
 import { useAddInTab } from '../shared/fields';
 import { HEALTH } from './Server';
+import { RecordLabel } from '../shared/RecordLabel';
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)]">{children}</p>;
 
@@ -213,7 +214,8 @@ export function ServerInstancesCard({ serverId, serverName, mod }: { serverId: s
         {adding && value ? (
           <div ref={field} className="mt-3">
             <SearchSelect
-              label="Instanz zuordnen"
+              label={<RecordLabel kind="instance" id={null}>Instanz zuordnen</RecordLabel>}
+              aria-label="Instanz zuordnen"
               value={null}
               onChange={choose}
               options={value.filter((i) => i.serverId !== serverId).map((i) => ({ value: i.id, label: i.name, description: [i.domain, i.serverId ? `${i.hosted ? 'läuft auf' : 'zugeordnet zu'} ${from(i)}` : ''].filter(Boolean).join(' · ') || undefined }))}
@@ -366,7 +368,7 @@ export function SshKeysCard({ keys, value, onChange, disabled }: { keys: SshPubl
         )}
         {!disabled ? (
           free.length ? (
-            <SelectField label="Schlüssel zuordnen" value={null} onChange={(id) => id && onChange([...value, id])} options={free.map((k) => ({ value: k.id, label: `${k.name} (${k.keyType})` }))} data-testid="sshkey-assign" />
+            <SelectField label={<RecordLabel kind="sshKey" id={null}>Schlüssel zuordnen</RecordLabel>} aria-label="Schlüssel zuordnen" value={null} onChange={(id) => id && onChange([...value, id])} options={free.map((k) => ({ value: k.id, label: `${k.name} (${k.keyType})` }))} data-testid="sshkey-assign" />
           ) : keys.length ? (
             <p className="text-xs text-[var(--muted)]">Alle vorhandenen Schlüssel sind zugeordnet.</p>
           ) : (

@@ -1,10 +1,11 @@
 import { contactListName, lightPreview, isApiError, normalizeLookupLabel, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Permission, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION, moduleDefaultCurrency } from '@cmx/contracts';
-import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, StickyNote, newId, type PendingValue } from '@cmx/core';
+import { notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, StickyNote, newId, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 import { href, useRoute } from '../../app/router';
 import { errorMessage, useReturnToTab } from '../../app/hooks';
 import { LookupTablesDialog } from '../../shell/LookupTablesDialog';
+import { RecordLabel } from './RecordLabel';
 
 /**
  * Neuer Wert direkt aus einem Such-/Auswahlfeld (17.12.2026): bei fehlendem Treffer bietet das Feld „„X“ hinzufügen“ an.
@@ -295,23 +296,9 @@ export function LookupField({
 /** Verantwortlicher (R14): Standard = angemeldeter Benutzer bei neuen Datensätzen (setzt der Aufrufer im leeren Entwurf). */
 export function UserField({ label = 'Verantwortlicher', value, onChange, disabled, error }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; error?: string | null }) {
   const { users } = useApp();
-  // Label als Link (17.12.2026): gewählte Person → ihr Kontakt, sonst die Kontaktliste; immer neuer Tab, kein Tab-Stopp
+  // Label als Link (17.12.2026): gewählte Person → ihr Kontakt, sonst die Kontaktliste
   const contactId = users.find((u) => u.id === value)?.contactId;
-  const link = (
-    <a
-      href={contactId ? href(`contacts/${contactId}`, 'start') : href('contacts', 'start')}
-      tabIndex={-1}
-      target="_blank"
-      rel="noopener"
-      className="hover:text-[var(--accent)] hover:underline"
-      title={contactId ? 'Kontakt in neuem Tab öffnen' : 'Alle Kontakte in neuem Tab öffnen'}
-      onClick={(e) => e.stopPropagation()}
-      data-testid="field-responsible-link"
-    >
-      {label}
-    </a>
-  );
-  return <SearchSelect label={link} aria-label={label} value={value} onChange={onChange} isDisabled={disabled} options={users.map((u) => ({ value: u.id, label: u.displayName }))} error={error} data-testid="field-responsible" />;
+  return <SearchSelect label={<RecordLabel kind="contact" id={contactId}>{label}</RecordLabel>} aria-label={label} value={value} onChange={onChange} isDisabled={disabled} options={users.map((u) => ({ value: u.id, label: u.displayName }))} error={error} data-testid="field-responsible" />;
 }
 
 let contactCache: { at: number; items: Contact[] } | null = null;
@@ -343,15 +330,6 @@ export function useContactOptions(filter?: (c: Contact) => boolean) {
 
 /** Kontakte für Auswahlen: nur aktive (nicht archiviert, Status „aktiv“) – der gewählte bleibt sichtbar (14.12.2026) */
 export const activeContactOption = (c: Contact, value: string | null) => c.id === value || (!c.archived && c.status === 'active');
-
-/** Label „Kontakt“ (beim Überfahren als Link erkennbar): öffnet die Kontaktübersicht in einem neuen Tab (dort neu anlegen, danach hier wählen) */
-export function ContactListLabel({ label = 'Kontakt', cat }: { label?: string; cat?: string }) {
-  return (
-    <a href={href('contacts', 'start', cat ? { cat } : {})} tabIndex={-1} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Kontakte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()}>
-      {label}
-    </a>
-  );
-}
 
 const CONTACT_CREATED = 'cmx:contact-created';
 /** Der Kontakt-Editor meldet einen neuen Kontakt an das Feld, aus dem heraus er in einem neuen Tab angelegt wurde */
@@ -403,13 +381,13 @@ export function useAddContact(options: { value: string }[], onChange: (id: strin
   };
 }
 
-/** `addKind` = Kontaktart beim Hinzufügen; `noAdd` = nur bestehende Kontakte (z. B. beim Zusammenführen) */
-export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId, error, addKind, noAdd }: { label?: ReactNode; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string; error?: string | null; addKind?: Contact['kind']; noAdd?: boolean }) {
+/** `addKind` = Kontaktart beim Hinzufügen; `noAdd` = nur bestehende Kontakte (z. B. beim Zusammenführen); `list` = Filter der Liste hinter dem Label */
+export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId, error, addKind, noAdd, list }: { label?: ReactNode; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string; error?: string | null; addKind?: Contact['kind']; noAdd?: boolean; list?: Record<string, string> }) {
   const opts = useContactOptions((c) => activeContactOption(c, value) && (!filter || filter(c)));
   const add = useAddContact(opts, onChange, addKind);
   return (
     <SearchSelect
-      label={typeof label === 'string' ? <ContactListLabel label={label} /> : label}
+      label={typeof label === 'string' ? <RecordLabel kind="contact" id={value} list={list}>{label}</RecordLabel> : label}
       aria-label={typeof label === 'string' ? label : 'Kontakt'}
       value={value}
       onChange={onChange}
@@ -424,17 +402,12 @@ export function ContactField({ label = 'Kontakt', value, onChange, filter, disab
 
 /**
  * Kontaktzuordnung eines Datensatzes (Kunde/Organisation/Person) – einheitlich in der rechten Spalte der Editoren
- * und immer „Kontakt“ genannt (Entscheid 02.12.2026). Mit Sprung zum zugeordneten Kontakt.
+ * und immer „Kontakt“ genannt (Entscheid 02.12.2026). Das Label öffnet den gewählten Kontakt (Regel 175).
  */
 export function ContactCard({ value, onChange, disabled, testId = 'field-contact', children }: { value: string | null; onChange: (v: string | null) => void; disabled?: boolean; testId?: string; children?: ReactNode }) {
   return (
     <SectionCard title="Kontakt" icon={Users}>
       <ContactField value={value} onChange={onChange} disabled={disabled} testId={testId} />
-      {value ? (
-        <a href={href(`contacts/${value}`, 'start')} className="mt-2 inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline" data-testid="contact-open">
-          Kontakt öffnen <ArrowUpRight size={14} aria-hidden />
-        </a>
-      ) : null}
       {children}
     </SectionCard>
   );
@@ -465,7 +438,7 @@ export function useArticles() {
 export function ArticleField({ label = 'Artikel', value, onChange, disabled, testId, filter, error, className, 'aria-label': ariaLabel }: { label?: string; value: string | null; onChange: (v: string | null, a: Article | null) => void; disabled?: boolean; testId?: string; filter?: (a: Article) => boolean; error?: string; className?: string; 'aria-label'?: string }) {
   const items = useArticles();
   const opts = items.filter((a) => (a.active && (!filter || filter(a))) || a.id === value).map((a) => ({ value: a.id, label: a.number ? `${a.number} · ${a.title}` : a.title }));
-  return <SearchSelect label={label} aria-label={ariaLabel} className={className} placeholder="Kein Artikel – suchen …" value={value} onChange={(v) => onChange(v, items.find((a) => a.id === v) ?? null)} options={opts} error={error} isDisabled={disabled} data-testid={testId} />;
+  return <SearchSelect label={<RecordLabel kind="article" id={value}>{label}</RecordLabel>} aria-label={ariaLabel ?? label} className={className} placeholder="Kein Artikel – suchen …" value={value} onChange={(v) => onChange(v, items.find((a) => a.id === v) ?? null)} options={opts} error={error} isDisabled={disabled} data-testid={testId} />;
 }
 
 /**
@@ -479,7 +452,8 @@ export function ActivityArticleSelect({ label, kind, value, onChange, disabled, 
   if (value && !opts.some((o) => o.value === value)) opts.push({ value, label: value });
   return (
     <SearchSelect
-      label={label}
+      label={<RecordLabel kind="article" id={list.find((a) => a.title === value)?.id}>{label}</RecordLabel>}
+      aria-label={label}
       value={value || null}
       onChange={(v) => onChange(v ?? '', v ? list.find((a) => a.title === v)?.id ?? null : null)}
       options={opts}
@@ -500,7 +474,7 @@ export function useProjects() {
 
 /**
  * Projektauswahl (14.12.2026): durchsuchbar, nur aktive Projekte (nicht abgeschlossen, nicht archiviert) – das
- * gewählte bleibt sichtbar. Klick aufs Label öffnet die Projektübersicht in einem neuen Tab (dort neu anlegen).
+ * gewählte bleibt sichtbar. Klick aufs Label: Regel 175.
  * `onChange` liefert das Projekt mit, z. B. um dessen Kontakt zu übernehmen.
  */
 export function ProjectField({ label = 'Projekt', value, onChange, disabled, testId = 'field-project' }: { label?: string; value: string | null; onChange: (v: string | null, project: Project | null) => void; disabled?: boolean; testId?: string }) {
@@ -509,9 +483,9 @@ export function ProjectField({ label = 'Projekt', value, onChange, disabled, tes
   return (
     <SearchSelect
       label={
-        <a href={href('projects', 'projects')} tabIndex={-1} target="_blank" rel="noopener" className="hover:text-[var(--accent)] hover:underline" title="Alle Projekte in neuem Tab öffnen" onClick={(e) => e.stopPropagation()} data-testid={`${testId}-list-link`}>
+        <RecordLabel kind="project" id={value}>
           {label}
-        </a>
+        </RecordLabel>
       }
       aria-label={label}
       value={value}
@@ -628,7 +602,8 @@ export function ParticipantsField({ participantIds, onChange, disabled }: { part
     <div className="mt-3" data-testid="project-participants">
       {disabled ? null : (
         <SearchSelect
-          label="Beteiligte"
+          label={<RecordLabel kind="contact" id={null}>Beteiligte</RecordLabel>}
+          aria-label="Beteiligte"
           value={null}
           placeholder="Person suchen und hinzufügen"
           onChange={(v) => v && !ids.includes(v) && onChange({ participantIds: [...ids, v] })}

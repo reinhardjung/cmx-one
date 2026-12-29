@@ -7,7 +7,7 @@ import { ReceiptPositions } from '../../apps/web/src/modules/receipts/ReceiptPos
 import { ArticleVariantSelect } from '../../apps/web/src/modules/shared/ArticleVariantSelect';
 
 vi.mock('../../apps/web/src/modules/shared/fields', () => ({ LookupLabel: () => null, useAddInTab: () => () => undefined }));
-vi.mock('../../apps/web/src/app/context', async (load) => ({ ...(await load<object>()), useApp: () => ({ lookups: [] }), useLookupLabel: () => () => '' }));
+vi.mock('../../apps/web/src/app/context', async (load) => ({ ...(await load<object>()), useApp: () => ({ lookups: [], settings: {} }), useCan: () => () => true, useLookupLabel: () => () => '' }));
 
 afterEach(cleanup);
 

@@ -452,3 +452,10 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - Im Code: gemeinsame Bausteine in `apps/web/src/modules/server/scan-ui.tsx`.
 
 170. **Kontakt hinzufügen in jeder Kontaktauswahl** (29.12.2026, Reiny): Am Ende jeder Liste, in der man einen Kontakt oder eine Person aus den Kontakten wählt, steht „Kontakt hinzufügen“ (nur mit Schreibrecht). Der Klick öffnet den neuen Kontakt in einem neuen Tab mit dem eingetippten Namen. Nach dem Speichern ist er im offenen Formular von selbst gewählt, alles andere dort bleibt unberührt. Zentral in `apps/web/src/modules/shared/fields.tsx`.
+
+175. **Das Label öffnet den gewählten Datensatz** (29.12.2026, Reiny: „Das soll doch das Label machen“): In jedem Auswahlfeld, in dem man einen Datensatz wählt (Kontakt, Artikel, Projekt, Aufgabe, Ticket, Server, Instanz, SSH-Key, Beleg, Zahlung, Budgetposten, Set, Vorlage), ist die Beschriftung ein Link. **Ist etwas gewählt, öffnet der Klick genau diesen Datensatz, sonst die Liste mit allen.** Das gilt auch in gesperrten Feldern.
+    - **Nie ein eigener Link „Kontakt öffnen“** oder „… öffnen“ neben oder unter dem Feld. Steht ein Kontakt als Text da, ist sein Name der Link.
+    - Immer in einem neuen Tab, damit nicht gespeicherte Eingaben bleiben. Kein Tab-Stopp, kein Pfeil (Regel 33); man erkennt den Link beim Überfahren.
+    - Felder zum Hinzufügen (z. B. „Weiteren Beleg zuordnen“) haben nichts gewählt und öffnen die Liste. „Verantwortlicher“ öffnet den Kontakt der Person. Ohne Leserecht oder ohne das Paket ist die Beschriftung kein Link.
+    - Felder mit Werten aus Nachschlagetabellen öffnen weiterhin die Tabelle (Regel 62).
+    - Im Code: `RecordLabel` in `apps/web/src/modules/shared/RecordLabel.tsx`. Neue Auswahlfelder für Datensätze nehmen immer diesen Baustein.

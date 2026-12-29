@@ -202,7 +202,7 @@ test('G36 „+“ im Snippet-Editor (eigene Seite, Regel 111): neuer Eintrag, R�
   await expect(page).not.toHaveURL(/snippets\/new/);
   await page.reload();
   await expect(name).toHaveValue('Kundenbefehl');
-  await expect(page.getByTestId('contact-open')).toBeVisible();
+  await expect(page.getByTestId('field-contact').getByTestId('label-contact')).toHaveAttribute('href', /#\/contacts\/[0-9a-f-]{36}\?/);
   await page.getByTestId('editor-back').click();
   await expect(page.getByTestId('row').filter({ hasText: 'Kundenbefehl' })).toHaveCount(1);
 });
