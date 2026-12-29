@@ -119,6 +119,31 @@ test('Vorlage je Belegtyp und Signatur in den Einstellungen, „Text anpassen“
   await expect(page.getByTestId('send-to')).toHaveValue('zentrale@bw-studio.example.invalid');
 });
 
+test('Ohne Postfach: Adresse anklicken und Text ändern geht, nur der Sendeknopf ist gesperrt', async ({ page }) => {
+  await open(page);
+  await billingEmail(page);
+  await page.getByTestId('receipt-send').click();
+  const dlg = page.getByTestId('send-dialog');
+  await expect(dlg.getByTestId('send-not-configured')).toBeVisible();
+  await expect(dlg.getByTestId('send-to')).toHaveValue('buchhaltung@example.invalid');
+  await dlg.getByRole('button', { name: 'zentrale@bw-studio.example.invalid' }).click();
+  await expect(dlg.getByTestId('send-to')).toHaveValue('zentrale@bw-studio.example.invalid');
+  await dlg.getByTestId('send-subject').fill('Mein Betreff');
+  await dlg.getByText(/^Ja, alles geprüft/).click();
+  await expect(dlg.getByTestId('send-submit')).toBeDisabled();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/fenster.png` });
+  // Postfach über den Link im Hinweis eintragen: das Angefangene bleibt, der Knopf wird frei
+  await dlg.getByTestId('open-mail-settings').click();
+  await page.getByTestId('smtp-host').fill('smtp.example.invalid');
+  await page.getByTestId('smtp-from').fill('rechnung@example.invalid');
+  await page.getByTestId('smtp-save').click();
+  await expect(page.getByText('Versandeinstellungen gespeichert')).toBeVisible();
+  await page.getByRole('button', { name: 'Schliessen' }).last().click();
+  await expect(dlg.getByTestId('send-not-configured')).toHaveCount(0);
+  await expect(dlg.getByTestId('send-subject')).toHaveValue('Mein Betreff');
+  await expect(dlg.getByTestId('send-submit')).toBeEnabled();
+});
+
 test('Ungespeichert ist der Knopf gesperrt, ohne Postfach führt er zu den Einstellungen', async ({ page }) => {
   await open(page);
   await page.getByTestId('receipt-send').click();

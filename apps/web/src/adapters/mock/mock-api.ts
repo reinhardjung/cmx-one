@@ -371,6 +371,7 @@ import {
   PAYREXX_LOOK_ERROR,
   PAYREXX_LOOK_RE,
   receiptMailIssues,
+  isOnlineReceipt,
   receiptPageUrl,
   sanitizeMailHtml,
   notesText,
@@ -4782,7 +4783,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         settleDeliveries();
         const r = db.state.collections.receipts.find((x) => x.id === receiptId && !x.deletedAt);
         const sent = r && (r.status === 'sent' || r.status === 'accepted' || (db.state.deliveries ?? []).some((d) => d.receiptId === r.id && d.state === 'accepted'));
-        return sent && r.type === 'invoice' && r.area === 'sales' && r.origin === 'created' && r.status !== 'cancelled' ? { url: receiptPageUrl(window.location.origin, r.id), views: [] } : null;
+        return sent && isOnlineReceipt(r) ? { url: receiptPageUrl(window.location.origin, r.id), views: [] } : null;
       },
     },
     signing: {

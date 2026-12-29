@@ -127,6 +127,27 @@ describe('Rechnung online ansehen', () => {
     expect((await open('/beleg/00000000-0000-4000-8000-000000000000')).status).toBe(404);
   });
 
+  it('Offerte: gleicher Link in der E-Mail, eigene Seite ohne Zahlung, Aufruf mit Datum und Uhrzeit', async () => {
+    const { s, api, receipt, cmd, tick, open, sent } = await setup();
+    await s.db.query("UPDATE receipt SET type = 'quote', number = 'OF-77', valid_until = '2027-01-31', payment_status = 'paid' WHERE id = $1", [receipt.id]);
+    await api.deliveries.send(cmd({ pdf: { name: 'Offerte-OF-77.pdf', content: pdf } }));
+    await tick(new Date(Date.now() + 1000));
+    // eine Rechnung aus der Zeit mit anderem Belegtyp darf nie als Offerte erscheinen
+    await api.deliveries.send(cmd({ pdf: { name: 'Rechnung-ALT.pdf', content: bytesToBase64(new TextEncoder().encode('%PDF-1.4\n% Alt\n')) } }));
+    await tick(new Date(Date.now() + 1000));
+    const url = await receiptPublicUrl(s.db, s.config, receipt.id);
+    expect(sent[0]!.text).toContain(`Offerte online ansehen: ${url}`);
+    expect(sent[0]!.html).toContain('>Offerte online ansehen</a>');
+    const path = new URL(url).pathname;
+    const html = await (await open(path)).text();
+    for (const t of ['Offerte OF-77', 'Betrag', 'Gültig bis', 'Offerte anzeigen']) expect(html).toContain(t);
+    expect(html).not.toMatch(/Rechnung|bezahl/i);
+    const click = await open(`${path}/anzeigen`, { method: 'POST' });
+    expect(click.headers.get('location')).toBe(`${path}/offerte.pdf`);
+    expect(await (await open(`${path}/offerte.pdf`)).text()).toBe('%PDF-1.4\n% Beleg\n');
+    expect((await api.deliveries.online(receipt.id))!.views).toHaveLength(1);
+  });
+
   it('ohne Versand per E-Mail, aber als «versendet» markiert: PDF entsteht frisch', async () => {
     const { s, receipt, open } = await setup();
     await s.db.query("UPDATE receipt SET status = 'sent' WHERE id = $1", [receipt.id]);
