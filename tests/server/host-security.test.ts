@@ -87,6 +87,19 @@ describe('7.4 Host-Sicherheit', () => {
     await expect(c.api().hostSecurity.refresh(server.id)).rejects.toMatchObject({ code: 'forbidden' });
   });
 
+  it('CMX-Erweiterung in Termix aus (Regel 164): verständliche Meldung statt 503, danach geht es wieder', async () => {
+    const { s, api, server, f } = await setup();
+    f.execHandler.fn = (cmd) => (cmd.includes('cscli decisions') ? { stdout: STATUS, code: 0 } : null);
+    f.pluginOff.value = true;
+    await api.hostSecurity.refresh(server.id);
+    await drain(s);
+    expect((await api.hostSecurity.status(server.id)).error).toBe('Die CMX-Erweiterung in Termix läuft gerade nicht. CMX One schaltet sie in wenigen Minuten selbst wieder ein.');
+    f.pluginOff.value = false;
+    await api.hostSecurity.refresh(server.id);
+    await drain(s);
+    expect(await api.hostSecurity.status(server.id)).toMatchObject({ error: null, caddy: 'active' });
+  });
+
   it('WAF/GeoBlocking: Sollwert prüfen und speichern, nach Freigabe anwenden; abgelehnte Konfiguration bleibt ohne Wirkung', async () => {
     const { s, api, inst, f } = await setup();
     await expect(api.hostSecurity.savePolicy(inst.id, { wafMode: 'blocking', anomalyThreshold: 5, geoMode: 'allow', geoCountries: ['DE'], exclusions: [] }, 0)).rejects.toMatchObject({ code: 'validation' });

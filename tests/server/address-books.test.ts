@@ -1,4 +1,5 @@
 import { ApiError, DEFAULT_ADDRESS_BOOK_ID, emptyContactInput, type CmxApi, type ContactInput } from '@cmx/contracts';
+import { sid } from '@cmx/fixtures';
 import { describe, expect, it } from 'vitest';
 import { startFakeCardDav, type FakeCardDav } from './fake-carddav';
 import { Client, startServer } from './helpers';
@@ -61,6 +62,11 @@ describe('Adressbücher: Sichtbarkeit', () => {
     expect((await m.contacts.list({ page: 1, pageSize: 500, search: 'Geheim' })).total).toBe(0);
     expect((await m.addressBooks.list()).some((b) => b.id === priv.id)).toBe(false);
     expect((await err(m.contacts.save({ data: person(priv.id, 'Einbruch', 'Versuch') }))).fieldErrors.some((f) => f.field === 'addressBookId')).toBe(true);
+    // Regel 155: auch die Auswahl für die Zahlungsdatei verrät sie nicht
+    const billId = sid(5, 2);
+    await srv.db.query("UPDATE receipt SET contact_id = $2, area = 'purchase', status = 'accepted', payment_status = 'open' WHERE id = $1", [billId, x.id]);
+    expect((await a.paymentOrders.candidates())[0]!.details.name).toContain('Geheim');
+    expect((await m.paymentOrders.candidates())[0]).toMatchObject({ receiptId: billId, details: { name: '' } });
     // Dubletten verraten keine unsichtbaren Kontakte
     await a.contacts.save({ data: person(DEFAULT_ADDRESS_BOOK_ID, 'Xaver', 'Geheim', 'xaver@example.invalid') });
     expect((await m.contacts.duplicates()).some((d) => d.value === 'xaver@example.invalid')).toBe(false);

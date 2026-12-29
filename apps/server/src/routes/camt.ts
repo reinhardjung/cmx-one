@@ -1,4 +1,4 @@
-import { ApiError, CamtParseError, matchBills, matchInvoice, openBills, parseCamt, receiptTotals, type CamtEntry, type CamtImport, type CamtPreview, type OpenBill, type OpenInvoice, type Receipt } from '@cmx/contracts';
+import { ApiError, CamtParseError, matchBills, matchInvoice, openBills, parseCamt, receiptTotals, withPaymentDetails, type CamtEntry, type CamtImport, type CamtPreview, type OpenBill, type OpenInvoice, type Receipt } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -8,6 +8,7 @@ import { loadRecords, requirePerm } from '../engine/repo';
 import { isRecord } from '../engine/values';
 import { receipts, syncReceiptPayments } from '../entities';
 import { readJson, type Router } from '../http/http';
+import { sentPaymentDetails } from './payment-orders';
 
 const MAX_CAMT_BYTES = 20 * 1024 * 1024;
 
@@ -30,7 +31,8 @@ async function openInvoices(q: Queryable, actor: Parameters<typeof loadRecords>[
 /** Regel 133: bestätigte, offene Lieferantenrechnungen für den Abgleich der Belastungen */
 async function openSupplierBills(q: Queryable, actor: Parameters<typeof loadRecords>[3]): Promise<OpenBill[]> {
   const ids = (await q.query("SELECT id FROM receipt WHERE deleted_at IS NULL AND area = 'purchase' AND type IN ('invoice','receipt') AND status NOT IN ('cancelled','draft') AND payment_status <> 'paid'")).rows.map((r) => r.id as string);
-  return openBills(await loadRecords<Receipt>(q, receipts as never, ids, actor));
+  // Regel 155: stand die Rechnung in einer Zahlungsdatei, gelten deren IBAN und Referenz
+  return withPaymentDetails(openBills(await loadRecords<Receipt>(q, receipts as never, ids, actor)), await sentPaymentDetails(q, ids));
 }
 
 type Planned = { e: CamtEntry; accountId: string | null; iban: string; duplicate: boolean; hit: Pick<OpenInvoice, 'id' | 'number'> | null };

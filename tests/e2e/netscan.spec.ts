@@ -8,7 +8,7 @@ test('NetScan: Netzscan anlegen, Link verschicken, Verlauf und neuer Link', asyn
   mockOnly();
   await boot(page, 'netscan?module=system');
   const nav = page.getByRole('navigation', { name: 'System Navigation' });
-  await expect(nav.getByRole('link')).toHaveText(['Daten', 'Backup', 'Video', 'Updates', 'Pakete', 'NetScan', 'WebScan', 'MailScan']);
+  await expect(nav.getByRole('link')).toHaveText(['Daten', 'Backup', 'Video', 'Updates', 'Pakete', 'NetScan', 'WebScan', 'SiteScan', 'MailScan']);
   await expect(page.getByText('Noch keine Netzscans.')).toBeVisible();
   await page.goto('/#/netscan/new?module=system');
   // ohne Kontakt gibt es niemanden, an den der Link gehen kann
@@ -63,6 +63,36 @@ test('NetScan: Ergebnis von Hand hochladen, Bericht, Netze und Anleitung für de
 
   const guide = await page.context().newPage();
   await guide.goto(new URL(await link.inputValue()).pathname);
+  // zuerst die Unterschrift, ohne Vorgabe zur Dauer
+  await expect(guide.getByRole('heading', { name: 'Netzwerk-Scan erlauben' })).toBeVisible();
+  await expect(guide.locator('body')).not.toContainText('Terminal');
+  await guide.locator('#b').click();
+  await expect(guide.locator('#f')).toHaveText('Bitte deinen Namen eingeben.');
+  await guide.getByLabel('Vorname und Name').fill('Mia Muster');
+  await guide.locator('#b').click();
+  await expect(guide.locator('#f')).toHaveText('Bitte im Feld unterschreiben.');
+  const draw = async () => {
+    await guide.locator('#u').scrollIntoViewIfNeeded();
+    const box = (await guide.locator('#u').boundingBox())!;
+    await guide.mouse.move(box.x + 60, box.y + 90);
+    await guide.mouse.down();
+    for (let i = 1; i <= 24; i++) await guide.mouse.move(box.x + 60 + i * 14, box.y + 90 + Math.sin(i) * 45);
+    await guide.mouse.up();
+  };
+  await draw();
+  await guide.getByRole('button', { name: 'Löschen' }).click();
+  await expect(guide.locator('#p')).toHaveAttribute('d', '');
+  await draw();
+  await guide.locator('#b').click();
+  await expect(guide.locator('#f')).toHaveText('Bitte wählen, wie lange das gilt.');
+  await guide.getByLabel(/nur für diesen einen Scan/).check();
+  await expect(guide.locator('#f')).toBeEmpty();
+  if (process.env.SHOT) {
+    await guide.screenshot({ path: '/tmp/consent1.png', fullPage: true });
+    await guide.setViewportSize({ width: 390, height: 844 });
+    await guide.screenshot({ path: '/tmp/consent2.png', fullPage: true });
+  }
+  await guide.locator('#b').click();
   await expect(guide.getByRole('heading', { name: 'Netzwerk-Scan starten' })).toBeVisible();
   await expect(guide.locator('#z')).toContainText('/start)"');
   await expect(guide.locator('body')).not.toContainText(CONTACT);
@@ -71,6 +101,10 @@ test('NetScan: Ergebnis von Hand hochladen, Bericht, Netze und Anleitung für de
   await expect(guide.locator('#k')).toHaveAttribute('aria-label', 'Kopiert');
   await guide.close();
 
+  await page.reload();
+  await expect(page.getByTestId('scan-consent')).toContainText('Einverständnis von Mia Muster');
+  await expect(page.getByTestId('scan-consent')).toContainText('nur für diesen Scan');
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/ns-editor.png' });
   await page.getByTestId('netscan-file').setInputFiles({ name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from('x') });
   await expect(page.getByText(/weder eine ZIP-Datei/)).toBeVisible();
   await page.getByTestId('netscan-file').setInputFiles('tests/fixtures/netscan-inventur.json');

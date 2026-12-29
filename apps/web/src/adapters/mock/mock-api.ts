@@ -90,6 +90,15 @@ import {
   type NetscanStatus,
   type NetscanTarget,
   type NetscanTargets,
+  sitescanAddress,
+  sitescanScore,
+  SITESCAN_POINTS,
+  SITESCAN_SEO,
+  SITESCAN_STATE_TEXT,
+  type Sitescan,
+  type SitescanInput,
+  type SitescanResult,
+  type SitescanStatus,
   isAlarmSource,
   SMS_NUMBER_RE,
   smsSendIssues,
@@ -232,6 +241,14 @@ import {
   ENTITY_LABEL,
   INTEGRATION_SERVICES,
   parseCamt,
+  buildPain001,
+  checkPaymentOrder,
+  PAYMENT_FILE_VOID,
+  paymentCandidates,
+  paymentFileNames,
+  withPaymentDetails,
+  type PaymentDetails,
+  type PaymentOrder,
   matchBills,
   matchInvoice,
   openBills,
@@ -438,7 +455,7 @@ import {
   addDays,
   type WebsiteStatsPeriod,
 } from '@cmx/contracts';
-import { MockDb, type Collections, type DbState, type MockAddressBook, type MockNetscan } from './db';
+import { MockDb, type Collections, type DbState, type MockAddressBook, type MockNetscan, type MockSitescan } from './db';
 import { mockDisplayTiles } from './display-tiles';
 import { MOCK_AI_MODEL, mockEmployee } from './employee';
 import { mockSpam } from './spam';
@@ -1068,8 +1085,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
 
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
-  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans']);
-  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans']);
+  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans', 'sitescans']);
+  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans', 'sitescans']);
 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): MockService<T, I> {
     const hasNotes = NOTE_COLLS.has(o.coll);
@@ -1511,6 +1528,39 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       .flatMap((t) => (t.allocations ?? []).filter((a) => a.receiptId === receiptId).map((a) => ({ transactionId: t.id, date: t.bookingDate, amount: a.amount, counterparty: t.counterparty })))
       .sort((a, b) => a.date.localeCompare(b.date));
   const withAssigned = (st: DbState, r: Receipt): Receipt => ({ ...r, assignedPayments: assignedOf(st, r.id) });
+  /** Offene Lieferantenrechnungen für den Bankabgleich, mit den Angaben aus der Zahlungsdatei (Regel 155) */
+  const activePayments = (st: DbState) => (st.paymentOrders ?? []).flatMap((o) => o.items.filter((i) => !i.releasedAt).map((item) => ({ order: o, item, contactId: st.collections.receipts.find((r) => r.id === item.receiptId)?.contactId ?? null })));
+  const billsOf = (st: DbState) => withPaymentDetails(openBills(st.collections.receipts.map((r) => withAssigned(st, r))), new Map(activePayments(st).map((p) => [p.item.receiptId, p.item.details])));
+  const paymentCandidatesOf = (st: DbState) => {
+    const purchase = st.collections.receipts.filter((r) => !r.deletedAt && r.area === 'purchase' && (r.type === 'invoice' || r.type === 'receipt') && r.status !== 'cancelled' && r.status !== 'draft');
+    const active = activePayments(st);
+    const last = new Map<Id, PaymentDetails>();
+    const known = new Map<Id, string[]>();
+    const add = (contactId: Id | null | undefined, iban: string) => contactId && iban && known.set(contactId, [...new Set([...(known.get(contactId) ?? []), iban])]);
+    for (const p of active) {
+      if (p.contactId && !last.has(p.contactId)) last.set(p.contactId, p.item.details);
+      add(p.contactId, p.item.details.iban);
+    }
+    for (const t of st.collections.transactions) if (!t.deletedAt && t.amount < 0) for (const a of t.allocations ?? []) add(purchase.find((r) => r.id === a.receiptId)?.contactId, t.counterpartyIban ?? '');
+    return paymentCandidates({
+      receipts: purchase.map((r) => withAssigned(st, r)).sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9') || a.receiptDate.localeCompare(b.receiptDate) || a.number.localeCompare(b.number)),
+      contacts: new Map(st.collections.contacts.filter((c) => bookVisible(st, c.addressBookId)).map((c) => [c.id, c])),
+      active: new Map(active.map((p) => [p.item.receiptId, { orderId: p.order.id, fileName: p.order.fileName, createdAt: p.order.createdAt }])),
+      last,
+      known,
+      all: purchase.map((r) => {
+        const sent = active.find((p) => p.item.receiptId === r.id)?.item.details;
+        return { receiptId: r.id, contactId: r.contactId, number: r.number, externalNumber: r.intake?.externalNumber ?? '', iban: sent?.iban || (r.intake?.iban ?? ''), reference: sent?.reference || (r.intake?.reference ?? '') };
+      }),
+    });
+  };
+  const paymentOrderOut = (st: DbState, { xml: _xml, ...o }: PaymentOrder & { xml: string }): PaymentOrder =>
+    structuredClone({ ...o, items: o.items.map((i) => ({ ...i, paid: st.collections.receipts.find((r) => r.id === i.receiptId)?.paymentStatus === 'paid' })) });
+  const paymentOrderOf = (st: DbState, id: Id) => {
+    const o = st.paymentOrders?.find((x) => x.id === id);
+    if (!o) throw new ApiError('not_found', 'Zahlungsdatei nicht gefunden.');
+    return o;
+  };
   const PAYMENT_STATUS_LABEL = { not_recorded: 'nicht erfasst', open: 'offen', partial: 'teilweise bezahlt', paid: 'bezahlt', overdue: 'überfällig' } as const;
   /** Zahlungsstatus betroffener Belege nachführen (gleiche Regel wie Backend). */
   const syncReceiptPayments = (st: DbState, ids: (Id | null | undefined)[]) => {
@@ -1789,7 +1839,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return n;
   };
   const netscanUrl = (n: MockNetscan) => `${window.location.origin}/netscan/${n.linkToken}`;
-  const netscanState = (n: MockNetscan): NetscanStatus => structuredClone({ state: n.state, finishedAt: n.finishedAt, url: netscanUrl(n), open: true, log: n.log, report: null, receipt: null, ticket: null });
+  const netscanState = (n: MockNetscan): NetscanStatus => structuredClone({ state: n.state, finishedAt: n.finishedAt, url: netscanUrl(n), consent: { id: null, scope: null, required: true, signer: '', signedAt: null, file: null }, open: true, log: n.log, report: null, receipt: null, ticket: null });
   const netscanTargetsOf = (id: Id): NetscanTargets => {
     const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
     const all = c ? [...(c.channels ?? []).map((x) => ({ ...x, name: '' })), ...c.persons.flatMap((p) => p.channels.map((x) => ({ ...x, name: `${p.firstName} ${p.lastName}`.trim() })))] : [];
@@ -1840,6 +1890,95 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     async createReceipt() {
       await gate('receipts.write', 'write');
       throw new ApiError('validation', 'Es gibt noch kein Ergebnis.');
+    },
+  };
+
+  // SiteScan (Regel 160): fester Musterscan, damit sich die Seite ohne Server bedienen lässt; das PDF entsteht nur mit dem echten Server
+  const sampleSitescan = (address: string): SitescanResult => ({
+    url: `https://${address}/`,
+    measures: {
+      phone: { scores: { performance: 58, accessibility: 91, bestPractices: 96, seo: 83 }, metrics: { fcp: 2400, lcp: 4600, tbt: 560, cls: 0.14, si: 4900 } },
+      desktop: { scores: { performance: 91, accessibility: 93, bestPractices: 96, seo: 83 }, metrics: { fcp: 820, lcp: 1700, tbt: 60, cls: 0.05, si: 1500 } },
+    },
+    trackers: ['Google Analytics'],
+    findings: [
+      { area: 'seo', ok: true, title: SITESCAN_SEO.index, detail: 'Suchmaschinen dürfen die Seite aufnehmen.' },
+      { area: 'seo', ok: false, title: SITESCAN_SEO.description, detail: 'Es fehlt eine Beschreibung für die Google-Suche.' },
+      { area: 'hint', ok: false, title: 'Bildelemente haben keine Breite und Höhe', detail: '' },
+    ],
+    points: SITESCAN_POINTS.map(({ key }) => ({ key, suggested: key === 'offer' ? null : key === 'what' || key === 'who' || key === 'order', quote: key === 'what' ? 'Frisches Brot aus Musterdorf' : key === 'order' ? 'Formular auf /kontakt' : '', answer: null })),
+    improvements: [],
+    ai: true,
+  });
+  const sitescansBase = resource<MockSitescan, SitescanInput>({
+    entity: 'sitescan',
+    coll: 'sitescans',
+    module: 'files',
+    title: (n) => `SiteScan ${n.address}`.trim(),
+    href: (n) => `#/sitescan/${n.id}?module=system`,
+    searchKeys: ['address', 'customer'],
+    text: (n, k, st) => (k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${SITESCAN_STATE_TEXT[n.state]} ${n.state}`) : norm((n as unknown as AnyRecord)[k])),
+    access: () => (user().role === 'admin' ? 'manage' : null),
+    decorate: ({ now: _n, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId) }) as MockSitescan,
+    validate: (n, existing) => {
+      if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+      const fixed = !!existing && existing.state !== 'new' && existing.state !== 'failed';
+      const e = [];
+      if (!n.contactId) e.push({ field: 'contactId', message: 'Bitte einen Kontakt wählen.' });
+      else if (fixed && existing.contactId !== n.contactId) e.push({ field: 'contactId', message: 'Die Website ist schon gescannt. Für einen anderen Kunden bitte einen neuen SiteScan anlegen.' });
+      if (!sitescanAddress(n.address)) e.push({ field: 'address', message: 'Bitte eine Webadresse angeben, z. B. muster.ch.' });
+      else if (fixed && existing.address !== n.address) e.push({ field: 'address', message: 'Diese Website ist schon gescannt. Für eine andere bitte einen neuen SiteScan anlegen.' });
+      return e;
+    },
+    prepare: (n, existing) => ({ address: sitescanAddress(n.address)!, ...(existing ? { state: existing.state, score: existing.score, scannedAt: existing.scannedAt } : { state: 'new', score: null, scannedAt: null, now: { result: null, log: [] } }) }),
+  });
+  const sitescanOf = (id: Id) => {
+    const n = db.state.collections.sitescans.find((x) => x.id === id && !x.deletedAt);
+    if (!n || user().role !== 'admin') throw new ApiError('not_found', 'SiteScan nicht gefunden.');
+    return n;
+  };
+  const sitescanState = (n: MockSitescan): SitescanStatus => structuredClone({ state: n.state, step: '', error: '', previous: null, report: null, receipt: null, ...n.now });
+  const sitescanLog = (n: MockSitescan, text: string) => {
+    n.now.log.unshift({ id: uuid(), at: now(), text });
+    audit('sitescan', n.id, 'update', text);
+  };
+  const sitescans: CmxApi['sitescans'] = {
+    ...(sitescansBase as unknown as ResourceService<Sitescan, SitescanInput>),
+    async status(id) {
+      await gate('files.read', 'read');
+      return sitescanState(sitescanOf(id));
+    },
+    async start(id) {
+      await gate('files.write', 'write');
+      const n = sitescanOf(id);
+      if (n.state === 'done') throw new ApiError('conflict', 'Dieser SiteScan ist abgeschlossen. Für einen weiteren Scan bitte duplizieren.');
+      db.transaction(() => {
+        n.state = 'review';
+        n.scannedAt = now();
+        n.now.result = sampleSitescan(n.address);
+        sitescanLog(n, 'Website gemessen, Punkte bereit zum Bestätigen');
+      });
+      return sitescanState(n);
+    },
+    async confirm(id, x) {
+      await gate('files.write', 'write');
+      const n = sitescanOf(id);
+      if (!n.now.result) throw new ApiError('conflict', 'Bitte zuerst die Website scannen.');
+      db.transaction(() => {
+        n.state = 'done';
+        n.score = sitescanScore(x.answers);
+        Object.assign(n.now.result!, { improvements: x.improvements, points: n.now.result!.points.map((p) => ({ ...p, answer: x.answers[p.key] })) });
+        sitescanLog(n, `Punkte bestätigt, Bericht erstellt: ${n.score} von ${SITESCAN_POINTS.length} Punkten`);
+      });
+      return sitescanState(n);
+    },
+    async send() {
+      await gate('files.write', 'write');
+      throw new ApiError('unavailable', 'Der Bericht entsteht nur mit dem echten Server.');
+    },
+    async createReceipt() {
+      await gate('receipts.write', 'write');
+      throw new ApiError('unavailable', 'Der Bericht entsteht nur mit dem echten Server.');
     },
   };
 
@@ -3003,7 +3142,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         let open: OpenInvoice[] = st.collections.receipts
           .filter((r) => !r.deletedAt && r.type === 'invoice' && r.area !== 'purchase' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
           .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(withAssigned(st, r)).open }));
-        let bills = openBills(st.collections.receipts.map((r) => withAssigned(st, r)));
+        let bills = billsOf(st);
         const out = entries.map((e) => {
           const account = st.collections.bankAccounts.find((b) => b.iban.replace(/\s+/g, '').toUpperCase() === e.accountIban) ?? null;
           const duplicate = !!e.externalRef && st.collections.transactions.some((t) => t.externalRef === e.externalRef && t.bankAccountId === (account?.id ?? null));
@@ -3049,7 +3188,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
             const open: OpenInvoice[] = st.collections.receipts
               .filter((r) => !r.deletedAt && r.type === 'invoice' && r.area !== 'purchase' && r.status !== 'cancelled' && r.paymentStatus !== 'paid' && r.number)
               .map((r) => ({ id: r.id, number: r.number, currency: r.currency, open: receiptTotals(withAssigned(st, r)).open }));
-            const hit = matchInvoice(e, open) ?? matchBills(e, openBills(st.collections.receipts.map((r) => withAssigned(st, r)))).find((m) => m.sure)?.bill ?? null;
+            const hit = matchInvoice(e, open) ?? matchBills(e, billsOf(st)).find((m) => m.sure)?.bill ?? null;
             st.collections.transactions.push({
               allocations: hit ? [{ id: uuid(), receiptId: hit.id, amount: e.amount }] : [],
               id: uuid(), version: 1, createdAt: now(), updatedAt: now(), createdBy: u.id, updatedBy: u.id, deletedAt: null, archived: false,
@@ -3068,6 +3207,58 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           st.camtHashes = [...(st.camtHashes ?? []), hash];
           audit('payments', imp.id, 'import', `CAMT ${file.name}: ${imp.transactionCount} Buchungen, ${imp.matchedCount} zugeordnet, ${imp.duplicateCount} Duplikate`);
           return imp;
+        });
+      },
+    },
+    /* Regel 155: gleiche Prüfung und gleiche Datei wie das Backend */
+    paymentOrders: {
+      async candidates() {
+        for (const p of ['payments.read', 'receipts.read'] as const) await gate(p, 'read');
+        return structuredClone(paymentCandidatesOf(db.state));
+      },
+      async list() {
+        for (const p of ['payments.read', 'receipts.read'] as const) await gate(p, 'read');
+        return (db.state.paymentOrders ?? []).map((o) => paymentOrderOut(db.state, o));
+      },
+      async create(input) {
+        for (const p of ['payments.write', 'payments.export', 'receipts.read'] as const) await gate(p, 'write');
+        return db.transaction(() => {
+          const st = db.state;
+          const account = st.collections.bankAccounts.find((b) => b.id === input.bankAccountId);
+          const payments = checkPaymentOrder(input, account, paymentCandidatesOf(st), todayIso());
+          const id = uuid();
+          const createdAt = now();
+          const { messageId, fileName } = paymentFileNames(createdAt, input.executionDate, uuid().replaceAll('-', '').slice(0, 10).toUpperCase());
+          const o = {
+            id, fileName, createdAt, bankAccountId: account!.id, bankAccount: account!.label, executionDate: input.executionDate,
+            items: payments.map((p) => ({ receiptId: p.candidate.receiptId, number: p.candidate.number, amount: p.amount, currency: p.currency, details: p.details, releasedAt: null, paid: false })),
+            xml: buildPain001({ messageId, createdAt, softwareVersion: 'Vorschau', debtor: { name: account!.holder || account!.label, iban: account!.iban }, executionDate: input.executionDate, payments }),
+          };
+          st.paymentOrders = [o, ...(st.paymentOrders ?? [])];
+          for (const p of payments) audit('receipt', p.candidate.receiptId, 'update', `${p.candidate.number} in Zahlungsdatei ${fileName}${p.overruled ? ' (Warnung bestätigt)' : ''}`);
+          audit('payments', id, 'export', `Zahlungsdatei ${fileName}: ${payments.length} Zahlungen`);
+          return paymentOrderOut(st, o);
+        });
+      },
+      async file(id) {
+        for (const p of ['payments.export', 'receipts.read'] as const) await gate(p, 'read');
+        const o = paymentOrderOf(db.state, id);
+        if (o.items.some((i) => i.releasedAt)) throw new ApiError('conflict', PAYMENT_FILE_VOID);
+        return { fileName: o.fileName, blob: new Blob([o.xml], { type: 'application/xml' }) };
+      },
+      async release(id, receiptIds) {
+        for (const p of ['payments.write', 'receipts.read'] as const) await gate(p, 'write');
+        return db.transaction(() => {
+          const st = db.state;
+          const o = paymentOrderOf(st, id);
+          const items = o.items.filter((i) => receiptIds.includes(i.receiptId));
+          if (!items.length) throw new ApiError('validation', 'Bitte mindestens eine Zahlung wählen.');
+          if (paymentOrderOut(st, o).items.some((i) => receiptIds.includes(i.receiptId) && i.paid)) throw new ApiError('conflict', 'Eine bezahlte Rechnung lässt sich nicht zurücknehmen.');
+          for (const i of items.filter((x) => !x.releasedAt)) {
+            i.releasedAt = now();
+            audit('receipt', i.receiptId, 'update', `${i.number} aus Zahlungsdatei ${o.fileName} zurückgenommen`);
+          }
+          return paymentOrderOut(st, o);
         });
       },
     },
@@ -3388,15 +3579,38 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     netscans,
+    sitescans,
+    scanConsents: {
+      async revoke() {
+        await gate('files.write', 'write');
+        throw new ApiError('not_found', 'Einverständnis nicht gefunden.');
+      },
+    },
     webscan: {
       async overview() {
         await gate('servers.read', 'read');
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         const candidates = db.state.collections.servers
           .filter((s) => !s.deletedAt && !s.archived)
-          .map((s) => ({ id: s.id, name: s.name, external: !!s.external, self: false, target: s.ipAddress || s.hostname, domains: s.external && s.hostname ? [s.hostname] : [] }))
+          .map((s) => ({ id: s.id, name: s.name, external: !!s.external, self: false, contactId: s.contactId, target: s.ipAddress || s.hostname, domains: s.external && s.hostname ? [s.hostname] : [] }))
           .sort((a, b) => Number(a.external) - Number(b.external) || a.name.localeCompare(b.name, 'de-CH'));
-        return { runs: [], servers: [], pending: [], publicKey: '', candidates };
+        return { runs: [], consents: [], servers: [], pending: [], publicKey: '', candidates };
+      },
+      async createConsent() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+      },
+      async sendConsent() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+      },
+      async send() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+      },
+      async createReceipt() {
+        await gate('servers.write', 'write');
+        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
       },
       async check() {
         await gate('servers.write', 'write');

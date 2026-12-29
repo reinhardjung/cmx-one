@@ -413,9 +413,9 @@ const FONTS: [string, number, string][] = [
   ['Inter', 600, interw600],
   ['Inter', 700, interw700],
 ];
-const fontface = () => FONTS.map(([fam, w, url]) => `@font-face{font-family:'${fam}';font-weight:${w};src:url(${url}) format('woff2')}`).join('');
+export const fontface = () => FONTS.map(([fam, w, url]) => `@font-face{font-family:'${fam}';font-weight:${w};src:url(${url}) format('woff2')}`).join('');
 
-const CSS = `
+export const CSS = `
 @page{size:1123px 794px;margin:0}
 *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 html,body{margin:0;background:#EDF2FA;color:#0F172A;font-family:Inter,system-ui,sans-serif}

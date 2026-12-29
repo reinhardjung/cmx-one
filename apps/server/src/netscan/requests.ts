@@ -7,25 +7,26 @@
  * Stunde und für ein einziges Ergebnis; gespeichert ist nur seine Prüfsumme.
  */
 import {
-  addDays, ApiError, defaultVariant, DEFAULT_VAT_PERCENT, lightFromPlain, NETSCAN_LINK_HOURS, NETSCAN_RESULT_DAYS, NETSCAN_UPLOAD_MINUTES, netscanMail, netscanSmsText, NO_SYSTEM_MAILBOX, positionTitle, regionTimeZone, smsNumber,
-  type Article, type NetscanState, type NetscanStatus, type NetscanTarget, type NetscanTargets, type NetscanVia, type Receipt,
+  ApiError, lightFromPlain, NETSCAN_LINK_HOURS, NETSCAN_UPLOAD_MINUTES, netscanMail, netscanSmsText, NO_SYSTEM_MAILBOX, regionTimeZone, smsNumber,
+  type NetscanState, type NetscanStatus, type NetscanTarget, type NetscanTargets, type NetscanVia, type Receipt,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { agreementSendTarget, queueAgreementInvoice } from '../agreement-send';
-import { agreementActor, createInvoice, zurichToday } from '../agreements';
+import { agreementActor } from '../agreements';
 import { audit } from '../audit';
 import { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
-import { loadRecords } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { UUID_RE } from '../engine/values';
-import { articles, contactNameSql, statusColumns } from '../entities';
+import { contactNameSql, statusColumns } from '../entities';
 import { senderHooks, systemMailbox } from '../mail/senders';
 import { sendMail } from '../mail/smtp';
 import { objectPath } from '../routes/files';
 import { sendSms } from '../routes/sms';
+import { netConsent, netMismatch, netReleased, runConsentTick } from '../scan-consent';
+import { resultInvoice } from '../scan-result';
 import { createNetscanDoc, sichereErgebnis } from './create';
 
 type Config = Pick<ServerConfig, 'storageDir' | 'env' | 'publicOrigin' | 'instanceKey' | 'payrexxApi' | 'smslyUrl'>;
@@ -110,6 +111,7 @@ export async function netscanStatus(q: Queryable, config: Pick<ServerConfig, 'pu
     state: r.state,
     finishedAt: r.finished_at ? new Date(r.finished_at).toISOString() : null,
     url: r.started_at || r.received_at || past(r.link_expires_at) ? null : linkOf(config, r.link_token),
+    consent: await netConsent(q, id, r.contact_id),
     open: isOpen(r),
     log: events.map((e) => ({ id: e.id, at: new Date(e.at).toISOString(), text: e.text, link: e.link })),
     report: r.report_id ? { id: r.report_id, name: r.report_name } : null,
@@ -224,16 +226,20 @@ export async function netscanSend(db: Db, keys: KeyRing, config: Config, actor: 
 
 /* ------------------------------------------------------------------------------- Öffentlich: Seite, Start, Ergebnis */
 
-/** Gilt der Link noch? Wurde er nie verschickt, laufen die 24 Stunden ab dem ersten Aufruf. */
-export async function netscanLinkValid(db: Db, token: string): Promise<boolean> {
-  if (!UUID_RE.test(token)) return false;
-  return !!(
+/**
+ * Gilt der Link noch? Wurde er nie verschickt, laufen die 24 Stunden ab dem ersten Aufruf. null = nein; `ok` = der Kunde hat
+ * unterschrieben (oder es braucht es nicht), erst dann gibt der Link Anleitung und Skript her.
+ */
+export async function netscanLink(db: Db, token: string): Promise<{ ok: boolean; standing: string } | null> {
+  if (!UUID_RE.test(token)) return null;
+  const r = (
     await db.query(
       `UPDATE net_scan_request SET link_expires_at = coalesce(link_expires_at, now() + make_interval(hours => ${NETSCAN_LINK_HOURS}))
-        WHERE link_token = $1 AND deleted_at IS NULL AND started_at IS NULL AND received_at IS NULL AND (link_expires_at IS NULL OR link_expires_at > now()) RETURNING id`,
+        WHERE link_token = $1 AND deleted_at IS NULL AND started_at IS NULL AND received_at IS NULL AND (link_expires_at IS NULL OR link_expires_at > now()) RETURNING id::text, contact_id::text`,
       [token],
     )
-  ).rowCount;
+  ).rows[0];
+  return r ? netReleased(db, r.id, r.contact_id) : null;
 }
 
 /** Start des Skripts, nachdem die Prüfprogramme installiert sind: Der Link ist verbraucht, die Stunde läuft. null = Link ungültig */
@@ -241,6 +247,8 @@ export async function netscanStart(db: Db, token: string): Promise<string | null
   if (!UUID_RE.test(token)) return null;
   const key = randomBytes(32).toString('hex');
   return withTx(db, async (tx) => {
+    const link = (await tx.query('SELECT id::text, contact_id::text FROM net_scan_request WHERE link_token = $1 FOR UPDATE', [token])).rows[0];
+    if (!link || !(await netReleased(tx, link.id, link.contact_id)).ok) return null;
     const r = await tx.query(
       `UPDATE net_scan_request SET started_at = now(), state = 'running', finished_at = NULL, upload_key_hash = $2, upload_expires_at = now() + make_interval(mins => ${NETSCAN_UPLOAD_MINUTES})
         WHERE link_token = $1 AND deleted_at IS NULL AND started_at IS NULL AND received_at IS NULL AND (link_expires_at IS NULL OR link_expires_at > now()) RETURNING id`,
@@ -324,6 +332,8 @@ async function processScan(db: Db, config: Config, id: string): Promise<void> {
       const now = await locked(tx, id);
       await tx.query("UPDATE net_scan_request SET scan_id = $2, finished_at = now(), state = 'done' WHERE id = $1", [id, doc.scanId]);
       await log(tx, id, `Bericht erstellt: ${doc.devices} Geräte, ${doc.findings} Hinweise`);
+      const other = await netMismatch(tx, id, now.contact_id, doc.scanId);
+      if (other) await log(tx, id, other);
       if (doc.incomplete) await fail(tx, config, now, `Scan unvollständig: ${doc.incomplete}.${now.auto_invoice ? ' Es wurde keine Rechnung verschickt.' : ''}`);
       row.auto_invoice = now.auto_invoice && !doc.incomplete && !now.receipt_id;
     });
@@ -360,38 +370,9 @@ async function processScan(db: Db, config: Config, id: string): Promise<void> {
 async function invoice(tx: Tx, config: Pick<ServerConfig, 'publicOrigin'>, r: Row, actor: Actor, status: 'draft' | 'sent'): Promise<{ receipt: Receipt; priced: boolean }> {
   if (!r.scan_id) throw new ApiError('validation', 'Es gibt noch kein Ergebnis.');
   if (!r.contact_id) throw new ApiError('validation', 'Dem Netzscan fehlt der Kontakt.');
-  const [a] = r.article_id ? await loadRecords<Article>(tx, articles as never, [r.article_id], actor) : [];
-  if (!a || a.deletedAt) throw new ApiError('validation', 'Bitte unter «Wird verrechnet mit» einen Artikel wählen.');
-  if (r.receipt_id && (await tx.query('SELECT 1 FROM receipt WHERE id = $1 AND deleted_at IS NULL', [r.receipt_id])).rowCount) throw new ApiError('conflict', 'Zu diesem Netzscan gibt es schon eine Rechnung.');
-  const v = a.variants.find((x) => x.id === r.variant_id) ?? defaultVariant(a);
-  const today = await zurichToday(tx);
-  // ein Link je Ergebnis: Eine zweite Rechnung verlängert ihn nicht
-  const until = r.result_token
-    ? ((await tx.query(`SELECT ((result_expires_at AT TIME ZONE $2)::date - 1)::text AS d FROM net_scan_request WHERE id = $1`, [r.id, regionTimeZone()])).rows[0].d as string)
-    : addDays(today, NETSCAN_RESULT_DAYS);
-  const token = r.result_token ?? randomUUID();
-  if (!r.result_token) await tx.query('UPDATE net_scan_request SET result_token = $2, result_expires_at = ($3::date + 1)::timestamp AT TIME ZONE $4 WHERE id = $1', [r.id, token, until, regionTimeZone()]);
-  const note = until < today ? '' : `Ergebnis des Netzwerk-Scans: ${config.publicOrigin}/netscan/ergebnis/${token}\nAbrufbar bis ${until.split('-').reverse().join('.')}, bitte vorher herunterladen.`;
-  const receipt = await createInvoice(
-    tx,
-    {
-      contactId: r.contact_id,
-      subject: a.title.slice(0, 255),
-      positions: [
-        { id: randomUUID(), kind: 'article', title: positionTitle(a, v).slice(0, 300), articleId: a.id, variantId: v?.id ?? null, articleNumber: v?.number || a.number, serverId: null, quantity: 1, unitPrice: v?.salesPrice ?? null, discountPercent: null, unitId: v?.unitId ?? null, vatPercent: a.vatPercent ?? DEFAULT_VAT_PERCENT, note: lightFromPlain(note) },
-      ],
-      receiptDate: today,
-      dueDate: addDays(today, 30),
-      serviceFrom: null,
-      serviceTo: null,
-      currency: a.currency,
-      status,
-      responsibleUserId: r.responsible_user_id ?? actor.user.id,
-    },
-    actor,
-  );
-  await tx.query('UPDATE net_scan_request SET receipt_id = $2, invoice_delivery = NULL WHERE id = $1', [r.id, receipt.id]);
-  return { receipt, priced: v?.salesPrice != null };
+  const out = await resultInvoice(tx, config, actor, { table: 'net_scan_request', id: r.id, contactId: r.contact_id, articleId: r.article_id, variantId: r.variant_id, receiptId: r.receipt_id, responsibleUserId: r.responsible_user_id, label: 'Ergebnis des Netzwerk-Scans', scan: 'Netzscan', status });
+  await tx.query('UPDATE net_scan_request SET invoice_delivery = NULL WHERE id = $1', [r.id]);
+  return out;
 }
 
 /** Symbol «Rechnung erstellen»: Entwurf mit den Rechten der angemeldeten Person */
@@ -428,6 +409,7 @@ export async function netscanResult(db: Db, token: string, seen: string | null):
 
 /** Abgelaufene Links und Fristen, eingegangene Ergebnisse (nacheinander) und der Versand der Rechnungen */
 export async function runNetscanTick(db: Db, config: Config): Promise<void> {
+  await runConsentTick(db, config);
   const ids = async (where: string) => (await db.query(`SELECT id::text FROM net_scan_request WHERE deleted_at IS NULL AND ${where} ORDER BY created_at`)).rows.map((r) => r.id as string);
   const idle = "state IN ('new', 'running') AND received_at IS NULL";
   for (const id of await ids(`${idle} AND started_at IS NULL AND link_expires_at <= now()`))
@@ -461,6 +443,8 @@ export async function runNetscanTick(db: Db, config: Config): Promise<void> {
 }
 
 let wake: () => void = () => undefined;
+/** sofort nachsehen statt in der nächsten Minute, z. B. nach einer Unterschrift */
+export const wakeNetscan = (): void => wake();
 export function startNetscanWorker(db: Db, config: Config, note: (m: string) => void, everyMs = 60_000): () => void {
   let running = false;
   let again = false;

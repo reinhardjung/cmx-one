@@ -1,7 +1,11 @@
+import type { ScanConsent, WebscanConsent } from './scan-consent';
+
 /** WebScan (Reiny 24.12.2026): Prüfung von aussen, das Gegenstück zu cmx-netscan. Ziel ist ein eingetragener Server oder ein freier Name. */
 export interface WebscanInput {
-  /** Kunde oder Standort, steht im Bericht; leer = die erste Adresse */
+  /** steht im Bericht; leer = der Kunde, ohne Kunde die erste Adresse */
   name: string;
+  /** Kunde (Kontakt); null = eigener Anschluss oder eigene Domain */
+  contactId: string | null;
   /** eingetragener Server, der geprüft wird; null = nicht eingetragen */
   targetServerId: string | null;
   /** Server, von dem aus gescannt wird; null = der Server von CMX One selbst */
@@ -24,6 +28,10 @@ export interface WebscanCheck {
   targets: WebscanTarget[];
   /** Adresse des Scanners, damit die Firewall des Kunden sie für die Dauer des Scans ausnehmen kann; '' = unbekannt */
   scannerIp: string;
+  /** Für einen Kunden startet der Scan erst mit unterschriebenem Einverständnis; die eigene Firma braucht keines */
+  consentNeeded: boolean;
+  /** gültig unterschrieben oder noch offen, genau für diese Adressen und Domains */
+  consent: WebscanConsent | null;
 }
 
 export interface WebscanRun extends WebscanInput {
@@ -45,6 +53,15 @@ export interface WebscanRun extends WebscanInput {
   urgent: number;
   /** offene Ports antworteten während des Scans nicht mehr: die Firewall hat den Scanner vermutlich gesperrt */
   blocked: boolean;
+  /** Name des Kunden; '' = ohne Kunde */
+  customer: string;
+  consent: ScanConsent | null;
+  /** zuletzt verrechnet mit */
+  articleId: string | null;
+  variantId: string | null;
+  receipt: { id: string; number: string } | null;
+  /** Versand, Aufrufe durch den Kunden, Rechnung; neueste zuerst */
+  log: { id: string; at: string; text: string }[];
 }
 
 /** Eingetragener Server zur Auswahl unter „Was soll geprüft werden?“ */
@@ -55,6 +72,8 @@ export interface WebscanCandidate {
   external: boolean;
   /** der Server, auf dem CMX One selbst läuft */
   self: boolean;
+  /** am Server eingetragener Kontakt */
+  contactId: string | null;
   /** öffentliche IP, ersatzweise der Hostname; '' = keine */
   target: string;
   /** Hostname und Domains der Instanzen, höchstens WEBSCAN_MAX_ENTRIES */
@@ -64,6 +83,8 @@ export interface WebscanCandidate {
 export interface WebscanOverview {
   /** neueste zuerst */
   runs: WebscanRun[];
+  /** angefragt oder unterschrieben, aber noch nicht gescannt; neueste zuerst */
+  consents: WebscanConsent[];
   /** Server mit geprüftem CMX-Zugang */
   servers: { id: string; name: string }[];
   /** eigene Server ohne geprüften CMX-Zugang: stehen zur Wahl und lassen sich dabei gleich verbinden */
@@ -90,3 +111,9 @@ export const WEBSCAN_MAX_ENTRIES = 10;
 
 /** Eingabe mit Komma, Leerzeichen oder Zeilenumbruch getrennt → Liste ohne Doppelte */
 export const webscanEntries = (text: string): string[] => [...new Set(text.split(/[\s,;]+/).filter(Boolean))];
+
+export const webscanResultSmsText = (url: string, until: string) => `Dein Sicherheits-Scan ist fertig: ${url} Der Bericht ist bis ${until} abrufbar.`;
+export const webscanResultMail = (url: string, until: string, from: string) => ({
+  subject: 'Ergebnis des Sicherheits-Scans',
+  text: `Guten Tag\n\nDein Sicherheits-Scan ist fertig. Hier ist der Bericht:\n${url}\n\nDer Link gilt bis ${until}. Bitte speichere das PDF vorher bei dir.\n\nFreundliche Grüsse\n${from}`,
+});

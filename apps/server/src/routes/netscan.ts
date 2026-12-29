@@ -5,11 +5,12 @@
  *
  * Öffentlich (deploy/Caddyfile gibt genau diese Wege frei und schreibt sie nicht ins Zugriffsprotokoll):
  * - GET  /netscan/<Link>, /start, /skript: Anleitung, Startzeile und Skript. Sie nennen weder Kunde noch Daten aus CMX.
+ * - POST /netscan/<Link>/unterschrift: Einverständnis des Kunden (auch für WebScans); vorher zeigt der Link nur, was geprüft wird
  * - POST /netscan/<Link>/start: Link verbrauchen, Schlüssel für eine Stunde
  * - POST /netscan/<Link>/ergebnis: Ergebnis hochladen, nur mit diesem Schlüssel
  * - GET  /netscan/ergebnis/<Link der Rechnung>, /pdf: Bericht für den Kunden, 14 Tage (von Reiny so bestellt)
  */
-import { ApiError, NETSCAN_PAGE_JS, netscanGoneHtml, netscanPageHtml, netscanResultGoneHtml, netscanResultHtml, type NetscanDocResult, type NetscanOverview, type NetscanStatus, type NetscanTargets } from '@cmx/contracts';
+import { ApiError, CONSENT_PAGE_JS, consentDoneHtml, consentPageHtml, consentText, NETSCAN_PAGE_JS, regionTimeZone, netscanGoneHtml, netscanPageHtml, netscanResultGoneHtml, netscanResultHtml, type NetscanDocResult, type NetscanOverview, type NetscanStatus, type NetscanTargets } from '@cmx/contracts';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -19,7 +20,10 @@ import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, readBody, type Req, type Router } from '../http/http';
 import { createNetscanDoc, NETSCAN_MAX_BYTES, netscanOverview, netscanSkript } from '../netscan/create';
-import { netscanInvoice, netscanLinkValid, netscanNewLink, netscanReceive, netscanResult, netscanSend, netscanStart, netscanStatus, netscanTargets, netscanUpload } from '../netscan/requests';
+import { netscanInvoice, netscanLink, netscanNewLink, netscanReceive, netscanResult, netscanSend, netscanStart, netscanStatus, netscanTargets, netscanUpload, wakeNetscan } from '../netscan/requests';
+import { ownCompany, revokeConsent, signConsent, webConsentPage } from '../scan-consent';
+import { webscanResult } from '../webscan/customer';
+import { sitescanResult } from '../sitescan/customer';
 import { objectPath } from './files';
 
 function admin(req: Req, perm: 'files.read' | 'files.write'): Actor {
@@ -33,7 +37,7 @@ const HEAD = { 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Cache-Control': 
 const PAGE = {
   ...HEAD,
   'Content-Type': 'text/html; charset=utf-8',
-  'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${createHash('sha256').update(NETSCAN_PAGE_JS).digest('base64')}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; script-src ${[NETSCAN_PAGE_JS, CONSENT_PAGE_JS].map((js) => `'sha256-${createHash('sha256').update(js).digest('base64')}'`).join(' ')}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
 };
 const plain = (status: number, text: string) => new RawResponse(status, { ...HEAD, 'Content-Type': 'text/plain; charset=utf-8' }, text);
 
@@ -47,6 +51,9 @@ exec bash cmx-netscan.sh
 `;
 // mit Status 200, sonst zeigt die Startzeile beim Kunden gar nichts an
 const GONE = 'echo "Dieser Link gilt nicht mehr. Er wurde schon benutzt oder ist abgelaufen. Bitte einen neuen Link verlangen."\nexit 1\n';
+const UNSIGNED = 'echo "Bitte zuerst auf der Seite des Links das Einverständnis unterschreiben."\nexit 1\n';
+/** Unterschrift und Name, als JSON */
+const CONSENT_MAX_BYTES = 100_000;
 
 export function registerNetscanRoutes(r: Router, { db, config }: AppDeps): void {
   const datei = async (raw: Req['raw']) => {
@@ -92,16 +99,43 @@ export function registerNetscanRoutes(r: Router, { db, config }: AppDeps): void 
     return netscanInvoice(db, config, actor, req.params.id!);
   });
 
+  r.post('/api/v1/scan-consents/:id/revoke', async (req) => {
+    await revokeConsent(db, admin(req, 'files.write'), req.params.id!);
+  });
+
   /* ------------------------------------------------------------------------------- öffentlich */
-  const company = async () => {
-    const c = (await db.query(`SELECT company_name, display_name FROM contact WHERE is_own_company AND kind = 'organization' AND deleted_at IS NULL LIMIT 1`)).rows[0];
-    return (c?.company_name || c?.display_name || '') as string;
-  };
+  const company = () => ownCompany(db);
+  const today = () => new Date().toLocaleDateString('de-CH', { timeZone: regionTimeZone(), day: '2-digit', month: '2-digit', year: 'numeric' });
   const urlOf = (req: Req) => `${config.publicOrigin}/netscan/${req.params.token}`;
   const open = { public: true, noCsrf: true };
-  r.get('/netscan/:token', async (req) => ((await netscanLinkValid(db, req.params.token!)) ? new RawResponse(200, PAGE, netscanPageHtml(urlOf(req), await company())) : new RawResponse(404, PAGE, netscanGoneHtml())), open);
-  r.get('/netscan/:token/start', async (req) => plain(200, (await netscanLinkValid(db, req.params.token!)) ? launcher(urlOf(req)) : GONE), open);
-  r.get('/netscan/:token/skript', async (req) => plain(200, (await netscanLinkValid(db, req.params.token!)) ? netscanSkript(urlOf(req)) : GONE), open);
+  r.get('/netscan/:token', async (req) => {
+    const token = req.params.token!;
+    const name = await company();
+    const link = await netscanLink(db, token);
+    if (link) return new RawResponse(200, PAGE, link.ok ? netscanPageHtml(urlOf(req), name, link.standing) : consentPageHtml('net', name, consentText('net', name), today()));
+    const web = await webConsentPage(db, token, name);
+    if (!web) return new RawResponse(404, PAGE, netscanGoneHtml());
+    return new RawResponse(200, PAGE, web.state === 'open' ? consentPageHtml('web', name, web.text, today()) : consentDoneHtml(name, web.signer, web.at));
+  }, open);
+  const script = (text: (url: string) => string) => async (req: Req) => {
+    const link = await netscanLink(db, req.params.token!);
+    return plain(200, !link ? GONE : link.ok ? text(urlOf(req)) : UNSIGNED);
+  };
+  r.get('/netscan/:token/start', script(launcher), open);
+  r.get('/netscan/:token/skript', script(netscanSkript), open);
+  r.post('/netscan/:token/unterschrift', async (req) => {
+    let body: unknown;
+    try {
+      body = JSON.parse((await readBody(req.raw, CONSENT_MAX_BYTES)).toString('utf8'));
+      if (!(await signConsent(db, req.params.token!, body))) return plain(410, 'Dieser Link gilt nicht mehr.');
+    } catch (e) {
+      if (e instanceof SyntaxError) return plain(422, 'Die Angaben sind ungültig.');
+      if (e instanceof ApiError && e.code === 'validation') return plain(422, e.message);
+      throw e;
+    }
+    wakeNetscan();
+    return plain(200, 'ok');
+  }, open);
   r.post('/netscan/:token/start', async (req) => {
     const key = await netscanStart(db, req.params.token!);
     return key ? plain(200, key) : plain(410, 'Dieser Link gilt nicht mehr.');
@@ -112,12 +146,22 @@ export function registerNetscanRoutes(r: Router, { db, config }: AppDeps): void 
     return done === 'ok' ? plain(200, 'ok') : done === 'busy' ? plain(409, 'Das Ergebnis kommt gerade an.') : plain(403, 'Der Schlüssel zum Hochladen gilt nicht mehr.');
   }, open);
 
+  /** Jeder Link gehört zu genau einem Scan */
+  const result = async (token: string, seen: '' | 'geöffnet' | 'heruntergeladen (PDF)') => {
+    const as = (what: string) => (seen ? `${what} ${seen}` : null);
+    const net = await netscanResult(db, token, as('Ergebnis'));
+    if (net) return { ...net, kind: 'net' as const };
+    const web = await webscanResult(db, token, as('Bericht'));
+    if (web) return { ...web, kind: 'web' as const };
+    const site = await sitescanResult(db, token, as('Bericht'));
+    return site && { ...site, kind: 'site' as const };
+  };
   r.get('/netscan/ergebnis/:token', async (req) => {
-    const x = await netscanResult(db, req.params.token!, req.method === 'GET' ? 'Ergebnis geöffnet' : null);
-    return x ? new RawResponse(200, PAGE, netscanResultHtml(`${config.publicOrigin}/netscan/ergebnis/${req.params.token}`, await company(), x.until)) : new RawResponse(404, PAGE, netscanResultGoneHtml());
+    const x = await result(req.params.token!, req.method === 'GET' ? 'geöffnet' : '');
+    return x ? new RawResponse(200, PAGE, netscanResultHtml(`${config.publicOrigin}/netscan/ergebnis/${req.params.token}`, await company(), x.until, x.kind)) : new RawResponse(404, PAGE, netscanResultGoneHtml());
   }, open);
   r.get('/netscan/ergebnis/:token/pdf', async (req) => {
-    const x = await netscanResult(db, req.params.token!, req.method === 'GET' ? 'Ergebnis heruntergeladen (PDF)' : null);
+    const x = await result(req.params.token!, req.method === 'GET' ? 'heruntergeladen (PDF)' : '');
     const path = x ? objectPath(config.storageDir, x.storageKey) : '';
     const st = x ? await stat(path).catch(() => null) : null;
     if (!x || !st) return new RawResponse(404, PAGE, netscanResultGoneHtml());

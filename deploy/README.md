@@ -346,6 +346,13 @@ Neue Installationen erhalten die im Installer gewählte Grösse (`CMX_KI`): gros
 `qwen2.5:7b` (unter 16 GB RAM `qwen2.5:1.5b`).
 Ohne Einrichtung zeigt die Karte „KI-Auswertung“ (Kontakt, Ticket, Server) einen Hinweis.
 
+## SiteScan (fremde Websites prüfen)
+
+Der Dienst `sitescan` läuft von selbst mit, ohne Einträge in `deploy/.env`. Er nutzt das Abbild der App, öffnet fremde Websites
+in Chromium und ist abgeschottet (SECURITY.md, Regel 160). Ruhend braucht er rund 100 MB Speicher, während eines Scans höchstens
+2 GB; ein Scan läuft zur selben Zeit. Prüfen: `deploy/cmx.sh compose ps sitescan`, Fehler: `deploy/cmx.sh logs sitescan`.
+Vorschläge zu allen acht Punkten gibt es mit der grossen KI (`qwen2.5:7b`), sonst nur, was sich sicher erkennen lässt.
+
 ## Dateien: Texterkennung (OCR) und WebDAV
 
 Texterkennung und Volltextsuche laufen im App-Container (Poppler und Tesseract mit Deutsch/Englisch aus den
@@ -382,6 +389,10 @@ Connector-Benutzer ohne Adminrechte und das geprüfte CMX-Plugin (`deploy/termix
 Der Befehl ist wiederholbar; bestehende Konten und Secrets bleiben erhalten. Bringt ein CMX-Update eine neue Plugin-Version
 (`termix-plugin/manifest.json`), übernimmt `up`/Update sie selbst: Termix neu starten, mitgelieferte Version
 wiederherstellen, neue Rechte freigeben, aktivieren, prüfen (Merker `secrets/termix_plugin_version`).
+Die einmalige Plugin-Auswahl von Termix erledigt CMX One selbst, ohne ein Plugin zu ändern (Merker
+`secrets/termix_picker_done`). Ist das CMX-Plugin aus, schaltet `update-watch` es innert 5 Minuten wieder ein und
+schreibt das nach `update/watch.log`; nach einem Fehlschlag 15 Minuten Pause (`secrets/termix_ensure_failed`).
+Ohne Update-Dienst (kein Release-Betrieb) geschieht das nur bei `cmx.sh up`.
 
 CMX trägt einen Server beim ersten „Per SSH öffnen“ in Termix ein (Name, Adresse, Port, Benutzer; nie Passwörter oder
 Schlüssel) und gibt ihn der Termix-Administratorrolle mit „connect“ frei. SSH-Zugang und Host-Schlüssel werden in Termix

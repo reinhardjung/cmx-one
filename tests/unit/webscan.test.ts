@@ -85,6 +85,30 @@ describe('WebScan-Bericht', () => {
   });
 });
 
+describe('WebScan-Bericht: Vergleich reiner Domain-Scans', () => {
+  const domain = (o: Record<string, unknown> = {}) => ({ domain: 'muster.ch', web: [], unteradressen: { liste: [] }, spf: ['v=spf1 -all'], dmarc: ['v=DMARC1; p=reject'], dmarc_von: 'muster.ch', mx: [], dkim: [], dnssec: true, caa: ['0 issue "x"'], fehler: [], ...o });
+  const report = (now: Record<string, unknown>, before: Record<string, unknown>) => {
+    const d = mkdtempSync(join(tmpdir(), 'cmx-webscan-vergleich-'));
+    const scan = (file: string, x: Record<string, unknown>) => writeFileSync(join(d, file), JSON.stringify({ format: 'cmx-webscan/1', erstellt_von: 'cmx-webscan 1.4', name: 'Muster AG', erstellt: '2026-12-24T23:08:00+01:00', dauer_sekunden: 60, umfang: 'alle 65535 TCP-Ports', scanner: { rechner: 'x', oeffentliche_ip: '198.51.100.7' }, ziele: [], domains: [domain(x)] }));
+    scan('neu.json', now);
+    scan('alt.json', before);
+    const r = spawnSync('python3', ['deploy/webscan/webscan_doku.py', join(d, 'neu.json'), '--nur-html', `--html=${join(d, 'x.html')}`, `--schriften=${d}`, `--vorher=${join(d, 'alt.json')}`], { encoding: 'utf8' });
+    expect(r.stderr).toBe('');
+    return readFileSync(join(d, 'x.html'), 'utf8');
+  };
+  it('nennt neue und erledigte Hinweise statt offener Ports', () => {
+    const html = report({ dmarc: [] }, { spf: [] });
+    expect(html).toContain('Seit dem Scan vom 24.12.2026');
+    expect(html).toContain('<b>Neu:</b> DMARC fehlt');
+    expect(html).toContain('<b>Erledigt:</b> SPF schützt nicht');
+    expect(html).not.toContain('offenen Ports.<br>');
+    expect(report({}, {})).toContain('Keine neuen Hinweise.<br>Nichts erledigt.');
+  });
+  it('vergleicht nicht, wenn DNS-Abfragen offen blieben', () => {
+    expect(report({ fehler: ['TXT muster.ch'] }, { spf: [] })).toContain('Nicht vergleichbar');
+  });
+});
+
 describe('NetScan-Bericht', () => {
   it('liest den Gerätenamen aus einem Seitentitel mit HTML-Zeichen', () => {
     expect(titelAusWeb({ dienste: [{ port: 80, skripte: { 'http-title': 'Xerox&nbsp;B230 &amp; Co' } }] } as never)).toBe('Xerox B230 & Co');

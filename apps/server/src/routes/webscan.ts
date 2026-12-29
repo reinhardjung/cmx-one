@@ -10,7 +10,9 @@ import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
 import { addScanner } from '../webscan/remote';
-import { checkTargets, startWebscan, webscanOverview } from '../webscan/run';
+import { createWebConsent, sendWebConsent } from '../scan-consent';
+import { invoiceWebscan, sendWebscan } from '../webscan/customer';
+import { checkTargets, confirmedIps, startWebscan, webscanOverview, webscanRun } from '../webscan/run';
 
 function admin(actor: Actor, write: boolean): Actor {
   requirePerm(actor, write ? 'servers.write' : 'servers.read');
@@ -34,12 +36,25 @@ function input(b: unknown): WebscanInput {
   const targetServerId = b.targetServerId ?? null;
   if (targetServerId !== null && !(typeof targetServerId === 'string' && UUID_RE.test(targetServerId))) throw invalid('name', 'Bitte den Server neu auswählen.');
   if (b.serverId !== null && !(typeof b.serverId === 'string' && UUID_RE.test(b.serverId))) throw invalid('serverId', 'Bitte einen Scanner auswählen.');
+  const contactId = b.contactId ?? null;
+  if (contactId !== null && !(typeof contactId === 'string' && UUID_RE.test(contactId))) throw invalid('contactId', 'Bitte den Kunden neu auswählen.');
   const targets = list(b.targets, 'targets', /^[0-9A-Za-z:][0-9A-Za-z.:-]*(\/\d{1,3})?$/, `Bitte höchstens ${WEBSCAN_MAX_ENTRIES} IP-Adressen oder Hostnamen angeben, z. B. 203.0.113.10.`);
   const domainHint = `Bitte höchstens ${WEBSCAN_MAX_ENTRIES} Domains ohne https:// angeben, z. B. muster.ch.`;
   const domains = list(b.domains, 'domains', /^[\p{L}\p{N}][\p{L}\p{N}.-]*$/u, domainHint).map((d) => domainToASCII(d));
   if (domains.some((d) => !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/.test(d))) throw invalid('domains', domainHint);
   if (!targets.length && !domains.length) throw invalid('targets', 'Bitte eine IP-Adresse oder eine Domain angeben.');
-  return { name: name || (targets[0] ?? domains[0]!).slice(0, 120), targetServerId, serverId: b.serverId as string | null, targets, domains };
+  return { name, contactId, targetServerId, serverId: b.serverId as string | null, targets, domains };
+}
+
+function confirmedOf(b: unknown): string[] {
+  const c = (b as Record<string, unknown>).confirmed;
+  if (!Array.isArray(c) || !c.every((x) => typeof x === 'string')) throw new ApiError('validation', 'Bitte zuerst die Adressen prüfen.');
+  return c as string[];
+}
+function recipient(b: unknown): { via: 'email' | 'sms'; to: string } {
+  const via = isRecord(b) ? b.via : null;
+  if (via !== 'email' && via !== 'sms') throw new ApiError('validation', 'E-Mail oder SMS erwartet.');
+  return { via, to: String((b as Record<string, unknown>).to ?? '') };
 }
 
 export function registerWebscanRoutes(r: Router, { db, config }: AppDeps): void {
@@ -66,9 +81,36 @@ export function registerWebscanRoutes(r: Router, { db, config }: AppDeps): void 
   r.post('/api/v1/webscan', async (req) => {
     const actor = admin(actorOf(req), true);
     const b = await req.body();
+    return startWebscan(db, req.keys, config, actor, input(b), confirmedOf(b));
+  });
+
+  r.post('/api/v1/webscan/consents', async (req) => {
+    const actor = admin(actorOf(req), true);
+    const b = await req.body();
     const x = input(b);
-    const confirmed = (b as Record<string, unknown>).confirmed;
-    if (!Array.isArray(confirmed) || !confirmed.every((c) => typeof c === 'string')) throw new ApiError('validation', 'Bitte zuerst die Adressen prüfen.');
-    return startWebscan(db, config, actor, x, confirmed as string[]);
+    return createWebConsent(db, config, actor, { ...x, ips: await confirmedIps(db, config, x, confirmedOf(b)) });
+  });
+  r.post('/api/v1/webscan/consents/:id/send', async (req) => {
+    const actor = admin(actorOf(req), true);
+    requirePerm(actor, 'contacts.read');
+    const { via, to } = recipient(await req.body());
+    await sendWebConsent(db, req.keys, config, actor, req.params.id!, via, to);
+  });
+  r.post('/api/v1/webscan/:id/send', async (req) => {
+    const actor = admin(actorOf(req), true);
+    requirePerm(actor, 'contacts.read');
+    const { via, to } = recipient(await req.body());
+    await sendWebscan(db, req.keys, config, actor, req.params.id!, via, to);
+    return webscanRun(db, req.params.id!);
+  });
+  r.post('/api/v1/webscan/:id/receipt', async (req) => {
+    const actor = admin(actorOf(req), true);
+    requirePerm(actor, 'receipts.write');
+    const b = await req.body();
+    const id = (v: unknown) => (typeof v === 'string' && UUID_RE.test(v) ? v : null);
+    const articleId = isRecord(b) ? id(b.articleId) : null;
+    const variantId = isRecord(b) ? id(b.variantId) : null;
+    if (!articleId || !variantId) throw invalid('articleId', 'Bitte einen Artikel wählen.');
+    return invoiceWebscan(db, config, actor, req.params.id!, articleId, variantId);
   });
 }

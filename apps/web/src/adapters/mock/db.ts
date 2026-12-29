@@ -35,6 +35,7 @@ export const DEFAULT_CONTROLS: MockControls = {
 };
 
 export type MockNetscan = import('@cmx/contracts').Netscan & { linkToken: string; log: import('@cmx/contracts').NetscanEvent[] };
+export type MockSitescan = import('@cmx/contracts').Sitescan & { now: Pick<import('@cmx/contracts').SitescanStatus, 'result' | 'log'> };
 export type Collections = {
   contacts: typeof seed.contacts;
   articles: typeof seed.articles;
@@ -42,6 +43,7 @@ export type Collections = {
   agreements: import('@cmx/contracts').Agreement[];
   budgetItems: import('@cmx/contracts').BudgetItem[];
   netscans: MockNetscan[];
+  sitescans: MockSitescan[];
   knowledge: import('@cmx/contracts').KnowledgeEntry[];
   bankAccounts: typeof seed.bankAccounts;
   transactions: typeof seed.transactions;
@@ -102,6 +104,8 @@ export interface DbState {
   geoCountries?: Record<string, import('@cmx/contracts').AddressDirectory>;
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
+  /** Regel 155: Zahlungsdateien samt Inhalt, die neuste zuerst */
+  paymentOrders?: (import('@cmx/contracts').PaymentOrder & { xml: string })[];
   /** Verlauf der Tickets: Antworten und Einträge vom System */
   comments?: RecordComment[];
   /** Ansprechpartner-Reihenfolge je Organisation (wie org_position im Backend; unbekannte Personen hinten) */
@@ -235,6 +239,7 @@ export function initialState(): DbState {
       agreements: seed.agreements,
       budgetItems: seed.budgetItems,
       netscans: [],
+      sitescans: [],
       knowledge: [],
       bankAccounts: seed.bankAccounts,
       transactions: seed.transactions,
@@ -348,6 +353,7 @@ export class MockDb {
     if (st?.collections) {
       st.collections.appointments ??= structuredClone(seed.appointments);
       st.collections.netscans ??= [];
+      st.collections.sitescans ??= [];
       st.collections.budgetItems ??= structuredClone(seed.budgetItems);
       st.collections.timeEntries ??= structuredClone(seed.timeEntries);
       st.collections.workItems ??= [];

@@ -11,11 +11,14 @@ import type { Db } from '../db/pool';
 import { alreadyReported } from '../platform/auto-entry';
 import { alarmIntake } from '../routes/alarms';
 import { ownServerId } from './actions';
+import { PLUGIN_OFF } from '../termix/client';
 import { enqueueServerJob } from './jobs';
 import { REBOOT_WINDOW_SQL } from './reboot';
 
 /** Abstand der Prüfungen je Server */
 export const WATCH_INTERVAL_MINUTES = 60;
+/** War nur die CMX-Erweiterung in Termix aus (Regel 164), früher nochmals: bis dahin läuft sie meist wieder */
+const PLUGIN_OFF_RETRY_MINUTES = 10;
 
 /** fällige Status-Abfragen einreihen (Server mit geprüftem CMX-Zugang, letzte Abfrage älter als eine Stunde) */
 export async function hostWatchTick(db: Db, config: Pick<ServerConfig, 'termix'>): Promise<number> {
@@ -29,11 +32,12 @@ export async function hostWatchTick(db: Db, config: Pick<ServerConfig, 'termix'>
          AND s.id NOT IN (${REBOOT_WINDOW_SQL})
          AND ((coalesce(greatest(h.checked_at, h.error_at), 'epoch') < now() - make_interval(mins => $1)
                AND NOT EXISTS (SELECT 1 FROM server_job j WHERE j.server_id = s.id AND j.action = 'security_status' AND j.created_at > now() - make_interval(mins => $1)))
+              OR (h.error = $2 AND h.error_at < now() - make_interval(mins => $3))
               -- nach einem Neustart sofort neu lesen
               OR EXISTS (SELECT 1 FROM host_action a WHERE a.server_id = s.id AND a.job_id IS NOT NULL AND a.state = 'succeeded' AND a.finished_at > now() - interval '1 hour'
                          AND a.finished_at > coalesce(greatest(h.checked_at, h.error_at), 'epoch')))
        ORDER BY s.created_at LIMIT 20`,
-      [WATCH_INTERVAL_MINUTES - 5],
+      [WATCH_INTERVAL_MINUTES - 5, PLUGIN_OFF, PLUGIN_OFF_RETRY_MINUTES],
     )
   ).rows;
   for (const s of due) await enqueueServerJob(db, s.id, 'security_status');

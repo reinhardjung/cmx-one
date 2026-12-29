@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { PLUGIN_OFF } from '../../apps/server/src/termix/client';
 import { hostActionTick } from '../../apps/server/src/hostsec/actions';
 import { evaluateHostAlarms, hostWatchTick } from '../../apps/server/src/hostsec/watch';
 import { statusFailed, statusWorked } from '../../apps/server/src/hostsec/check-failed';
@@ -212,6 +213,23 @@ describe('Abfrage gescheitert (S4)', () => {
     await s.db.query("UPDATE host_action SET state = 'succeeded', finished_at = now() - interval '10 minutes'");
     await statusFailed(s.db, s.config, other.id, 'Server nicht erreichbar.');
     expect(await list(s)).toEqual([]);
+  });
+
+  it('CMX-Erweiterung in Termix aus (Regel 164): verständliches Ticket, nach 10 Minuten nochmals abfragen', async () => {
+    const { s, api, other } = await setup();
+    const cfg = { termix: { credentialId: 5 } } as unknown as Parameters<typeof hostWatchTick>[1];
+    await s.db.query('UPDATE server SET access_verified_at = now() WHERE id = $1', [other.id]);
+    await s.db.query('UPDATE server SET access_verified_at = NULL WHERE id <> $1', [other.id]);
+    await statusFailed(s.db, s.config, other.id, PLUGIN_OFF, true);
+    expect(await hostWatchTick(s.db, cfg)).toBe(0);
+    await s.db.query("UPDATE host_security SET error_at = now() - interval '11 minutes' WHERE server_id = $1", [other.id]);
+    expect(await hostWatchTick(s.db, cfg)).toBe(1);
+    await ago(s, other.id);
+    await statusFailed(s.db, s.config, other.id, PLUGIN_OFF, true);
+    const id = (await s.db.query("SELECT id FROM ticket WHERE subject LIKE '[System]%'")).rows[0].id;
+    const text = (await api.tickets.get(id)).description;
+    expect(text).toContain('gehe zu den Plugins und schalte «CMX One» ein');
+    expect(text).not.toContain('503');
   });
 
   it('Termix antwortet nicht: ein Ticket für alle Server; antwortet ein anderer Server, liegt es am einzelnen', async () => {

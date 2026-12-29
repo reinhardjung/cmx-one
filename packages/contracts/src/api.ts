@@ -4,6 +4,8 @@ import type { PortableImportResult, PortableOrigin } from './portability/import'
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
+import type { WebscanConsent } from './scan-consent';
+import type { Sitescan, SitescanConfirm, SitescanInput, SitescanStatus } from './sitescan';
 import type { Netscan, NetscanDocResult, NetscanInput, NetscanOverview, NetscanStatus, NetscanTargets, NetscanVia } from './netscan';
 import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun, WebscanScannerInput, WebscanScannerResult } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
@@ -30,6 +32,7 @@ import type { DisplayClaimInput, DisplayDevice, DisplayDeviceInput } from './dis
 import type { AvailableTileSource, DashboardTile, DisplayTemplate, DisplayTemplateInput, DisplayTile, DisplayTileInput, TemplateUsage } from './display-tiles';
 import type { TileView } from './display-tile-data';
 import type { InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
+import type { PaymentCandidate, PaymentOrder, PaymentOrderInput } from './pain001';
 import type { AccountingScope, AccountingSettings, AccountingSettingsInput, AccountingStatus, AccountingTransferResult } from './accounting';
 import type { ClaudeSettings, ClaudeSettingsInput } from './claude';
 import type { SiteBrief, SiteBriefImage, SiteBriefInput, SiteGenerationInfo, SiteGenerationPreview, SiteGenerationStart } from './site-generation';
@@ -209,7 +212,21 @@ export interface CmxApi {
     /** Rechnung als Entwurf */
     createReceipt(id: Id): Promise<{ id: Id; number: string }>;
   };
+  /** SiteScan (28.12.2026, Regel 160): Website eines Kunden prüfen; nur Administration, der Scan nur mit dem echten Server */
+  sitescans: ResourceService<Sitescan, SitescanInput> & {
+    status(id: Id): Promise<SitescanStatus>;
+    /** Scan starten oder wiederholen, solange die Punkte nicht bestätigt sind */
+    start(id: Id): Promise<SitescanStatus>;
+    /** Punkte bestätigen und Bericht erstellen; nochmals = Bericht ersetzen */
+    confirm(id: Id, x: SitescanConfirm): Promise<SitescanStatus>;
+    /** Link zum Bericht schicken, 14 Tage gültig; `to` muss zum Kontakt gehören */
+    send(id: Id, via: 'email' | 'sms', to: string): Promise<SitescanStatus>;
+    /** Rechnung als Entwurf */
+    createReceipt(id: Id): Promise<{ id: Id; number: string }>;
+  };
   /** WebScan (24.12.2026): Internetanschluss und Domains eines Kunden von aussen prüfen; nur Administration, nur mit dem echten Server */
+  /** Dauer-Einverständnis eines Kunden widerrufen (NetScan und WebScan); nur Administration */
+  scanConsents: { revoke(id: Id): Promise<void> };
   webscan: {
     /** mit `serverId` nur die Scans dieses Servers */
     overview(serverId?: Id): Promise<WebscanOverview>;
@@ -217,6 +234,14 @@ export interface CmxApi {
     check(input: WebscanInput): Promise<WebscanCheck>;
     /** `confirmed` = bestätigte Adressen aus `check`; weicht die Auflösung inzwischen ab, wird nicht gescannt */
     start(input: WebscanInput & { confirmed: string[] }): Promise<WebscanRun>;
+    /** Link, über den der Kunde genau diese Adressen und Domains mit Unterschrift freigibt */
+    createConsent(input: WebscanInput & { confirmed: string[] }): Promise<WebscanConsent>;
+    /** diesen Link an eine Adresse des Kontakts schicken */
+    sendConsent(id: Id, via: 'email' | 'sms', to: string): Promise<void>;
+    /** Bericht als Link schicken, 14 Tage abrufbar (wie beim Netzscan) */
+    send(id: Id, via: 'email' | 'sms', to: string): Promise<WebscanRun>;
+    /** Rechnung als Entwurf, mit dem Link zum Bericht */
+    createReceipt(id: Id, input: { articleId: Id; variantId: Id }): Promise<{ id: Id; number: string }>;
     /** Scanner-Server anlegen und einbinden; zuerst `confirm` mit dem Fingerabdruck, mit bestätigtem Wert dann `ready` */
     addScanner(input: WebscanScannerInput): Promise<WebscanScannerResult>;
   };
@@ -391,6 +416,16 @@ export interface CmxApi {
     importCamt(file: File): Promise<CamtImport>;
     /** Altversion „CAMT-Datei prüfen“: Vorschau ohne Buchung (neu, Duplikat, erkannte Zuordnung). */
     previewCamt(file: File): Promise<CamtPreview>;
+  };
+  /** Regel 155: Zahlungsdateien (pain.001) für Lieferantenrechnungen, zum Hochladen im E-Banking */
+  paymentOrders: {
+    /** bestätigte, offene Lieferantenrechnungen mit Vorschlag für die Zahlung */
+    candidates(): Promise<PaymentCandidate[]>;
+    list(): Promise<PaymentOrder[]>;
+    create(input: PaymentOrderInput): Promise<PaymentOrder>;
+    file(id: Id): Promise<{ fileName: string; blob: Blob }>;
+    /** Zahlungen, die die Bank nicht ausführt, zurücknehmen; die Rechnung ist danach wieder frei */
+    release(id: Id, receiptIds: Id[]): Promise<PaymentOrder>;
   };
   /** Regel 133: Download pro Jahr mit allen Beleg-PDFs und der Übersicht Zahlung → Beleg (für den Treuhänder) */
   bookkeeping: {

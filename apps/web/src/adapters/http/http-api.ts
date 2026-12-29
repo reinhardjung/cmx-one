@@ -72,7 +72,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     navigate(`${opts.baseUrl ?? ''}/auth/login${typeof location !== 'undefined' && location.hash ? `?returnTo=${encodeURIComponent(location.hash)}` : ''}`);
   }
 
-  /** ZIP-Datei laden; der Dateiname kommt vom Server */
+  /** Datei laden (ZIP, XML); der Dateiname kommt vom Server */
   async function zipDownload(path: string, fallback: string, body?: unknown): Promise<{ fileName: string; blob: Blob }> {
     let res: Response;
     try {
@@ -212,6 +212,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     slaCalendar: { get: () => call('GET', '/sla-calendar'), save: (c) => call('PUT', '/sla-calendar', c) },
     bankAccounts: resource('bank-accounts'),
     transactions: { ...resource('transactions'), imports: () => call('GET', '/transactions/imports'), importCamt: async (file) => call('POST', '/transactions/imports', { fileName: file.name, content: await file.text() }), previewCamt: async (file) => call('POST', '/transactions/imports/preview', { fileName: file.name, content: await file.text() }) },
+    paymentOrders: {
+      candidates: () => call('GET', '/payment-orders/candidates'),
+      list: () => call('GET', '/payment-orders'),
+      create: (input) => call('POST', '/payment-orders', input),
+      file: (id) => zipDownload(`/payment-orders/${encodeURIComponent(id)}/file`, 'Zahlung.xml'),
+      release: (id, receiptIds) => call('POST', `/payment-orders/${encodeURIComponent(id)}/release`, { receiptIds }),
+    },
     bookkeeping: {
       yearZip: (year) => zipDownload(`/bookkeeping/${year}`, `Buchhaltung ${year}.zip`),
       settings: () => call('GET', '/accounting/settings'),
@@ -277,6 +284,14 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       check: () => call('POST', '/claude/check'),
     },
     netscan: { overview: () => call('GET', '/netscan') },
+    sitescans: {
+      ...resource('sitescans'),
+      status: (id) => call('GET', `/sitescans/${encodeURIComponent(id)}/status`),
+      start: (id) => call('POST', `/sitescans/${encodeURIComponent(id)}/start`),
+      confirm: (id, x) => call('POST', `/sitescans/${encodeURIComponent(id)}/confirm`, x),
+      send: (id, via, to) => call('POST', `/sitescans/${encodeURIComponent(id)}/send`, { via, to }),
+      createReceipt: (id) => call('POST', `/sitescans/${encodeURIComponent(id)}/receipt`),
+    },
     netscans: {
       ...resource('netscans'),
       status: (id) => call('GET', `/netscans/${encodeURIComponent(id)}/status`),
@@ -286,10 +301,15 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       upload: (id, file) => rawUpload(`${BASE}/netscans/${encodeURIComponent(id)}/result`, file),
       createReceipt: (id) => call('POST', `/netscans/${encodeURIComponent(id)}/receipt`),
     },
+    scanConsents: { revoke: (id) => call('POST', `/scan-consents/${encodeURIComponent(id)}/revoke`) },
     webscan: {
       overview: (serverId) => call('GET', serverId ? `/webscan?server=${encodeURIComponent(serverId)}` : '/webscan'),
       check: (input) => call('POST', '/webscan/check', input),
       start: (input) => call('POST', '/webscan', input),
+      createConsent: (input) => call('POST', '/webscan/consents', input),
+      sendConsent: (id, via, to) => call('POST', `/webscan/consents/${encodeURIComponent(id)}/send`, { via, to }),
+      send: (id, via, to) => call('POST', `/webscan/${encodeURIComponent(id)}/send`, { via, to }),
+      createReceipt: (id, input) => call('POST', `/webscan/${encodeURIComponent(id)}/receipt`, input),
       addScanner: (input) => call('POST', '/webscan/scanner', input),
     },
     sms: {

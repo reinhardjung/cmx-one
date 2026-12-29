@@ -18,9 +18,12 @@ import type { Actor } from '../engine/types';
 import { ownServerId } from '../hostsec/actions';
 import { druckePdf, legeAb } from '../netscan/create';
 import { objectPath } from '../routes/files';
+import { consentDto, consentRequired, CONSENT_COLS, CONSENT_FILE, notifyWebScan, webConsent, webConsents, WEBSCAN_FOLDER } from '../scan-consent';
+import { contactNameSql } from '../entities';
+import type { KeyRing } from '../auth/keys';
+import { webscanLog } from './customer';
 import { remoteScan, scannerOf, pendingScanners, scanners, type Scanner } from './remote';
 
-export const WEBSCAN_FOLDER = 'WebScans';
 const CHECK_MS = 90_000;
 /** 16 Adressen mit allen Ports brauchen rund eine Stunde */
 const SCAN_MS = 3 * 3600_000;
@@ -88,6 +91,7 @@ async function selfId(q: Queryable, config: Pick<ServerConfig, 'publicOrigin'>):
 
 export async function checkTargets(q: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, x: WebscanInput): Promise<WebscanCheck> {
   if (x.targetServerId && !(await q.query('SELECT 1 FROM server WHERE id = $1 AND deleted_at IS NULL', [x.targetServerId])).rowCount) throw new ApiError('validation', 'Dieser Server ist nicht mehr eingetragen. Bitte neu auswählen.');
+  if (x.contactId && !(await q.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL', [x.contactId])).rowCount) throw new ApiError('validation', 'Diesen Kontakt gibt es nicht mehr. Bitte neu auswählen.', [{ field: 'contactId', message: 'Diesen Kontakt gibt es nicht mehr. Bitte neu auswählen.' }]);
   // von sich aus sieht ein Server mehr offen als das Internet: Der Bericht wäre falsch
   const self = 'Ein Server kann sich nicht selbst von aussen prüfen. Bitte einen anderen Scanner wählen.';
   const selfScan = () => new ApiError('validation', self, [{ field: 'serverId', message: self }]);
@@ -98,11 +102,14 @@ export async function checkTargets(q: Queryable, config: Pick<ServerConfig, 'pub
   const d = JSON.parse(r.stdout) as { eigene_ip: string; ziele: { ip: string; ptr: string; halter: string; land: string }[] };
   const scannerIp = scanner ? scanner.ip_address : d.eigene_ip;
   if (scannerIp && d.ziele.some((z) => z.ip === scannerIp)) throw selfScan();
-  return { scannerIp, targets: d.ziele.map((z) => ({ ip: z.ip, hostname: z.ptr, owner: z.halter, country: z.land })) };
+  const consentNeeded = !!x.contactId && (await consentRequired(q, x.contactId));
+  const consent = consentNeeded ? await webConsent(q, config, { ...x, ips: d.ziele.map((z) => z.ip) }, true) : null;
+  return { consentNeeded, consent, scannerIp, targets: d.ziele.map((z) => ({ ip: z.ip, hostname: z.ptr, owner: z.halter, country: z.land })) };
 }
 
-const SELECT = `SELECT w.*, coalesce(u.display_name, '') AS actor_name, rf.name AS report_name, df.name AS data_name
-  FROM web_scan w LEFT JOIN app_user u ON u.id = w.actor_id
+const SELECT = `SELECT w.*, coalesce(u.display_name, '') AS actor_name, rf.name AS report_name, df.name AS data_name, ${CONSENT_COLS},
+    coalesce((SELECT ${contactNameSql('c')} FROM contact c WHERE c.id = w.contact_id AND c.deleted_at IS NULL), '') AS customer, b.id::text AS b_id, b.number AS b_number
+  FROM web_scan w LEFT JOIN scan_consent k ON k.id = w.consent_id ${CONSENT_FILE} LEFT JOIN receipt b ON b.id = w.receipt_id AND b.deleted_at IS NULL LEFT JOIN app_user u ON u.id = w.actor_id
   LEFT JOIN file rf ON rf.id = w.report_file_id AND rf.deleted_at IS NULL LEFT JOIN file df ON df.id = w.data_file_id AND df.deleted_at IS NULL`;
 
 const dto = (r: Record<string, unknown>): WebscanRun => ({
@@ -125,7 +132,22 @@ const dto = (r: Record<string, unknown>): WebscanRun => ({
   findings: r.findings as number,
   urgent: r.urgent as number,
   blocked: r.blocked as boolean,
+  contactId: r.customer ? (r.contact_id as string) : null,
+  customer: r.customer as string,
+  consent: r.k_id ? consentDto(r) : null,
+  articleId: r.article_id as string | null,
+  variantId: r.variant_id as string | null,
+  receipt: r.b_id ? { id: r.b_id as string, number: r.b_number as string } : null,
+  log: [],
 });
+/** Scans samt Verlauf */
+async function runsOf(q: Queryable, where: string, args: unknown[]): Promise<WebscanRun[]> {
+  const runs = (await q.query(`${SELECT} WHERE ${where} ORDER BY w.started_at DESC LIMIT 500`, args)).rows.map(dto);
+  const by = new Map(runs.map((r) => [r.id, r]));
+  for (const e of (await q.query('SELECT id::text, scan_id::text, at, text FROM web_scan_event WHERE scan_id = ANY($1::uuid[]) ORDER BY at DESC', [[...by.keys()]])).rows) by.get(e.scan_id)!.log.push({ id: e.id, at: new Date(e.at).toISOString(), text: e.text });
+  return runs;
+}
+export const webscanRun = async (q: Queryable, id: string): Promise<WebscanRun> => (await runsOf(q, 'w.id = $1', [id]))[0]!;
 
 const FQDN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 /** private und VPN-Adressen (100.64/10) sind von aussen nicht erreichbar */
@@ -135,23 +157,24 @@ const PRIVATE = /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-
 async function candidates(q: Queryable, self: string | null): Promise<WebscanCandidate[]> {
   const rows = (
     await q.query(
-      `SELECT s.id::text, s.name, s.external, lower(btrim(s.hostname)) AS hostname, coalesce(host(s.ip_address), '') AS ip,
+      `SELECT s.id::text, s.name, s.external, s.contact_id::text AS contact_id, lower(btrim(s.hostname)) AS hostname, coalesce(host(s.ip_address), '') AS ip,
               ARRAY(SELECT lower(btrim(i.domain)) FROM instance i WHERE i.server_id = s.id AND i.deleted_at IS NULL AND NOT i.archived AND i.domain <> '' ORDER BY lower(i.domain)) AS domains
          FROM server s WHERE s.deleted_at IS NULL AND NOT s.archived ORDER BY s.external, lower(s.name)`,
     )
-  ).rows as { id: string; name: string; external: boolean; hostname: string; ip: string; domains: string[] }[];
+  ).rows as { id: string; name: string; external: boolean; contact_id: string | null; hostname: string; ip: string; domains: string[] }[];
   return rows.map((r) => {
     const host = FQDN.test(r.hostname) ? r.hostname : '';
     const ip = r.ip && !(isIpv4(r.ip) && PRIVATE.test(r.ip)) ? r.ip : isIpv4(r.hostname) && !PRIVATE.test(r.hostname) ? r.hostname : '';
-    return { id: r.id, name: r.name, external: r.external, self: r.id === self, target: ip || host, domains: [...new Set([host, ...(r.external ? [] : r.domains)])].filter((d) => FQDN.test(d)).slice(0, WEBSCAN_MAX_ENTRIES) };
+    return { id: r.id, name: r.name, external: r.external, self: r.id === self, contactId: r.contact_id, target: ip || host, domains: [...new Set([host, ...(r.external ? [] : r.domains)])].filter((d) => FQDN.test(d)).slice(0, WEBSCAN_MAX_ENTRIES) };
   });
 }
 
 export async function webscanOverview(q: Queryable, config: Pick<ServerConfig, 'termix' | 'publicOrigin'>, serverId: string | null = null): Promise<WebscanOverview> {
-  const runs = (await q.query(`${SELECT} WHERE $1::uuid IS NULL OR w.target_server_id = $1 ORDER BY w.started_at DESC LIMIT 100`, [serverId])).rows.map(dto);
+  const runs = await runsOf(q, '($1::uuid IS NULL OR w.target_server_id = $1)', [serverId]);
   const self = await selfId(q, config);
   return {
     runs,
+    consents: serverId ? [] : await webConsents(q, config),
     // ohne den eigenen Server: der steht schon als „CMX One (dieser Server)“ zur Wahl
     servers: (await scanners(q)).filter((s) => s.id !== self).map((s) => ({ id: s.id, name: s.name })),
     pending: (await pendingScanners(q)).filter((s) => s.id !== self),
@@ -165,28 +188,40 @@ export async function closeWebscansAtStart(db: Db): Promise<void> {
   await db.query("UPDATE web_scan SET state = 'failed', step = '', error = 'Durch einen Neustart von CMX One unterbrochen. Bitte erneut starten.', finished_at = now() WHERE state = 'running'");
 }
 
-export async function startWebscan(db: Db, config: Pick<ServerConfig, 'storageDir' | 'termix' | 'publicOrigin'>, actor: Actor, x: WebscanInput, confirmed: string[]): Promise<WebscanRun> {
-  // erneut auflösen: gescannt wird nur, was bestätigt wurde (dynamische Adressen wechseln)
-  const ips = (await checkTargets(db, config, x)).targets.map((t) => t.ip);
+/** erneut auflösen: unterschrieben und gescannt wird nur, was bestätigt wurde (dynamische Adressen wechseln) */
+export async function confirmedIps(q: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, x: WebscanInput, confirmed: string[]): Promise<string[]> {
+  const ips = (await checkTargets(q, config, x)).targets.map((t) => t.ip);
   if (ips.length !== confirmed.length || ips.some((ip) => !confirmed.includes(ip))) throw new ApiError('validation', 'Die Adresse hat sich seit der Prüfung geändert. Bitte erneut prüfen.');
+  return ips;
+}
+
+export async function startWebscan(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'storageDir' | 'termix' | 'publicOrigin' | 'smslyUrl'>, actor: Actor, input: WebscanInput, confirmed: string[]): Promise<WebscanRun> {
+  const ips = await confirmedIps(db, config, input, confirmed);
+  const consent = input.contactId && (await consentRequired(db, input.contactId)) ? await webConsent(db, config, { ...input, ips }) : undefined;
+  if (consent === null) throw new ApiError('validation', 'Das Einverständnis des Kunden für diese Adressen und Domains fehlt. Bitte zuerst unterschreiben lassen.');
+  const customer = input.name || !input.contactId ? '' : ((await db.query(`SELECT ${contactNameSql('c')} AS name FROM contact c WHERE c.id = $1`, [input.contactId])).rows[0].name as string);
+  const x = { ...input, name: (input.name || customer || input.targets[0] || input.domains[0]!).slice(0, 120) };
   const scanner = x.serverId ? await scannerOf(db, x.serverId) : null;
   const id = randomUUID();
   try {
     await withTx(db, async (tx) => {
-      await tx.query("INSERT INTO web_scan (id, name, server_id, scanner, targets, domains, step, actor_id, target_server_id) VALUES ($1, $2, $3, $4, $5, $6, 'Scan startet …', $7, $8)", [id, x.name, scanner?.id ?? null, scanner?.name ?? HERE, x.targets, x.domains, actor.user.id, x.targetServerId]);
+      await tx.query("INSERT INTO web_scan (id, name, server_id, scanner, targets, domains, step, actor_id, target_server_id, contact_id, consent_id) VALUES ($1, $2, $3, $4, $5, $6, 'Scan startet …', $7, $8, $9, $10)", [id, x.name, scanner?.id ?? null, scanner?.name ?? HERE, x.targets, x.domains, actor.user.id, x.targetServerId, x.contactId, consent?.id ?? null]);
       await audit(tx, actor, 'web_scan', id, 'create', `WebScan „${x.name}“ gestartet: ${[...ips, ...x.domains].join(', ')} (von ${scanner?.name ?? HERE})`);
     });
   } catch (e) {
     if ((e as { constraint?: string }).constraint === 'web_scan_running_idx') throw new ApiError('conflict', 'Es läuft bereits ein WebScan. Bitte warten, bis er fertig ist.');
     throw e;
   }
+  // erst jetzt: Läuft schon ein anderer Scan, bekommt der Kunde keine Nachricht
+  const told = consent ? await notifyWebScan(db, keys, config, actor, consent, [...ips, ...x.domains]) : '';
+  if (told) await webscanLog(db, id, told);
   webscanHooks.done = scan(db, config, actor, id, { ...x, targets: ips }, scanner).catch(async (e) => {
     if (!(e instanceof ApiError)) console.error(`[webscan] ${(e as Error).message}`);
     await db
       .query("UPDATE web_scan SET state = 'failed', step = '', error = $2, finished_at = now() WHERE id = $1", [id, e instanceof ApiError ? e.message : 'Der Scan ist fehlgeschlagen.'])
       .catch((err) => console.error(`[webscan] ${(err as Error).message}`));
   });
-  return dto((await db.query(`${SELECT} WHERE w.id = $1`, [id])).rows[0]);
+  return webscanRun(db, id);
 }
 
 async function scan(db: Db, config: Pick<ServerConfig, 'storageDir' | 'termix'>, actor: Actor, id: string, x: WebscanInput, scanner: Scanner | null): Promise<void> {
@@ -207,11 +242,13 @@ async function scan(db: Db, config: Pick<ServerConfig, 'storageDir' | 'termix'>,
     const zip = (await readdir(dir)).find((f) => f.endsWith('.zip'));
     if (r.code !== 0 || !zip) throw new ApiError('unavailable', failure(r));
     await step('Bericht wird erstellt …');
-    // Vergleich mit dem letzten Scan derselben Ziele
+    // Vergleich mit dem letzten Scan derselben Ziele desselben Kunden; ohne Ziele zählen die Domains
     const prev = (
       await db.query(
         `SELECT f.storage_key FROM web_scan w JOIN web_scan me ON me.id = $1 JOIN file f ON f.id = w.data_file_id AND f.deleted_at IS NULL
-         WHERE lower(w.name) = lower(me.name) AND w.targets = me.targets AND w.state = 'succeeded' AND cardinality(w.targets) > 0 ORDER BY w.started_at DESC LIMIT 1`,
+         WHERE (w.contact_id = me.contact_id OR ((w.contact_id IS NULL OR me.contact_id IS NULL) AND lower(w.name) = lower(me.name)))
+           AND w.targets @> me.targets AND w.targets <@ me.targets AND (cardinality(me.targets) > 0 OR (w.domains @> me.domains AND w.domains <@ me.domains))
+           AND w.state = 'succeeded' ORDER BY w.started_at DESC LIMIT 1`,
         [id],
       )
     ).rows[0]?.storage_key as string | undefined;
