@@ -62,12 +62,13 @@ export function fillReceiptMail(t: ReceiptMailTemplate, r: Named): ReceiptMailTe
 
 /* ------------------------------------------------------------------------------- Angaben in der Kachel */
 export interface ReceiptMailData {
+  type: ReceiptType;
   title: string;
   subject: string;
   rows: { label: string; value: string; strong?: boolean }[];
   /** „Online bezahlen“ (Payrexx), sonst null */
   payUrl: string | null;
-  /** Rechnungsseite, sonst null */
+  /** Seite „online ansehen“ bei Rechnungen und Offerten, sonst null */
   viewUrl: string | null;
 }
 
@@ -92,7 +93,7 @@ export function receiptMailData(r: ReceiptInput, built: Pick<ReturnType<typeof b
     }
   } else if (!invoice) add('Datum', o.date(r.receiptDate));
   if (r.type === 'quote') add('Gültig bis', o.date(r.validUntil));
-  return { title: built.data.title, subject: built.data.subject, rows, payUrl: built.data.onlinePayment?.url ?? null, viewUrl: o.viewUrl ?? null };
+  return { type: r.type, title: built.data.title, subject: built.data.subject, rows, payUrl: built.data.onlinePayment?.url ?? null, viewUrl: o.viewUrl ?? null };
 }
 
 /* ------------------------------------------------------------------------------- Signatur */
@@ -204,6 +205,8 @@ const LINE = '#e4e8ee';
 const SUB = '#5b6573';
 const TEXT = '#15191f';
 
+const viewText = (d: ReceiptMailData) => `${RECEIPT_TYPE_LABEL[d.type]} online ansehen`;
+
 /** Kachel im Stil von CMX One; Breite für Outlook über das width-Attribut, sonst flexibel fürs Telefon */
 function tile(d: ReceiptMailData): string {
   const cell = (pad: string, inner: string, extra = '') => `<tr><td colspan="2" style="padding:${pad};${FONT};${extra}">${inner}</td></tr>`;
@@ -218,7 +221,7 @@ function tile(d: ReceiptMailData): string {
         `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"><tr><td align="center" bgcolor="${CARD_COLOR}" style="border-radius:10px;background-color:${CARD_COLOR};padding:12px 20px;${FONT};font-size:15px;line-height:20px"><a href="${attrEsc(d.payUrl)}" style="color:${ink};font-weight:bold;text-decoration:none;display:block">Online bezahlen</a></td></tr><tr><td align="center" style="padding:6px 0 0;${FONT};font-size:12px;line-height:16px;color:${SUB}">Kreditkarte, TWINT etc.</td></tr></table>`,
       )
     : '';
-  const view = d.viewUrl ? cell('10px 20px 0', `<a href="${attrEsc(d.viewUrl)}" style="color:${CARD_COLOR};text-decoration:underline">Rechnung online ansehen</a>`, 'font-size:13px;line-height:18px;text-align:center') : '';
+  const view = d.viewUrl ? cell('10px 20px 0', `<a href="${attrEsc(d.viewUrl)}" style="color:${CARD_COLOR};text-decoration:underline">${viewText(d)}</a>`, 'font-size:13px;line-height:18px;text-align:center') : '';
   const open = '<!--[if mso]><table role="presentation" width="460" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->';
   const end = '<!--[if mso]></td></tr></table><![endif]-->';
   return `${open}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%;max-width:460px;background-color:#ffffff;border:1px solid ${LINE};border-radius:16px;border-collapse:separate">${cell('16px 20px 8px', `<span style="font-size:17px;line-height:23px;font-weight:bold;color:${TEXT}">${escapeHtml(d.title)}</span>${d.subject ? `<br><span style="font-size:14px;line-height:20px;color:${SUB}">${escapeHtml(d.subject)}</span>` : ''}`)}${d.rows.map(row).join('')}${button}${view}<tr><td colspan="2" style="padding:0 0 14px;font-size:1px;line-height:1px">&nbsp;</td></tr></table>${end}`;
@@ -238,7 +241,7 @@ export function receiptMail(body: string, d: ReceiptMailData, signature: string)
     lightToPlain(body).trim(),
     [d.title, d.subject, ...d.rows.map((x) => `${x.label}: ${x.value}`)].filter(Boolean).join('\n'),
     d.payUrl ? `Online bezahlen: ${d.payUrl}` : '',
-    d.viewUrl ? `Rechnung online ansehen: ${d.viewUrl}` : '',
+    d.viewUrl ? `${viewText(d)}: ${d.viewUrl}` : '',
     mailHtmlToText(signature),
   ];
   return { html, text: plain.filter(Boolean).join('\n\n') };

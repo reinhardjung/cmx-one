@@ -13,6 +13,7 @@ import {
   defaultSendTime,
   fillReceiptMail,
   isFreeInvoice,
+  isOnlineReceipt,
   letterheadContact,
   receiptEmails,
   receiptMail,
@@ -106,7 +107,7 @@ export async function serverReceiptPdf(tx: Tx, r: Receipt, actor: Actor, opts: A
 
 async function mailFacts(tx: Tx, r: Receipt, actor: Actor, opts: AgreementSendOpts) {
   const p = await preparedReceipt(tx, r, actor, opts, false);
-  const online = opts.config && r.type === 'invoice' && r.area === 'sales' && r.origin === 'created' && r.status !== 'cancelled';
+  const online = opts.config && isOnlineReceipt(r);
   const facts = receiptMailData(r, p.out, { banks: p.banks, date: p.date, viewUrl: online ? await receiptPublicUrl(tx, opts.config!, r.id) : null });
   return { ...p, facts };
 }

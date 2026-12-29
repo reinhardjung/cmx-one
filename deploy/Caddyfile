@@ -130,11 +130,11 @@
 		respond 404
 	}
 
-	# Rechnung online ansehen (Regel 151, 28.12.2026), Link aus der E-Mail: gleiche Bauweise. Nur lesend; einzig der Klick
-	# auf „Rechnung anzeigen“ ist ein POST (nur er zählt als Aufruf).
+	# Rechnung und Offerte online ansehen (Regel 151, 28./29.12.2026), Link aus der E-Mail: gleiche Bauweise. Nur lesend; einzig der Klick
+	# auf „… anzeigen“ ist ein POST (nur er zählt als Aufruf).
 	@beleg {
 		method GET HEAD
-		path_regexp beleg ^/beleg/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(/logo|/rechnung\.pdf)?$
+		path_regexp beleg ^/beleg/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(/logo|/rechnung\.pdf|/offerte\.pdf)?$
 	}
 	handle @beleg {
 		rewrite * /beleg/{re.beleg.1}{re.beleg.2}

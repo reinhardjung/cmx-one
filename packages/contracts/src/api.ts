@@ -743,7 +743,7 @@ export interface CmxApi {
     cancel(id: Id): Promise<ReceiptDelivery>;
     rule(receiptId: Id): Promise<DeliveryRule | null>;
     saveRule(receiptId: Id, input: DeliveryRuleInput): Promise<DeliveryRule>;
-    /** Link „Rechnung online ansehen“ und seine Aufrufe; null = keine Verkaufsrechnung */
+    /** Link „online ansehen“ und seine Aufrufe; null = keine versendete Rechnung oder Offerte im Verkauf */
     online(receiptId: Id): Promise<ReceiptOnline | null>;
   };
   /** Altversion „E-Mail-Eingänge“ (5.7): Postfächer (Administration), Eingangsprotokoll, Konversation je Ticket. */

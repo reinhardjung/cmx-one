@@ -1,12 +1,12 @@
 /**
- * „Rechnung online ansehen“ (28.12.2026, Reiny, Regel 151):
+ * „Rechnung online ansehen“ (28.12.2026, Reiny, Regel 151), seit 29.12.2026 auch „Offerte online ansehen“:
  * - GET /api/v1/receipts/:id/online: Adresse und Aufrufe für den Beleg-Editor
- * - /beleg/<UUID> mit /logo, /anzeigen und /rechnung.pdf: öffentlich, auch bei aktiver NetBird-Sperre (deploy/Caddyfile
+ * - /beleg/<UUID> mit /logo, /anzeigen und /rechnung.pdf bzw. /offerte.pdf: öffentlich, auch bei aktiver NetBird-Sperre (deploy/Caddyfile
  *   gibt genau diese Wege weiter und schreibt sie nicht ins Zugriffsprotokoll)
- * Gezählt wird nur der Klick auf „Rechnung anzeigen“ und nur bei Kunden, nicht bei angemeldeten Mitarbeitenden.
+ * Gezählt wird nur der Klick auf „Rechnung/Offerte anzeigen“ und nur bei Kunden, nicht bei angemeldeten Mitarbeitenden.
  * Unbekannt, noch nicht versendet, storniert und gelöscht antworten gleich.
  */
-import { ApiError, RECEIPT_PAGE_RE, receiptPageGoneHtml, receiptPageHtml, type Receipt, type ReceiptOnline } from '@cmx/contracts';
+import { ApiError, RECEIPT_PAGE_RE, receiptPageGoneHtml, receiptPageHtml, RECEIPT_TYPE_LABEL, type Receipt, type ReceiptType, type ReceiptOnline } from '@cmx/contracts';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { receiptMailFacts, serverReceiptPdf } from '../agreement-send';
@@ -37,11 +37,11 @@ export function registerReceiptPageRoutes(r: Router, { db, config }: AppDeps): v
     return { url: await receiptPublicUrl(db, config, id), views: views.map((x) => new Date(x.viewed_at as string).toISOString()) };
   });
 
-  const find = async (req: Req): Promise<{ id: string; base: string } | null> => {
+  const find = async (req: Req): Promise<{ id: string; type: ReceiptType; base: string } | null> => {
     const token = req.params.token ?? '';
     if (!RECEIPT_PAGE_RE.test(token)) return null;
-    const x = (await db.query(`SELECT r.id::text FROM receipt_link l JOIN receipt r ON r.id = l.receipt_id WHERE l.token = $1 AND ${RECEIPT_PUBLIC_SQL}`, [token])).rows[0];
-    return x ? { id: x.id as string, base: `/beleg/${token}` } : null;
+    const x = (await db.query(`SELECT r.id::text, r.type FROM receipt_link l JOIN receipt r ON r.id = l.receipt_id WHERE l.token = $1 AND ${RECEIPT_PUBLIC_SQL}`, [token])).rows[0];
+    return x ? { id: x.id as string, type: x.type as ReceiptType, base: `/beleg/${token}` } : null;
   };
   const load = async (id: string) => {
     const actor = await systemActor(db);
@@ -61,8 +61,8 @@ export function registerReceiptPageRoutes(r: Router, { db, config }: AppDeps): v
     if (!f) return gone();
     const { actor, rec } = await load(f.id);
     const d = await receiptMailFacts(db as never, rec, actor, opts);
-    const rows = [...d.rows.filter((x) => x.strong), ...(rec.paymentStatus === 'paid' ? [{ label: 'Status', value: 'Bezahlt' }] : [])];
-    return new RawResponse(200, PAGE, receiptPageHtml({ company: d.company, logo: !!(await logoFile()), title: d.title, subject: d.subject, rows, payUrl: d.payUrl }, f.base));
+    const rows = [...d.rows.filter((x) => x.strong || x.label === 'Gültig bis'), ...(rec.type === 'invoice' && rec.paymentStatus === 'paid' ? [{ label: 'Status', value: 'Bezahlt' }] : [])];
+    return new RawResponse(200, PAGE, receiptPageHtml({ label: RECEIPT_TYPE_LABEL[rec.type], company: d.company, logo: !!(await logoFile()), title: d.title, subject: d.subject, rows, payUrl: d.payUrl }, f.base));
   }, { public: true });
 
   r.get('/beleg/:token/logo', async (req) => {
@@ -77,10 +77,10 @@ export function registerReceiptPageRoutes(r: Router, { db, config }: AppDeps): v
     const f = await find(req);
     if (!f) return gone();
     if (!req.user) await recordReceiptView(db, f.id);
-    return new RawResponse(303, { ...HEAD, Location: `${f.base}/rechnung.pdf` }, null);
+    return new RawResponse(303, { ...HEAD, Location: `${f.base}/${f.type === 'quote' ? 'offerte' : 'rechnung'}.pdf` }, null);
   }, { public: true, noCsrf: true });
 
-  r.get('/beleg/:token/rechnung.pdf', async (req) => {
+  const file = async (req: Req) => {
     const f = await find(req);
     if (!f) return gone();
     let pdf = await lastSentPdf(db, f.id);
@@ -91,5 +91,7 @@ export function registerReceiptPageRoutes(r: Router, { db, config }: AppDeps): v
       pdf = { name: made.fileName, bytes: Buffer.from(made.bytes) };
     }
     return new RawResponse(200, { ...HEAD, 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'application/pdf', 'Content-Length': String(pdf.bytes.length), 'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(pdf.name)}` }, pdf.bytes);
-  }, { public: true });
+  };
+  r.get('/beleg/:token/rechnung.pdf', file, { public: true });
+  r.get('/beleg/:token/offerte.pdf', file, { public: true });
 }
