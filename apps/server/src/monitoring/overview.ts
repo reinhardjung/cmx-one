@@ -16,6 +16,7 @@ import {
   MONITOR_SOURCES,
   PATCHMON_SECURITY_DAYS,
   PATCHMON_STALE_HOURS,
+  PATCH_TILES,
   regionNumber,
   worstMonitorHealth,
   type ExternalServiceStatus,
@@ -28,6 +29,7 @@ import {
   type MonitorSourceKey,
   type MonitorTable,
   type MonitorTile,
+  type PatchTile,
 } from '@cmx/contracts';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -489,11 +491,11 @@ export async function storePatchHosts(db: Db, payload: unknown): Promise<{ schem
     const o = h as Record<string, unknown>;
     const id = typeof o.id === 'string' ? o.id.slice(0, 80) : '';
     const name = typeof o.name === 'string' && o.name.trim() ? o.name.slice(0, 120) : id;
-    return id ? [[id, name, typeof o.os === 'string' ? o.os.slice(0, 120) : '', int(o.updates), int(o.security), typeof o.reboot === 'boolean' ? o.reboot : null, iso(o.last_seen), iso(o.security_since)] as const] : [];
+    return id ? [[id, name, typeof o.os === 'string' ? o.os.slice(0, 120) : '', int(o.updates), int(o.security), typeof o.reboot === 'boolean' ? o.reboot : null, iso(o.last_seen), iso(o.security_since), o.own === true] as const] : [];
   });
   await withTx(db, async (tx) => {
     await tx.query('DELETE FROM monitor_patch_host');
-    for (const r of clean) await tx.query('INSERT INTO monitor_patch_host (host_id, name, os, updates, security, reboot, last_seen, security_since) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (host_id) DO NOTHING', [...r]);
+    for (const r of clean) await tx.query('INSERT INTO monitor_patch_host (host_id, name, os, updates, security, reboot, last_seen, security_since, own) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (host_id) DO NOTHING', [...r]);
   });
   cache.delete('patchmon');
   return { schema: 1, accepted: true, hosts: clean.length };
@@ -511,16 +513,19 @@ async function patchmon(db: Db, cfg: Cfg): Promise<Built> {
   const old = n - reported > 2 * 3600_000;
   const sec = rows.reduce((a, r) => a + (r.security ?? 0), 0);
   const upd = rows.reduce((a, r) => a + (r.updates ?? 0), 0);
-  const reboot = rows.filter((r) => r.reboot).length;
+  // Zahl der Kachel und Liste dahinter prüfen mit derselben Funktion (Regel 132)
+  const patch = (r: (typeof rows)[number]) => ({ updates: r.updates, security: r.security, reboot: r.reboot, overdue: overdue(r), stale: stale(r) });
+  const count = (k: PatchTile) => rows.filter((r) => PATCH_TILES[k].match(patch(r))).length;
+  const reboot = count('reboot');
   const health: MonitorHealth = old ? 'unknown' : rows.some(stale) ? 'critical' : rows.some(overdue) || sec ? 'warning' : 'ok';
   const facts: MonitorFact[] = [
-    { label: 'Sicherheitsupdates', value: String(sec), health: rows.some(overdue) ? 'critical' : sec ? 'warning' : 'ok' },
-    { label: 'Updates gesamt', value: String(upd) },
-    { label: 'Neustart nötig', value: String(reboot), health: reboot ? 'warning' : 'ok' },
+    { label: 'Sicherheitsupdates', value: String(sec), health: rows.some(overdue) ? 'critical' : sec ? 'warning' : 'ok', tile: 'security' },
+    { label: 'Updates gesamt', value: String(upd), tile: 'updates' },
+    { label: 'Neustart nötig', value: String(reboot), health: reboot ? 'warning' : 'ok', tile: 'reboot' },
   ];
   return {
     tile: { ...t, health, headline: `${rows.length - rows.filter(stale).length} / ${rows.length} Hosts melden sich`, figure: String(sec), caption: `Sicherheitsupdates offen · ${rows.length} Hosts`, facts, detail: true, checkedAt: new Date(reported).toISOString(), note: old ? `Letzter Stand vom ${fmtDate(new Date(reported).toISOString())} – Abfrage prüfen.` : null },
-    facts: [{ label: 'Hosts', value: String(rows.length) }, ...facts, { label: `Überfällig (> ${PATCHMON_SECURITY_DAYS} Tage)`, value: String(rows.filter(overdue).length), health: rows.some(overdue) ? 'critical' : 'ok' }, { label: `Stumm (> ${PATCHMON_STALE_HOURS} h)`, value: String(rows.filter(stale).length), health: rows.some(stale) ? 'critical' : 'ok' }],
+    facts: [{ label: 'Hosts', value: String(count('hosts')), tile: 'hosts' }, ...facts, { label: `Überfällig (> ${PATCHMON_SECURITY_DAYS} Tage)`, value: String(count('overdue')), health: rows.some(overdue) ? 'critical' : 'ok', tile: 'overdue' }, { label: `Stumm (> ${PATCHMON_STALE_HOURS} h)`, value: String(count('stale')), health: rows.some(stale) ? 'critical' : 'ok', tile: 'stale' }],
     tables: [
       {
         title: 'Hosts',
@@ -537,6 +542,8 @@ async function patchmon(db: Db, cfg: Cfg): Promise<Built> {
           .sort((a, b) => Number(stale(b)) - Number(stale(a)) || Number(overdue(b)) - Number(overdue(a)) || (b.security ?? 0) - (a.security ?? 0))
           .map((r) => ({
             health: stale(r) || overdue(r) ? 'critical' : r.security || r.reboot ? 'warning' : 'ok',
+            // Server und Knöpfe ergänzt monitoring/patch-hosts.ts (nicht zwischengespeichert)
+            patch: { ...patch(r), server: null, reason: null, run: null },
             // Host → Detailansicht in PatchMon (neuer Tab)
             links: t.externalUrl && /^[A-Za-z0-9-]{1,64}$/.test(r.host_id) ? { name: `${t.externalUrl.replace(/\/$/, '')}/hosts/${r.host_id}` } : undefined,
             cells: { name: r.name, os: r.os || '—', updates: r.updates, security: r.security, since: r.security ? fmtDate(r.security_since ? new Date(r.security_since).toISOString() : null) : '—', reboot: r.reboot == null ? '—' : r.reboot ? 'Ja' : 'Nein', seen: fmtDate(r.last_seen ? new Date(r.last_seen).toISOString() : null) },

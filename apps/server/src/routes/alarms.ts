@@ -39,6 +39,7 @@ import { alarmSenderName, systemMailbox } from '../mail/senders';
 import { sendMail, type MailMessage, type SmtpConfig } from '../mail/smtp';
 import { sendSms, smsConfigured } from './sms';
 import { holdAlarm } from '../hostsec/reboot';
+import { storePatchRun } from '../monitoring/patch-hosts';
 import { storePatchHosts } from '../monitoring/overview';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf8').digest();
@@ -334,6 +335,8 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
       const body = await req.body();
       // Bereich Monitoring: Stand aller PatchMon-Hosts (kein Alarmereignis)
       if (source === 'patchmon' && isRecord(body) && body.kind === 'patchmon-hosts') return storePatchHosts(db, body);
+      // Direkt in PatchMon gestartete Updates als Notiz am Server (Regel 162)
+      if (source === 'patchmon' && isRecord(body) && body.kind === 'patchmon-run') return storePatchRun(db, body.run);
       const items = Array.isArray(body) ? body : [body];
       if (Array.isArray(body) && (source !== 'crowdsec' || body.length > 100)) throw new ApiError('validation', 'Ein Alarmstapel ist nur für CrowdSec (höchstens 100) zulässig.');
       const results = [];

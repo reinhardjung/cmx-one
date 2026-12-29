@@ -13,7 +13,7 @@ import { parseAppVersion, parseContainers, parseHostSecurity } from './parse';
 import { hostActionTick, ownCaddyStatus, ownServerId } from './actions';
 import { statusFailed, statusWorked } from './check-failed';
 import { appVersionTick, evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
-import { hostRebootTick, releaseHeldAlarms } from './reboot';
+import { hostRebootTick, releaseHeldAlarms, startUpdates } from './reboot';
 import { updateNotesTick } from './update-notes';
 import type { HostSecurity } from '@cmx/contracts';
 
@@ -44,6 +44,7 @@ const REASON: Record<string, string> = {
   unreachable: 'Server nicht erreichbar.',
   host_busy: 'Auf diesem Server läuft bereits ein ändernder Auftrag.',
   window_expired: 'Das freigegebene Zeitfenster ist abgelaufen.',
+  updates_failed: 'Die Installation liess sich nicht starten (root oder sudo ohne Rückfrage nötig).',
   // Termix hat noch das CMX-Plugin der vorigen Version
   invalid_host_action: 'Das CMX-Plugin in Termix passt nicht zu dieser CMX-Version (läuft gerade ein Update?). Nach dem Update erneut versuchen.',
 };
@@ -121,7 +122,8 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   let r: { exit_code: number | null; timed_out: boolean; stdout: string; stderr: string };
   try {
     const hostId = await syncServer(db, cfg, s);
-    r = await withTermix(cfg, (api) =>
+    if (job.action === 'updates_reboot') r = await startUpdates(cfg, hostId, s.access_fingerprint ?? null);
+    else r = await withTermix(cfg, (api) =>
       api('POST', `${PLUGIN}/host/run`, { installation: cfg.installation, host_id: hostId, fingerprint: s.access_fingerprint ?? null, action: job.action, ...params }, (job.action === 'security_status' ? 120 : 240) * 1000),
     );
   } catch (e) {
@@ -188,6 +190,9 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
           await tx.query('UPDATE instance SET app_version = $2, version = version + 1, updated_at = now() WHERE id = $1 AND deleted_at IS NULL AND app_version IS DISTINCT FROM $2', [job.instance_id, v.version]);
         }
         await finish(tx, job.id, 'succeeded', { exitCode: 0, output: v ? `${v.app} ${v.version}` : 'Keine Version gefunden (weder WordPress noch Generator-Angabe noch Astro).' });
+      } else if (job.action === 'updates_reboot') {
+        // nur gestartet; hostRebootTick verfolgt Installation und Neustart
+        await finish(tx, job.id, 'succeeded', { exitCode: 0 });
       } else if (job.action === 'reboot') {
         // nur ausgelöst; fertig ist der Neustart erst in hostRebootTick
         const ok = r.stdout.includes('CMX_REBOOT:');

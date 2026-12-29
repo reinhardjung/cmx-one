@@ -7,7 +7,7 @@ import {
   COMPONENT_STATE_TEXT,
   HOST_ACTION_STATE_TEXT,
   HOST_ACTIONS,
-  HOSTING_REBOOT_CONFIRM,
+  hostActionConfirm,
   type HostActionKind,
   type HostActionRun,
   GEO_MODE_TEXT,
@@ -135,7 +135,7 @@ function ActionConfirm({ action, hosting, busy, onClose, onConfirm }: { action: 
         </>
       }
     >
-      {action ? <p className="text-sm">{hosting && action === 'reboot' ? HOSTING_REBOOT_CONFIRM : HOST_ACTIONS[action].confirm} Das Ergebnis kommt als Notiz an den Server.</p> : null}
+      {action ? <p className="text-sm">{hostActionConfirm(action, !hosting)}</p> : null}
     </Dialog>
   );
 }

@@ -63,7 +63,7 @@ const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 export const hostingHooks: { pollMs: number; dir?: string } = { pollMs: 2000 };
 
 /** Skripte aus deploy/hosting (im Abbild unter /app/hosting, CMX_HOSTING_DIR überschreibt) */
-export function hostingFile(name: (typeof HOSTING_FILES)[number]): Buffer {
+export function hostingFile(name: (typeof HOSTING_FILES)[number] | 'cmx-updates'): Buffer {
   const dirs = [hostingHooks.dir, process.env.CMX_HOSTING_DIR, '/app/hosting', resolve(process.cwd(), 'deploy/hosting'), resolve(process.cwd(), '../../deploy/hosting')].filter(Boolean) as string[];
   for (const d of dirs) if (existsSync(join(d, name))) return readFileSync(join(d, name));
   throw new ApiError('unavailable', `Skript ${name} fehlt in der Installation (CMX_HOSTING_DIR).`);

@@ -89,7 +89,7 @@ export interface HostSecurity {
  * cmx-hostsec.path → deploy/host-security/cmx-hostsec.sh, als root) – derselbe Weg wie System → Updates. CMX legt nur
  * den Auftrag ab; nur diese festen Aktionen sind möglich. Ergebnis und Ausgabe kommen als Notiz an den Server.
  */
-export type HostActionKind = 'crowdsec_install' | 'crowdsec_start' | 'firewall_enable' | 'wazuh_start' | 'prepare' | 'reboot' | 'doctor';
+export type HostActionKind = 'crowdsec_install' | 'crowdsec_start' | 'firewall_enable' | 'wazuh_start' | 'prepare' | 'reboot' | 'updates_reboot' | 'doctor';
 export const HOST_ACTIONS: Record<HostActionKind, { label: string; confirm: string }> = {
   crowdsec_install: { label: 'CrowdSec installieren', confirm: 'Installiert CrowdSec mit Firewall-Sperre (SSH und Web) und startet es. Dauert etwa 2 Minuten.' },
   crowdsec_start: { label: 'CrowdSec starten', confirm: 'Startet CrowdSec und die Firewall-Sperre neu und richtet den Autostart ein.' },
@@ -97,10 +97,15 @@ export const HOST_ACTIONS: Record<HostActionKind, { label: string; confirm: stri
   wazuh_start: { label: 'Wazuh-Agent starten', confirm: 'Startet den Wazuh-Agent neu und richtet den Autostart ein.' },
   prepare: { label: 'Fehlendes einrichten', confirm: 'Richtet Leserechte für den Sicherheitsstatus, das CMX-Layout und die GeoIP-Datenbank ein.' },
   reboot: { label: 'Server neu starten', confirm: 'Startet den Server in einer Minute neu. CMX One ist dann einige Minuten nicht erreichbar.' },
+  updates_reboot: { label: 'Updates installieren und neu starten', confirm: 'Installiert alle offenen Updates und startet den Server danach neu. CMX One ist dann einige Minuten nicht erreichbar. Klappt die Installation nicht, wird nicht neu gestartet.' },
   doctor: { label: 'Doctor ausführen', confirm: 'Prüft die Installation (DNS, HTTPS, Container, Dienste) und ändert nichts. Die Ausgabe kommt als Notiz an den Server.' },
 };
-/** Hosting-Server (22.12.2026): nur der Neustart, über den CMX-Zugang – CMX One läuft dabei weiter */
+/** Andere Server (22.12.2026, Regel 162): Neustart und Updates über den CMX-Zugang – CMX One läuft dabei weiter */
 export const HOSTING_REBOOT_CONFIRM = 'Startet den Server in einer Minute neu. Die Websites auf diesem Server sind dann einige Minuten nicht erreichbar.';
+export const REMOTE_UPDATES_CONFIRM = 'Installiert alle offenen Updates und startet den Server danach neu. Die Websites auf diesem Server sind dann einige Minuten nicht erreichbar. Klappt die Installation nicht, wird nicht neu gestartet.';
+/** Rückfrage vor einer Aktion; `own` = eigener CMX-Server */
+export const hostActionConfirm = (action: HostActionKind, own: boolean): string =>
+  `${!own && action === 'reboot' ? HOSTING_REBOOT_CONFIRM : !own && action === 'updates_reboot' ? REMOTE_UPDATES_CONFIRM : HOST_ACTIONS[action].confirm} Das Ergebnis kommt als Notiz an den Server.`;
 export const isHostAction = (s: unknown): s is HostActionKind => typeof s === 'string' && s in HOST_ACTIONS;
 export type HostActionState = 'queued' | 'running' | 'succeeded' | 'failed' | 'unknown_result';
 export const HOST_ACTION_STATE_TEXT: Record<HostActionState, string> = { queued: 'Wartet', running: 'Läuft', succeeded: 'Erledigt', failed: 'Fehlgeschlagen', unknown_result: 'Ergebnis unklar' };
@@ -115,7 +120,7 @@ export interface HostActionRun {
   output: string;
 }
 export interface HostActions {
-  /** eigener CMX-Server mit eingerichtetem Reparatur-Dienst oder vorbereiteter Hosting-Server (dort nur `kinds`) */
+  /** eigener CMX-Server mit eingerichtetem Reparatur-Dienst oder anderer Server mit CMX-Zugang (dort nur `kinds`) */
   available: boolean;
   /** mögliche Aktionen; ohne Angabe alle (eigener CMX-Server) */
   kinds?: HostActionKind[];
@@ -233,7 +238,7 @@ export function sitePolicyIssues(p: SiteSecurityPolicy): { field: string; messag
 export const parseCountries = (s: string) => [...new Set(s.toUpperCase().split(/[\s,;]+/).filter(Boolean))];
 
 /* ---------------------------------------------------------------------------------- Serveraufträge */
-export type ServerJobAction = 'security_status' | 'containers' | 'container_start' | 'waf_apply' | 'app_version' | 'reboot';
+export type ServerJobAction = 'security_status' | 'containers' | 'container_start' | 'waf_apply' | 'app_version' | 'reboot' | 'updates_reboot';
 export type ServerJobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'unknown_result' | 'cancelled' | 'expired';
 export const SERVER_JOB_TEXT: Record<ServerJobAction, string> = {
   security_status: 'Sicherheitsstatus abrufen',
@@ -242,6 +247,7 @@ export const SERVER_JOB_TEXT: Record<ServerJobAction, string> = {
   waf_apply: 'WAF/GeoBlocking anwenden',
   app_version: 'Installierte Version lesen',
   reboot: 'Server neu starten',
+  updates_reboot: 'Updates installieren und neu starten',
 };
 export const SERVER_JOB_STATE_TEXT: Record<ServerJobState, string> = {
   queued: 'Eingeplant',

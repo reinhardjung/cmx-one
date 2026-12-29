@@ -4,6 +4,8 @@
  *  - Fertig ist der Auftrag erst, wenn der Server mit neuer Boot-Kennung wieder antwortet (sonst nach 15 Minuten „unklar“).
  *  - Ausfallmeldungen dieses Servers (Uptime Kuma, Beszel) werden so lange zurückgehalten. Gemeldet wird, was 5 Minuten
  *    nach dem Neustart noch besteht, und alles sofort, wenn der Server nicht zurückkommt.
+ * Seit 29.12.2026 (Regel 162) auf jedem Server mit CMX-Zugang und auch als „Updates installieren und neu starten“: Das Skript
+ * cmx-updates läuft dort losgelöst, CMX fragt den Stand ab und verfolgt danach den Neustart.
  */
 import { ApiError, normalizeAlarm, type AlarmEvent, type AlarmSource } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
@@ -11,9 +13,10 @@ import { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { alarmIntake } from '../routes/alarms';
+import { hostingFile } from '../routes/hosting';
 import { syncServer } from '../routes/terminal';
-import { withTermix } from '../termix/client';
-import { actionNote, addServerNote, RUN_SELECT } from './actions';
+import { withTermix, type TermixConfig } from '../termix/client';
+import { actionNote, addServerNote, RUN_SELECT, UPDATES_MS, updatesResult } from './actions';
 import { enqueueServerJob } from './jobs';
 
 /** Testersatz: Abstand der Nachfragen */
@@ -23,18 +26,18 @@ const FIRST_CHECK_MS = 75_000;
 const GIVE_UP_MS = 15 * 60_000;
 const BOOT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
-/** Server, die gerade neu starten oder seit höchstens 5 Minuten wieder da sind (Dienste laufen noch an) */
-export const REBOOT_WINDOW_SQL = `SELECT server_id FROM host_action WHERE job_id IS NOT NULL AND action = 'reboot'
+/** Server, die gerade Updates installieren oder neu starten oder seit höchstens 5 Minuten wieder da sind (Dienste laufen noch an) */
+export const REBOOT_WINDOW_SQL = `SELECT server_id FROM host_action WHERE ((job_id IS NOT NULL AND action = 'reboot') OR action = 'updates_reboot')
   AND (state = 'running' OR (state = 'succeeded' AND finished_at > now() - interval '5 minutes'))`;
 
-/** vorbereiteter Hosting-Server mit geprüftem CMX-Zugang */
+/** Server mit geprüftem CMX-Zugang; ein Hosting-Server muss fertig vorbereitet sein */
 export async function hostingRebootReady(q: Queryable, config: Pick<ServerConfig, 'termix'>, serverId: string): Promise<boolean> {
   if (!config.termix?.credentialId) return false;
-  return !!(await q.query("SELECT 1 FROM server s JOIN server_hosting h ON h.server_id = s.id WHERE s.id = $1 AND s.deleted_at IS NULL AND s.access_verified_at IS NOT NULL AND h.state = 'ready'", [serverId])).rowCount;
+  return !!(await q.query("SELECT 1 FROM server s LEFT JOIN server_hosting h ON h.server_id = s.id WHERE s.id = $1 AND s.deleted_at IS NULL AND NOT s.external AND s.access_verified_at IS NOT NULL AND coalesce(h.state, 'ready') = 'ready'", [serverId])).rowCount;
 }
 
-/** Neustart einreihen; nicht, solange CMX auf dem Server etwas ausführt. Gibt die Auftrags-ID zurück. */
-export async function requestHostingReboot(db: Db, serverId: string, actorId: string): Promise<string> {
+/** Neustart (mit oder ohne Updates) einreihen; nicht, solange CMX auf dem Server etwas ausführt. Gibt die Auftrags-ID zurück. */
+export async function requestHostingReboot(db: Db, serverId: string, actorId: string, action: 'reboot' | 'updates_reboot' = 'reboot'): Promise<string> {
   return withTx(db, async (tx) => {
     const busy = await tx.query(
       `SELECT 1 FROM hosting_run WHERE server_id = $1 AND state = 'running'
@@ -44,25 +47,43 @@ export async function requestHostingReboot(db: Db, serverId: string, actorId: st
       [serverId],
     );
     if (busy.rowCount) throw new ApiError('conflict', 'Auf dem Server läuft gerade ein Auftrag (z. B. Update, Sicherung oder Auslieferung). Bitte warten, bis er fertig ist.');
-    const jobId = await enqueueServerJob(tx, serverId, 'reboot', { actorId });
+    const jobId = await enqueueServerJob(tx, serverId, action, { actorId });
     const id = randomUUID();
-    await tx.query("INSERT INTO host_action (id, server_id, action, actor_id, job_id) VALUES ($1, $2, 'reboot', $3, $4)", [id, serverId, actorId, jobId]);
+    await tx.query("INSERT INTO host_action (id, server_id, action, actor_id, job_id) VALUES ($1, $2, $5, $3, $4)", [id, serverId, actorId, jobId, action]);
     return id;
   });
 }
 
-/** aktuelle Boot-Kennung; null = nicht erreichbar */
-async function bootId(db: Db, config: Pick<ServerConfig, 'termix'>, serverId: string): Promise<string | null> {
+/** Installation auf dem Server losgelöst starten (Serverauftrag „updates_reboot“) */
+export async function startUpdates(cfg: TermixConfig, hostId: number, fingerprint: string | null): Promise<{ exit_code: number; timed_out: boolean; stdout: string; stderr: string }> {
+  const script = hostingFile('cmx-updates').toString('utf8');
+  try {
+    await withTermix(cfg, (api) => api('POST', '/plugin-api/cmx-one/updates/start', { installation: cfg.installation, host_id: hostId, fingerprint, script }, 90_000));
+  } catch (e) {
+    // Termix hat noch das CMX-Plugin der vorigen Version
+    if ((e as { status?: number }).status === 404) (e as { reason?: string }).reason = 'invalid_host_action';
+    throw e;
+  }
+  return { exit_code: 0, timed_out: false, stdout: '', stderr: '' };
+}
+
+/** Aufruf im CMX-Plugin für diesen Server; null = nicht erreichbar */
+async function ask<R>(db: Db, config: Pick<ServerConfig, 'termix'>, serverId: string, path: string, body: Record<string, unknown> = {}): Promise<R | null> {
   const cfg = config.termix;
   const s = (await db.query('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user, access_fingerprint FROM server WHERE id = $1 AND deleted_at IS NULL', [serverId])).rows[0];
   if (!cfg?.credentialId || !s) return null;
   try {
     const hostId = await syncServer(db, cfg, s);
-    const r = await withTermix(cfg, (api) => api<{ exit_code: number | null; stdout: string }>('POST', '/plugin-api/cmx-one/host/run', { installation: cfg.installation, host_id: hostId, fingerprint: s.access_fingerprint ?? null, action: 'reboot_check' }, 30_000));
-    return new RegExp(`CMX_BOOT:(${BOOT})`).exec(r.stdout)?.[1] ?? null;
+    return await withTermix(cfg, (api) => api<R>('POST', `/plugin-api/cmx-one/${path}`, { installation: cfg.installation, host_id: hostId, fingerprint: s.access_fingerprint ?? null, ...body }, 45_000));
   } catch {
     return null;
   }
+}
+
+/** aktuelle Boot-Kennung; null = nicht erreichbar */
+async function bootId(db: Db, config: Pick<ServerConfig, 'termix'>, serverId: string): Promise<string | null> {
+  const r = await ask<{ stdout: string }>(db, config, serverId, 'host/run', { action: 'reboot_check' });
+  return new RegExp(`CMX_BOOT:(${BOOT})`).exec(r?.stdout ?? '')?.[1] ?? null;
 }
 
 const lastCheck = new Map<string, number>();
@@ -78,21 +99,39 @@ export async function hostRebootTick(db: Db, config: Pick<ServerConfig, 'termix'
         lastCheck.delete(a.id);
         // die Kennzeichnung liegt in /run und ist nach einem echten Neustart weg
         if (state === 'succeeded') await tx.query('UPDATE host_security SET reboot_required = false WHERE server_id = $1', [a.server_id]);
-        await addServerNote(tx, a.server_id, actionNote('reboot', state, a.actor_name, output));
+        await addServerNote(tx, a.server_id, actionNote(a.action, state, a.actor_name, output));
       });
     if (a.state === 'queued') {
       if (['queued', 'running'].includes(a.job_state)) continue;
+      if (a.action === 'updates_reboot' && a.job_state === 'succeeded') {
+        await db.query("UPDATE host_action SET state = 'running', started_at = now() WHERE id = $1 AND state = 'queued'", [a.id]);
+        continue;
+      }
       const boot = new RegExp(`CMX_REBOOT:(${BOOT})`).exec(a.job_output)?.[1];
       if (a.job_state === 'succeeded' && boot) await db.query("UPDATE host_action SET state = 'running', boot_id = $2, started_at = now() WHERE id = $1 AND state = 'queued'", [a.id, boot]);
       else await done(a.job_state === 'unknown_result' ? 'unknown_result' : 'failed', a.job_error ?? 'Neustart nicht ausgeführt.');
       continue;
     }
     const since = Date.now() - new Date(a.started_at).getTime();
+    // Updates werden noch installiert: Stand abfragen, danach beginnt das Warten auf den Neustart
+    if (a.action === 'updates_reboot' && !a.boot_id) {
+      if (Date.now() - (lastCheck.get(a.id) ?? 0) < rebootHooks.checkMs) continue;
+      lastCheck.set(a.id, Date.now());
+      const p = await ask<{ state: 'running' | 'done' | 'none'; exit_code: number | null; output: string }>(db, config, a.server_id, 'updates/poll');
+      const r = updatesResult(p?.output ?? '');
+      if (p?.state === 'done' && p.exit_code === 0 && r.boot) await db.query("UPDATE host_action SET boot_id = $2, output = $3, started_at = now() WHERE id = $1 AND state = 'running'", [a.id, r.boot, r.text]);
+      else if (p?.state === 'done') await done('failed', r.text || 'Die Installation ist fehlgeschlagen.');
+      // „none“ kurz nach dem Start heisst nur, dass der Lauf noch keine Prozessnummer geschrieben hat
+      else if (p?.state === 'none' && since > 3 * 60_000) await done('unknown_result', `${r.text}\n\nDie Installation wurde auf dem Server unterbrochen.`);
+      else if (since > UPDATES_MS) await done('unknown_result', p ? 'Die Installation wurde nicht rechtzeitig fertig.' : 'Der Server war zu lange nicht erreichbar, das Ergebnis der Installation ist nicht bekannt.');
+      continue;
+    }
     if (since < FIRST_CHECK_MS || Date.now() - (lastCheck.get(a.id) ?? 0) < rebootHooks.checkMs) continue;
     lastCheck.set(a.id, Date.now());
+    const list = a.output ? `${a.output}\n\n` : '';
     const now = await bootId(db, config, a.server_id);
-    if (now && now !== a.boot_id) await done('succeeded', `Der Server wurde neu gestartet und ist nach ${Math.max(1, Math.round(since / 60_000))} Min. wieder erreichbar.`);
-    else if (since > GIVE_UP_MS) await done('unknown_result', now ? 'Der Server antwortet, wurde aber nicht neu gestartet.' : 'Der Server hat sich 15 Minuten nach dem Neustart nicht zurückgemeldet.');
+    if (now && now !== a.boot_id) await done('succeeded', `${list}Der Server wurde neu gestartet und ist nach ${Math.max(1, Math.round(since / 60_000))} Min. wieder erreichbar.`);
+    else if (since > GIVE_UP_MS) await done('unknown_result', list + (now ? 'Der Server antwortet, wurde aber nicht neu gestartet.' : 'Der Server hat sich 15 Minuten nach dem Neustart nicht zurückgemeldet.'));
   }
 }
 

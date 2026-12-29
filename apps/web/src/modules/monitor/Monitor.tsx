@@ -4,7 +4,7 @@
  * „Benötigt Aufmerksamkeit“, Statusmarken, × zum Ausblenden und „Dashboard konfigurieren“.
  * Klick auf eine Kachel öffnet die CMX-eigene Detailansicht des Dienstes. Aktualisiert sich jede Minute.
  */
-import { isApiError, MONITOR_HEALTH_TEXT, type MonitorDetail, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
+import { isApiError, isPatchTile, MONITOR_HEALTH_TEXT, type MonitorDetail, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
 import { Check, CircleAlert, Dialog, DonutChart, ErrorState, ExternalLink, ForbiddenState, IconButton, LoadingState, notify, PageHeader, Play, SimulatedBadge } from '@cmx/core';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -12,10 +12,12 @@ import { ReleasedTiles } from '../../app/released-tiles';
 import { DashboardLockButton, DashboardScope, DashGrid, DashboardSettingsButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
 import { pageInstalled } from '../../app/nav';
-import { href, navigate } from '../../app/router';
+import { href, navigate, useRoute } from '../../app/router';
+import { tileHere } from '../../app/tile-filters';
 import { Badge, DOT, EmptyBox, Metric, Panel, TONE_CLS } from '../dashboard/DashboardParts';
 import { startMeetingWith } from '../misc/Meetings';
 import { ContactField } from '../shared/fields';
+import { PatchHosts } from './PatchHosts';
 
 const REFRESH_MS = 60_000;
 const T: Record<MonitorHealth, string> = { ok: 'success', warning: 'warning', critical: 'danger', unknown: 'neutral', off: 'neutral' };
@@ -353,6 +355,9 @@ export function MonitorDetailPage({ source }: { source: string }) {
   const indexed = (v?.tables ?? []).map((t, i) => ({ t, i }));
   const beside = v?.facts.length ? indexed.filter((x) => x.t.besideFacts) : [];
   const below = indexed.filter((x) => !beside.includes(x));
+  // PatchMon: Klick auf eine Kachel zeigt nur noch die Server, die sie zählt (Regeln 132 und 162)
+  const wanted = useRoute().params.get('tile');
+  const patchTile = source === 'patchmon' && isPatchTile(wanted) ? wanted : null;
   const free = useFreeFactColumns(beside.length > 0);
   return (
     <div data-testid="page-monitoring-detail">
@@ -378,12 +383,14 @@ export function MonitorDetailPage({ source }: { source: string }) {
           <ErrorState message={d.error.text} onRetry={d.reload} />
         ) : !v ? (
           <LoadingState rows={6} />
+        ) : patchTile ? (
+          <PatchHosts detail={v} tile={patchTile} onChanged={d.reload} />
         ) : (
           <>
             {v.facts.length ? (
               <div ref={beside.length ? free.ref : undefined} style={beside.length ? ({ '--free': free.rest } as CSSProperties) : undefined} className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] mb-5" data-testid="monitor-facts">
                 {v.facts.map((f) => (
-                  <Metric key={f.label} id={f.label} label={f.label} value={f.value} detail="" testId="monitor-fact" footer={f.health ? <Badge label={BADGE[f.health]} t={T[f.health]} /> : undefined} />
+                  <Metric key={f.label} id={f.label} label={f.label} value={f.value} detail="" testId="monitor-fact" onPress={f.tile ? tileHere(f.tile) : undefined} footer={f.health ? <Badge label={BADGE[f.health]} t={T[f.health]} /> : undefined} />
                 ))}
                 {beside.map(({ t, i }) => (
                   <Table key={t.title} t={t} i={i} className="[grid-column:span_var(--free)]" />

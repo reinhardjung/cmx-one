@@ -460,10 +460,11 @@ export function hostScript(p) {
     case 'reboot':
       return [
         'set -u',
-        'sudo -n true 2>/dev/null || { echo "Neustart braucht sudo ohne Rückfrage" >&2; exit 149; }',
+        'S="sudo -n"; [ "$(id -u)" = 0 ] && S=',
+        '$S true 2>/dev/null || { echo "Neustart braucht sudo ohne Rückfrage" >&2; exit 149; }',
         'for l in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock; do i=$(stat -c %i "$l" 2>/dev/null) || continue; grep -q ":$i " /proc/locks && { echo "Auf dem Server werden gerade Updates installiert" >&2; exit 148; }; done',
         'b=$(cat /proc/sys/kernel/random/boot_id) || exit 150',
-        'sudo -n shutdown -r +1 "CMX One: Neustart, ausgelöst in CMX One" 2>&1 || exit 150',
+        '$S shutdown -r +1 "CMX One: Neustart, ausgelöst in CMX One" 2>&1 || exit 150',
         "printf 'CMX_REBOOT:%s\\n' \"$b\"",
       ].join('\n');
     case 'reboot_check':
@@ -890,6 +891,32 @@ export function createHosting(ctx, binding, router) {
     ),
   );
 
+  // Updates installieren und neu starten (Regel 162): cmx-updates losgelöst als root, das Skript kommt über die Standardeingabe
+  router.post('/updates/start', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validateUpdates(req.body);
+        const out = await exec(own(await hostOf(p.host_id, config)), updatesScript(), p.fingerprint, 60_000, p.script);
+        await ctx.audit.record({ action: 'cmx_updates', resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ exit_code: out.code }), success: out.code === 0 });
+        if (out.code !== 0) throw failure(422, 'updates_failed');
+        return { ok: true };
+      }),
+    ),
+  );
+  router.post('/updates/poll', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = hostingBase(req.body, []);
+        const out = await exec(own(await hostOf(p.host_id, config)), asRoot(pollInner({ job: 'updates', offset: 0 })), p.fingerprint, 30_000);
+        const r = parsePoll(String(out.stdout), 0);
+        if (!r) throw failure(503, 'poll_failed');
+        return r;
+      }),
+    ),
+  );
+
   // WebScan braucht keinen vorbereiteten Hosting-Server: Anmeldung mit dem Benutzer, der am Server eingetragen ist
   for (const [path, validate, script, timeoutMs] of [
     ['/webscan/start', validateWebscan, webscanScript, 60_000],
@@ -942,6 +969,14 @@ export function agentsScript(p) {
   ].join('\n');
   return asRoot(detachedInner('agents', body, true));
 }
+
+// Updates installieren und neu starten (Regel 162): Der Befehl ist fest, das Skript hat keine Parameter
+export function validateUpdates(p) {
+  hostingBase(p, ['script']);
+  if (typeof p.script !== 'string' || !p.script.startsWith('#!/usr/bin/env bash\n') || p.script.length > 200_000) throw hbad();
+  return p;
+}
+export const updatesScript = () => asRoot(detachedInner('updates', `bash ${JOB_DIR}/updates.in`, true));
 
 // WebScan (Reiny 24.12.2026): cmx-webscan.py läuft auf einem gewählten Server (z. B. eigener Scanner-VPS). Das Skript kommt
 // über die Standardeingabe, Ziele und Name sind geprüft und einzeln quotiert, das Ergebnis (ZIP) steht als Base64 im Protokoll.
