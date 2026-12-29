@@ -182,7 +182,7 @@ export async function listRecords<T extends RecordMeta>(db: Db, def: EntityDef<T
   }
   let order = 't.created_at DESC, t.id';
   if (query.sort) {
-    const e = exprs[query.sort.field];
+    const e = def.sortExpr?.[query.sort.field] ?? exprs[query.sort.field];
     if (!e) throw new ApiError('validation', `Unbekannte Sortierung „${query.sort.field}“.`);
     order = `${e} COLLATE cmx_sort ${query.sort.direction === 'desc' ? 'DESC' : 'ASC'} NULLS LAST, t.id`;
   }

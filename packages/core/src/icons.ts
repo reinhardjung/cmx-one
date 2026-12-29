@@ -41,6 +41,8 @@ export {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   CircleHelp,
   ClipboardList,
   Clock,

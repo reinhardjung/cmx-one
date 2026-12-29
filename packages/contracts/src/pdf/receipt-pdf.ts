@@ -82,7 +82,8 @@ const RED: PdfColor = [0.8, 0, 0];
 const MUTED: PdfColor = [0.1, 0.1, 0.1];
 
 /** Grundlinie einer Zeile mit Zeilenhöhe lh·size ab Oberkante top (Helvetica, Versalhöhe ≈ 0,72 em). */
-const base = (top: number, size: number, lh = 1.2) => top + (size * lh - size) / 2 + size * 0.78;
+export const baseline = (top: number, size: number, lh = 1.2) => top + (size * lh - size) / 2 + size * 0.78;
+const base = baseline;
 
 export function profileGeometry(profile: LetterProfile) {
   const c4 = profile.startsWith('c4');
@@ -180,33 +181,39 @@ function drawLine(page: PdfPage, x: number, top: number, l: PdfLine, size: numbe
   }
 }
 
-function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
-  const doc = new PdfDocument({ title: d.title, author: d.letterhead.lines[0] });
-  const g = profileGeometry(profile);
-  let page = doc.addPage();
-
-  /* ------------------------------------------------------------ Briefkopf (nur Seite 1) */
+/** Briefkopf: Absender, Logo, Kontakt; liefert die Unterkante */
+export function drawLetterhead(page: PdfPage, l: ReceiptPdfData['letterhead']): number {
   const colW = CW * 0.29;
   let ly = TOP1;
-  for (const l of d.letterhead.lines.flatMap((x) => wrapText(x, colW, 9))) {
-    page.text(X0, base(ly, 9), l, { size: 9 });
+  for (const t of l.lines.flatMap((x) => wrapText(x, colW, 9))) {
+    page.text(X0, base(ly, 9), t, { size: 9 });
     ly += 10.8;
   }
   let ry = TOP1;
-  for (const c of d.letterhead.contact) {
+  for (const c of l.contact) {
     page.text(X1, base(ry, 9), c.text, { size: 9, align: 'right' });
     if (c.uri) page.link(X1 - textWidth(c.text, 9), ry, textWidth(c.text, 9), 10.8, c.uri);
     ry += 10.8;
   }
-  const logo = d.letterhead.logo;
+  const { logo } = l;
   if (logo) {
     const w = mm(logo.widthMm);
     const h = mm(logo.heightMm);
     const lx = X0 + CW / 2 - w / 2;
     const ly0 = Math.max(mm(1), TOP1 - mm(6.35));
     page.image(logo, lx, ly0, w, h);
-    if (d.letterhead.logoUri) page.link(lx, ly0, w, h, d.letterhead.logoUri);
+    if (l.logoUri) page.link(lx, ly0, w, h, l.logoUri);
+    return Math.max(ly, ry, ly0 + h);
   }
+  return Math.max(ly, ry);
+}
+
+function layout(d: ReceiptPdfData, profile: LetterProfile): PdfDocument {
+  const doc = new PdfDocument({ title: d.title, author: d.letterhead.lines[0] });
+  const g = profileGeometry(profile);
+  let page = doc.addPage();
+
+  drawLetterhead(page, d.letterhead); // nur Seite 1
 
   // Datumsblock (40 mm, breiter nur wenn nötig) auf der dem Fenster gegenüberliegenden Seite
   let metaBottom = TOP1 + mm(g.metaTop);

@@ -54,6 +54,14 @@ export async function listAll<T extends { id: string }>(svc: { list(q: ListQuery
   }
 }
 
+/** Datensätze eines Umfangs (Regel 161): markierte, gefilterte oder ohne Umfang alle nach `all` */
+export async function listScope<T extends { id: string }>(svc: { list(q: ListQuery): Promise<ListResult<T>> }, scope: ExportScope | undefined, all: Partial<ListQuery>): Promise<T[]> {
+  if (!scope) return listAll(svc, all);
+  if ('query' in scope) return listAll(svc, scope.query);
+  const want = new Set(scope.ids);
+  return (await listAll(svc, { includeArchived: true })).filter((r) => want.has(r.id));
+}
+
 /** Wer packt oder einspielt: Zugang und Rechte */
 export interface BackupCtx {
   api: CmxApi;
@@ -62,13 +70,7 @@ export interface BackupCtx {
 
 export async function packBackup({ api, may }: BackupCtx, resource: string, entity: string, svc: { list(q: ListQuery): Promise<ListResult<RecordMeta>> }, scope: ExportScope | undefined): Promise<{ zip: Uint8Array; fileName: string; count: number; missingFiles: number }> {
   // Umfang G34: markierte → gefiltert → alle (inkl. Archiv)
-  const query = scope && 'query' in scope ? scope.query : { includeArchived: true };
-  let records = (await listAll(svc, query)) as unknown as Record<string, unknown>[];
-  if (scope && 'ids' in scope) {
-    const want = new Set(scope.ids);
-    const all = (await listAll(svc, { includeArchived: true })) as unknown as Record<string, unknown>[];
-    records = all.filter((r) => want.has(String(r.id)));
-  }
+  let records = (await listScope(svc, scope, { includeArchived: true })) as unknown as Record<string, unknown>[];
   records = JSON.parse(JSON.stringify(records)) as Record<string, unknown>[];
 
   // Dateien: überall im Datensatz genannte (Anhänge, Bilder, Logo, Originalbeleg) und solche mit Verknüpfung „<entity>:<id>“

@@ -4,6 +4,8 @@ import {
   Archive,
   Button,
   ColumnConfigDialog,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Columns3,
   ConfirmDialog,
   Copy,
@@ -29,6 +31,7 @@ import {
   type MenuAction,
   type TableQueryState,
   type LucideIcon,
+  type SubRow,
   resolveFilters,
   useIsNarrow,
 } from '@cmx/core';
@@ -121,7 +124,9 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   /** Original (z. B. Kontakte): Bestand als beschriftete Auswahl links über der Liste statt in der Symbolleiste */
   stockLabel?: string;
   /** Zusätzliche Werkzeuge rechts vor Import/Export (z. B. Dubletten prüfen). */
-  toolbarEnd?: ReactNode;
+  toolbarEnd?: ReactNode | ((ctx: ListScopeContext) => ReactNode);
+  /** Zeilen unter einem Eintrag (Varianten in der Artikelliste, Regel 167); `hit`: ein Filter trifft nur eine davon, der Eintrag klappt auf */
+  subRows?: { noun: string; of: (r: T) => SubRow[]; hit?: (r: T, filters: Record<string, string>) => boolean };
   /** Einträge ohne Duplizieren/Archiv (z. B. Tresor); Standard: beides vorhanden */
   noDuplicate?: boolean;
   /** weitere Arten zu duplizieren, im Zeilenmenü direkt unter „Duplizieren“ (Belege, Regel 165) */
@@ -131,6 +136,12 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   permanentDelete?: boolean;
   /** eigene Reaktion auf abgelehntes Löschen (z. B. zur Fundstelle führen); liefert die Fehler zurück, die wie üblich gemeldet werden */
   onRemoveFailed?: (errors: unknown[]) => unknown[];
+}
+
+/** Umfang wie beim Export (Regel 161): markierte, sonst gefilterte, sonst alle */
+export interface ListScopeContext {
+  exportScope: () => Promise<ExportScope | undefined>;
+  exportWhat: string;
 }
 
 export interface ListExtraViewContext {
@@ -200,6 +211,21 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const extra = narrow ? undefined : p.views?.find((v) => v.key === savedView);
   const view: 'list' | 'grid' = savedView === 'grid' ? 'grid' : 'list';
   const setView = (v: ListView) => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: v } });
+  // Untereinträge: „alle auf/zu“ merkt sich der Browser, einzelne gelten bis zum nächsten Filter
+  const allOpenKey = `cmx.list.open.${p.listKey}`;
+  const [allOpen, setAllOpen] = useState(() => !!p.subRows && typeof localStorage !== 'undefined' && localStorage.getItem(allOpenKey) === '1');
+  const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
+  const filterKey = JSON.stringify(query.filters);
+  useEffect(() => setOpenRows({}), [filterKey]);
+  const toggleAll = () => {
+    setAllOpen(!allOpen);
+    setOpenRows({});
+    try {
+      localStorage.setItem(allOpenKey, allOpen ? '0' : '1');
+    } catch {
+      /* privater Modus */
+    }
+  };
   const [extraTick, setExtraTick] = useState(0);
   const exportBackup = useBackupExport(); // Telefon: immer Karten (G07), Umschalter ausgeblendet
 
@@ -392,6 +418,9 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const defaults = defaultOverviewTiles<T>({ service: svc as never, filters: p.baseFilters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, label: p.rowLabel, onOpen: p.onOpen });
   const overview = useModuleOverview(p.listKey, overviewOn ? (typeof p.overview === 'function' ? p.overview(defaults) : defaults) : [], { compact: p.overviewCompact });
 
+  const isOpen = (r: T) => openRows[r.id] ?? (allOpen || !!p.subRows?.hit?.(r, dataFilters));
+  const subRows = p.subRows && { noun: p.subRows.noun, of: p.subRows.of, isOpen, onToggle: (r: T) => setOpenRows((o) => ({ ...o, [r.id]: !isOpen(r) })) };
+
   // Symbolleiste: bei Ordner-/Seitenspalte über beiden Spalten, damit Ordnerkachel und Liste auf gleicher Höhe beginnen (15.12.2026)
   const toolbarNode = (
         <Toolbar className="mb-4">
@@ -413,7 +442,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
               {filterMode === 'and' ? 'Alle Bedingungen (UND)' : 'Mindestens eine Bedingung (ODER)'}
             </Button>
           ) : null}
-          {p.toolbarEnd}
+          {typeof p.toolbarEnd === 'function' ? p.toolbarEnd({ exportScope, exportWhat }) : p.toolbarEnd}
           {p.backup || p.importPanel ? (
             <IconButton
               icon={Upload}
@@ -464,6 +493,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
             />
           ) : null}
           <IconButton icon={History} label="Änderungsverlauf" variant="outline" onPress={() => setHistoryOpen(true)} data-testid="tb-history" />
+          {p.subRows && !extra ? <IconButton icon={allOpen ? ChevronsDownUp : ChevronsUpDown} label={`Alle ${p.subRows.noun} ${allOpen ? 'zuklappen' : 'aufklappen'}`} variant="outline" onPress={toggleAll} data-testid="tb-subrows" /> : null}
           {narrow ? null : (
             <ViewSwitch
               current={extra?.key ?? view}
@@ -509,6 +539,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         onRetry={reload}
         onOpen={p.onOpen}
         rowActions={rowActions}
+        subRows={subRows}
         selected={selected}
         onSelectedChange={setSelected}
         onDeleteSelected={(ids) => setBulkDelete(ids)}

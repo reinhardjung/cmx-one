@@ -198,6 +198,7 @@ import {
   completeArticle,
   articleStructureIssues,
   articleShape,
+  variantName,
   articleVariantTitle,
   assignArticleNumbers,
   articleNumberRows,
@@ -508,6 +509,8 @@ interface ResourceOpts<T extends RecordMeta, I> {
   module: ModuleKey;
   title: (t: T, db: DbState) => string;
   text?: (t: T, key: string, db: DbState) => string;
+  /** abweichender Text nur zum Sortieren */
+  sortText?: (t: T, key: string) => string | undefined;
   searchKeys: string[];
   /** wie Backend: Filter mit Mehrfachauswahl („a,b“ = genau a oder b) */
   anyOfFilters?: string[];
@@ -1153,7 +1156,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         }
         if (q.sort) {
           const { field, direction } = q.sort;
-          items = [...items].sort((a, b) => text(a, field).localeCompare(text(b, field), 'de-CH', { numeric: true }) * (direction === 'asc' ? 1 : -1));
+          const sortText = (r: T, k: string) => o.sortText?.(r, k) ?? text(r, k);
+          items = [...items].sort((a, b) => sortText(a, field).localeCompare(sortText(b, field), 'de-CH', { numeric: true }) * (direction === 'asc' ? 1 : -1));
         }
         const total = items.length;
         const start = (q.page - 1) * q.pageSize;
@@ -1490,7 +1494,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (a) => `#/articles/${a.id}?module=business`,
     searchKeys: ['title', 'number', 'description'],
     text: (a, k, st) =>
-      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'structure' ? articleShape(a) : k === 'status' ? articleStatusText(a) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
+      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'title' ? norm([a.title, ...(a.variants.length > 1 ? a.variants.map(variantName) : [])].filter(Boolean).join(', ')) : k === 'structure' ? articleShape(a) : k === 'status' ? articleStatusText(a) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
+    sortText: (a, k) => (k === 'title' ? norm(a.title) : undefined),
     decorate: (a, st) => ({ ...a, numberLocked: onReceipt(st, a.id) }),
     complete: (a, existing, st, ctx) => {
       completeArticle(a, existing, liveArticle(st), uuid);
