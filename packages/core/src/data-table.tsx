@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Button, Checkbox, IconButton } from './controls';
 import { DateField } from './date-field';
 import { ActionMenu, Dialog, EmptyState, ErrorState, ForbiddenState, LoadingState, notify, type MenuAction } from './feedback';
@@ -109,6 +109,50 @@ export function useIsNarrow(query = '(max-width: 639px)'): boolean {
   return narrow;
 }
 
+/** Zeile unter einem Eintrag, z. B. Variante eines Artikels (Regel 167) */
+export interface SubRow {
+  key: string;
+  label: string;
+  href: string;
+  onOpen: () => void;
+  /** Inhalt je Spalte; die Primärspalte zeigt `label`, fehlende Spalten bleiben leer */
+  cells: Record<string, ReactNode>;
+  /** Angabe rechts in der Kachelansicht */
+  summary?: ReactNode;
+}
+export interface SubRows<T> {
+  /** Mehrzahl für Beschriftungen, z. B. „Varianten“ */
+  noun: string;
+  /** leer = kein Dreieck */
+  of: (row: T) => SubRow[];
+  isOpen: (row: T) => boolean;
+  onToggle: (row: T) => void;
+}
+
+/** Dreieck zum Auf- und Zuklappen: nur das Zeichen, die Klickfläche darum herum ist unsichtbar */
+const Triangle = ({ open }: { open: boolean }) => (
+  <svg width="8" height="8" viewBox="0 0 8 8" fill="currentColor" aria-hidden className={cx('shrink-0', open && 'rotate-90')}>
+    <path d="M1.5 0.5 7 4 1.5 7.5z" />
+  </svg>
+);
+/** Link eines Untereintrags: Klick öffnet hier, mit CMD/Ctrl macht der Browser einen neuen Tab auf */
+function SubLink({ row, className }: { row: SubRow; className?: string }) {
+  return (
+    <a
+      href={row.href}
+      className={cx('hover:text-[var(--accent)] focus-visible:text-[var(--accent)]', className)}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        row.onOpen();
+      }}
+    >
+      {row.label}
+    </a>
+  );
+}
+
 export interface DataTableProps<T> {
   /** Eindeutiger Listenschlüssel (Spaltenkonfiguration, Tests). */
   listKey: string;
@@ -141,6 +185,8 @@ export interface DataTableProps<T> {
   deleteDisabled?: boolean;
   /** Spalten per Drag & Drop am Spaltenkopf umordnen (14.12.2026); neue Reihenfolge inkl. ausgeblendeter Spalten */
   onColumnStateChange?: (s: ColumnState[]) => void;
+  /** aufklappbare Zeilen unter einem Eintrag */
+  subRows?: SubRows<T>;
   /** Spalten nur verschiebbar, solange das Schloss oben offen ist (15.12.2026); Standard: verschiebbar */
   columnsMovable?: boolean;
 }
@@ -172,6 +218,7 @@ export function DataTable<T>({
   deleteSelectedLabel,
   deleteDisabled,
   onColumnStateChange,
+  subRows,
   columnsMovable = true,
 }: DataTableProps<T>) {
   const narrow = useIsNarrow();
@@ -479,8 +526,11 @@ export function DataTable<T>({
                 {rows.map((r) => {
                   const id = rowKey(r);
                   const isSel = selected.includes(id);
+                  const subs = subRows?.of(r) ?? [];
+                  const subOpen = subs.length > 0 && subRows!.isOpen(r);
                   return (
-                    <tr key={id} data-selected={isSel} data-testid="row" data-muted={rowMuted?.(r) || undefined} className={cx(onOpen && 'cursor-pointer', rowMuted?.(r) && 'opacity-60')} onClick={() => onOpen?.(r)}>
+                    <Fragment key={id}>
+                    <tr data-selected={isSel} data-testid="row" data-muted={rowMuted?.(r) || undefined} className={cx(onOpen && 'cursor-pointer', rowMuted?.(r) && 'opacity-60')} onClick={() => onOpen?.(r)}>
                       {selectable ? (
                         <td onClick={(e) => e.stopPropagation()}>
                           <Checkbox
@@ -496,6 +546,21 @@ export function DataTable<T>({
                           key={def.key}
                           className={cx(def.primary && 'cmx-primary-cell', def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col', sizeClass(def, width, true))}
                         >
+                          {def.primary && subs.length ? (
+                            <button
+                              type="button"
+                              className="cmx-row-toggle"
+                              aria-expanded={subOpen}
+                              aria-label={`${subRows!.noun} von ${labelOf(r)}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                subRows!.onToggle(r);
+                              }}
+                              data-testid="row-toggle"
+                            >
+                              <Triangle open={subOpen} />
+                            </button>
+                          ) : null}
                           {def.primary && onOpen ? (
                             <a
                               href="#"
@@ -518,6 +583,21 @@ export function DataTable<T>({
                         {rowActions ? <ActionMenu actions={rowActions(r)} label={`Aktionen für ${labelOf(r)}`} testId="row-menu" /> : null}
                       </td>
                     </tr>
+                    {subOpen
+                      ? subs.map((s) => (
+                          <tr key={s.key} data-testid="subrow" className={cx('cursor-pointer', rowMuted?.(r) && 'opacity-60')} onClick={s.onOpen}>
+                            {selectable ? <td /> : null}
+                            {visibleCols.map(({ def, width }) => (
+                              <td key={def.key} className={cx(def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col', sizeClass(def, width, true))}>
+                                {def.primary ? <SubLink row={s} className="pl-3 text-[var(--foreground)]" /> : cellOf(s.cells[def.key])}
+                              </td>
+                            ))}
+                            {ownWidths ? <td aria-hidden className="cmx-col-fill" /> : null}
+                            <td className="cmx-sticky-actions" />
+                          </tr>
+                        ))
+                      : null}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -529,6 +609,8 @@ export function DataTable<T>({
           <div className="grid gap-3 p-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" data-testid="grid">
             {rows.map((r) => {
               const id = rowKey(r);
+              const subs = subRows?.of(r) ?? [];
+              const subOpen = subs.length > 0 && subRows!.isOpen(r);
               return (
                 <div key={id} className="cmx-subcard p-4 relative" data-testid="card">
                   <div className="absolute top-2 right-2">{rowActions ? <ActionMenu actions={rowActions(r)} label={`Aktionen für ${labelOf(r)}`} /> : null}</div>
@@ -545,6 +627,24 @@ export function DataTable<T>({
                       </div>
                     )}
                   </button>
+                  {subs.length ? (
+                    <div className="text-sm">
+                      <button type="button" className="inline-flex min-h-10 items-center gap-2 text-[var(--muted)] cursor-pointer" aria-expanded={subOpen} aria-label={`${subRows!.noun} von ${labelOf(r)}`} onClick={() => subRows!.onToggle(r)} data-testid="row-toggle">
+                        <Triangle open={subOpen} />
+                        {subRows!.noun}
+                      </button>
+                      {subOpen ? (
+                        <ul>
+                          {subs.map((s) => (
+                            <li key={s.key} className="flex justify-between gap-3 py-1.5" data-testid="subrow">
+                              <SubLink row={s} className="min-w-0 flex-1" />
+                              <span className="tabular-nums whitespace-nowrap">{s.summary}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               );
             })}

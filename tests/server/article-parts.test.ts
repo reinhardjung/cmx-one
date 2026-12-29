@@ -78,4 +78,15 @@ describe('Stücklisten auf dem Server', () => {
     expect(Number(next.number)).toBe(Number(a.number) + 1);
     await expect(create('Gleich', { number: a.number }, { number: a.number })).rejects.toMatchObject({ fieldErrors: [{ message: expect.stringContaining('war schon vergeben') }] });
   });
+
+  it('Titelfilter findet auch Bezeichnungen der Varianten, sortiert wird nur nach dem Titel (Regel 167)', async () => {
+    const { api, create } = await setup();
+    const v = (name: string) => newArticleVariant(randomUUID(), { name, salesPrice: 1, isDefault: name === 'zulu' });
+    await create('Doppelt', { variants: [v('zulu'), v('hosttech')] });
+    await create('Doppelt B', { variants: [v('zulu'), v('alpha')] });
+    await create('Einzeln', { variants: [newArticleVariant(randomUUID(), { name: 'hosttech', salesPrice: 1 })] });
+    const titles = async (title: string) => (await api.articles.list({ page: 1, pageSize: 50, filters: { title }, sort: { field: 'title', direction: 'asc' } })).items.map((a) => a.title);
+    expect(await titles('HOSTTECH')).toEqual(['Doppelt']);
+    expect(await titles('zulu')).toEqual(['Doppelt', 'Doppelt B']);
+  });
 });

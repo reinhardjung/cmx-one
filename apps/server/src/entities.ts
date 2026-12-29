@@ -406,6 +406,8 @@ export const articles: EntityDef<Article, ArticleInput> = {
   customFieldsModule: 'articles',
   listExpr: {
     category: lookupSetLabels('article_category', 'article_id'),
+    // Titel und ab zwei Varianten deren Bezeichnungen (Regel 167); sortiert wird nur nach dem Titel
+    title: `concat_ws(', ', t.title, (SELECT string_agg(coalesce(nullif(btrim(v.name), ''), concat_ws(' · ', nullif(btrim(v.size), ''), nullif(btrim(v.color), ''))), ', ' ORDER BY v.position) FROM article_variant v WHERE v.article_id = t.id HAVING count(*) > 1))`,
     // Hauptnummer und die Nummern aller Varianten (Filter trifft jede Variante)
     number: `concat_ws(', ', nullif(t.number, ''), (SELECT string_agg(nullif(v.number, ''), ', ' ORDER BY v.position) FROM article_variant v WHERE v.article_id = t.id))`,
     notes: `regexp_replace(t.description, '<[^>]*>', ' ', 'g')`,
@@ -419,6 +421,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
     supplier: `(SELECT string_agg(${contactNameSql('c2')}, ', ' ORDER BY s.position) FROM article_supplier s JOIN contact c2 ON c2.id = s.supplier_contact_id WHERE s.article_id = t.id)`,
     shop: `(SELECT bool_or(v.online_shop)::text FROM article_variant v WHERE v.article_id = t.id)`,
   },
+  sortExpr: { title: 't.title' },
   searchKeys: ['title', 'number', 'description'],
   titleExpr: 't.title',
   title: (a) => a.title,

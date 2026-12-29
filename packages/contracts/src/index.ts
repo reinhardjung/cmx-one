@@ -48,6 +48,8 @@ export * from './parts';
 export * from './article-variants';
 export * from './article-numbers';
 export * from './pdf/material-list';
+export * from './price-list';
+export * from './pdf/price-list-pdf';
 export * from './custom-fields';
 export * from './rich-text';
 export * from './light-text';

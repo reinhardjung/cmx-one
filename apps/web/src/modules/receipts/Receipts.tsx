@@ -104,7 +104,7 @@ import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
 import { IntakeHints, ReceiptFiling } from './ReceiptIntake';
 import { ReceiptOriginal } from './ReceiptOriginal';
-import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
+import { buildReceiptPdf, canDun, letterheadContact, openPdf, prepareLogo } from './receiptPdf';
 import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
 import { ReceiptViews } from './ReceiptViews';
@@ -935,24 +935,3 @@ function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
 }
 
 /** Empfängerzeilen (R05/R07): Firmenname inkl. Gesellschaftsform; Personen mit Organisation. */
-
-/** Echtes PDF im PDF-Viewer des Browsers öffnen (neuer Tab); falls Pop-ups gesperrt sind, wird es heruntergeladen. */
-function openPdf(bytes: Uint8Array, fileName: string, target?: Window | null) {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-  // Bereits beim Klick geöffnetes Fenster (Signatur läuft asynchron, sonst greift der Popup-Blocker)
-  let w: Window | null = null;
-  if (target === undefined) w = window.open(url, '_blank');
-  else if (target && !target.closed && target.location) {
-    target.location.href = url;
-    w = target;
-  }
-  if (!w) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}

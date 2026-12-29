@@ -42,3 +42,24 @@ export async function prepareLogo(blob: Blob): Promise<ReceiptPdfLogo | null> {
     URL.revokeObjectURL(url);
   }
 }
+
+/** Echtes PDF im PDF-Viewer des Browsers öffnen (neuer Tab); falls Pop-ups gesperrt sind, wird es heruntergeladen. */
+export function openPdf(bytes: Uint8Array, fileName: string, target?: Window | null) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+  // Bereits beim Klick geöffnetes Fenster (Signatur läuft asynchron, sonst greift der Popup-Blocker)
+  let w: Window | null = null;
+  if (target === undefined) w = window.open(url, '_blank');
+  else if (target && !target.closed && target.location) {
+    target.location.href = url;
+    w = target;
+  }
+  if (!w) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
