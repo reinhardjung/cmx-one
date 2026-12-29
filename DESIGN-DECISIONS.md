@@ -177,6 +177,7 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
 
 120. **Logo der Hauptdomain** (23.12.2026, Reiny): Jede Installation zeigt das Logo der Website ihrer Hauptdomain (`one.blumio.ch` → `blumio.ch`): in CMX One oben links und auf der Anmeldeseite, auf der Hilfeseite `help.<Domain>` oben links und in der Vorschau, wenn jemand einen Link der Hilfeseite weiterleitet (WhatsApp, Teams, Mail). CMX holt es selbst beim Start und danach stündlich; es gibt dafür kein Feld und keinen Knopf.
    - **Reihenfolge:** Logo im Kopf der Website, dann das in den strukturierten Daten hinterlegte, sonst das Website-Symbol (Favicon ab 48 px oder SVG). In der schmalen Ecke von CMX One steht bei breiten Schriftzügen das Symbol.
+   - **Browser-Tab** (29.12.2026, Reiny): CMX One zeigt im Tab dasselbe Logo wie oben links, ohne Fund die CMX-Wolke.
    - **Ohne Fund** bleibt es beim CMX-Logo bzw. beim bisherigen Kopf der Hilfeseite. Ist die Website später nicht erreichbar, bleibt das zuletzt gefundene Logo.
    - **Lesbarkeit:** Hebt sich ein Logo im hellen oder dunklen Design nicht ab, liegt eine ruhige Fläche dahinter. Neben einem breiten Schriftzug steht auf der Hilfeseite kein Firmenname.
    - **Anmeldung (Pocket ID), 27.12.2026, Reiny:** Das Logo auf `login.<Domain>` führt in allen Ansichten im gleichen Tab auf die Hauptdomain, ohne Anmeldung. Antwortet dort keine Website oder leitet sie nur auf CMX One weiter, ist das Logo kein Link.
