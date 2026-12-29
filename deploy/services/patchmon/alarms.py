@@ -11,16 +11,22 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
 
 SECURITY_DAYS = 7
 STALE_HOURS = 24
+# direkt in PatchMon gestartete Updates: so weit zurück werden sie als Notiz an den Server gelegt
+RUN_DAYS = 30
+RUN_STATE = {'completed': 'succeeded', 'failed': 'failed', 'cancelled': 'cancelled', 'timed_out': 'unknown_result', 'agent_disconnected': 'unknown_result'}
+UNPACK = re.compile(r'^Unpacking (\S+) \(([^)\s]+)\)(?: over \(([^)\s]+)\))?', re.M)
 
 PM = 'http://patchmon:3000'
 CMX = 'http://app:8080/api/v1/monitoring/patchmon'
 HOST = os.environ['PATCHMON_HOST']
+OWN = os.environ.get('OWN_API_ID', '')
 STATE = '/state/patchmon-alarms.json'
 NOW = dt.datetime.now(dt.timezone.utc)
 
@@ -65,6 +71,47 @@ def hosts(token):
             if hid:
                 merged.setdefault(hid, {}).update({k: v for k, v in h.items() if v is not None})
     return list(merged.values())
+
+
+def patch_runs(data, now):
+    """Beendete Update-Läufe (GET /api/v1/patching/runs), älteste zuerst. Die ganze Ausgabe bleibt in PatchMon."""
+    out = []
+    for r in first(data, 'runs', 'data') or []:
+        state = RUN_STATE.get(r.get('status'))
+        end = when(first(r, 'completed_at', 'updated_at'))
+        if not state or r.get('dry_run') or not r.get('started_at') or not end or now - end > dt.timedelta(days=RUN_DAYS):
+            continue
+        log = str(r.get('shell_output') or '')
+        pkgs = [[n, old or '', new] for n, new, old in UNPACK.findall(log)]
+        if not pkgs:
+            names = first(r, 'packages_affected', 'package_names') or ([r['package_name']] if r.get('package_name') else [])
+            pkgs = [[str(n), '', ''] for n in names]
+        ok = state == 'succeeded'
+        out.append({
+            'id': str(r.get('id')), 'host_id': str(r.get('host_id')), 'state': state, 'user': str(r.get('triggered_by_username') or ''),
+            'started_at': r['started_at'], 'finished_at': first(r, 'completed_at', 'updated_at'), 'packages': pkgs[:1000],
+            'error': '' if ok else str(r.get('error_message') or '')[:1000], 'output': '' if ok else log[-4000:],
+        })
+    return sorted(out, key=lambda x: when(x['finished_at']))
+
+
+def report_runs(token, key, state):
+    """Jeden Lauf einmal melden. Ohne passenden Server in CMX One (stored=false) beim nächsten Mal wieder."""
+    try:
+        runs = patch_runs(req('GET', PM + '/api/v1/patching/runs?limit=200&sort_by=completed_at&sort_dir=desc', headers={'Authorization': f'Bearer {token}'}), NOW)
+    except (urllib.error.URLError, ValueError) as e:
+        print(f'✗ PatchMon: Update-Läufe nicht lesbar: {e}', file=sys.stderr)
+        return
+    known = state.get('_runs') or {}
+    state['_runs'] = {r['id']: known[r['id']] for r in runs if r['id'] in known}
+    for r in runs:
+        if known.get(r['id']) == r['state']:
+            continue
+        try:
+            if (req('POST', CMX, {'schema': 1, 'kind': 'patchmon-run', 'run': r}, {'Authorization': f'Bearer {key}'}) or {}).get('stored'):
+                state['_runs'][r['id']] = r['state']
+        except urllib.error.URLError as e:
+            print(f'✗ CMX: Update-Lauf {r["id"]}: {e}', file=sys.stderr)
 
 
 def main():
@@ -118,6 +165,7 @@ def main():
             'reboot': reboot if isinstance(reboot, bool) else None,
             'last_seen': last.isoformat() if last else None,
             'security_since': st.get('security_since'),
+            'own': bool(OWN) and str(h.get('api_id')) == OWN,
         })
         if not conds:
             seen_keys.update(h.keys())
@@ -154,6 +202,7 @@ def main():
         req('POST', CMX, {'schema': 1, 'kind': 'patchmon-hosts', 'hosts': snapshot[:500]}, {'Authorization': f'Bearer {key}'})
     except urllib.error.URLError as e:
         print(f'✗ CMX: Host-Übersicht: {e}', file=sys.stderr)
+    report_runs(token, key, state)
     tmp = STATE + '.neu'
     with open(tmp, 'w') as f:
         json.dump(state, f)

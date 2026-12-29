@@ -156,7 +156,7 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
   r.get('/api/v1/servers/:id/jobs', async (req) => {
     requirePerm(actorOf(req), 'servers.read');
     const s = await serverRow(db, req.params.id!);
-    return (await db.query(`${JOB_SELECT} WHERE j.server_id = $1 AND NOT (j.action IN ('security_status','containers') AND j.state = 'succeeded') AND j.action <> 'reboot' ORDER BY j.created_at DESC LIMIT 20`, [s.id])).rows.map(jobDto);
+    return (await db.query(`${JOB_SELECT} WHERE j.server_id = $1 AND NOT (j.action IN ('security_status','containers') AND j.state = 'succeeded') AND j.action NOT IN ('reboot','updates_reboot') ORDER BY j.created_at DESC LIMIT 20`, [s.id])).rows.map(jobDto);
   });
 
   r.get('/api/v1/server-jobs/:id', async (req) => {
@@ -193,7 +193,7 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
     if (!st.available || (st.kinds && !st.kinds.includes(action))) throw new ApiError('validation', st.reason ?? 'Reparaturen sind nur auf dem eigenen CMX-Server möglich.');
     let id: string;
     try {
-      id = st.kinds ? await requestHostingReboot(db, s.id, actor.user.id) : await requestHostAction(db, config, s.id, action, actor.user.id);
+      id = st.kinds ? await requestHostingReboot(db, s.id, actor.user.id, action as 'reboot' | 'updates_reboot') : await requestHostAction(db, config, s.id, action, actor.user.id);
     } catch (e) {
       if ((e as { code?: string }).code === 'busy' || (e as { code?: string }).code === '23505') throw new ApiError('conflict', 'Es läuft bereits eine Aktion auf dem Server. Bitte warten, bis sie fertig ist.');
       throw e;
