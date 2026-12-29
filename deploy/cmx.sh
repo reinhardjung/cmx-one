@@ -600,10 +600,19 @@ backup_lock() {
   export CMX_BACKUP_LOCKED=1
 }
 
-# Wert in deploy/.env setzen (nur geprüfte Werte, z. B. Versionsnummern)
+# Dateien (ohne Angabe: alles) sofort fest auf die Platte schreiben. Ohne das liegen neue Dateien bis zu 30 s nur im
+# Arbeitsspeicher; startet der Server in dieser Zeit hart neu, sind sie leer (29.12.2026: Update 1.0.80 auf
+# one.cloudmeister.one, 235 leere Dateien samt .env).
+platte() { sync "$@" 2>/dev/null || sync; }
+
+# Wert in deploy/.env setzen (nur geprüfte Werte, z. B. Versionsnummern). Erst die fertige Kopie auf die Platte, dann in
+# einem Schritt tauschen: Nach einem Absturz gilt die alte oder die neue .env, nie eine leere.
 set_env() {
-  if grep -q "^$1=" .env; then sed -i.bak "s|^$1=.*|$1=$2|" .env && rm -f .env.bak
-  else printf '%s=%s\n' "$1" "$2" >> .env; fi
+  local t; t="$(mktemp .env.neu.XXXXXX)"
+  if [[ -f .env ]]; then cp -p .env "$t" || { rm -f "$t"; return 1; }; fi
+  if grep -q "^$1=" "$t"; then sed -i.bak "s|^$1=.*|$1=$2|" "$t" && rm -f "$t.bak"
+  else printf '%s=%s\n' "$1" "$2" >> "$t"; fi || { rm -f "$t" "$t.bak"; return 1; }
+  platte "$t"; mv -f "$t" .env; platte .
 }
 
 # Abbild laden, bei Verbindungsabbrüchen bis zu 5 Versuche (22.12.2026: Update auf blumio nach einem „connection reset“
@@ -619,13 +628,125 @@ pull_image() {
   return 1
 }
 
+# ---- Schutz vor abgebrochenen Updates (29.12.2026, Reiny: „mach alles sicherer“) ----
+# .vor-update/ (nur root) enthält .env, VERSION und die Betriebsdateien, die das letzte Update ersetzt hat. Die Datei
+# „schritt“ gibt es nur, solange ein Update umstellt; liegt sie noch da und läuft kein Update, wurde es unterbrochen, und
+# update_aufraeumen bringt den Server in Ordnung:
+#   dateien     Betriebsdateien werden getauscht          → zurück auf die alte Version
+#   start       neue Version startet                      → zurück auf die alte Version
+#   nacharbeit  neue Version läuft, Rest der Einrichtung  → fertig machen
+VOR=.vor-update
+schritt() {  # schritt <schritt> <alt> <neu> <sicherung>
+  [[ -d $VOR ]] || return 0
+  printf 'schritt=%s\nalt=%s\nneu=%s\nsicherung=%s\n' "$@" > "$VOR/schritt.neu"
+  platte "$VOR/schritt.neu"; mv -f "$VOR/schritt.neu" "$VOR/schritt"; platte "$VOR"
+}
+schritt_wert() { sed -n "s/^$1=//p" "$VOR/schritt" 2>/dev/null | head -n 1; }
+schritt_fertig() { [[ ! -e "$VOR/schritt" ]] || { platte; rm -f "$VOR/schritt"; platte "$VOR"; }; }
+
+# Dateien aus Ordner $1 nach deploy/ übernehmen: jede liegt schon fest auf der Platte und wird in einem Schritt getauscht
+dateien_tauschen() {
+  local f
+  while IFS= read -r -d '' f; do
+    f="${f#./}"
+    [[ "$f" != */* ]] || mkdir -p "${f%/*}" || return 1
+    mv -f "$1/$f" "$f" || return 1
+  done < <(cd "$1" && find . ! -type d -print0)
+}
+
+# Was das Update gleich ersetzt, vorher sichern (Ordner $1 = neue Betriebsdateien)
+vor_update_sichern() {
+  local f
+  rm -rf "$VOR" || return 1
+  (umask 077; mkdir -p "$VOR/dateien") || return 1
+  cp -p .env "$VOR/.env" || return 1
+  if [[ -f ../VERSION ]]; then cp -p ../VERSION "$VOR/VERSION" || return 1; fi
+  while IFS= read -r -d '' f; do
+    f="${f#./}"
+    [[ -e "$f" || -L "$f" ]] || continue
+    [[ "$f" != */* ]] || mkdir -p "$VOR/dateien/${f%/*}" || return 1
+    cp -pP "$f" "$VOR/dateien/$f" || return 1
+  done < <(cd "$1" && find . ! -type d -print0)
+  platte
+}
+
+# .env aus der Kopie zurück, aber nur, wenn sie unbrauchbar ist (sonst gingen Werte verloren, die das Update ergänzt hat)
+env_zurueck() {
+  ! grep -q '^CMX_REGISTRY=' .env 2>/dev/null || return 0
+  cp -p "$VOR/.env" .env.neu.zurueck && platte .env.neu.zurueck && mv -f .env.neu.zurueck .env
+}
+
+# Betriebsdateien von vor dem Update zurück (Kopie bleibt liegen)
+vor_update_zurueck() {
+  [[ -f "$VOR/dateien/cmx.sh" ]] || return 1
+  rm -rf .neu || return 1
+  cp -a "$VOR/dateien" .neu || return 1
+  platte
+  dateien_tauschen .neu || return 1
+  rm -rf .neu
+  env_zurueck || return 1
+  if [[ -f "$VOR/VERSION" ]]; then cp -p "$VOR/VERSION" ../VERSION.neu && platte ../VERSION.neu && mv -f ../VERSION.neu ../VERSION || return 1; fi
+  platte
+}
+
+# Zustand für CMX One (System → Updates): ein hängen gebliebenes „läuft“ beenden, sobald der Update-Dienst nicht mehr läuft
+update_state_beenden() {  # update_state_beenden <failed|succeeded> <text>
+  grep -q '^state=running$' update/state 2>/dev/null || return 0
+  command -v systemctl >/dev/null 2>&1 || return 0
+  case "$(systemctl show -p ActiveState --value cmx-update.service 2>/dev/null)" in inactive|failed) ;; *) return 0 ;; esac
+  local t; t="$(mktemp update/.state.XXXXXX)"
+  { sed -e "s/^state=running$/state=$1/" update/state; echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; echo "exit=$([[ "$1" == succeeded ]] && echo 0 || echo 130)"; } > "$t"
+  chmod 644 "$t"; mv -f "$t" update/state
+  echo "$2" >> update/update.log; chmod 644 update/update.log
+}
+
+# Unterbrochenes Update aufräumen (Server mittendrin neu gestartet). Läuft alle 5 Minuten über update-watch und vor jedem
+# Update; ohne liegen gebliebenes Update ändert es nichts. Vor load_env aufrufen: die .env kann unbrauchbar sein.
+update_aufraeumen() {
+  if [[ ! -e "$VOR/schritt" ]]; then
+    update_state_beenden failed "Der Auftrag wurde unterbrochen, vermutlich durch einen Neustart des Servers. Bitte nochmals auslösen."
+    return 0
+  fi
+  command -v flock >/dev/null || return 0
+  mkdir -p backups
+  # Die Sperre hält ein laufendes Update bis zum Schluss; ist sie frei, läuft keines mehr
+  exec 8>backups/.lock
+  if ! flock -n 8; then exec 8>&-; return 0; fi
+  if [[ ! -e "$VOR/schritt" ]]; then exec 8>&-; return 0; fi
+  local st alt neu bak rc=0; st="$(schritt_wert schritt)"; alt="$(schritt_wert alt)"; neu="$(schritt_wert neu)"; bak="$(schritt_wert sicherung)"
+  if [[ "$st" == nacharbeit ]]; then
+    echo "Update auf $neu wurde kurz vor dem Ende unterbrochen – wird fertig eingerichtet …"
+    [[ -f update-services.py ]] && { python3 update-services.py settle || true; }
+    CMX_BACKUP_LOCKED=1 bash "$PWD/cmx.sh" up </dev/null || rc=$?
+    schritt_fertig   # nur ein Versuch: Die neue Version läuft schon, ein kranker Dienst soll nicht alle 5 Minuten alles neu einrichten
+    if ((rc == 0)); then update_state_beenden succeeded "Das Update wurde unterbrochen und danach fertig eingerichtet. Version $neu läuft."
+    else update_state_beenden failed "Das Update wurde unterbrochen. Version $neu läuft, aber nicht alles liess sich fertig einrichten."; rc=0; fi
+  else
+    echo "Update von $alt auf $neu wurde unterbrochen – zurück auf $alt …"
+    env_zurueck || true
+    # Daten der schon vorbereiteten Zusatzdienste zurück, wie bei einem gescheiterten Start
+    if [[ "$st" == start && -f update-services.py ]]; then python3 update-services.py unprepare || echo "WARNUNG: Daten der Zusatzdienste nicht vollständig zurück." >&2; fi
+    if vor_update_zurueck && set_env CMX_VERSION "$alt"; then
+      schritt_fertig
+      # web liest seine Konfiguration nur beim Start; nach dem Neustart des Servers kann es die neue erwischt haben
+      env -i PATH="$PATH" HOME="${HOME:-/root}" LANG="${LANG:-C.UTF-8}" CMX_BACKUP_LOCKED=1 bash "$PWD/cmx.sh" compose restart web </dev/null || true
+      env -i PATH="$PATH" HOME="${HOME:-/root}" LANG="${LANG:-C.UTF-8}" CMX_BACKUP_LOCKED=1 bash "$PWD/cmx.sh" _rollback "$alt" "$bak" </dev/null || true
+      update_state_beenden failed "Das Update auf $neu wurde unterbrochen, vermutlich durch einen Neustart des Servers. Version $alt ist wiederhergestellt. Bitte nochmals auslösen."
+    else echo "Zurückstellen fehlgeschlagen, neuer Versuch in 5 Minuten (Kopie: deploy/$VOR)." >&2; rc=1; fi
+  fi
+  exec 8>&-
+  return "$rc"
+}
+
 # Betriebsdateien (deploy/) auf den Stand von Version $1 bringen: mit git per Tag, sonst Archiv von GitHub.
 # deploy/.env, deploy/secrets und deploy/backups sind nicht im Repository und bleiben unberührt.
+# Mit $2 (alte Version) und $3 (Sicherung) wird vorher gesichert, was ersetzt wird (nur Archiv; git kennt den alten Stand).
 fetch_deploy() {
   local tag="v$1"
   if git -C .. rev-parse --git-dir >/dev/null 2>&1; then
     git -C .. fetch --quiet --tags origin || { echo "git fetch fehlgeschlagen." >&2; return 1; }
     git -C .. -c advice.detachedHead=false checkout --quiet "$tag" || { echo "git checkout $tag fehlgeschlagen." >&2; return 1; }
+    platte
   else
     local arc="${CMX_RELEASE_ARCHIVE:-https://codeload.github.com/reinhardjung/cmx-one/tar.gz/refs/tags}/$tag"
     local tmp src; tmp="$(mktemp -d)"
@@ -633,12 +754,26 @@ fetch_deploy() {
       || { rm -rf "$tmp"; echo "Betriebsdateien für $tag nicht ladbar." >&2; return 1; }
     src="$(find "$tmp" -mindepth 1 -maxdepth 3 -type d -name deploy | head -1)"
     [[ -n "$src" && -f "$src/cmx.sh" ]] || { rm -rf "$tmp"; echo "Archiv für $tag unvollständig." >&2; return 1; }
+    # Zuerst vollständig neben die alten Dateien legen (.neu) und auf die Platte schreiben, erst dann tauschen.
     # .env, secrets, backups und update gehören der Installation und werden nie überschrieben
-    (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups --exclude=./update --exclude=./hostsec -cf - .) | tar -xf - -C . \
-      || { rm -rf "$tmp"; return 1; }
-    # Skripte immer ausführbar machen (Archiv-Rechte sind nicht verlässlich)
-    find . -path ./secrets -prune -o -path ./backups -prune -o -type f -name '*.sh' -exec chmod 755 {} + 2>/dev/null || true
+    rm -rf .neu; (umask 077; mkdir .neu)
+    (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups --exclude=./update --exclude=./hostsec -cf - .) | tar -xf - -C .neu \
+      || { rm -rf "$tmp" .neu; echo "Betriebsdateien für $tag nicht geschrieben (Platte voll?)." >&2; return 1; }
     rm -rf "$tmp"
+    # Skripte immer ausführbar machen (Archiv-Rechte sind nicht verlässlich)
+    find .neu -type f -name '*.sh' -exec chmod 755 {} + 2>/dev/null || true
+    [[ -s .neu/cmx.sh ]] && bash -n .neu/cmx.sh || { rm -rf .neu; echo "Betriebsdateien für $tag beschädigt." >&2; return 1; }
+    platte
+    if [[ -n "${2:-}" ]]; then
+      vor_update_sichern .neu || { rm -rf .neu; echo "Kopie der bisherigen Betriebsdateien fehlgeschlagen (Platte voll?)." >&2; return 1; }
+      schritt dateien "$2" "$1" "${3:-}"
+    fi
+    if ! dateien_tauschen .neu; then
+      rm -rf .neu
+      if [[ -n "${2:-}" ]]; then vor_update_zurueck && schritt_fertig; fi
+      echo "Betriebsdateien für $tag nicht vollständig übernommen." >&2; return 1
+    fi
+    rm -rf .neu
     # Branding für Pocket ID (Logo, Anmeldebild, Standard-Avatar) passend zur Version
     tmp="$(mktemp -d)"
     if curl -fsSL "$arc" | tar -xz -C "$tmp" --wildcards '*/assets/branding/*' 2>/dev/null; then
@@ -647,6 +782,7 @@ fetch_deploy() {
     fi
     rm -rf "$tmp"
     echo "$1" > ../VERSION
+    platte
   fi
 }
 
@@ -730,7 +866,7 @@ case "${1:-}" in
     done
     # Betriebsskript der neuen Version übernehmen – nur wenn es selbst schon „release“ kennt (ältere Tags nicht)
     if grep -q '^  release)' "$src/deploy/cmx.sh"; then
-      cp "$src/deploy/cmx.sh" "$PWD/cmx.sh.next" && chmod +x "$PWD/cmx.sh.next" && mv "$PWD/cmx.sh.next" "$PWD/cmx.sh"
+      cp "$src/deploy/cmx.sh" "$PWD/cmx.sh.next" && chmod +x "$PWD/cmx.sh.next" && platte "$PWD/cmx.sh.next" && mv "$PWD/cmx.sh.next" "$PWD/cmx.sh"
     fi
     rm -rf "$src"; trap - EXIT
     exec bash "$PWD/cmx.sh" update "$new"
@@ -810,6 +946,12 @@ case "${1:-}" in
     [[ "${up_rc:-0}" == 0 ]] || exit 1
     ;;
   update)
+    # Zuerst ein unterbrochenes Update aufräumen; danach mit dem cmx.sh, das dann gilt, neu beginnen
+    if [[ -e "$VOR/schritt" && "${CMX_AUFGERAEUMT:-}" != 1 ]]; then
+      update_aufraeumen || { echo "Das unterbrochene Update liess sich nicht aufräumen – abgebrochen." >&2; exit 1; }
+      export CMX_AUFGERAEUMT=1
+      exec bash "$PWD/cmx.sh" "$@"
+    fi
     load_env
     release_mode || { echo "update nur im Release-Betrieb (CMX_REGISTRY und CMX_VERSION in deploy/.env). Sonst: git pull && deploy/cmx.sh up" >&2; exit 1; }
     need_env
@@ -869,9 +1011,11 @@ case "${1:-}" in
     fi
     # 3. Betriebsdateien und Version umstellen, dann mit dem cmx.sh der Zielversion weitermachen
     echo "3/4 Betriebsdateien von Version $new …"
-    fetch_deploy "$new" || { echo "Abgebrochen, Version $old läuft weiter." >&2; [[ -n "$data_bak" ]] && echo "Daten wurden schon ersetzt – zurück: deploy/cmx.sh restore $bak" >&2; exit 1; }
+    fetch_deploy "$new" "$old" "$bak" || { echo "Abgebrochen, Version $old läuft weiter." >&2; [[ -n "$data_bak" ]] && echo "Daten wurden schon ersetzt – zurück: deploy/cmx.sh restore $bak" >&2; exit 1; }
     echo "4/4 Version $new starten …"
     set_env CMX_VERSION "$new"
+    # Eine ältere Zielversion kennt „schritt“ nicht und würde ihn liegen lassen
+    grep -q '^update_aufraeumen()' cmx.sh || schritt_fertig
     exec bash "$PWD/cmx.sh" _finish-update "$old" "$new" "$bak"
     ;;
   update-run)
@@ -996,6 +1140,9 @@ case "${1:-}" in
     ;;
   # Überwachung nach Dienst-Updates (Fallback nach 1 Stunde) und Stand der Dienste für CMX One (cmx-update-watch.timer)
   update-watch)
+    ende=0; [[ ! -e "$VOR/schritt" ]] || ende=1   # stellt cmx.sh und .env zurück, darum danach Schluss
+    update_aufraeumen >> update/watch.log 2>&1 || true
+    ((ende == 0)) || exit 0
     load_env
     update_dirs
     [[ -f services/ipv4-only.sh ]] && bash services/ipv4-only.sh >/dev/null || true   # nach einem Neustart kann IPv6 wieder an sein
@@ -1008,6 +1155,10 @@ case "${1:-}" in
   _finish-update)
     load_env; need_env
     old="${2:?}"; new="${3:?}"; bak="${4:?}"
+    platte   # beim Update von einer Version ohne diesen Schutz liegen die neuen Dateien noch nicht fest auf der Platte
+    # Kopie eines anderen, älteren Updates nie verwenden
+    [[ "$(schritt_wert alt) $(schritt_wert neu)" == "$old $new" ]] || rm -rf "$VOR"
+    schritt start "$old" "$new" "$bak"
     [[ -f services/ipv4-only.sh ]] && bash services/ipv4-only.sh | sed 's/^/    /' || true   # auch beim Update von einer älteren Version
     # Zusatzdienste auf die mit $new getesteten Versionen (Release = getestetes Paket): überholte Handwahl entfernen,
     # Dienste mit neuer Version anhalten und ihre Daten sichern; der Start folgt unten zusammen mit CMX One
@@ -1035,6 +1186,7 @@ case "${1:-}" in
       python3 update-services.py prestart || svc_ok=0
     fi
     if [[ $svc_ok == 1 ]] && compose up -d --no-build --wait; then
+      schritt nacharbeit "$old" "$new" "$bak"
       compose ps
       [[ -f update-services.py ]] && { python3 update-services.py settle || true; }
       update_service
@@ -1058,13 +1210,15 @@ case "${1:-}" in
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
       if wazuh_on && [[ -f services/wazuh/finish.sh ]]; then bash services/wazuh/finish.sh </dev/null || echo "WARNUNG: Wazuh 5 nicht vollständig eingerichtet (sudo services/setup.sh)." >&2; fi
       images_tidy "$new" "$old" || true
+      schritt_fertig
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else
       echo "Version $new startet nicht sauber – zurück auf $old." >&2
       # Daten der vorbereiteten Zusatzdienste zurück; ihre alten Versionen kommen mit den Betriebsdateien von $old
       [[ -f update-services.py ]] && { python3 update-services.py unprepare || echo "WARNUNG: Daten der Zusatzdienste nicht vollständig zurück." >&2; }
-      fetch_deploy "$old" || echo "WARNUNG: Betriebsdateien von $old nicht wiederhergestellt." >&2
+      vor_update_zurueck || fetch_deploy "$old" || echo "WARNUNG: Betriebsdateien von $old nicht wiederhergestellt." >&2
       set_env CMX_VERSION "$old"
+      schritt_fertig
       exec bash "$PWD/cmx.sh" _rollback "$old" "$bak"
     fi
     ;;
@@ -1247,8 +1401,14 @@ for n,s in json.load(sys.stdin)["services"].items():
     # Zusatzdienste (deploy/services): frischer Export, sonst der letzte vorhandene
     if [[ -x services/export.sh && -n "${CMX_SERVICES:-}" ]]; then ( umask 077; mkdir -p backups; services/export.sh > backups/services-export.log 2>&1 ) || echo "WARNUNG: Export der Zusatzdienste fehlgeschlagen – letzter Export wird gesichert (Grund: deploy/backups/services-export.log)" >&2; fi
     [[ -d backups/services ]] && cp -a backups/services "$tmp/services"
-    tar -C "$tmp" -czf "$dir/cmx-$ts.tar.gz" .
-    chmod 600 "$dir/cmx-$ts.tar.gz"
+    # Erst fertig schreiben, prüfen und auf die Platte bringen, dann benennen: Eine abgebrochene Sicherung sieht nie wie
+    # eine gültige aus (29.12.2026: nach einem harten Neustart lag ein abgeschnittenes Archiv da)
+    rm -f "$dir"/.cmx-*.teil
+    teil="$dir/.cmx-$ts.teil"
+    (umask 077; tar -C "$tmp" -czf "$teil" .) && tar -tzf "$teil" >/dev/null \
+      || { rm -f "$teil"; echo "Sicherung nicht lesbar geschrieben (Platte voll?)." >&2; exit 1; }
+    chmod 600 "$teil"; platte "$teil"
+    mv "$teil" "$dir/cmx-$ts.tar.gz"; platte "$dir"
     find "$dir" -name 'cmx-*.tar.gz' -mtime "+${CMX_BACKUP_KEEP_DAYS:-14}" -delete
     echo "Sicherung: $dir/cmx-$ts.tar.gz ($(du -h "$dir/cmx-$ts.tar.gz" | cut -f1))"
     ;;

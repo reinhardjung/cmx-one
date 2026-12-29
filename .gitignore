@@ -22,6 +22,8 @@ dist-e2e-backend/
 __pycache__/
 *.pyc
 deploy/update/
+deploy/.vor-update/
+deploy/.neu/
 deploy/hostsec/
 deploy/vpn/
 deploy/meet-rec/

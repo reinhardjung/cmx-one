@@ -136,6 +136,8 @@ def env_set(name, value):
     tmp = '.env.update-tmp'
     with open(tmp, 'w') as f:
         f.writelines(out)
+        f.flush()
+        os.fsync(f.fileno())  # fest auf der Platte, bevor getauscht wird: nach einem Absturz nie eine leere .env
     os.chmod(tmp, 0o600)
     os.replace(tmp, '.env')
 
@@ -200,6 +202,8 @@ def jsave(path, data):
     tmp = path + '.tmp'
     with open(tmp, 'w') as f:
         json.dump(data, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
     os.chmod(tmp, 0o644)
     os.replace(tmp, path)
 
