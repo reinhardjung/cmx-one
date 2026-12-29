@@ -189,7 +189,7 @@ export function installationServices(config: ServerConfig, db: Queryable): Servi
   };
   const mon = config.monitoring;
   if (mon.beszel) out.push({ key: 'beszel', name: 'Beszel (Server-Überwachung)', endpoint: mon.beszel.url, check: () => fromSource(() => fetchBeszel(mon.beszel!)) });
-  if (mon.uptimeKuma) out.push({ key: 'uptime-kuma', name: 'Uptime Kuma (Erreichbarkeit)', endpoint: mon.uptimeKuma.url, check: () => fromSource(() => fetchKuma(mon.uptimeKuma!)) });
+  if (mon.uptimeKuma) out.push({ key: 'uptime-kuma', name: 'Uptimes (Erreichbarkeit)', endpoint: mon.uptimeKuma.url, check: () => fromSource(() => fetchKuma(mon.uptimeKuma!)) });
   // Phase 6: Frigate – Anmeldung (falls eingerichtet) und Kameraliste, nur lesend
   if (config.frigate) out.push({ key: 'frigate', name: 'Frigate (Video)', endpoint: config.frigate.url, check: () => fromSource(() => frigateClient(config.frigate!).cameraConfig(true)) });
   // Newsletter: Listmonk – Listen mit dem API-Benutzer, nur lesend

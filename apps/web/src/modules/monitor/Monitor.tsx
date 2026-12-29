@@ -305,7 +305,7 @@ function Table({ t, i, className, onChanged }: { t: MonitorTable; i: number; cla
  */
 const ADD_TARGET: Partial<Record<MonitorSourceKey, { path: string; label: string }>> = {
   fleet: { path: '/hosts/manage', label: 'Gerät in FleetDM hinzufügen' },
-  'uptime-kuma': { path: '/add', label: 'Monitor in Uptime Kuma anlegen' },
+  'uptime-kuma': { path: '/add', label: 'Monitor in Uptimes anlegen' },
   wazuh: { path: '/app/endpoints-summary#/agents-preview/deploy', label: 'Agent in Wazuh hinzufügen' },
   patchmon: { path: '/hosts', label: 'Host in PatchMon hinzufügen' },
   beszel: { path: '/', label: 'System in Beszel hinzufügen' },

@@ -91,16 +91,16 @@ export function ReachabilityCard({ instanceId }: { instanceId: string }) {
   const { value, status } = useLoad(() => api.monitoring.instance(instanceId), [api, instanceId]);
   const tone = value?.state === 'up' ? 'success' : value?.state === 'down' ? 'danger' : 'neutral';
   return (
-    <SectionCard title="Erreichbarkeit" icon={Activity} actions={value?.simulated ? <SimulatedBadge>Simuliert · Uptime-Kuma-Anbindung folgt</SimulatedBadge> : null}>
+    <SectionCard title="Erreichbarkeit" icon={Activity} actions={value?.simulated ? <SimulatedBadge>Simuliert · Uptimes-Anbindung folgt</SimulatedBadge> : null}>
       <div data-testid="instance-reachability" data-state={!value ? 'loading' : value.simulated ? 'simulated' : !value.connected ? 'not-connected' : value.matched ? 'live' : 'unmatched'}>
         {status === 'error' ? (
           <Empty>Erreichbarkeit derzeit nicht verfügbar.</Empty>
         ) : !value ? (
           <Empty>Wird geladen …</Empty>
         ) : !value.simulated && !value.connected ? (
-          <Empty>Uptime Kuma ist noch nicht angebunden. Die Administration richtet die Anbindung in der Installation ein (CMX_UPTIME_KUMA_URL).</Empty>
+          <Empty>Uptimes ist noch nicht angebunden. Die Administration richtet die Anbindung in der Installation ein (CMX_UPTIME_KUMA_URL).</Empty>
         ) : !value.matched ? (
-          <Empty>Kein Monitor in Uptime Kuma gefunden. Die Domain der Instanz muss in der überwachten Adresse vorkommen oder der Monitor gleich heissen.</Empty>
+          <Empty>Kein Monitor in Uptimes gefunden. Die Domain der Instanz muss in der überwachten Adresse vorkommen oder der Monitor gleich heissen.</Empty>
         ) : (
           <>
             <span data-testid="reach-state">
@@ -115,7 +115,7 @@ export function ReachabilityCard({ instanceId }: { instanceId: string }) {
                 ['Zuletzt geprüft', value.checkedAt ? fmt.dateTime(value.checkedAt) : 'Noch keine Prüfung', 'reach-checked'],
               ]}
             />
-            <p className="mt-3 text-xs text-[var(--muted)]">Quelle: Uptime Kuma{value.simulated ? ' (simuliert)' : ''} · nur lesend.</p>
+            <p className="mt-3 text-xs text-[var(--muted)]">Quelle: Uptimes{value.simulated ? ' (simuliert)' : ''} · nur lesend.</p>
           </>
         )}
       </div>
@@ -248,7 +248,7 @@ export function ServerSiteBackupsCard({ serverId, mod }: { serverId: string; mod
   const { value } = useLoad(() => api.siteBackups.server(serverId), [api, serverId]);
   if (!value || (!value.checkedAt && !value.error && !value.sites.length)) return null;
   return (
-    <SectionCard title="Website-Sicherungen" icon={DatabaseBackup} href={href('monitoring/site-backups', 'monitoring')}>
+    <SectionCard title="Sites-Backup" icon={DatabaseBackup} href={href('monitoring/site-backups', 'monitoring')}>
       <div data-testid="server-site-backups">
         {value.error ? <p className="text-sm text-[var(--danger)] mb-1">Abfrage fehlgeschlagen: {value.error}</p> : null}
         {value.cron === false ? <p className="text-sm text-[var(--danger)] mb-1">Der tägliche Lauf ist auf dem Server nicht eingerichtet.</p> : null}

@@ -6959,7 +6959,7 @@ function mockUpdates(): import('@cmx/contracts').SystemUpdateOverview {
     svc('wazuh', 'Wazuh', 'wazuh/wazuh-manager', ['5.0.0', '4.14.12', '4.14.11', '4.14.10'], '4.14.11', {
       history: [{ at: new Date(Date.now() - day).toISOString(), from: '4.14.11', to: '4.14.12', state: 'rolled_back', backup: 'wazuh-20261216-220000' }],
     }),
-    svc('uptime', 'Uptime Kuma', 'louislam/uptime-kuma', ['2.5.6', '2.5.5'], '2.5.6'),
+    svc('uptime', 'Uptimes', 'louislam/uptime-kuma', ['2.5.6', '2.5.5'], '2.5.6'),
   ];
   return { installed, latest: releases[0]!.version, releases, releasesError: null, available: true, unavailableReason: null, run: mockUpdateRun, services };
 }
