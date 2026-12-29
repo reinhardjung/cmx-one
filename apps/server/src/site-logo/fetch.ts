@@ -23,7 +23,7 @@ export function isPublicAddress(ip: string): boolean {
   return v === 6 && globalV6.check(ip, 'ipv6') && !blocked.check(ip, 'ipv6');
 }
 
-const publicLookup: LookupFunction = (host, options, cb) => {
+export const publicLookup: LookupFunction = (host, options, cb) => {
   dnsLookup(host, { family: options.family, hints: options.hints, all: true }, (err, list: LookupAddress[]) => {
     if (err) return cb(err, '', 0);
     if (!list.length || list.some((a) => !isPublicAddress(a.address))) return cb(new Error('Adresse ist nicht öffentlich.'), '', 0);

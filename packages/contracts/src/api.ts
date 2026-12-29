@@ -5,6 +5,7 @@ import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput 
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
 import type { WebscanConsent } from './scan-consent';
+import type { Sitescan, SitescanConfirm, SitescanInput, SitescanStatus } from './sitescan';
 import type { Netscan, NetscanDocResult, NetscanInput, NetscanOverview, NetscanStatus, NetscanTargets, NetscanVia } from './netscan';
 import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun, WebscanScannerInput, WebscanScannerResult } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
@@ -208,6 +209,18 @@ export interface CmxApi {
     newLink(id: Id): Promise<NetscanStatus>;
     /** Ergebnisdatei von Hand, falls das automatische Hochladen nicht geklappt hat */
     upload(id: Id, file: File): Promise<NetscanStatus>;
+    /** Rechnung als Entwurf */
+    createReceipt(id: Id): Promise<{ id: Id; number: string }>;
+  };
+  /** SiteScan (28.12.2026, Regel 160): Website eines Kunden prüfen; nur Administration, der Scan nur mit dem echten Server */
+  sitescans: ResourceService<Sitescan, SitescanInput> & {
+    status(id: Id): Promise<SitescanStatus>;
+    /** Scan starten oder wiederholen, solange die Punkte nicht bestätigt sind */
+    start(id: Id): Promise<SitescanStatus>;
+    /** Punkte bestätigen und Bericht erstellen; nochmals = Bericht ersetzen */
+    confirm(id: Id, x: SitescanConfirm): Promise<SitescanStatus>;
+    /** Link zum Bericht schicken, 14 Tage gültig; `to` muss zum Kontakt gehören */
+    send(id: Id, via: 'email' | 'sms', to: string): Promise<SitescanStatus>;
     /** Rechnung als Entwurf */
     createReceipt(id: Id): Promise<{ id: Id; number: string }>;
   };

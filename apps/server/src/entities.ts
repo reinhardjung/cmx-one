@@ -100,7 +100,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, NETSCAN_STATE_TEXT, type Netscan, type NetscanInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+  SITESCAN_STATE_TEXT, sitescanAddress, type Sitescan, type SitescanInput, type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, NETSCAN_STATE_TEXT, type Netscan, type NetscanInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import { articleInputIssues, checkPartsOnTouch, completeArticleInput, completeReceiptPositions, decorateNumberLock, refreshPartOwners, registerNumbers } from './article-parts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
@@ -169,7 +169,7 @@ export const noteChild = (ownerType: NoteOwnerType, max?: number): ChildDef => (
     { f: 'createdAt', c: 'created_at', t: 'date', nullable: true, readOnly: true },
   ],
 });
-type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template' | 'netscan';
+type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template' | 'netscan' | 'sitescan';
 /** Kopien von Aufgaben, Tickets und Projekten beginnen ohne die Notizen des Originals (wie bisher ohne Kommentare) */
 const withoutNotes = (d: Record<string, unknown>) => {
   d.notes = [];
@@ -1649,6 +1649,66 @@ export const netscans: EntityDef<Netscan, NetscanInput> = {
   prepare: (_n, existing): Record<string, unknown> => (existing ? {} : { link_token: randomUUID() }),
 };
 
+/* ================================================================== SiteScan (28.12.2026, Regel 160) */
+export const sitescans: EntityDef<Sitescan, SitescanInput> = {
+  resource: 'sitescans',
+  entity: 'sitescan',
+  module: 'files',
+  table: 'site_scan',
+  cols: [
+    ref('contactId', 'contact_id'),
+    text('address', 'address'),
+    ref('articleId', 'article_id'),
+    ref('variantId', 'variant_id'),
+    ref('responsibleUserId', 'responsible_user_id'),
+    { f: 'state', c: 'state', t: 'text', readOnly: true },
+    { f: 'score', c: 'score', t: 'int', readOnly: true },
+    { f: 'scannedAt', c: 'scanned_at', t: 'text', readOnly: true },
+  ],
+  children: [noteChild('sitescan')],
+  listExpr: {
+    customer: contactNameOf('t.contact_id'),
+    state: labelExpr('t.state', SITESCAN_STATE_TEXT),
+    createdAt: `to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+    scannedAt: `to_char(t.scanned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+  },
+  searchKeys: ['address', 'customer'],
+  titleExpr: `'SiteScan ' || t.address`,
+  title: (n) => `SiteScan ${n.address}`.trim(),
+  href: (id) => `#/sitescan/${id}?module=system`,
+  // nur Administration, wie die ganze Seite SiteScan
+  rowAccess: (actor) => (actor.user.role === 'admin' ? null : '$UID IS NULL'),
+  /** Nur Kontakt, Adresse und Artikel; so entsteht auch der zweite Scan für vorher und nachher */
+  duplicate: (d) => withoutNotes(d),
+  async decorate(recs, { tx }) {
+    const names = new Map((await tx.query(`SELECT c.id::text, ${contactNameSql('c')} AS name FROM contact c WHERE c.id = ANY($1::uuid[])`, [recs.map((r) => r.contactId).filter(Boolean)])).rows.map((r) => [r.id as string, r.name as string]));
+    for (const r of recs) {
+      r.customer = names.get(r.contactId ?? '') ?? '';
+      r.scannedAt = r.scannedAt ? new Date(r.scannedAt).toISOString() : null;
+    }
+  },
+  normalize: (n) => {
+    if (typeof n.address === 'string') n.address = sitescanAddress(n.address) ?? n.address.trim();
+  },
+  async validate(n, existing, { tx, actor }) {
+    if (actor.user.role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+    const e: FieldError[] = [];
+    if (!n.contactId) e.push({ field: 'contactId', message: 'Bitte einen Kontakt wählen.' });
+    else if (n.contactId !== existing?.contactId) {
+      if (existing && existing.state !== 'new' && existing.state !== 'failed') e.push({ field: 'contactId', message: 'Die Website ist schon gescannt. Für einen anderen Kunden bitte einen neuen SiteScan anlegen.' });
+      else if (!(await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL', [n.contactId])).rowCount) e.push({ field: 'contactId', message: 'Kontakt nicht gefunden.' });
+    }
+    if (!sitescanAddress(n.address)) e.push({ field: 'address', message: 'Bitte eine Webadresse angeben, z. B. muster.ch.' });
+    else if (existing && n.address !== existing.address && existing.state !== 'new' && existing.state !== 'failed') e.push({ field: 'address', message: 'Diese Website ist schon gescannt. Für eine andere bitte einen neuen SiteScan anlegen.' });
+    if (n.articleId || n.variantId) {
+      const known = existing?.articleId === n.articleId && existing?.variantId === n.variantId;
+      if (!known && !(await tx.query('SELECT 1 FROM article_variant v JOIN article a ON a.id = v.article_id WHERE a.id = $1 AND v.id = $2 AND a.deleted_at IS NULL', [n.articleId, n.variantId])).rowCount)
+        e.push({ field: 'articleId', message: 'Bitte einen Artikel aus der Liste wählen.' });
+    }
+    return e;
+  },
+};
+
 /* ================================================================== Server, Instanzen, Snippets, Schlüssel (R10) */
 const health = ['active', 'warning', 'error', 'unknown'] as const;
 export const servers: EntityDef<Server, ServerInput> = {
@@ -1867,6 +1927,6 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials, netscans] as unknown as EntityDef[];
+export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials, netscans, sitescans] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

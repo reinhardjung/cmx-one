@@ -178,9 +178,15 @@ export const netscanPageHtml = (url: string, company: string, standing = ''): st
 export const netscanGoneHtml = (): string => page('Link nicht mehr gültig', '<h1>Dieser Link gilt nicht mehr</h1><p class="sub">Er wurde schon benutzt oder ist abgelaufen. Bitte einen neuen Link verlangen.</p>');
 
 /** Seite mit dem Ergebnis für den Kunden; der Link steht auf der Rechnung */
-export const netscanResultHtml = (url: string, company: string, until: string, kind: 'net' | 'web' = 'net'): string =>
+const RESULT_TEXT = {
+  net: { name: 'Netzwerk-Scan', text: 'Der Bericht zeigt die Geräte in deinem Netzwerk und was wir dir empfehlen.' },
+  web: { name: 'Sicherheits-Scan', text: 'Der Bericht zeigt, was von aussen sichtbar ist und was wir dir empfehlen.' },
+  site: { name: 'Website-Check', text: 'Der Bericht zeigt, wie gut deine Website Kunden gewinnt und was wir dir empfehlen.' },
+} as const;
+export type ScanResultKind = keyof typeof RESULT_TEXT;
+export const netscanResultHtml = (url: string, company: string, until: string, kind: ScanResultKind = 'net'): string =>
   page(
-    kind === 'web' ? 'Ergebnis Sicherheits-Scan' : 'Ergebnis Netzwerk-Scan',
-    `${company ? `<p class="sub">${html(company)}</p>` : ''}<h1>Dein ${kind === 'web' ? 'Sicherheits-Scan' : 'Netzwerk-Scan'} ist fertig</h1><p>${kind === 'web' ? 'Der Bericht zeigt, was von aussen sichtbar ist und was wir dir empfehlen.' : 'Der Bericht zeigt die Geräte in deinem Netzwerk und was wir dir empfehlen.'}</p><p><a class="b" href="${html(url)}/pdf">PDF herunterladen</a></p><p class="sub">Bitte speichere das PDF bei dir. Der Link gilt bis ${html(until)}, danach ist das Ergebnis hier nicht mehr abrufbar.</p>`,
+    `Ergebnis ${RESULT_TEXT[kind].name}`,
+    `${company ? `<p class="sub">${html(company)}</p>` : ''}<h1>Dein ${RESULT_TEXT[kind].name} ist fertig</h1><p>${RESULT_TEXT[kind].text}</p><p><a class="b" href="${html(url)}/pdf">PDF herunterladen</a></p><p class="sub">Bitte speichere das PDF bei dir. Der Link gilt bis ${html(until)}, danach ist das Ergebnis hier nicht mehr abrufbar.</p>`,
   );
 export const netscanResultGoneHtml = (): string => page('Link nicht mehr gültig', '<h1>Dieser Link gilt nicht mehr</h1><p class="sub">Das Ergebnis war nur für begrenzte Zeit abrufbar. Für einen neuen Scan melde dich bitte bei uns.</p>');

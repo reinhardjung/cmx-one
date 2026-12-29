@@ -43,9 +43,9 @@ COPY --from=build /src/apps/server/src/netscan/fonts ./webscan/schriften
 # Hilfeseite: Startdatei des Frontends, in die der Server Titel und Vorschaubild für weitergeleitete Links einsetzt
 COPY --from=build /src/apps/web/dist/index.html ./web/index.html
 COPY --from=build /src/package.json /tmp/root-package.json
-# Laufzeit braucht nur `pg` und das Claude-SDK (Websites generieren); Versionen aus dem Server-Paket übernehmen. Entwicklungs-Seed entfernen.
+# Laufzeit braucht nur `pg`, das Claude-SDK (Websites generieren) sowie Lighthouse und Puppeteer (SiteScan); Versionen aus dem Server-Paket übernehmen. Entwicklungs-Seed entfernen.
 COPY --from=build /src/apps/server/package.json /tmp/server-package.json
-RUN node -e "const s=require('/tmp/server-package.json');const r=require('/tmp/root-package.json');require('fs').writeFileSync('package.json',JSON.stringify({name:'cmx-one-server',version:r.version,private:true,type:'module',dependencies:{pg:s.dependencies.pg,'@anthropic-ai/sdk':s.dependencies['@anthropic-ai/sdk']}},null,2))" \
+RUN node -e "const s=require('/tmp/server-package.json');const r=require('/tmp/root-package.json');require('fs').writeFileSync('package.json',JSON.stringify({name:'cmx-one-server',version:r.version,private:true,type:'module',dependencies:Object.fromEntries(['pg','@anthropic-ai/sdk','lighthouse','puppeteer-core'].map((k)=>[k,s.dependencies[k]]))},null,2))" \
  && npm install --omit=dev --no-audit --no-fund \
  && rm -f dist/dev-seed.js dist/dev-seed.js.map /tmp/*-package.json \
  && mkdir -p /data/storage && chown -R node:node /data

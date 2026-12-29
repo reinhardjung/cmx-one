@@ -23,6 +23,7 @@ import { createNetscanDoc, NETSCAN_MAX_BYTES, netscanOverview, netscanSkript } f
 import { netscanInvoice, netscanLink, netscanNewLink, netscanReceive, netscanResult, netscanSend, netscanStart, netscanStatus, netscanTargets, netscanUpload, wakeNetscan } from '../netscan/requests';
 import { ownCompany, revokeConsent, signConsent, webConsentPage } from '../scan-consent';
 import { webscanResult } from '../webscan/customer';
+import { sitescanResult } from '../sitescan/customer';
 import { objectPath } from './files';
 
 function admin(req: Req, perm: 'files.read' | 'files.write'): Actor {
@@ -145,15 +146,22 @@ export function registerNetscanRoutes(r: Router, { db, config }: AppDeps): void 
     return done === 'ok' ? plain(200, 'ok') : done === 'busy' ? plain(409, 'Das Ergebnis kommt gerade an.') : plain(403, 'Der Schlüssel zum Hochladen gilt nicht mehr.');
   }, open);
 
+  /** Jeder Link gehört zu genau einem Scan */
+  const result = async (token: string, seen: '' | 'geöffnet' | 'heruntergeladen (PDF)') => {
+    const as = (what: string) => (seen ? `${what} ${seen}` : null);
+    const net = await netscanResult(db, token, as('Ergebnis'));
+    if (net) return { ...net, kind: 'net' as const };
+    const web = await webscanResult(db, token, as('Bericht'));
+    if (web) return { ...web, kind: 'web' as const };
+    const site = await sitescanResult(db, token, as('Bericht'));
+    return site && { ...site, kind: 'site' as const };
+  };
   r.get('/netscan/ergebnis/:token', async (req) => {
-    const get = req.method === 'GET';
-    const net = await netscanResult(db, req.params.token!, get ? 'Ergebnis geöffnet' : null);
-    const x = net ?? (await webscanResult(db, req.params.token!, get ? 'Bericht geöffnet' : null));
-    return x ? new RawResponse(200, PAGE, netscanResultHtml(`${config.publicOrigin}/netscan/ergebnis/${req.params.token}`, await company(), x.until, net ? 'net' : 'web')) : new RawResponse(404, PAGE, netscanResultGoneHtml());
+    const x = await result(req.params.token!, req.method === 'GET' ? 'geöffnet' : '');
+    return x ? new RawResponse(200, PAGE, netscanResultHtml(`${config.publicOrigin}/netscan/ergebnis/${req.params.token}`, await company(), x.until, x.kind)) : new RawResponse(404, PAGE, netscanResultGoneHtml());
   }, open);
   r.get('/netscan/ergebnis/:token/pdf', async (req) => {
-    const get = req.method === 'GET';
-    const x = (await netscanResult(db, req.params.token!, get ? 'Ergebnis heruntergeladen (PDF)' : null)) ?? (await webscanResult(db, req.params.token!, get ? 'Bericht heruntergeladen (PDF)' : null));
+    const x = await result(req.params.token!, req.method === 'GET' ? 'heruntergeladen (PDF)' : '');
     const path = x ? objectPath(config.storageDir, x.storageKey) : '';
     const st = x ? await stat(path).catch(() => null) : null;
     if (!x || !st) return new RawResponse(404, PAGE, netscanResultGoneHtml());

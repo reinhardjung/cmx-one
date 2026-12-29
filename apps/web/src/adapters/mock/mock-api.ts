@@ -90,6 +90,15 @@ import {
   type NetscanStatus,
   type NetscanTarget,
   type NetscanTargets,
+  sitescanAddress,
+  sitescanScore,
+  SITESCAN_POINTS,
+  SITESCAN_SEO,
+  SITESCAN_STATE_TEXT,
+  type Sitescan,
+  type SitescanInput,
+  type SitescanResult,
+  type SitescanStatus,
   isAlarmSource,
   SMS_NUMBER_RE,
   smsSendIssues,
@@ -446,7 +455,7 @@ import {
   addDays,
   type WebsiteStatsPeriod,
 } from '@cmx/contracts';
-import { MockDb, type Collections, type DbState, type MockAddressBook, type MockNetscan } from './db';
+import { MockDb, type Collections, type DbState, type MockAddressBook, type MockNetscan, type MockSitescan } from './db';
 import { mockDisplayTiles } from './display-tiles';
 import { MOCK_AI_MODEL, mockEmployee } from './employee';
 import { mockSpam } from './spam';
@@ -1076,8 +1085,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
 
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
-  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans']);
-  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans']);
+  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans', 'sitescans']);
+  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans', 'sitescans']);
 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): MockService<T, I> {
     const hasNotes = NOTE_COLLS.has(o.coll);
@@ -1881,6 +1890,95 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     async createReceipt() {
       await gate('receipts.write', 'write');
       throw new ApiError('validation', 'Es gibt noch kein Ergebnis.');
+    },
+  };
+
+  // SiteScan (Regel 160): fester Musterscan, damit sich die Seite ohne Server bedienen lässt; das PDF entsteht nur mit dem echten Server
+  const sampleSitescan = (address: string): SitescanResult => ({
+    url: `https://${address}/`,
+    measures: {
+      phone: { scores: { performance: 58, accessibility: 91, bestPractices: 96, seo: 83 }, metrics: { fcp: 2400, lcp: 4600, tbt: 560, cls: 0.14, si: 4900 } },
+      desktop: { scores: { performance: 91, accessibility: 93, bestPractices: 96, seo: 83 }, metrics: { fcp: 820, lcp: 1700, tbt: 60, cls: 0.05, si: 1500 } },
+    },
+    trackers: ['Google Analytics'],
+    findings: [
+      { area: 'seo', ok: true, title: SITESCAN_SEO.index, detail: 'Suchmaschinen dürfen die Seite aufnehmen.' },
+      { area: 'seo', ok: false, title: SITESCAN_SEO.description, detail: 'Es fehlt eine Beschreibung für die Google-Suche.' },
+      { area: 'hint', ok: false, title: 'Bildelemente haben keine Breite und Höhe', detail: '' },
+    ],
+    points: SITESCAN_POINTS.map(({ key }) => ({ key, suggested: key === 'offer' ? null : key === 'what' || key === 'who' || key === 'order', quote: key === 'what' ? 'Frisches Brot aus Musterdorf' : key === 'order' ? 'Formular auf /kontakt' : '', answer: null })),
+    improvements: [],
+    ai: true,
+  });
+  const sitescansBase = resource<MockSitescan, SitescanInput>({
+    entity: 'sitescan',
+    coll: 'sitescans',
+    module: 'files',
+    title: (n) => `SiteScan ${n.address}`.trim(),
+    href: (n) => `#/sitescan/${n.id}?module=system`,
+    searchKeys: ['address', 'customer'],
+    text: (n, k, st) => (k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${SITESCAN_STATE_TEXT[n.state]} ${n.state}`) : norm((n as unknown as AnyRecord)[k])),
+    access: () => (user().role === 'admin' ? 'manage' : null),
+    decorate: ({ now: _n, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId) }) as MockSitescan,
+    validate: (n, existing) => {
+      if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+      const fixed = !!existing && existing.state !== 'new' && existing.state !== 'failed';
+      const e = [];
+      if (!n.contactId) e.push({ field: 'contactId', message: 'Bitte einen Kontakt wählen.' });
+      else if (fixed && existing.contactId !== n.contactId) e.push({ field: 'contactId', message: 'Die Website ist schon gescannt. Für einen anderen Kunden bitte einen neuen SiteScan anlegen.' });
+      if (!sitescanAddress(n.address)) e.push({ field: 'address', message: 'Bitte eine Webadresse angeben, z. B. muster.ch.' });
+      else if (fixed && existing.address !== n.address) e.push({ field: 'address', message: 'Diese Website ist schon gescannt. Für eine andere bitte einen neuen SiteScan anlegen.' });
+      return e;
+    },
+    prepare: (n, existing) => ({ address: sitescanAddress(n.address)!, ...(existing ? { state: existing.state, score: existing.score, scannedAt: existing.scannedAt } : { state: 'new', score: null, scannedAt: null, now: { result: null, log: [] } }) }),
+  });
+  const sitescanOf = (id: Id) => {
+    const n = db.state.collections.sitescans.find((x) => x.id === id && !x.deletedAt);
+    if (!n || user().role !== 'admin') throw new ApiError('not_found', 'SiteScan nicht gefunden.');
+    return n;
+  };
+  const sitescanState = (n: MockSitescan): SitescanStatus => structuredClone({ state: n.state, step: '', error: '', previous: null, report: null, receipt: null, ...n.now });
+  const sitescanLog = (n: MockSitescan, text: string) => {
+    n.now.log.unshift({ id: uuid(), at: now(), text });
+    audit('sitescan', n.id, 'update', text);
+  };
+  const sitescans: CmxApi['sitescans'] = {
+    ...(sitescansBase as unknown as ResourceService<Sitescan, SitescanInput>),
+    async status(id) {
+      await gate('files.read', 'read');
+      return sitescanState(sitescanOf(id));
+    },
+    async start(id) {
+      await gate('files.write', 'write');
+      const n = sitescanOf(id);
+      if (n.state === 'done') throw new ApiError('conflict', 'Dieser SiteScan ist abgeschlossen. Für einen weiteren Scan bitte duplizieren.');
+      db.transaction(() => {
+        n.state = 'review';
+        n.scannedAt = now();
+        n.now.result = sampleSitescan(n.address);
+        sitescanLog(n, 'Website gemessen, Punkte bereit zum Bestätigen');
+      });
+      return sitescanState(n);
+    },
+    async confirm(id, x) {
+      await gate('files.write', 'write');
+      const n = sitescanOf(id);
+      if (!n.now.result) throw new ApiError('conflict', 'Bitte zuerst die Website scannen.');
+      db.transaction(() => {
+        n.state = 'done';
+        n.score = sitescanScore(x.answers);
+        Object.assign(n.now.result!, { improvements: x.improvements, points: n.now.result!.points.map((p) => ({ ...p, answer: x.answers[p.key] })) });
+        sitescanLog(n, `Punkte bestätigt, Bericht erstellt: ${n.score} von ${SITESCAN_POINTS.length} Punkten`);
+      });
+      return sitescanState(n);
+    },
+    async send() {
+      await gate('files.write', 'write');
+      throw new ApiError('unavailable', 'Der Bericht entsteht nur mit dem echten Server.');
+    },
+    async createReceipt() {
+      await gate('receipts.write', 'write');
+      throw new ApiError('unavailable', 'Der Bericht entsteht nur mit dem echten Server.');
     },
   };
 
@@ -3481,6 +3579,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     netscans,
+    sitescans,
     scanConsents: {
       async revoke() {
         await gate('files.write', 'write');

@@ -346,6 +346,13 @@ Neue Installationen erhalten die im Installer gewählte Grösse (`CMX_KI`): gros
 `qwen2.5:7b` (unter 16 GB RAM `qwen2.5:1.5b`).
 Ohne Einrichtung zeigt die Karte „KI-Auswertung“ (Kontakt, Ticket, Server) einen Hinweis.
 
+## SiteScan (fremde Websites prüfen)
+
+Der Dienst `sitescan` läuft von selbst mit, ohne Einträge in `deploy/.env`. Er nutzt das Abbild der App, öffnet fremde Websites
+in Chromium und ist abgeschottet (SECURITY.md, Regel 160). Ruhend braucht er rund 100 MB Speicher, während eines Scans höchstens
+2 GB; ein Scan läuft zur selben Zeit. Prüfen: `deploy/cmx.sh compose ps sitescan`, Fehler: `deploy/cmx.sh logs sitescan`.
+Vorschläge zu allen acht Punkten gibt es mit der grossen KI (`qwen2.5:7b`), sonst nur, was sich sicher erkennen lässt.
+
 ## Dateien: Texterkennung (OCR) und WebDAV
 
 Texterkennung und Volltextsuche laufen im App-Container (Poppler und Tesseract mit Deutsch/Englisch aus den
