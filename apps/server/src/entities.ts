@@ -100,7 +100,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  SITESCAN_STATE_TEXT, sitescanAddress, type Sitescan, type SitescanInput, type TimeEntryInput, customerNumberFor, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, NETSCAN_STATE_TEXT, type Netscan, type NetscanInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+  SITESCAN_STATE_TEXT, sitescanAddress, type Sitescan, type SitescanInput, type TimeEntryInput, customerNumberFor, receiptLinks, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, NETSCAN_STATE_TEXT, type Netscan, type NetscanInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import { articleInputIssues, checkPartsOnTouch, completeArticleInput, completeReceiptPositions, decorateNumberLock, refreshPartOwners, registerNumbers } from './article-parts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
@@ -571,6 +571,20 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
       rec.assignedPayments = r.rows.filter((x) => x.receipt_id === rec.id).map((x) => ({ transactionId: x.transaction_id as string, date: x.d as string, amount: Number(x.amount), counterparty: x.counterparty as string }));
       rec.recurringTemplate = rec2.has(rec.id);
     }
+    // Verweise zwischen Original und Kopie mit anderem Typ (Regel 165), ohne Belege im Papierkorb
+    const chain = await tx.query(
+      `WITH RECURSIVE up(id, source) AS (
+         SELECT id, source_receipt_id FROM receipt WHERE id = ANY($1::uuid[])
+         UNION SELECT r.id, r.source_receipt_id FROM up JOIN receipt r ON r.id = up.source
+       ), chain(id) AS (
+         SELECT id FROM up WHERE source IS NULL
+         UNION SELECT r.id FROM chain JOIN receipt r ON r.source_receipt_id = chain.id
+       )
+       SELECT r.id::text, r.type, coalesce(r.number, '') AS number, r.source_receipt_id::text AS "sourceId", r.deleted_at IS NOT NULL AS deleted
+         FROM receipt r JOIN chain USING (id) ORDER BY r.created_at, r.type DESC, r.number`,
+      [recs.map((x) => x.id)],
+    );
+    if (chain.rows.some((x) => x.sourceId)) for (const rec of recs) Object.assign(rec, receiptLinks(rec.id, chain.rows));
     await decorateFiling(recs, tx);
   },
   listExpr: {

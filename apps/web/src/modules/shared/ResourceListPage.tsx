@@ -124,6 +124,8 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   toolbarEnd?: ReactNode;
   /** Einträge ohne Duplizieren/Archiv (z. B. Tresor); Standard: beides vorhanden */
   noDuplicate?: boolean;
+  /** weitere Arten zu duplizieren, im Zeilenmenü direkt unter „Duplizieren“ (Belege, Regel 165) */
+  duplicateAs?: (r: T) => { label: string; run: (id: string) => Promise<T> }[];
   noArchive?: boolean;
   /** Löschen ist endgültig (kein Papierkorb), Texte entsprechend */
   permanentDelete?: boolean;
@@ -298,7 +300,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const rowActions = (r: T): MenuAction[] => [
     ...(p.onOpen ? [{ key: 'open', label: write ? 'Bearbeiten' : 'Ansehen', icon: SquarePen, onAction: () => p.onOpen!(r) }] : []),
     ...(p.extraRowActions?.(r) ?? []),
-    ...(p.noDuplicate ? [] : [{ key: 'dup', label: 'Duplizieren', icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r) }]),
+    ...(p.noDuplicate ? [] : [{ key: 'dup', label: 'Duplizieren', icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r) }, ...(p.duplicateAs?.(r) ?? []).map((x) => ({ key: x.label, label: x.label, icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r, x.run) }))]),
     ...(p.noArchive
       ? []
       : [{ key: 'archive', label: r.archived ? 'Aus Archiv holen' : 'Archivieren', icon: Archive, isDisabled: !write, onAction: () => void run(() => svc.setArchived(r.id, !r.archived), r.archived ? 'Aus Archiv geholt' : 'Archiviert') }]),
@@ -370,10 +372,10 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   }
 
   /** Regel 88: Nach dem Duplizieren direkt die Kopie im Editor öffnen (wie das Duplizieren-Symbol im Editor). */
-  async function duplicateAndOpen(r: T) {
+  async function duplicateAndOpen(r: T, duplicate = (id: string) => svc.duplicate(id)) {
     setBusy(true);
     try {
-      const copy = await svc.duplicate(r.id);
+      const copy = await duplicate(r.id);
       notify.success('Duplikat angelegt');
       reload();
       if (p.onOpen && copy?.id) p.onOpen(copy);

@@ -1,4 +1,4 @@
-import { Archive, ConfirmDialog, Copy, IconButton, notify, Trash2 } from '@cmx/core';
+import { ActionMenu, Archive, ConfirmDialog, Copy, IconButton, notify, Trash2 } from '@cmx/core';
 import { useState, type ReactNode } from 'react';
 import { errorMessage } from '../../app/hooks';
 
@@ -21,6 +21,7 @@ export function EditorActions({
   afterDuplicate,
   exports,
   onDuplicate,
+  duplicateAs,
   onArchive,
   onRemove,
   onRemoveFailed,
@@ -42,6 +43,8 @@ export function EditorActions({
   exports?: ReactNode;
   /** fehlt → kein Duplizieren-Symbol */
   onDuplicate?: (id: string) => Promise<{ id: string }>;
+  /** weitere Arten zu duplizieren (Belege, Regel 165): Das Symbol öffnet dann ein Menü, zuoberst «Duplizieren» */
+  duplicateAs?: { label: string; run: (id: string) => Promise<{ id: string }> }[];
   /** fehlt → kein Archiv-Symbol */
   onArchive?: (id: string, archived: boolean) => Promise<unknown>;
   onRemove: (id: string, version?: number) => Promise<unknown>;
@@ -70,25 +73,33 @@ export function EditorActions({
       return false;
     }
   };
+  const canDuplicate = !!record && !readOnly && !dirty;
+  const duplicate = async (fn: (id: string) => Promise<{ id: string }>) => {
+    try {
+      const c = await fn(record!.id);
+      notify.success('Duplikat angelegt');
+      onDuplicated(c.id);
+    } catch (e) {
+      notify.error('Nicht dupliziert', errorMessage(e));
+    }
+  };
   return (
     <>
       {actions}
-      {onDuplicate ? (
-        <IconButton
-          icon={Copy}
+      {onDuplicate && duplicateAs?.length && canDuplicate ? (
+        <ActionMenu
           label="Duplizieren"
-          isDisabled={!record || readOnly || dirty}
-          onPress={async () => {
-            try {
-              const c = await onDuplicate(record!.id);
-              notify.success('Duplikat angelegt');
-              onDuplicated(c.id);
-            } catch (e) {
-              notify.error('Nicht dupliziert', errorMessage(e));
-            }
-          }}
-          data-testid={tid('duplicate')}
+          trigger={
+            <span title="Duplizieren" className="grid size-full place-items-center">
+              <Copy size={18} aria-hidden />
+            </span>
+          }
+          triggerClassName="inline-flex size-10 md:size-9 items-center justify-center rounded-full hover:bg-[var(--default)] cursor-pointer"
+          testId={tid('duplicate')}
+          actions={[{ label: 'Duplizieren', run: onDuplicate }, ...duplicateAs].map((x) => ({ key: x.label, label: x.label, icon: Copy, onAction: () => void duplicate(x.run) }))}
         />
+      ) : onDuplicate ? (
+        <IconButton icon={Copy} label="Duplizieren" isDisabled={!canDuplicate} onPress={() => void duplicate(onDuplicate)} data-testid={tid('duplicate')} />
       ) : null}
       {afterDuplicate}
       {onArchive ? (

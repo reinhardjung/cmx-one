@@ -19,6 +19,10 @@ import {
   servicePickIssues,
   servicePositions,
   withoutSource,
+  asReceiptType,
+  checkCopyTypes,
+  receiptLinks,
+  saveWithOpenServices,
   workItemIssues,
   pickBillingAddress,
   pickMainAddress,
@@ -486,7 +490,11 @@ interface SaveCtx {
   id: Id;
   takeover: boolean;
 }
-type MockService<T extends RecordMeta, I> = Omit<ResourceService<T, I>, 'save'> & { save(cmd: SaveCommand<I>, opts?: Partial<SaveCtx>): Promise<T> };
+type MockService<T extends RecordMeta, I> = Omit<ResourceService<T, I>, 'save' | 'duplicate'> & {
+  save(cmd: SaveCommand<I>, opts?: Partial<SaveCtx>): Promise<T>;
+  /** `adjust`/`saveWith`: Kopie vor dem Speichern anpassen, eigener Ablauf ums Speichern (Beleg als anderer Typ) */
+  duplicate(id: Id, adjust?: (data: I) => I, saveWith?: (data: I, save: (data: I) => Promise<T>) => Promise<T>): Promise<T>;
+};
 
 interface ResourceOpts<T extends RecordMeta, I> {
   entity: string;
@@ -1223,7 +1231,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           return structuredClone(r);
         });
       },
-      async duplicate(id) {
+      async duplicate(id, adjust, saveWith = (data, save) => save(data)) {
         await gate(`${o.module}.write`, 'write');
         const src = find(id);
         requireAccess(src, 'read');
@@ -1251,7 +1259,9 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         }
         if (o.coll === 'netscans') data.autoInvoice = false;
         if (o.coll === 'transactions') Object.assign(data, { allocations: [], receiptId: null }); // Kopie = neue Zahlung ohne Zuordnung
-        const saved = await svc.save({ data: data as unknown as I }, { takeover: true });
+        if (o.coll === 'receipts') for (const k of ['sourceReceiptId', 'createdFrom', 'copies', 'related']) delete data[k]; // Verweise gehören nur zum Ursprungsbeleg
+        const input = data as unknown as I;
+        const saved = await saveWith(adjust ? adjust(input) : input, (x) => svc.save({ data: x }, { takeover: true }));
         if (!hasNotes || NOTES_NOT_COPIED.has(o.coll)) return saved;
         // wie Backend: kopierte Notizen behalten Verfasser und Zeitpunkt
         const rec = find(saved.id) as { notes?: Note[] };
@@ -1580,8 +1590,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return `${PAYMENT_STATUS_TEXT[s]} ${s}`;
   };
 
+  /** Verweise zwischen Original und Kopie mit anderem Typ (Regel 165), ohne Belege im Papierkorb */
+  const linksOf = (st: DbState, r: Receipt) =>
+    receiptLinks(r.id, (st.collections.receipts as (Receipt & { sourceReceiptId?: Id })[]).map((x) => ({ id: x.id, type: x.type, number: x.number, sourceId: x.sourceReceiptId ?? null, deleted: !!x.deletedAt })));
+
   const receipts = resource<Receipt, Omit<Receipt, keyof RecordMeta>>({
-    decorate: (r, st) => ({ ...withAssigned(st, r), filingYear: r.filingYear ?? null, intake: r.intake ?? null, sentFileIds: [], filedIn: r.intake && r.originalFileId ? `Business / ${receiptFolderPath(r).join(' / ')}` : null, recurringTemplate: (st.deliveryRules ?? []).some((x) => x.receiptId === r.id && x.mode === 'invoice' && (x.state === 'active' || x.state === 'blocked')) }),
+    decorate: (r, st) => ({ ...withAssigned(st, r), ...linksOf(st, r), filingYear: r.filingYear ?? null, intake: r.intake ?? null, sentFileIds: [], filedIn: r.intake && r.originalFileId ? `Business / ${receiptFolderPath(r).join(' / ')}` : null, recurringTemplate: (st.deliveryRules ?? []).some((x) => x.receiptId === r.id && x.mode === 'invoice' && (x.state === 'active' || x.state === 'blocked')) }),
     entity: 'receipt',
     coll: 'receipts',
     module: 'receipts',
@@ -3091,6 +3105,20 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const errs = positionIssues(cmd.data.positions, db.state.collections.receipts.find((x) => x.id === cmd.id)?.positions);
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         return receipts.save(cmd);
+      },
+      duplicate: (id) => receipts.duplicate(id),
+      async duplicateAs(id, types) {
+        await gate('receipts.write', 'write');
+        const src = db.state.collections.receipts.find((r) => r.id === id && !r.deletedAt);
+        if (!src) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
+        const made: Receipt[] = [];
+        for (const type of checkCopyTypes(src.type, types)) {
+          const all = db.state.collections.contacts;
+          const to = { contact: all.find((c) => c.id === src.contactId) ?? null, contacts: all, lookupLabel: (x: Id | null) => lookupLabel(db.state, x) };
+          const { id: copyId } = await receipts.duplicate(id, (data) => ({ ...asReceiptType(data, src, type, todayIso(), to), sourceReceiptId: src.id }), saveWithOpenServices);
+          made.push(await receipts.get(copyId));
+        }
+        return made;
       },
     },
     agreements,

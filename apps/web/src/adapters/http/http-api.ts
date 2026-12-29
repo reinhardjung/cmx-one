@@ -203,7 +203,10 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       sendReport: (id) => call('POST', `/contacts/${encodeURIComponent(id)}/report/send`, {}),
     },
     articles: resource('articles'),
-    receipts: resource('receipts'),
+    receipts: {
+      ...resource('receipts'),
+      duplicateAs: (id, types) => call('POST', `/receipts/${encodeURIComponent(id)}/duplicate-as`, { types }),
+    },
     budgetItems: resource('budgetItems'),
     budgetBookings: { list: () => call('GET', '/budget-bookings'), save: (id, input) => call('PUT', `/budget-bookings/${encodeURIComponent(id)}`, input) },
     agreements: { ...resource('agreements'), invoiceNow: (id) => call('POST', `/agreement-billing/${encodeURIComponent(id)}/invoice`), invoices: (id) => call('GET', `/agreement-billing/${encodeURIComponent(id)}/invoices`) },

@@ -56,6 +56,7 @@ import { registerDisplayTileRoutes } from './routes/display-tiles';
 import { refreshPayrexx, registerShopRoutes } from './routes/shop';
 import { registerPortalRoutes } from './routes/portal';
 import { registerPayrexxRoutes } from './routes/payrexx';
+import { registerReceiptCopyRoutes } from './routes/receipt-copy';
 import { registerReceiptPageRoutes } from './routes/receipt-page';
 import { registerFleetRoutes } from './routes/fleet';
 import { registerBackupRoutes } from './routes/backup';
@@ -139,6 +140,7 @@ export function createApp(deps: AppDeps) {
   registerAgreementRoutes(router, deps);
   registerKnowledgeRoutes(router, deps);
   registerArticlePageRoutes(router, deps);
+  registerReceiptCopyRoutes(router, deps);
   registerReceiptPageRoutes(router, deps);
   registerBusinessCardRoutes(router, deps);
   registerSiteLogoRoutes(router, deps);
