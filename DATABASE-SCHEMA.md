@@ -30,6 +30,8 @@ Bei der bisherigen statischen Suche wurden 294 CREATE-TABLE-Fundstellen in histo
 
 **Website exportieren und importieren (Migration 0156, 26.12.2026, Regel 134):** `site_transfer` je Export oder Import. Export: `running`, `ready`, `failed`. Import: `uploaded` (Datei liegt da, 24 Stunden), `pending` (Instanz angelegt, noch nicht fertig, 30 Tage), `done`, `expired`. `file_key` = Schlüssel der Datei, verschlüsselt und nur solange `pending`. Die Dateien liegen verschlüsselt unter `site-transfer/<id>` im Speicherordner. Laufzeitdaten, nie im Export unter System → Daten. `hosting_run.kind` kennt zusätzlich `export`.
 
+**Verständliche System-Tickets (Migration 0183, 29.12.2026):** `ticket_raw` (Rohdaten der Quelle je Ticket, höchstens 60 000 Zeichen, weg mit dem Ticket), `alarm_incident.ticket_text_hash` (zuletzt von CMX geschriebener Betreff und Text), `host_security.error_since` (Beginn einer Reihe gescheiterter Abfragen).
+
 **Backup-Überwachung der Hosting-Server (Migration 0108, 20.12.2026):** `site_backup_check` (je Hosting-Server: letzte Abfrage, Fehler, täglicher Lauf eingerichtet), `site_backup` (je Server und Website: Anzahl, jüngste Sicherung, Grösse, letzter Lauf mit Ergebnis). Vorfälle als System-Tickets (`alarm_incident`, Schlüssel `sitebackup:<server>:<domain>`, Regel S3).
 **Kundenbericht (Migration 0109, 20.12.2026):** `contact_report` (je Kontakt und Zeitraum ab dem 25.: Datei, Empfänger, Versandzeit, Fehler; `file_id` leer = keine Daten im Zeitraum). `contact_report_setting` (Migration 0112): je Kontakt aktiv und gewählte Abschnitte (websites, servers, tickets, hours, devices); ohne Zeile kein Bericht am 25.
 

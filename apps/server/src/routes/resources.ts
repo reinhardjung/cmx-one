@@ -185,6 +185,17 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     return ticketTiming(iso(t.created_at), h, t.time_spent_minutes, iso(t.now));
   });
 
+  /* Rohdaten eines System-Tickets, z. B. aus Wazuh (Regel 163) */
+  r.get('/api/v1/tickets/:id/raw', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'tickets.read');
+    const id = validId(req.params.id!);
+    const t = (await db.query('SELECT r.text FROM ticket t LEFT JOIN ticket_raw r ON r.ticket_id = t.id WHERE t.id = $1 AND t.deleted_at IS NULL', [id])).rows[0];
+    if (!t) throw new ApiError('not_found', 'Ticket nicht gefunden.');
+    await checkRowAccess(db, tickets as never, id, actor, 'read');
+    return { text: t.text as string | null };
+  });
+
   /* Altversion „Kontakte zusammenführen“: A erhält die gewählten Werte, alle Verweise auf B zeigen auf A, B → Papierkorb */
   r.post('/api/v1/contacts/:id/merge', async (req) => {
     const actor = actorOf(req);

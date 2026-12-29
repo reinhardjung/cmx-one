@@ -666,6 +666,8 @@ export interface CmxApi {
   tickets: ResourceService<Ticket, TicketInput> & {
     /** Altversion: Durchlauf- und Wartezeit aus der Statushistorie, getrennt von der erfassten Arbeitszeit. */
     timing(id: Id): Promise<TicketTiming>;
+    /** Rohdaten der Quelle eines System-Tickets (Regel 163); null = keine */
+    raw(id: Id): Promise<string | null>;
   };
   servers: ResourceService<Server, ServerInput>;
   instances: ResourceService<Instance, InstanceInput>;

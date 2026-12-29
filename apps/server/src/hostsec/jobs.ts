@@ -3,7 +3,7 @@
  * Ändernde Aufträge höchstens einer je Server; Host-Reparatur nur im freigegebenen 5-Minuten-Fenster (sonst
  * „Fenster abgelaufen“); Lease abgelaufen = „Ergebnis unklar“.
  */
-import type { ServerJobAction } from '@cmx/contracts';
+import { ApiError, type ServerJobAction } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
@@ -11,6 +11,7 @@ import { syncServer } from '../routes/terminal';
 import { withTermix } from '../termix/client';
 import { parseAppVersion, parseContainers, parseHostSecurity } from './parse';
 import { hostActionTick, ownCaddyStatus, ownServerId } from './actions';
+import { statusFailed, statusWorked } from './check-failed';
 import { appVersionTick, evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
 import { hostRebootTick, releaseHeldAlarms, startUpdates } from './reboot';
 import { updateNotesTick } from './update-notes';
@@ -76,10 +77,6 @@ async function finish(q: Queryable, id: string, state: string, x: { exitCode?: n
   ]);
 }
 
-async function statusError(q: Queryable, serverId: string, error: string) {
-  await q.query('INSERT INTO host_security (server_id, error, error_at) VALUES ($1, $2, now()) ON CONFLICT (server_id) DO UPDATE SET error = $2, error_at = now()', [serverId, error]);
-}
-
 export async function serverJobTick(db: Db, config: ServerConfig, log: (m: string) => void = () => undefined): Promise<boolean> {
   await db.query("UPDATE server_job SET state = 'unknown_result', error = 'Der Worker hat das Ergebnis nicht bestätigt.', finished_at = now(), lease_until = NULL WHERE state = 'running' AND lease_until < now()");
   await db.query("UPDATE server_job SET state = 'expired', error = 'Das freigegebene Zeitfenster ist abgelaufen.', finished_at = now() WHERE state = 'queued' AND window_end IS NOT NULL AND window_end < now()");
@@ -94,9 +91,9 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   if (!job) return false;
   const cfg = config.termix;
   const s = (await db.query('SELECT id, name, hostname, host(ip_address) AS ip_address, ssh_port, ssh_user, access_fingerprint, access_verified_at FROM server WHERE id = $1 AND deleted_at IS NULL', [job.server_id])).rows[0];
-  const fail = async (error: string) => {
+  const fail = async (error: string, shared = false) => {
     await finish(db, job.id, 'failed', { error });
-    if (job.action === 'security_status') await statusError(db, job.server_id, error);
+    if (job.action === 'security_status') await statusFailed(db, config, job.server_id, error, shared);
     return true;
   };
   if (!cfg?.credentialId) return fail('Termix mit CMX-Zugang ist nicht eingerichtet (deploy/cmx.sh termix-setup).');
@@ -136,17 +133,19 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
       return true;
     }
     log(`[host] ${job.action} ${job.server_id}: ${reason || (e as Error).message}`);
-    return fail(REASON[reason] ?? (e as Error).message);
+    // ohne Grund aus dem Plugin liegt es an Termix selbst, nicht an diesem Server
+    return fail(REASON[reason] ?? (e as Error).message, !reason && e instanceof ApiError && e.code === 'unavailable');
   }
   const output = `${r.stdout}${r.stderr ? `\n${r.stderr}` : ''}`;
   if (r.exit_code !== 0 || r.timed_out) {
     if (r.timed_out) {
       await finish(db, job.id, 'unknown_result', { output, error: 'Zeitüberschreitung – Ergebnis auf dem Server prüfen.' });
+      if (job.action === 'security_status') await statusFailed(db, config, job.server_id, REASON.timeout!);
       return true;
     }
     const text = (r.exit_code !== null && EXIT_TEXT[r.exit_code]) || `Fehlgeschlagen (Code ${r.exit_code ?? 'unbekannt'}).`;
     await finish(db, job.id, 'failed', { exitCode: r.exit_code, output, error: text });
-    if (job.action === 'security_status') await statusError(db, job.server_id, text);
+    if (job.action === 'security_status') await statusFailed(db, config, job.server_id, text);
     return true;
   }
   let alarm: { prev: HostSecurity | null; cur: HostSecurity } | null = null;
@@ -210,10 +209,11 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   } catch (e) {
     alarm = null;
     await finish(db, job.id, 'failed', { output, error: (e as Error).message });
-    if (job.action === 'security_status') await statusError(db, job.server_id, (e as Error).message);
+    if (job.action === 'security_status') await statusFailed(db, config, job.server_id, (e as Error).message);
   }
   // Alarmregeln S1/S2: Probleme als System-Ticket, behobene entstören
   const a = alarm as { prev: HostSecurity | null; cur: HostSecurity } | null;
+  if (a) await statusWorked(db, config, job.server_id).catch((e) => log(`[host] Alarm ${job.server_id}: ${(e as Error).message}`));
   if (a) await evaluateHostAlarms(db, config, job.server_id, a.prev, a.cur).catch((e) => log(`[host] Alarm ${job.server_id}: ${(e as Error).message}`));
   log(`[host] ${job.action} ${job.server_id}: erledigt`);
   return true;
