@@ -7,6 +7,7 @@ export * from './rules';
 export * from './service-period';
 export * from './labels';
 export * from './camt';
+export * from './pain001';
 export * from './pdf/pdf-writer';
 export * from './pdf/receipt-pdf';
 export * from './pdf/receipt-build';

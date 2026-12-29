@@ -112,3 +112,21 @@ describe('Konkurrenz', () => {
     void other;
   });
 });
+
+describe('Regel 155: Zahlungsdatei', () => {
+  it('gleichzeitig erstellt: die Rechnung steht nur in einer Datei; die Datenbank lässt keine zweite zu', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    const { id, version, ...data } = await api.receipts.get(sid(5, 2));
+    await api.receipts.save({ id, expectedVersion: version, data: { ...data, area: 'purchase', origin: 'received', status: 'accepted', paymentStatus: 'open', qrStandard: 'none' } });
+    const details = { name: 'Muster', street: '', houseNumber: '', postalCode: '', town: 'Zürich', country: 'CH', iban: 'CH5604835012345678009', reference: '', message: '' };
+    const day = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+    const results = await Promise.allSettled(Array.from({ length: 6 }, () => api.paymentOrders.create({ bankAccountId: sid(8, 1), executionDate: day, items: [{ receiptId: id, amount: 765.35, details, confirmed: true }] })));
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 'rejected' && (r.reason as { code: string }).code === 'duplicate')).toHaveLength(5);
+    expect(await api.paymentOrders.list()).toHaveLength(1);
+    await expect(s.db.query('INSERT INTO payment_order_item (id, order_id, position, receipt_id, amount, currency, name, town, country, iban) SELECT gen_random_uuid(), order_id, 2, receipt_id, 1, currency, name, town, country, iban FROM payment_order_item')).rejects.toMatchObject({ code: '23505' });
+  });
+});

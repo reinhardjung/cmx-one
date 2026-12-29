@@ -1228,6 +1228,91 @@ export function contractSuite(make: () => Promise<Harness>) {
     });
   });
 
+  describe('Regel 155: Zahlungsdatei pain.001', () => {
+    const IBAN = 'CH5604835012345678009';
+    const supplier = { name: 'Muster Lieferant AG', street: 'Beispielweg', houseNumber: '5', postalCode: '8000', town: 'Zürich', country: 'CH', iban: IBAN, reference: '', message: 'Rechnung ENT-02' };
+    const day = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+    const bill = async () => {
+      const { id, version, ...data } = await api.receipts.get(sid(5, 2));
+      return api.receipts.save({ id, expectedVersion: version, data: { ...data, area: 'purchase', origin: 'received', status: 'accepted', paymentStatus: 'open', qrStandard: 'none' } });
+    };
+    const input = (o: object = {}, details: object = {}) => ({ bankAccountId: sid(8, 1), executionDate: day, items: [{ receiptId: sid(5, 2), amount: 765.35, details: { ...supplier, ...details }, confirmed: false, ...o }] });
+    const xmlOf = async (id: string) => new TextDecoder().decode(await (await api.paymentOrders.file(id)).blob.arrayBuffer());
+
+    it('erstellt die Datei, sperrt die Rechnung und lässt sie offen, bis die Bank die Belastung meldet', async () => {
+      expect(await api.paymentOrders.candidates()).toEqual([]);
+      await bill();
+      expect(await api.paymentOrders.candidates()).toMatchObject([{ receiptId: sid(5, 2), number: 'ENT-02', amount: 765.35, currency: 'CHF', inFile: null, similar: [], knownIbans: [] }]);
+      const o = await api.paymentOrders.create(input({}, { iban: 'CH56 0483 5012 3456 7800 9' }));
+      expect(o).toMatchObject({ bankAccountId: sid(8, 1), executionDate: day, items: [{ number: 'ENT-02', amount: 765.35, releasedAt: null, paid: false, details: { iban: IBAN } }] });
+      const f = await api.paymentOrders.file(o.id);
+      expect(f.fileName).toBe(o.fileName);
+      expect(f.fileName).toMatch(new RegExp(`^Zahlung ${day} [0-9A-F]{6}\\.xml$`));
+      const xml = await xmlOf(o.id);
+      for (const x of ['<InstdAmt Ccy="CHF">765.35</InstdAmt>', `<IBAN>${IBAN}</IBAN>`, `<Dt>${day}</Dt>`, '<NbOfTxs>1</NbOfTxs>', '<Nm>Muster Lieferant AG</Nm>', '<TwnNm>Zürich</TwnNm>']) expect(xml).toContain(x);
+      // nochmals laden gibt genau dieselbe Datei (gleiche MsgId): die Bank erkennt sie als doppelt
+      expect(await xmlOf(o.id)).toBe(xml);
+      expect((await api.receipts.get(sid(5, 2))).paymentStatus).toBe('open');
+      expect(await api.paymentOrders.candidates()).toMatchObject([{ inFile: { orderId: o.id, fileName: o.fileName } }]);
+      expect(await code(api.paymentOrders.create(input({ confirmed: true })))).toBe('duplicate');
+      expect((await api.audit('receipt', sid(5, 2))).map((a) => a.summary)).toContain(`ENT-02 in Zahlungsdatei ${o.fileName}`);
+
+      // die Mitteilung aus der Datei steht auf dem Kontoauszug: automatisch zugeordnet
+      const camt = camt053('CH9300762011623852957', [{ amount: 765.35, credit: false, date: day, ref: 'Rechnung ENT-02', party: supplier.name, iban: IBAN, acctSvcrRef: 'P-1' }]);
+      expect(await api.transactions.importCamt(new File([camt], 'belastung.xml', { type: 'application/xml' }))).toMatchObject({ matchedCount: 1 });
+      expect((await api.paymentOrders.list())[0]!.items[0]).toMatchObject({ paid: true });
+      expect(await api.paymentOrders.candidates()).toEqual([]);
+      expect(await code(api.paymentOrders.release(o.id, [sid(5, 2)]))).toBe('conflict');
+    });
+    it('zurücknehmen macht die Rechnung frei und die alte Datei unbrauchbar', async () => {
+      await bill();
+      const o = await api.paymentOrders.create(input());
+      expect(await code(api.paymentOrders.release(o.id, []))).toBe('validation');
+      expect(await code(api.paymentOrders.release(sid(99, 1), [sid(5, 2)]))).toBe('not_found');
+      expect((await api.paymentOrders.release(o.id, [sid(5, 2)])).items[0]!.releasedAt).toBeTruthy();
+      expect(await code(api.paymentOrders.file(o.id))).toBe('conflict');
+      const second = await api.paymentOrders.create(input());
+      expect(second.fileName).not.toBe(o.fileName);
+      // die alte Datei hat keinen Einfluss auf die neue
+      await api.paymentOrders.release(o.id, [sid(5, 2)]);
+      expect((await api.paymentOrders.candidates())[0]!.inFile).toMatchObject({ orderId: second.id });
+      expect(await xmlOf(second.id)).toContain('765.35');
+      expect(await api.paymentOrders.list()).toHaveLength(2);
+    });
+    it('erstellt nichts bei falschem Betrag, fehlenden Angaben, falschem Konto oder Datum', async () => {
+      expect(await code(api.paymentOrders.create(input()))).toBe('conflict');
+      const b = await bill();
+      expect(await code(api.paymentOrders.create(input({ amount: 700 })))).toBe('conflict');
+      for (const bad of [{ iban: '' }, { iban: 'CH5604835012345678008' }, { iban: 'CH4431999123000889012' }, { name: '' }, { town: '' }]) expect(await code(api.paymentOrders.create(input({}, bad))), JSON.stringify(bad)).toBe('validation');
+      for (const bad of [{ bankAccountId: sid(8, 2) }, { bankAccountId: sid(8, 99) }, { executionDate: '2020-01-01' }, { executionDate: 'morgen' }, { items: [] }, { items: [...input().items, ...input().items] }]) expect(await code(api.paymentOrders.create({ ...input(), ...bad })), JSON.stringify(bad).slice(0, 60)).toBe('validation');
+      // Entwurf: noch nicht bestätigt, also nicht zahlbar
+      await api.receipts.save({ id: b.id, expectedVersion: b.version, data: { ...b, status: 'draft' } });
+      expect(await api.paymentOrders.candidates()).toEqual([]);
+      expect(await api.paymentOrders.list()).toEqual([]);
+    });
+    it('neue IBAN desselben Lieferanten muss bestätigt werden', async () => {
+      const b = await bill();
+      await api.paymentOrders.create(input());
+      const { id: _id, version: _v, ...copy } = b;
+      const next = await api.receipts.save({ data: { ...copy, number: 'ENT-90' } });
+      const c = (await api.paymentOrders.candidates()).find((x) => x.receiptId === next.id)!;
+      expect(c).toMatchObject({ knownIbans: [IBAN], details: { name: 'Muster Lieferant AG', iban: IBAN, reference: '' } });
+      const order = (iban: string, confirmed: boolean) => api.paymentOrders.create(input({ receiptId: next.id, amount: c.amount, confirmed }, { iban }));
+      expect(await code(order('CH9300762011623852957', true))).toBe('validation'); // eigenes Konto
+      expect(await code(order('CH3908704016075473007', false))).toBe('validation');
+      const o = await order('CH3908704016075473007', true);
+      expect((await api.audit('receipt', next.id)).map((a) => a.summary)).toContain(`${next.number} in Zahlungsdatei ${o.fileName} (Warnung bestätigt)`);
+    });
+    it('nur mit den Rechten auf Zahlungen', async () => {
+      await bill();
+      const o = await api.paymentOrders.create(input());
+      await h().setRole('readonly');
+      expect(await code(api.paymentOrders.create(input()))).toBe('forbidden');
+      expect(await code(api.paymentOrders.release(o.id, [sid(5, 2)]))).toBe('forbidden');
+      expect(await code(api.paymentOrders.file(o.id))).toBe('forbidden');
+    });
+  });
+
   describe('Regel 115: Bankbuchungen im Budget', () => {
     const rent = sid(62, 1);
     const debit = (date: string, ref: string, o = {}) => ({ amount: 2400, credit: false, date, ref: 'Miete', party: 'Immo Muster AG', iban: 'CH5604835012345678009', acctSvcrRef: ref, ...o });

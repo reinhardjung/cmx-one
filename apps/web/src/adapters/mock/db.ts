@@ -102,6 +102,8 @@ export interface DbState {
   geoCountries?: Record<string, import('@cmx/contracts').AddressDirectory>;
   /** SHA-256 importierter CAMT-Dateien (Duplikaterkennung wie im Backend) */
   camtHashes?: string[];
+  /** Regel 155: Zahlungsdateien samt Inhalt, die neuste zuerst */
+  paymentOrders?: (import('@cmx/contracts').PaymentOrder & { xml: string })[];
   /** Verlauf der Tickets: Antworten und Einträge vom System */
   comments?: RecordComment[];
   /** Ansprechpartner-Reihenfolge je Organisation (wie org_position im Backend; unbekannte Personen hinten) */

@@ -72,7 +72,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     navigate(`${opts.baseUrl ?? ''}/auth/login${typeof location !== 'undefined' && location.hash ? `?returnTo=${encodeURIComponent(location.hash)}` : ''}`);
   }
 
-  /** ZIP-Datei laden; der Dateiname kommt vom Server */
+  /** Datei laden (ZIP, XML); der Dateiname kommt vom Server */
   async function zipDownload(path: string, fallback: string, body?: unknown): Promise<{ fileName: string; blob: Blob }> {
     let res: Response;
     try {
@@ -212,6 +212,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     slaCalendar: { get: () => call('GET', '/sla-calendar'), save: (c) => call('PUT', '/sla-calendar', c) },
     bankAccounts: resource('bank-accounts'),
     transactions: { ...resource('transactions'), imports: () => call('GET', '/transactions/imports'), importCamt: async (file) => call('POST', '/transactions/imports', { fileName: file.name, content: await file.text() }), previewCamt: async (file) => call('POST', '/transactions/imports/preview', { fileName: file.name, content: await file.text() }) },
+    paymentOrders: {
+      candidates: () => call('GET', '/payment-orders/candidates'),
+      list: () => call('GET', '/payment-orders'),
+      create: (input) => call('POST', '/payment-orders', input),
+      file: (id) => zipDownload(`/payment-orders/${encodeURIComponent(id)}/file`, 'Zahlung.xml'),
+      release: (id, receiptIds) => call('POST', `/payment-orders/${encodeURIComponent(id)}/release`, { receiptIds }),
+    },
     bookkeeping: {
       yearZip: (year) => zipDownload(`/bookkeeping/${year}`, `Buchhaltung ${year}.zip`),
       settings: () => call('GET', '/accounting/settings'),

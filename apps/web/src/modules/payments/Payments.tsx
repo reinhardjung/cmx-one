@@ -11,6 +11,7 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 import { defaultOverviewTiles, OverviewCard, statTile, useModuleOverview, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
 import { BankAccountsManager } from './BankAccounts';
 import { MissingReceiptsCard, YearDownloadCard } from './Bookkeeping';
+import { PaymentOrderCards } from './PaymentOrders';
 import { budgetText, useBudgetBank } from './BudgetBooking';
 
 type Tab = 'overview' | 'transactions' | 'accounts';
@@ -147,6 +148,7 @@ function Overview() {
           {dueNow.length ? <ul className="divide-y divide-[var(--separator)]">{dueNow.map(row)}</ul> : <p className="text-sm text-[var(--muted)] py-1">Keine fälligen Rechnungen.</p>}
         </OverviewCard>
       </div>
+      <PaymentOrderCards />
       <div className="grid gap-4 lg:grid-cols-2">
         <MissingReceiptsCard />
         <YearDownloadCard />

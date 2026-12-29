@@ -1,0 +1,69 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`pain.001 (Regel 155) > schreibt die Datei nach den Swiss Payment Standards, je Währung und Zahlungsart ein Block 1`] = `
+"<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:pain.001.001.09">
+  <CstmrCdtTrfInitn>
+    <GrpHdr>
+      <MsgId>CMX-20261228-0A1B2C3D4E</MsgId>
+      <CreDtTm>2026-12-28T09:30:15Z</CreDtTm>
+      <NbOfTxs>4</NbOfTxs>
+      <CtrlSum>1333.80</CtrlSum>
+      <InitgPty><Nm>Beispiel GmbH</Nm><CtctDtls><Othr><ChanlTp>NAME</ChanlTp><Id>CMX One</Id></Othr><Othr><ChanlTp>PRVD</ChanlTp><Id>CLOUD Meister</Id></Othr><Othr><ChanlTp>VRSN</ChanlTp><Id>1.0.79</Id></Othr><Othr><ChanlTp>SPSV</ChanlTp><Id>0230</Id></Othr></CtctDtls></InitgPty>
+    </GrpHdr>
+    <PmtInf>
+      <PmtInfId>CMX-20261228-0A1B2C3D4E-B1</PmtInfId>
+      <PmtMtd>TRF</PmtMtd>
+      <BtchBookg>false</BtchBookg>
+      <NbOfTxs>3</NbOfTxs>
+      <CtrlSum>1234.80</CtrlSum>
+      <ReqdExctnDt><Dt>2027-01-05</Dt></ReqdExctnDt>
+      <Dbtr><Nm>Beispiel GmbH</Nm></Dbtr>
+      <DbtrAcct><Id><IBAN>CH9300762011623852957</IBAN></Id></DbtrAcct>
+      <DbtrAgt><FinInstnId><ClrSysMmbId><ClrSysId><Cd>CHBCC</Cd></ClrSysId><MmbId>762</MmbId></ClrSysMmbId></FinInstnId></DbtrAgt>
+      <CdtTrfTxInf>
+        <PmtId><InstrId>CMX-20261228-0A1B2C3D4E-1</InstrId><EndToEndId>CMX-20261228-0A1B2C3D4E-1</EndToEndId></PmtId>
+        <Amt><InstdAmt Ccy="CHF">0.10</InstdAmt></Amt>
+        <Cdtr><Nm>Muster &amp; Söhne AG</Nm><PstlAdr><StrtNm>Beispielweg</StrtNm><BldgNb>5</BldgNb><PstCd>8000</PstCd><TwnNm>Zürich</TwnNm><Ctry>CH</Ctry></PstlAdr></Cdtr>
+        <CdtrAcct><Id><IBAN>CH4431999123000889012</IBAN></Id></CdtrAcct>
+        <RmtInf><Strd><CdtrRefInf><Tp><CdOrPrtry><Prtry>QRR</Prtry></CdOrPrtry></Tp><Ref>210000000003139471430009017</Ref></CdtrRefInf></Strd></RmtInf>
+      </CdtTrfTxInf>
+      <CdtTrfTxInf>
+        <PmtId><InstrId>CMX-20261228-0A1B2C3D4E-2</InstrId><EndToEndId>CMX-20261228-0A1B2C3D4E-2</EndToEndId></PmtId>
+        <Amt><InstdAmt Ccy="CHF">1234.50</InstdAmt></Amt>
+        <Cdtr><Nm>Muster &amp; Söhne AG</Nm><PstlAdr><StrtNm>Beispielweg</StrtNm><BldgNb>5</BldgNb><PstCd>8000</PstCd><TwnNm>Zürich</TwnNm><Ctry>CH</Ctry></PstlAdr></Cdtr>
+        <CdtrAcct><Id><IBAN>CH5604835012345678009</IBAN></Id></CdtrAcct>
+        <RmtInf><Ustrd>Rechnung 4711</Ustrd></RmtInf>
+      </CdtTrfTxInf>
+      <CdtTrfTxInf>
+        <PmtId><InstrId>CMX-20261228-0A1B2C3D4E-3</InstrId><EndToEndId>CMX-20261228-0A1B2C3D4E-3</EndToEndId></PmtId>
+        <Amt><InstdAmt Ccy="CHF">0.20</InstdAmt></Amt>
+        <Cdtr><Nm>Muster &amp; Söhne AG</Nm><PstlAdr><StrtNm>Beispielweg</StrtNm><BldgNb>5</BldgNb><PstCd>8000</PstCd><TwnNm>Zürich</TwnNm><Ctry>CH</Ctry></PstlAdr></Cdtr>
+        <CdtrAcct><Id><IBAN>CH5604835012345678009</IBAN></Id></CdtrAcct>
+        <RmtInf><Strd><CdtrRefInf><Tp><CdOrPrtry><Cd>SCOR</Cd></CdOrPrtry></Tp><Ref>RF18539007547034</Ref></CdtrRefInf></Strd></RmtInf>
+      </CdtTrfTxInf>
+    </PmtInf>
+    <PmtInf>
+      <PmtInfId>CMX-20261228-0A1B2C3D4E-B2</PmtInfId>
+      <PmtMtd>TRF</PmtMtd>
+      <BtchBookg>false</BtchBookg>
+      <NbOfTxs>1</NbOfTxs>
+      <CtrlSum>99.00</CtrlSum>
+      <PmtTpInf><SvcLvl><Cd>SEPA</Cd></SvcLvl></PmtTpInf>
+      <ReqdExctnDt><Dt>2027-01-05</Dt></ReqdExctnDt>
+      <Dbtr><Nm>Beispiel GmbH</Nm></Dbtr>
+      <DbtrAcct><Id><IBAN>CH9300762011623852957</IBAN></Id></DbtrAcct>
+      <DbtrAgt><FinInstnId><ClrSysMmbId><ClrSysId><Cd>CHBCC</Cd></ClrSysId><MmbId>762</MmbId></ClrSysMmbId></FinInstnId></DbtrAgt>
+      <ChrgBr>SLEV</ChrgBr>
+      <CdtTrfTxInf>
+        <PmtId><InstrId>CMX-20261228-0A1B2C3D4E-4</InstrId><EndToEndId>CMX-20261228-0A1B2C3D4E-4</EndToEndId></PmtId>
+        <Amt><InstdAmt Ccy="EUR">99.00</InstdAmt></Amt>
+        <Cdtr><Nm>Muster &amp; Söhne AG</Nm><PstlAdr><StrtNm>Beispielweg</StrtNm><BldgNb>5</BldgNb><PstCd>8000</PstCd><TwnNm>Köln</TwnNm><Ctry>DE</Ctry></PstlAdr></Cdtr>
+        <CdtrAcct><Id><IBAN>DE89370400440532013000</IBAN></Id></CdtrAcct>
+        <RmtInf><Ustrd>Rechnung 4711</Ustrd></RmtInf>
+      </CdtTrfTxInf>
+    </PmtInf>
+  </CstmrCdtTrfInitn>
+</Document>
+"
+`;

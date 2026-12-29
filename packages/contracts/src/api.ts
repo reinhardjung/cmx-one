@@ -30,6 +30,7 @@ import type { DisplayClaimInput, DisplayDevice, DisplayDeviceInput } from './dis
 import type { AvailableTileSource, DashboardTile, DisplayTemplate, DisplayTemplateInput, DisplayTile, DisplayTileInput, TemplateUsage } from './display-tiles';
 import type { TileView } from './display-tile-data';
 import type { InstanceReachability, MonitoringStatus, ServerMonitoring, VideoCamera, VideoConfig, VideoEvent, VideoSnapshot } from './integrations';
+import type { PaymentCandidate, PaymentOrder, PaymentOrderInput } from './pain001';
 import type { AccountingScope, AccountingSettings, AccountingSettingsInput, AccountingStatus, AccountingTransferResult } from './accounting';
 import type { ClaudeSettings, ClaudeSettingsInput } from './claude';
 import type { SiteBrief, SiteBriefImage, SiteBriefInput, SiteGenerationInfo, SiteGenerationPreview, SiteGenerationStart } from './site-generation';
@@ -391,6 +392,16 @@ export interface CmxApi {
     importCamt(file: File): Promise<CamtImport>;
     /** Altversion „CAMT-Datei prüfen“: Vorschau ohne Buchung (neu, Duplikat, erkannte Zuordnung). */
     previewCamt(file: File): Promise<CamtPreview>;
+  };
+  /** Regel 155: Zahlungsdateien (pain.001) für Lieferantenrechnungen, zum Hochladen im E-Banking */
+  paymentOrders: {
+    /** bestätigte, offene Lieferantenrechnungen mit Vorschlag für die Zahlung */
+    candidates(): Promise<PaymentCandidate[]>;
+    list(): Promise<PaymentOrder[]>;
+    create(input: PaymentOrderInput): Promise<PaymentOrder>;
+    file(id: Id): Promise<{ fileName: string; blob: Blob }>;
+    /** Zahlungen, die die Bank nicht ausführt, zurücknehmen; die Rechnung ist danach wieder frei */
+    release(id: Id, receiptIds: Id[]): Promise<PaymentOrder>;
   };
   /** Regel 133: Download pro Jahr mit allen Beleg-PDFs und der Übersicht Zahlung → Beleg (für den Treuhänder) */
   bookkeeping: {
