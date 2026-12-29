@@ -8,6 +8,7 @@ import { actorOf, type AppDeps } from '../app';
 import { requirePerm } from '../engine/repo';
 import type { Router } from '../http/http';
 import { monitorDetail, monitorOverview } from '../monitoring/overview';
+import { withPatchServers } from '../monitoring/patch-hosts';
 
 export function registerMonitorRoutes(r: Router, { db, config }: AppDeps): void {
   r.get('/api/v1/monitor/overview', async (req): Promise<MonitorOverview> => {
@@ -18,6 +19,7 @@ export function registerMonitorRoutes(r: Router, { db, config }: AppDeps): void 
     requirePerm(actorOf(req), 'servers.read');
     const key = String(req.params.key ?? '');
     if (!isMonitorSource(key)) throw new ApiError('not_found', 'Unbekannte Quelle.');
-    return monitorDetail(db, config, key);
+    const d = await monitorDetail(db, config, key);
+    return key === 'patchmon' ? withPatchServers(db, config, d) : d;
   });
 }

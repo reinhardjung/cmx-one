@@ -21,6 +21,7 @@ STALE_HOURS = 24
 PM = 'http://patchmon:3000'
 CMX = 'http://app:8080/api/v1/monitoring/patchmon'
 HOST = os.environ['PATCHMON_HOST']
+OWN = os.environ.get('OWN_API_ID', '')
 STATE = '/state/patchmon-alarms.json'
 NOW = dt.datetime.now(dt.timezone.utc)
 
@@ -118,6 +119,7 @@ def main():
             'reboot': reboot if isinstance(reboot, bool) else None,
             'last_seen': last.isoformat() if last else None,
             'security_since': st.get('security_since'),
+            'own': bool(OWN) and str(h.get('api_id')) == OWN,
         })
         if not conds:
             seen_keys.update(h.keys())

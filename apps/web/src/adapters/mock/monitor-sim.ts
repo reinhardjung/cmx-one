@@ -1,8 +1,9 @@
 /** Frontend Edition: Testdaten für den Bereich Monitoring (keine Verbindung zu den Diensten). */
-import { MONITOR_SOURCES, worstMonitorHealth, type FleetHost, type MonitorDetail, type MonitorFact, type MonitorHealth, type MonitorOverview, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
+import { MONITOR_SOURCES, worstMonitorHealth, type FleetHost, type MonitorDetail, type MonitorFact, type MonitorHealth, type MonitorOverview, type MonitorPatchHost, type MonitorSourceKey, type MonitorTable, type MonitorTile } from '@cmx/contracts';
 
 const at = () => new Date().toISOString();
 const ago = (h: number) => new Date(Date.now() - h * 3600_000).toLocaleString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const patch = (updates: number, security: number, reboot: boolean): MonitorPatchHost => ({ updates, security, reboot, overdue: false, stale: false, server: null, reason: 'In der Vorschau gibt es keinen echten Server.', run: null });
 type Sim = { health: MonitorHealth; headline: string; figure?: string; caption?: string; facts: MonitorFact[]; detail: boolean; route?: string; extra?: MonitorFact[]; tables?: MonitorTable[]; note?: string };
 
 const SIM: Record<MonitorSourceKey, Sim> = {
@@ -103,9 +104,9 @@ const SIM: Record<MonitorSourceKey, Sim> = {
     figure: '4', caption: 'Sicherheitsupdates offen · 6 Hosts',
     detail: true,
     facts: [
-      { label: 'Sicherheitsupdates', value: '4', health: 'warning' },
-      { label: 'Updates gesamt', value: '27' },
-      { label: 'Neustart nötig', value: '1', health: 'warning' },
+      { label: 'Sicherheitsupdates', value: '4', health: 'warning', tile: 'security' },
+      { label: 'Updates gesamt', value: '27', tile: 'updates' },
+      { label: 'Neustart nötig', value: '1', health: 'warning', tile: 'reboot' },
     ],
     tables: [
       {
@@ -118,8 +119,8 @@ const SIM: Record<MonitorSourceKey, Sim> = {
           { key: 'reboot', label: 'Neustart' },
         ],
         rows: [
-          { health: 'warning', cells: { name: 'web-02', os: 'Ubuntu 24.04', updates: 14, security: 4, reboot: 'Ja' } },
-          { health: 'ok', cells: { name: 'cmx-one', os: 'Ubuntu 24.04', updates: 3, security: 0, reboot: 'Nein' } },
+          { health: 'warning', patch: patch(14, 4, true), cells: { name: 'web-02', os: 'Ubuntu 24.04', updates: 14, security: 4, reboot: 'Ja' } },
+          { health: 'ok', patch: patch(3, 0, false), cells: { name: 'cmx-one', os: 'Ubuntu 24.04', updates: 3, security: 0, reboot: 'Nein' } },
         ],
         empty: '',
       },

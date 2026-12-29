@@ -3,6 +3,8 @@
  * Oberflächen. Jede Quelle liefert eine Kachel (Ampel, Kernzahl, bis zu drei Kennwerte) und eine Detailansicht aus
  * Kennwerten und Tabellen. Daten holt der CMX-Server lesend bei den Diensten (kurz zwischengespeichert).
  */
+import type { HostActionRun } from './host-security';
+
 export type MonitorHealth = 'ok' | 'warning' | 'critical' | 'unknown' | 'off';
 
 export const MONITOR_SOURCES = [
@@ -27,7 +29,36 @@ export interface MonitorFact {
   label: string;
   value: string;
   health?: MonitorHealth;
+  /** Klick auf die Kachel öffnet die Liste mit diesem Filter (PatchMon, Regel 162) */
+  tile?: PatchTile;
 }
+
+/** PatchMon-Host mit dem zugehörigen Server in CMX One (Regel 162) */
+export interface MonitorPatchHost {
+  updates: number | null;
+  security: number | null;
+  reboot: boolean | null;
+  /** Sicherheitsupdates seit mehr als PATCHMON_SECURITY_DAYS offen */
+  overdue: boolean;
+  /** meldet sich seit mehr als PATCHMON_STALE_HOURS nicht */
+  stale: boolean;
+  server: { id: string; name: string; hostname: string; own: boolean } | null;
+  /** warum es für diesen Host keine Knöpfe gibt */
+  reason: string | null;
+  /** laufender oder letzter Neustart bzw. Update-Lauf (24 Stunden) */
+  run: Pick<HostActionRun, 'action' | 'label' | 'state' | 'requestedAt' | 'finishedAt'> | null;
+}
+export type PatchTile = 'hosts' | 'security' | 'updates' | 'reboot' | 'overdue' | 'stale';
+/** Kacheln der PatchMon-Seite: Zahl und Liste prüfen mit derselben Funktion (Regel 132) */
+export const PATCH_TILES: Record<PatchTile, { label: string; match: (h: Pick<MonitorPatchHost, 'updates' | 'security' | 'reboot' | 'overdue' | 'stale'>) => boolean }> = {
+  hosts: { label: 'Alle Hosts', match: () => true },
+  security: { label: 'Sicherheitsupdates offen', match: (h) => !!h.security },
+  updates: { label: 'Updates offen', match: (h) => !!h.updates },
+  reboot: { label: 'Neustart nötig', match: (h) => !!h.reboot },
+  overdue: { label: 'Sicherheitsupdates überfällig', match: (h) => h.overdue },
+  stale: { label: 'Meldet sich nicht', match: (h) => h.stale },
+};
+export const isPatchTile = (k: string | null): k is PatchTile => !!k && Object.hasOwn(PATCH_TILES, k);
 
 export interface MonitorTile {
   key: MonitorSourceKey;
@@ -73,6 +104,8 @@ export interface MonitorRow {
   launch?: { label: string; hint: string; url: string }[];
   /** Zeile einem Kontakt zuweisen (FleetDM „Nicht zugeordnet“, 20.12.2026): Auswahl in der letzten Spalte */
   assign?: { kind: 'fleet-host'; id: number };
+  /** PatchMon-Host: zugehöriger Server und Knöpfe in der Liste einer Kachel (Regel 162) */
+  patch?: MonitorPatchHost;
 }
 export interface MonitorTable {
   title: string;

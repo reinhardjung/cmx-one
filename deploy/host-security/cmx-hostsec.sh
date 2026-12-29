@@ -13,7 +13,7 @@
 set -uo pipefail
 DEPLOY="$(cd "$(dirname "$0")/.." && pwd)"
 HS="$DEPLOY/hostsec"
-ACTIONS="crowdsec_install crowdsec_start firewall_enable wazuh_start prepare reboot doctor"
+ACTIONS="crowdsec_install crowdsec_start firewall_enable wazuh_start prepare reboot updates_reboot doctor"
 
 need_root() { [[ $EUID -eq 0 ]] || { echo "Bitte als root ausführen." >&2; exit 1; }; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -122,9 +122,17 @@ a_prepare() {
 }
 
 a_reboot() {
+  local l i
+  for l in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock; do
+    i="$(stat -c %i "$l" 2>/dev/null)" || continue
+    if grep -q ":$i " /proc/locks; then echo "Auf dem Server werden gerade Updates installiert – nicht neu gestartet. Bitte danach erneut versuchen."; return 1; fi
+  done
   echo "Neustart in einer Minute (ausgelöst in CMX One)."
   shutdown -r +1 "CMX One: Neustart, ausgelöst in CMX One" 2>&1
 }
+
+# alle offenen Updates installieren, danach neu starten (Regel 162); dasselbe Skript wie auf den übrigen Servern
+a_updates_reboot() { CMX_DEPLOY="$DEPLOY" bash "$DEPLOY/hosting/cmx-updates"; }
 
 a_doctor() { bash "$DEPLOY/cmx.sh" doctor 2>&1; }
 

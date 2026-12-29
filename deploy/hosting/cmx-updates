@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# CMX One – alle offenen Paket-Updates installieren und danach neu starten (Regel 162, 29.12.2026).
+# Läuft als root, ausgelöst nur von der Administration in CMX One: auf dem CMX-Server über den Reparatur-Dienst
+# (host-security/cmx-hostsec.sh), auf anderen Servern losgelöst über den CMX-Zugang (Termix-Plugin, /updates/start).
+#  - Neu gestartet wird nur, wenn alles sauber installiert ist. Sonst bleibt der Server an, der Grund steht in der Ausgabe.
+#  - Keine Rückfragen: Angepasste Konfigurationsdateien bleiben, wie sie sind (die neue Fassung liegt als .dpkg-dist daneben).
+#  - Es wird nichts entfernt und nichts Zurückgehaltenes (apt-mark hold) angefasst.
+# Ausgabe: Text für die Notiz am Server; bei Erfolg zuletzt „CMX_BOOT:<Boot-Kennung vor dem Neustart>“.
+# Rückgabe: 0 = installiert, Neustart in einer Minute; 3 kein apt; 4 apt belegt; 5 CMX One arbeitet auf dem Server;
+#           6 Installation fehlgeschlagen; 7 installiert, aber nicht neu gestartet
+set -uo pipefail
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1 APT_LISTCHANGES_FRONTEND=none
+# needrestart startet sonst Dienste neu, auch den, der dieses Skript ausführt; der Neustart kommt ohnehin
+export NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1
+LOG=/var/log/cmx-updates.log
+JOBS=/var/lib/cmx-jobs
+WAIT=90 # × 10 Sekunden
+APT=(apt-get -q -y -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+
+command -v apt-get >/dev/null 2>&1 || { echo "Updates installieren geht nur auf Debian und Ubuntu. Nichts geändert."; exit 3; }
+(umask 077; : >"$LOG")
+
+# hält ein anderer Prozess eine Sperre von apt oder dpkg? (unattended-upgrades, PatchMon, Handarbeit)
+apt_busy() {
+  local l i
+  for l in /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock; do
+    i=$(stat -c %i "$l" 2>/dev/null) || continue
+    grep -q ":$i " /proc/locks && return 0
+  done
+  return 1
+}
+# arbeitet CMX One gerade auf diesem Server? (Update, Sicherung, Auslieferung, Vorbereitung, WordPress-Wartung)
+cmx_busy() {
+  local f
+  case "$(systemctl show -p ActiveState --value cmx-update.service 2>/dev/null)" in active | activating) return 0 ;; esac
+  for f in "$JOBS"/*.pid; do
+    [ "$f" = "$JOBS/updates.pid" ] && continue
+    [ -s "$f" ] && kill -0 "$(cat "$f")" 2>/dev/null && return 0
+  done
+  for f in "${CMX_DEPLOY:-/nirgends}"/backups/.lock /srv/cmx/.bootstrap.lock /srv/cmx/.instance-*.lock; do
+    [ -f "$f" ] && ! flock -n "$f" true && return 0
+  done
+  return 1
+}
+# warten, bis die Prüfung $1 nicht mehr zutrifft; 1 = bis zuletzt belegt
+free() {
+  local n=0
+  while "$1"; do
+    [ $((n += 1)) -gt "$WAIT" ] && return 1
+    sleep 10
+  done
+}
+packages() { dpkg-query -W -f '${db:Status-Abbrev}\t${binary:Package}\t${Version}\n' 2>/dev/null | awk -F'\t' '$1 ~ /^ii/ {print $2 "\t" $3}'; }
+# was sich seit dem Start geändert hat
+changes() {
+  local list n
+  list=$(awk -F'\t' 'NR == FNR {old[$1] = $2; next} !($1 in old) {print $1 " " $2 " (neu)"; next} old[$1] != $2 {print $1 " " old[$1] " → " $2}' <(printf '%s\n' "$before") <(packages))
+  if [ -z "$list" ]; then echo "Keine Pakete geändert."; return; fi
+  n=$(wc -l <<<"$list")
+  if [ "$n" = 1 ]; then echo "1 Paket aktualisiert:"; else echo "$n Pakete aktualisiert:"; fi
+  head -n 150 <<<"$list"
+  [ "$n" -le 150 ] || echo "… und $((n - 150)) weitere"
+}
+failed() {
+  echo "$1 Der Server wurde nicht neu gestartet."
+  [ -z "${before:-}" ] || changes
+  echo
+  echo "Meldung des Servers:"
+  { grep -E '^(E:|dpkg: error|Errors were)' "$LOG" || cat "$LOG"; } | tail -n 15
+  exit 6
+}
+
+if cmx_busy; then echo "CMX One arbeitet gerade auf diesem Server (Update, Sicherung oder Auslieferung). Nichts installiert, nicht neu gestartet. Bitte danach erneut versuchen."; exit 5; fi
+free apt_busy || { echo "Auf dem Server werden seit 15 Minuten andere Updates installiert. Nichts geändert, nicht neu gestartet. Bitte danach erneut versuchen."; exit 4; }
+
+before=$(packages)
+# Reste einer früher abgebrochenen Installation zuerst fertig einrichten
+dpkg --force-confdef --force-confold --configure -a >>"$LOG" 2>&1 </dev/null || failed "Eine frühere Installation liess sich nicht abschliessen."
+"${APT[@]}" update >>"$LOG" 2>&1 </dev/null || failed "Die Paketlisten liessen sich nicht laden."
+"${APT[@]}" --with-new-pkgs upgrade >>"$LOG" 2>&1 </dev/null || failed "Die Updates liessen sich nicht vollständig installieren."
+audit=$(dpkg --audit 2>&1)
+if [ -n "$audit" ]; then printf '%s\n' "$audit" >"$LOG"; failed "Nicht alle Pakete sind fertig eingerichtet."; fi
+
+changes
+held=$(apt list --upgradable 2>/dev/null | awk -F/ '/upgradable from/ {print $1}' | paste -sd, - | sed 's/,/, /g')
+[ -z "$held" ] || echo "Zurückgehalten (nicht installiert): $held"
+
+if ! free apt_busy || ! free cmx_busy; then echo "Die Updates sind installiert, der Server wurde aber nicht neu gestartet: Auf dem Server läuft seit 15 Minuten ein anderer Auftrag."; exit 7; fi
+boot=$(cat /proc/sys/kernel/random/boot_id) && shutdown -r +1 "CMX One: Neustart nach Updates, ausgelöst in CMX One" >>"$LOG" 2>&1 \
+  || { echo "Die Updates sind installiert, der Neustart liess sich aber nicht auslösen."; exit 7; }
+echo "CMX_BOOT:$boot"

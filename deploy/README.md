@@ -441,7 +441,11 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   hält `cmx-hostsec-status.timer` den Stand des CMX-Caddy (Container) fest. Der Dienst richtet sich bei `up` und nach
   jedem `update` selbst ein (Release-Betrieb, Linux mit systemd); von Hand: `sudo bash host-security/cmx-hostsec.sh install-service`.
 - **Neustart eines Hosting-Servers** (22.12.2026): läuft nicht über den Reparatur-Dienst, sondern über den CMX-Zugang
-  (Termix-Plugin ab 3.4.0, Aktion `reboot`). Während apt/dpkg läuft, lehnt der Server ab.
+  (Termix-Plugin ab 3.4.0, Aktion `reboot`). Während apt/dpkg läuft, lehnt der Server ab. Seit 29.12.2026 auf jedem Server mit CMX-Zugang.
+- **Updates installieren und neu starten** (29.12.2026, Monitor → PatchMon): Skript `hosting/cmx-updates`. Auf dem eigenen Server startet es der
+  Reparatur-Dienst (Aktion `updates_reboot`), auf anderen das Termix-Plugin ab 3.13.0 (`/updates/start`, `/updates/poll`) losgelöst unter
+  `/var/lib/cmx-jobs`. Rückgabe: 0 installiert, Neustart in 1 Minute; 3 kein apt; 4 apt belegt; 5 CMX-Auftrag läuft; 6 Installation
+  fehlgeschlagen; 7 installiert, aber nicht neu gestartet.
 - **Stündliche Prüfung:** CMX liest den Sicherheitsstatus jedes Servers mit geprüftem CMX-Zugang einmal pro Stunde und
   meldet Probleme als Ticket „[System] …“ mit E-Mail (Alarmregeln S1/S2; Firewall aus und Caddy aus dringend, auch SMS).
   Eigener Server: jedes Problem; andere Server: was neu auftritt. Behobenes wird entstört.

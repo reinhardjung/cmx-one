@@ -22,6 +22,13 @@ const LOG_BYTES = 60_000;
 const PICKUP_MS = 10 * 60_000;
 /** länger läuft keine Aktion (CrowdSec-Installation am längsten) */
 const RUN_MS = 45 * 60_000;
+/** Updates installieren samt Warten auf andere Installationen und Neustart */
+export const UPDATES_MS = 75 * 60_000;
+/** Boot-Kennung des Servers, auf dem CMX One läuft (im Container dieselbe wie auf dem Server); Testersatz */
+export const bootIdHooks = { read: () => readSmall('/proc/sys/kernel/random/boot_id', 64) };
+const BOOT_LINE = /^CMX_BOOT:([0-9a-f-]{36})$/m;
+/** Ausgabe von cmx-updates: Text für die Notiz und Boot-Kennung vor dem Neustart */
+export const updatesResult = (log: string) => ({ boot: BOOT_LINE.exec(log)?.[1] ?? null, text: log.replace(BOOT_LINE, '').trim() });
 
 export { ownServerId };
 
@@ -72,8 +79,8 @@ const runDto = (r: Record<string, unknown>): HostActionRun => ({
 export async function hostActions(db: Db, config: Pick<ServerConfig, 'hostsecDir' | 'termix'>, serverId: string): Promise<HostActions> {
   const own = (await ownServerId(db)) === serverId;
   const runs = (await db.query(`${RUN_SELECT} WHERE a.server_id = $1 ORDER BY a.created_at DESC LIMIT 10`, [serverId])).rows.map(runDto);
-  // vorbereiteter Hosting-Server: nur der Neustart, über den CMX-Zugang (22.12.2026)
-  if (!own) return (await hostingRebootReady(db, config, serverId)) ? { available: true, reason: null, kinds: ['reboot'], runs } : { available: false, reason: null, runs };
+  // anderer Server mit CMX-Zugang: nur Neustart und Updates (22.12.2026, Regel 162)
+  if (!own) return (await hostingRebootReady(db, config, serverId)) ? { available: true, reason: null, kinds: ['reboot', 'updates_reboot'], runs } : { available: false, reason: null, runs };
   if (!(await hostsecReady(config))) return { available: false, reason: 'Der Reparatur-Dienst ist auf diesem Server noch nicht eingerichtet. Er kommt mit dem nächsten Update von CMX One.', runs };
   return { available: true, reason: null, runs };
 }
@@ -120,10 +127,21 @@ export async function hostActionTick(db: Db, config: Pick<ServerConfig, 'hostsec
     let next: 'running' | 'succeeded' | 'failed' | 'unknown_result' | null = null;
     let output = log;
     if (st?.state === 'succeeded' || st?.state === 'failed') next = st.state;
-    else if (st?.state === 'running') next = age > RUN_MS ? 'unknown_result' : 'running';
+    else if (st?.state === 'running') next = age > (row.action === 'updates_reboot' ? UPDATES_MS : RUN_MS) ? 'unknown_result' : 'running';
     else if (age > PICKUP_MS) {
       next = 'unknown_result';
       output = 'Der Reparatur-Dienst des Servers hat den Auftrag nicht übernommen (cmx-hostsec.path läuft nicht?).';
+    }
+    // Updates mit Neustart: fertig erst, wenn der Server mit neuer Boot-Kennung läuft (CMX One war dazwischen selbst weg)
+    if (row.action === 'updates_reboot') {
+      const r = updatesResult(log);
+      output = next === 'unknown_result' && !log ? output : r.text;
+      if (next === 'succeeded') {
+        const boot = (await bootIdHooks.read())?.trim();
+        const rebooted = !!boot && !!r.boot && boot !== r.boot;
+        if (!rebooted) next = age > UPDATES_MS ? 'unknown_result' : 'running';
+        output += rebooted ? '\n\nDer Server wurde neu gestartet.' : '\n\nDer Server wurde danach nicht neu gestartet.';
+      }
     }
     if (!next || (next === 'running' && row.state === 'running')) continue;
     await withTx(db, async (tx) => {
