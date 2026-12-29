@@ -1,4 +1,4 @@
-"""Alarmregeln W1–W5 (packages/contracts/src/alert-rules.ts) – Wazuh 5 an den Alarm-Eingang von CMX.
+"""Alarmregeln W1–W5 und W7 (packages/contracts/src/alert-rules.ts) – Wazuh 5 an den Alarm-Eingang von CMX.
 
 Wazuh 5 hat keine Integrationen mehr (wazuh-integratord entfällt), darum holt dieses Skript die Meldungen jede Minute
 selbst ab, nur lesend (Indexer-Benutzer cmx-reader, API-Benutzer cmx-reader mit agents_readonly), und meldet sie als
@@ -8,6 +8,7 @@ kanonische Ereignisse (schema 1):
   W3 Meldung der Stufe „high“ und neuer Benutzer auf einem Server     → Warnung, Ticket hoch, E-Mail
   W4 Agent seit mehr als 10 Minuten ohne Verbindung                    → Warnung, je Server ein Vorfall
   W5 Sicherheitslücken der Stufe „Critical“ oder „High“               → Warnung, ein Ticket je Server mit allen Lücken
+  W7 neue Sicherheitslücke „Critical“ (im Ticket von W5)            → kritisch, E-Mail und SMS, je Lücke einmal
 Texte nach Regel 163: was ist los, was tun, Einzelheiten; die Rohdaten gehen getrennt mit (raw).
 Beim ersten Lauf (und für neue Server bei den Benutzern) wird nur der Stand gemerkt, nichts gemeldet. Ausnahme W5: Dort
 zählt der Bestand, und gemeldet wird, sobald er sich zwischen zwei Abfragen nicht mehr ändert.
@@ -207,7 +208,10 @@ def vulnerabilities(agent, hits, last, at):
     base = {'event_id': f"wazuh:vulns:{hashlib.sha256(json.dumps([agent, last.get('at'), last.get('fp'), fingerprint(hits)]).encode()).hexdigest()[:40]}", 'incident_key': f'vulns:{agent}'}
     cves = summarize(hits)
     now = {c: v['fix'] for c, v in sorted(cves.items())}
-    state = {'at': at, 'fp': fingerprint(hits), 'cves': now, 'mailed': last.get('mailed')}
+    # SMS genau einmal je kritischer Lücke: gemerkt bleibt jede, die schon gemeldet wurde, auch wenn sie zwischendurch weg war
+    known = last.get('crit') or []
+    urgent = [c for c in sorted(cves) if cves[c]['crit'] and c not in known]
+    state = {'at': at, 'fp': fingerprint(hits), 'cves': now, 'mailed': last.get('mailed'), 'crit': known + urgent}
     if not cves:
         ev = event('', '', agent, f'Keine Sicherheitslücken mehr ({agent})', 'info', when(at), '', '')
         text_ = f'Auf dem Server «{agent}» ist keine kritische oder hohe Sicherheitslücke mehr bekannt.'
@@ -258,17 +262,18 @@ def vulnerabilities(agent, hits, last, at):
     # was seit der letzten Meldung neu ist; ein neuer Kern mit denselben Lücken ist nichts Neues
     news = ''
     if last.get('cves'):
-        fresh = [c for c in now if c not in last['cves']]
+        fresh = [c for c in now if c not in last['cves'] and c not in urgent]
         fixed = [c for c in now if now[c] == 'ja' and last['cves'].get(c, 'ja') != 'ja']
-        news = ' '.join(x for x in (f'Neu dazugekommen: {number(len(fresh))} ({listing(fresh, 5)}).' if fresh else '',
+        news = ' '.join(x for x in (f"{'Neue kritische Sicherheitslücke' if len(urgent) == 1 else f'{len(urgent)} neue kritische Sicherheitslücken'}: {listing(urgent, 5)}." if urgent else '',
+                                    f'Neu dazugekommen: {number(len(fresh))} ({listing(fresh, 5)}).' if fresh else '',
                                     f'Neu gibt es ein Update für {number(len(fixed))} ({listing(fixed, 5)}).' if fixed else '') if x)
-    again = bool(news) and last.get('mailed') != at[:10]
+    again = bool(news) and (bool(urgent) or last.get('mailed') != at[:10])
     if again or not last.get('cves'):
         state['mailed'] = at[:10]
     aid = str(get(hits[0]['_source'], 'wazuh.agent.id') or '')
     summary = f"Sicherheitslücke{'' if n == 1 else 'n'}{' ' + where if where else ''} ({agent})"
-    ev = event('', '', agent, summary, 'warning', when(at), what, todo, details, '\n'.join(raw), f'/cmx/agent/{aid}' if re.fullmatch(r'\d{1,6}', aid) else '',
-               replace=True, news=news, notify_again=again)
+    ev = event('', '', agent, summary, 'critical' if urgent else 'warning', when(at), what, todo, details, '\n'.join(raw), f'/cmx/agent/{aid}' if re.fullmatch(r'\d{1,6}', aid) else '',
+               replace=True, news=news, notify_again=again, channels=['email', 'sms'] if urgent else ['email'])
     return {**ev, **base}, state
 
 

@@ -190,7 +190,7 @@ describe('8.5 Alarmierung', () => {
     });
 
     it('Sicherheitslücken: Text wird nachgeführt, Neues als Eintrag und auf Wunsch mit E-Mail, schliesst sich selbst', async () => {
-      const { s, api, mails, vulns, comments } = await wazuh();
+      const { s, api, mails, sms, vulns, comments } = await wazuh();
       const { ticket_id: id } = await vulns();
       await flushAlarmDeliveries();
       expect(mails).toHaveLength(1);
@@ -204,6 +204,13 @@ describe('8.5 Alarmierung', () => {
       expect(await comments(id)).toEqual(['[System] Neu dazugekommen: CVE-3.']);
       expect(mails).toHaveLength(2);
       expect(mails[1]!.text).toContain('Neu dazugekommen: CVE-3.');
+      expect(sms.sent).toHaveLength(0);
+      // neue kritische Lücke: im selben Ticket, zusätzlich per SMS
+      expect((await vulns({ news: 'Neue kritische Sicherheitslücke: CVE-4.', notify_again: true, severity: 'critical', channels: ['email', 'sms'] })).ticket_id).toBe(id);
+      await flushAlarmDeliveries();
+      expect(mails).toHaveLength(3);
+      expect(sms.sent).toHaveLength(1);
+      expect(sms.sent[0]!.message).toContain('Neue kritische Sicherheitslücke: CVE-4.');
       // von Hand geänderter Text bleibt stehen
       await s.db.query("UPDATE ticket SET description = 'Meine Notiz' WHERE id = $1", [id]);
       await vulns({ what: 'Vier Lücken.' });
@@ -214,7 +221,7 @@ describe('8.5 Alarmierung', () => {
       expect((await api.tickets.get(id)).status).toBe('closed');
       expect((await api.tickets.timing(id)).history.map((h) => h.status)).toEqual(['open', 'closed']);
       expect((await comments(id)).join()).toContain('[System] Automatisch geschlossen: Keine Lücke mehr.');
-      expect(mails).toHaveLength(3);
+      expect(mails).toHaveLength(4);
       // tritt wieder eine auf: neues Ticket
       expect((await vulns()).ticket_id).not.toBe(id);
     });

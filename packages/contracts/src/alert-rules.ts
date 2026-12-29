@@ -117,6 +117,19 @@ export const ALERT_RULES: readonly AlertRule[] = [
     closesTicket: true,
   },
   {
+    id: 'W7',
+    source: 'wazuh',
+    title: 'Neue kritische Sicherheitslücke',
+    trigger: 'Auf einem Server ist eine Sicherheitslücke der Stufe „kritisch“ dazugekommen. Sie steht im gemeinsamen Ticket des Servers (W5) und wird zusätzlich sofort per SMS gemeldet, jede Lücke nur einmal, mehrere zusammen in einer SMS.',
+    technical: 'Wie W5, mit vulnerability.severity Critical; schon gemeldete CVE-Nummern je Server merkt sich alarms.py',
+    severity: 'critical',
+    priority: 'urgent',
+    channels: ['email', 'sms'],
+    groupedBy: 'Server (Ticket von W5)',
+    autoResolves: true,
+    closesTicket: true,
+  },
+  {
     id: 'W6',
     source: 'wazuh',
     title: 'Übrige Wazuh-Meldungen',
@@ -283,13 +296,13 @@ export const ALERT_PRINCIPLES: readonly string[] = [
   'SMS nur bei dringenden Vorfällen; alles andere nur per E-Mail.',
   'Wird ein Ticket abgeschlossen oder gelöscht und tritt der Vorfall erneut auf, entsteht ein neues Ticket.',
   'Startet CMX One einen Hosting-Server neu, warten Ausfallmeldungen seiner Websites (Uptime Kuma, Beszel): Sie kommen nur, wenn die Website 5 Minuten nach dem Neustart noch weg ist oder der Server sich 15 Minuten lang nicht zurückmeldet.',
-  'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch. Ausnahmen: Tickets zu Sicherheitslücken (W5) und zu gescheiterten Abfragen (S4) schliessen sich selbst.',
+  'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch. Ausnahmen: Tickets zu Sicherheitslücken (W5, W7) und zu gescheiterten Abfragen (S4) schliessen sich selbst.',
   'Tickets aus Wazuh sagen auf Deutsch, was los ist und was zu tun ist. Die Rohdaten von Wazuh stehen eingeklappt am Schluss.',
 ];
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
-  { date: '2026-12-29', text: 'Sicherheitslücken (W5): ein Ticket je Server mit allen Lücken, auch ohne verfügbares Update; es schliesst sich selbst. Dieselben Lücken melden sich nicht mehr zusätzlich über W1 und W3, darum gibt es dafür keine SMS mehr. Neu S4: Ticket, wenn CMX One einen Server zweimal hintereinander nicht abfragen kann. Texte der Wazuh-Tickets auf Deutsch.' },
+  { date: '2026-12-29', text: 'Sicherheitslücken (W5): ein Ticket je Server mit allen Lücken, auch ohne verfügbares Update; es schliesst sich selbst. Dieselben Lücken melden sich nicht mehr zusätzlich über W1 und W3; neue kritische Lücken melden sich weiterhin per SMS (W7). Neu S4: Ticket, wenn CMX One einen Server zweimal hintereinander nicht abfragen kann. Texte der Wazuh-Tickets auf Deutsch.' },
   { date: '2026-12-22', text: 'Neustart eines Hosting-Servers aus CMX One: Ausfallmeldungen seiner Websites warten bis 5 Minuten nach dem Neustart und kommen nur, wenn der Ausfall bleibt.' },
   { date: '2026-12-20', text: `Website-Sicherungen auf den Hosting-Servern (S3): Ticket, wenn die jüngste Sicherung einer Website älter als ${SITE_BACKUP_STALE_HOURS} Stunden ist, fehlt oder fehlgeschlagen ist.` },
   { date: '2026-12-20', text: 'Wazuh 5: CMX holt die Meldungen jede Minute selbst ab (keine Integration mehr). Stufen heissen jetzt kritisch/hoch/mittel/niedrig/Info statt Zahlen; W1 = kritisch, W3 = hoch. Neue Benutzer aus dem Inventar, getrennte Agenten über die Wazuh-API.' },

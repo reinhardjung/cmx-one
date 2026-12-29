@@ -55,7 +55,7 @@ else:
 `;
 const py = (input: unknown) => JSON.parse(execFileSync('python3', ['-B', '-c', HARNESS], { input: JSON.stringify(input), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim().split('\n').at(-1)!);
 
-interface Sent { event_id: string; incident_key: string; summary: string; what: string; todo: string; details: string[]; raw: string; news?: string; notify_again?: boolean; state: string; message: string; link: string }
+interface Sent { event_id: string; incident_key: string; summary: string; what: string; todo: string; details: string[]; raw: string; news?: string; notify_again?: boolean; channels?: string[]; state: string; message: string; link: string }
 type Step = { min: number; vulns?: unknown[]; broken?: boolean; down?: boolean; scanned?: string[] };
 const NO_FIX = 'All versions affected; no fixed version yet';
 const vuln = (cve: string, pkg = 'linux-image-6.8.0-155-generic', o: { fix?: boolean; severity?: string; agent?: string } = {}) => ({
@@ -118,6 +118,28 @@ describe('Sicherheitslücken: ein Ereignis je Server mit dem ganzen Bestand', ()
       { min: DAY + 10, vulns: fixed }, { min: DAY + 20, vulns: fixed },
     ]).map((x) => x.sent.map((e) => [e.news, e.notify_again]));
     expect(r).toEqual([[], [['', false]], [], [['Neu dazugekommen: 1 Sicherheitslücke (CVE-2).', false]], [], [['', false]], [['', false]], [], [['Neu gibt es ein Update für 1 Sicherheitslücke (CVE-1).', true]]]);
+  });
+
+  it('SMS genau einmal je neuer kritischer Lücke, auch wenn am selben Tag schon eine Mail ging; hohe Lücken nur per Mail', () => {
+    const c = (id: string) => vuln(id, 'openssl', { severity: 'Critical' });
+    const stock = [
+      [vuln('CVE-1')],
+      [vuln('CVE-1'), c('CVE-2')],
+      [vuln('CVE-1'), c('CVE-2'), vuln('CVE-3')],
+      [c('CVE-1'), vuln('CVE-3')], // CVE-1 neu als kritisch eingestuft, CVE-2 weg
+      [c('CVE-1'), c('CVE-2'), vuln('CVE-3')], // CVE-2 wieder da
+    ];
+    const r = run(stock.flatMap((vulns, i) => [{ min: i * 20, vulns }, { min: i * 20 + 10, vulns }])).flatMap((x) => x.sent.map((e) => [e.channels, e.notify_again, e.news]));
+    expect(r).toEqual([
+      [['email'], false, ''],
+      [['email', 'sms'], true, 'Neue kritische Sicherheitslücke: CVE-2.'],
+      [['email'], false, 'Neu dazugekommen: 1 Sicherheitslücke (CVE-3).'],
+      [['email', 'sms'], true, 'Neue kritische Sicherheitslücke: CVE-1.'],
+      [['email'], false, 'Neu dazugekommen: 1 Sicherheitslücke (CVE-2).'],
+    ]);
+    // erste Meldung eines Servers mit kritischen Lücken: eine einzige SMS
+    const first = [c('CVE-7'), c('CVE-8')];
+    expect(run([{ min: 0, vulns: first }, { min: 10, vulns: first }]).flatMap((x) => x.sent.map((e) => e.channels))).toEqual([['email', 'sms']]);
   });
 
   it('behoben: erst nach 30 Minuten ohne Lücke; unvollständige Antwort oder unbekannter Server schliesst nichts', () => {
