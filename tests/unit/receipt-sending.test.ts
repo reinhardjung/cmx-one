@@ -51,13 +51,14 @@ describe('HTML der E-Mail', () => {
     expect(sanitizeMailHtml('Gruss\nReto <3')).toContain('Gruss');
   });
   it('Knopf nur mit Zahlungslink, kein Hintergrund am body, Text maskiert', () => {
-    const d: ReceiptMailData = { title: 'Rechnung <1>', subject: '', rows: [{ label: 'Betrag', value: 'CHF 10.00', strong: true }], payUrl: null, viewUrl: null };
+    const d: ReceiptMailData = { type: 'invoice', title: 'Rechnung <1>', subject: '', rows: [{ label: 'Betrag', value: 'CHF 10.00', strong: true }], payUrl: null, viewUrl: null };
     const a = receiptMail('Hallo\nhttps://a.ch/x', d, '');
     expect(a.html).toContain('Rechnung &lt;1&gt;');
     expect(a.html).toContain('<a href="https://a.ch/x"');
     expect(a.html).not.toMatch(/Online bezahlen|online ansehen/);
     expect(a.html).toContain('<body style="margin:0;padding:0">');
     expect(a.text).toBe('Hallo\nhttps://a.ch/x\n\nRechnung <1>\nBetrag: CHF 10.00');
+    expect(receiptMail('x', { ...d, type: 'quote', viewUrl: 'https://c.ch/beleg/1' }, '').text).toContain('Offerte online ansehen: https://c.ch/beleg/1');
     expect(receiptMail('x', { ...d, payUrl: 'https://p.ch/?a=1&b=2' }, '').html).toContain('href="https://p.ch/?a=1&amp;b=2"');
   });
 });

@@ -245,7 +245,8 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf, to:
   }, [api, open, receipt.id]);
   const zoneOptions = useMemo(() => zones(zone), [zone]);
   const blocked = busy || uncertain;
-  const disabled = blocked || !!result || !settings?.configured;
+  // ohne Postfach bleibt nur der Sendeknopf gesperrt; Empfänger und Text lassen sich trotzdem vorbereiten (Reiny 29.12.2026)
+  const disabled = blocked || !!result;
 
   const send = async (retry = false) => {
     setBusy(true);
@@ -305,7 +306,7 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf, to:
             {result ? 'Schliessen' : 'Abbrechen'}
           </Button>
           {result ? null : (
-            <Button variant="primary" icon={Mail} onPress={() => send()} isDisabled={disabled || !confirmed} isPending={busy && !uncertain} data-testid="send-submit">
+            <Button variant="primary" icon={Mail} onPress={() => send()} isDisabled={disabled || !confirmed || !settings?.configured} isPending={busy && !uncertain} data-testid="send-submit">
               {scheduled ? 'Versand einplanen' : 'Versand beauftragen'}
             </Button>
           )}
@@ -340,7 +341,7 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf, to:
       {emails.length > 1 ? (
         <div className="flex flex-wrap gap-1.5 mt-2" aria-label="E-Mail-Adressen des Kontakts">
           {emails.map((m) => (
-            <button key={m} type="button" className="text-xs rounded-full border border-[var(--border)] px-2 py-0.5 hover:border-[var(--accent)] cursor-pointer" onClick={() => setTo(m)} disabled={disabled}>
+            <button key={m} type="button" className="text-xs rounded-full border border-[var(--border)] px-2 py-0.5 enabled:hover:border-[var(--accent)] cursor-pointer disabled:cursor-default disabled:opacity-60" onClick={() => setTo(m)} disabled={disabled}>
               {m}
             </button>
           ))}

@@ -54,6 +54,18 @@ export function contractSuite(make: () => Promise<Harness>) {
       await api.receipts.save({ id: r.id, expectedVersion: r.version, data: { ...r, type: 'invoice', area: 'sales', origin: 'created', status: 'sent' } as never });
       expect(await api.deliveries.online(r.id)).toMatchObject({ url: expect.stringMatching(/\/beleg\/[0-9a-f-]{36}$/), views: [] });
     });
+    it('Link auch bei Offerten, bei Auftragsbestätigung und Lieferschein nicht', async () => {
+      const save = async (type: Receipt['type'], status: Receipt['status']) => {
+        const r = await api.receipts.get(sid(5, 1));
+        await api.receipts.save({ id: r.id, expectedVersion: r.version, data: { ...r, type, area: 'sales', origin: 'created', status } as never });
+        return api.deliveries.online(r.id);
+      };
+      expect(await save('quote', 'draft')).toBeNull();
+      expect(await save('quote', 'sent')).toMatchObject({ url: expect.stringMatching(/\/beleg\/[0-9a-f-]{36}$/), views: [] });
+      expect(await save('quote', 'cancelled')).toBeNull();
+      expect(await save('order_confirmation', 'sent')).toBeNull();
+      expect(await save('delivery_note', 'sent')).toBeNull();
+    });
   });
 
   describe('Beleg als anderen Typ duplizieren (Regel 165)', () => {

@@ -22,6 +22,7 @@ import { RECEIPT_TYPES } from './Receipts';
 /** Beispiel für die Vorschau; echte Angaben kommen aus dem Beleg */
 const SAMPLE = { number: 'RE-2026-0142', subject: 'Webseite' };
 const sampleData = (type: ReceiptType, title: string): ReceiptMailData => ({
+  type,
   title,
   subject: SAMPLE.subject,
   rows: [
@@ -34,7 +35,7 @@ const sampleData = (type: ReceiptType, title: string): ReceiptMailData => ({
       : []),
   ],
   payUrl: type === 'invoice' ? '#' : null,
-  viewUrl: type === 'invoice' ? '#' : null,
+  viewUrl: type === 'invoice' || type === 'quote' ? '#' : null,
 });
 
 /** Einstellungen → Belege → E-Mail zum Beleg (Regel 151): Vorlage je Belegtyp, eine HTML-Signatur für alle, Vorschau */

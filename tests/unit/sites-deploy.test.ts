@@ -162,7 +162,7 @@ describe('Rechnung online ansehen (Regel 151) – /beleg/<Code> öffnet trotz Ne
   const post = new RegExp(site.match(/path_regexp anzeigen (\S+)/)![1]!);
   const id = '0b8f7c1e-1111-4222-8333-444455556666';
   it('nur Seite, Logo, PDF und der Klick; alles andere 404', () => {
-    for (const p of [`/beleg/${id}`, `/beleg/${id}/logo`, `/beleg/${id}/rechnung.pdf`]) expect(get.test(p), p).toBe(true);
+    for (const p of [`/beleg/${id}`, `/beleg/${id}/logo`, `/beleg/${id}/rechnung.pdf`, `/beleg/${id}/offerte.pdf`]) expect(get.test(p), p).toBe(true);
     for (const p of ['/beleg/', '/beleg/1', `/beleg/${id}/`, `/beleg/${id}/x`, `/beleg/${id}/rechnung_pdf`, `/beleg/${id}/../x`, '/api/v1/contacts']) expect(get.test(p), p).toBe(false);
     expect(post.test(`/beleg/${id}/anzeigen`)).toBe(true);
     expect(post.test(`/beleg/${id}`)).toBe(false);
