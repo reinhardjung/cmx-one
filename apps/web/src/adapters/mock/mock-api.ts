@@ -4349,6 +4349,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.persist();
         return ticketTiming(t.createdAt, h, t.timeSpentMinutes, now());
       },
+      // Rohdaten entstehen nur im Alarm-Eingang des Servers
+      async raw(id) {
+        await gate('tickets.read', 'read');
+        const t = db.state.collections.tickets.find((x) => x.id === id && !x.deletedAt);
+        if (!t || !accessOf(db.state, 'ticket', t)) throw new ApiError('not_found', 'Ticket nicht gefunden.');
+        return null;
+      },
     },
     servers,
     instances,

@@ -6,13 +6,17 @@
  * Alarmempfänger per E-Mail (E-Mail-Absender, Regel 146) und SMS (SMSly); je Vorfallzustand höchstens einmal.
  */
 import {
+  ALARM_SOURCES,
   lightFromPlain,
   ApiError,
   isAlarmSource,
   normalizeAlarm,
   AlarmPayloadError,
+  ALARM_RAW_MAX,
+  alarmTicketText,
   SMS_NUMBER_RE,
   smsNumber,
+  type AlarmEvent,
   type AlarmDeliveryState,
   type AlarmIncident,
   type AlarmKey,
@@ -128,12 +132,53 @@ async function addComment(tx: Tx, ticketId: string, text: string) {
   await tx.query("INSERT INTO record_comment (id, entity, entity_id, author_user_id, text, visibility) VALUES ($1, 'ticket', $2, NULL, $3, 'internal')", [randomUUID(), ticketId, lightFromPlain(text.slice(0, 20_000)).slice(0, 20_000)]);
 }
 
+/** Ticket von selbst schliessen, mit Eintrag im Verlauf; schon Geschlossenes und Gelöschtes bleibt, wie es ist */
+async function closeTicket(tx: Tx, ticketId: string, reason: string) {
+  const st = await statusColumns(tx, 'project.ticketStatus', { status: 'closed', statusId: null }, null);
+  const t = (await tx.query("UPDATE ticket SET status = $2, status_id = $3, version = version + 1, updated_at = now() WHERE id = $1 AND deleted_at IS NULL AND status <> 'closed' RETURNING number, created_at", [ticketId, st.status, st.status_id])).rows[0];
+  if (!t) return;
+  await tx.query("INSERT INTO ticket_status_history (ticket_id, status, at) SELECT $1, 'open', $2 WHERE NOT EXISTS (SELECT 1 FROM ticket_status_history WHERE ticket_id = $1)", [ticketId, t.created_at]);
+  await tx.query('INSERT INTO ticket_status_history (ticket_id, status) VALUES ($1, $2)', [ticketId, st.status]);
+  await addComment(tx, ticketId, `[System] ${reason}`);
+  await audit(tx, null, 'ticket', ticketId, 'update', `${t.number} automatisch geschlossen`);
+}
+
+/** Rohdaten ablegen; bei einer Wiederholung steht das Neueste zuoberst */
+async function storeRaw(tx: Tx, ticketId: string, raw: string | undefined, append: boolean) {
+  if (!raw) return;
+  await tx.query(
+    `INSERT INTO ticket_raw (ticket_id, text) VALUES ($1, left($2, $4)) ON CONFLICT (ticket_id) DO UPDATE SET text = CASE WHEN $3 THEN left($2 || E'\n\n' || ticket_raw.text, $4) ELSE left($2, $4) END`,
+    [ticketId, raw, append, ALARM_RAW_MAX],
+  );
+}
+
+/**
+ * Bis 1.0.78 gab es für Sicherheitslücken ein Ticket je Regel (mit dem Rohtext von Wazuh) und eines je Server und Tag.
+ * Sobald der Server sein gemeinsames Ticket hat bzw. keine Lücke mehr, sind die alten erledigt.
+ */
+async function closeOldVulnTickets(tx: Tx, server: string, number: string | null) {
+  const old = (
+    await tx.query(
+      `SELECT i.id, i.ticket_id FROM alarm_incident i LEFT JOIN ticket t ON t.id = i.ticket_id
+        WHERE i.source = 'wazuh' AND i.state = 'firing'
+          AND ((starts_with(i.incident_key, 'vuln:' || $1 || ':') AND right(i.incident_key, 10) ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+               OR (starts_with(i.incident_key, 'rule:') AND right(i.incident_key, length($1) + 1) = ':' || $1 AND t.description LIKE '%"vulnerability":%'))
+        FOR UPDATE OF i`,
+      [server],
+    )
+  ).rows;
+  for (const o of old) {
+    if (o.ticket_id) await closeTicket(tx, o.ticket_id, number ? `Automatisch geschlossen: Alle Sicherheitslücken dieses Servers stehen jetzt zusammen im Ticket ${number}.` : 'Automatisch geschlossen: Auf diesem Server ist keine kritische oder hohe Sicherheitslücke mehr bekannt.');
+    await tx.query("UPDATE alarm_incident SET state = 'resolved' WHERE id = $1", [o.id]);
+  }
+}
+
 /**
  * Alarm-Eingang (Ticket „[System] …“, Benachrichtigung) – für den Webhook und für eigene Prüfungen von CMX
  * (Quelle „system“, z. B. stündlicher Sicherheitsstatus der Server).
  */
 export function alarmIntake(db: Db, config: ServerConfig) {
-  type Notify = { kind: 'firing' | 'resolved'; incidentId: string; cycle: number; summary: string; ticketId: string | null; number: string | null; channels: ('email' | 'sms')[] };
+  type Notify = { kind: 'firing' | 'resolved'; incidentId: string; cycle: number; summary: string; ticketId: string | null; number: string | null; channels: ('email' | 'sms')[]; news?: string };
   async function intake(source: AlarmSource, payload: unknown, keys: KeyRing) {
     let ev;
     try {
@@ -153,12 +198,16 @@ export function alarmIntake(db: Db, config: ServerConfig) {
       let inc = (await tx.query('SELECT i.*, t.deleted_at AS t_deleted, t.status AS t_status, t.number AS t_number FROM alarm_incident i LEFT JOIN ticket t ON t.id = i.ticket_id WHERE i.source = $1 AND i.incident_key = $2 FOR UPDATE OF i', [source, ev.incidentKey])).rows[0];
       const stale = inc && (Number(inc.last_occurred_at) > ev.occurredAt || (Number(inc.last_occurred_at) === ev.occurredAt && inc.last_sequence > ev.sequence));
       let notify: Notify | null = null;
+      const isNew = !inc;
+      /** neu angelegtes oder nachgeführtes Ticket: Prüfwert des geschriebenen Texts */
+      let written: Buffer | null = null;
       if (!inc) {
         if (ev.state === 'resolved') {
           // Entstörung ohne bekannten Vorfall: nur belegen
           inc = (await tx.query("INSERT INTO alarm_incident (id, source, incident_key, summary, state, severity, last_occurred_at, last_sequence, events) VALUES ($1, $2, $3, $4, 'resolved', $5, $6, $7, 1) RETURNING *", [randomUUID(), source, ev.incidentKey, ev.summary, ev.severity, ev.occurredAt, ev.sequence])).rows[0];
         } else {
           const t = await newTicket(tx, ev, source);
+          written = t.hash;
           inc = (await tx.query("INSERT INTO alarm_incident (id, source, incident_key, summary, state, severity, ticket_id, last_occurred_at, last_sequence, events) VALUES ($1, $2, $3, $4, 'firing', $5, $6, $7, $8, 1) RETURNING *", [randomUUID(), source, ev.incidentKey, ev.summary, ev.severity, t.id, ev.occurredAt, ev.sequence])).rows[0];
           notify = { kind: 'firing', incidentId: inc.id, cycle: 1, summary: ev.summary, ticketId: t.id, number: t.number, channels: ev.channels };
         }
@@ -166,25 +215,40 @@ export function alarmIntake(db: Db, config: ServerConfig) {
         await tx.query('UPDATE alarm_incident SET events = events + 1 WHERE id = $1', [inc.id]);
       } else if (ev.state === 'firing') {
         const ticketOpen = inc.ticket_id && !inc.t_deleted && inc.t_status !== 'closed';
-        if (inc.state === 'resolved' || !ticketOpen) {
+        if (ev.replace && inc.state === 'firing' && (ticketOpen || !ev.news)) {
+          // ganzer Stand: Text nachführen; ist das Ticket zu und nichts neu, bleibt es dabei
+          let again = false;
+          if (ticketOpen) {
+            written = await updateTicket(tx, ev, source, inc.ticket_id, inc.ticket_text_hash);
+            if (ev.news) await addComment(tx, inc.ticket_id, `[System] ${ev.news}`);
+            again = !!ev.news && !!ev.notifyAgain;
+          }
+          inc = (await tx.query('UPDATE alarm_incident SET summary = $2, severity = $3, cycle = cycle + $4, last_occurred_at = $5, last_sequence = $6, last_event_at = now(), events = events + 1 WHERE id = $1 RETURNING *, (SELECT number FROM ticket t WHERE t.id = ticket_id) AS t_number', [inc.id, ev.summary, ev.severity, again ? 1 : 0, ev.occurredAt, ev.sequence])).rows[0];
+          if (again) notify = { kind: 'firing', incidentId: inc.id, cycle: inc.cycle, summary: ev.summary, ticketId: inc.ticket_id, number: inc.t_number, channels: ev.channels, news: ev.news };
+        } else if (inc.state === 'resolved' || !ticketOpen) {
           // erneuter Ausfall nach Entstörung bzw. abgeschlossenem/gelöschtem Ticket → neues Ticket
           const t = await newTicket(tx, ev, source);
+          written = t.hash;
           inc = (await tx.query("UPDATE alarm_incident SET state = 'firing', summary = $2, severity = $3, ticket_id = $4, cycle = cycle + 1, last_occurred_at = $5, last_sequence = $6, last_event_at = now(), events = events + 1 WHERE id = $1 RETURNING *", [inc.id, ev.summary, ev.severity, t.id, ev.occurredAt, ev.sequence])).rows[0];
           notify = { kind: 'firing', incidentId: inc.id, cycle: inc.cycle, summary: ev.summary, ticketId: t.id, number: t.number, channels: ev.channels };
         } else {
           // weiterer Alarm desselben aktiven Vorfalls: gleiches Ticket, Kommentar höchstens alle 15 Minuten
           const comment = !inc.last_comment_at || Date.now() - new Date(inc.last_comment_at).getTime() > 15 * 60_000;
-          if (comment) await addComment(tx, inc.ticket_id, `[System] Erneut gemeldet: ${ev.summary}${ev.message ? `\n\n${ev.message}` : ''}`);
+          if (comment) await addComment(tx, inc.ticket_id, `[System] Erneut gemeldet: ${ev.summary}${ev.what ? `\n\n${[ev.what, ...(ev.details ?? [])].join('\n')}` : ev.message ? `\n\n${ev.message}` : ''}`);
+          await storeRaw(tx, inc.ticket_id, ev.raw, true);
           await tx.query(`UPDATE alarm_incident SET last_occurred_at = $2, last_sequence = $3, last_event_at = now(), events = events + 1${comment ? ', last_comment_at = now()' : ''} WHERE id = $1`, [inc.id, ev.occurredAt, ev.sequence]);
         }
       } else {
         // Entstörung: Zustand und Verlauf aktualisieren, Ticketstatus bleibt (Abschluss durch Menschen)
         if (inc.state === 'firing') {
-          if (inc.ticket_id && !inc.t_deleted) await addComment(tx, inc.ticket_id, `[System] Entstört: ${ev.summary}${ev.message ? `\n\n${ev.message}` : ''}`);
+          if (inc.ticket_id && ev.closeTicket) await closeTicket(tx, inc.ticket_id, `Automatisch geschlossen: ${ev.message || ev.summary}`);
+          else if (inc.ticket_id && !inc.t_deleted) await addComment(tx, inc.ticket_id, `[System] Entstört: ${ev.summary}${ev.message ? `\n\n${ev.message}` : ''}`);
           notify = { kind: 'resolved', incidentId: inc.id, cycle: inc.cycle, summary: ev.summary, ticketId: inc.ticket_id, number: inc.t_number ?? null, channels: ev.channels };
         }
         await tx.query("UPDATE alarm_incident SET state = 'resolved', last_occurred_at = $2, last_sequence = $3, last_event_at = now(), events = events + 1 WHERE id = $1", [inc.id, ev.occurredAt, ev.sequence]);
       }
+      if (written) await tx.query('UPDATE alarm_incident SET ticket_text_hash = $2 WHERE id = $1', [inc.id, written]);
+      if (isNew && source === 'wazuh' && ev.incidentKey === `vulns:${ev.resource}`) await closeOldVulnTickets(tx, ev.resource, notify?.number ?? null);
       await tx.query('INSERT INTO alarm_event (source, event_id, payload_hash, incident_id) VALUES ($1, $2, $3, $4)', [source, ev.eventId, hash, inc.id]);
       if (notify) await notifyAdmins(tx, notify.kind === 'firing' ? `Systemalarm${notify.number ? ` ${notify.number}` : ''}` : 'Systemalarm behoben', notify.summary, notify.ticketId ? `#/tickets/${notify.ticketId}?module=tickets` : '#/monitoring?module=monitoring');
       const cur = (await tx.query('SELECT ticket_id FROM alarm_incident WHERE id = $1', [inc.id])).rows[0];
@@ -194,7 +258,7 @@ export function alarmIntake(db: Db, config: ServerConfig) {
       const n = res.notify;
       const link = n.ticketId ? `${config.publicOrigin}/#/tickets/${n.ticketId}?module=tickets` : config.publicOrigin;
       const label = n.kind === 'firing' ? 'Systemalarm' : 'Systemalarm behoben';
-      const p = deliver(db, keys, config, n.incidentId, n.kind, n.cycle, `CMX One: ${label} – ${n.summary}`.slice(0, 200), `${label}${n.number ? ` (Ticket ${n.number})` : ''}: ${n.summary}\nTicket ansehen: ${link}`, undefined, n.channels)
+      const p = deliver(db, keys, config, n.incidentId, n.kind, n.cycle, `CMX One: ${label} – ${n.summary}`.slice(0, 200), `${label}${n.number ? ` (Ticket ${n.number})` : ''}: ${n.summary}${n.news ? `\n${n.news}` : ''}\nTicket ansehen: ${link}`, undefined, n.channels)
         .then(() => undefined)
         .catch(() => undefined);
       pending.add(p);
@@ -202,9 +266,9 @@ export function alarmIntake(db: Db, config: ServerConfig) {
     }
     return res.out;
   }
-  async function newTicket(tx: Tx, ev: ReturnType<typeof normalizeAlarm>, source: AlarmSource) {
-    const st = await statusColumns(tx, 'project.ticketStatus', { status: 'open', statusId: null }, null);
-    const id = randomUUID();
+  /** Betreff und Beschreibung des Tickets */
+  async function ticketText(tx: Tx, ev: AlarmEvent, source: AlarmSource): Promise<{ subject: string; description: string; hash: Buffer }> {
+    const subject = `[System] ${ev.summary}`.slice(0, 255);
     // Link zum Ereignis im auslösenden Dienst (Footer-Dienst), sonst zur Alarmübersicht in CMX
     const svc = ({ 'uptime-kuma': 'uptime', beszel: 'servers', wazuh: 'security', patchmon: 'patch' } as const)[source as 'patchmon'];
     const base = svc ? config.serviceLinks[svc]?.replace(/\/$/, '') : undefined;
@@ -217,14 +281,37 @@ export function alarmIntake(db: Db, config: ServerConfig) {
       const h = (await tx.query('SELECT host_id FROM monitor_patch_host WHERE lower(name) = lower($1) LIMIT 1', [ev.resource])).rows[0]?.host_id as string | undefined;
       if (h && /^[A-Za-z0-9-]{1,64}$/.test(h)) exact = `${base}/hosts/${h}`;
     }
+    const done = (description: string) => ({ subject, description, hash: sha(`${subject}\n${description}`) });
+    if (ev.what) {
+      const links = [];
+      if (exact || base) links.push({ url: (exact || base)!, label: `In ${ALARM_SOURCES[source]} ansehen` });
+      if (ev.serverId) links.push({ url: `${config.publicOrigin}/#/servers/${ev.serverId}?module=server`, label: 'Server in CMX One öffnen' });
+      return done(alarmTicketText(ev, links));
+    }
     const eventLink = exact || base || `${config.publicOrigin}/#/monitoring/alarms?module=monitoring`;
     const cmxLink = `${config.publicOrigin}/#/monitoring/${/^[a-z-]{2,20}$/.test(source) ? source : 'alarms'}?module=monitoring`;
     const desc = `${ev.message || ev.summary}\n\nEreignis öffnen: ${eventLink}\nVorfall in CMX: ${cmxLink}\n\nQuelle: ${source}${ev.resource ? `\nRessource: ${ev.resource}` : ''}\nVorfall: ${ev.incidentKey}\nSchwere: ${ev.severity}`;
+    return done(lightFromPlain(desc.slice(0, 100_000)));
+  }
+  /** Stand im Ticket ersetzen; hat jemand Betreff oder Text geändert, bleibt beides stehen */
+  async function updateTicket(tx: Tx, ev: AlarmEvent, source: AlarmSource, ticketId: string, last: Buffer | null): Promise<Buffer | null> {
+    await storeRaw(tx, ticketId, ev.raw, false);
+    const x = await ticketText(tx, ev, source);
+    const cur = (await tx.query('SELECT subject, description FROM ticket WHERE id = $1 FOR UPDATE', [ticketId])).rows[0];
+    if (last?.equals(x.hash) || !last?.equals(sha(`${cur.subject}\n${cur.description}`))) return last;
+    await tx.query('UPDATE ticket SET subject = $2, description = $3, version = version + 1, updated_at = now() WHERE id = $1', [ticketId, x.subject, x.description]);
+    return x.hash;
+  }
+  async function newTicket(tx: Tx, ev: AlarmEvent, source: AlarmSource) {
+    const st = await statusColumns(tx, 'project.ticketStatus', { status: 'open', statusId: null }, null);
+    const id = randomUUID();
+    const { subject, description, hash } = await ticketText(tx, ev, source);
     const number = (
-      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority, group_id) VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'system' AND active)) RETURNING number`, [id, `[System] ${ev.summary}`.slice(0, 255), lightFromPlain(desc.slice(0, 100_000)), st.status, st.status_id, ev.priority])
+      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority, group_id) VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'system' AND active)) RETURNING number`, [id, subject, description, st.status, st.status_id, ev.priority])
     ).rows[0].number as string;
     await audit(tx, null, 'ticket', id, 'create', `${number} aus Systemalarm (${source}) angelegt`);
-    return { id, number };
+    await storeRaw(tx, id, ev.raw, false);
+    return { id, number, hash };
   }
   return intake;
 }

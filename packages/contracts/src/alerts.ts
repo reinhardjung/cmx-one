@@ -5,6 +5,7 @@
  */
 import type { Id, IsoDateTime } from './common';
 
+import { escapeHtml, lightFromHtml } from './light-text';
 import { defaultChannels, type AlarmChannel, type TicketPriority } from './alert-rules';
 
 export type AlarmSource = 'system' | 'uptime-kuma' | 'beszel' | 'wazuh' | 'crowdsec' | 'kopia' | 'cmx-guard' | 'patchmon';
@@ -41,6 +42,35 @@ export interface AlarmEvent {
   channels: AlarmChannel[];
   /** genau dieses Ereignis im auslösenden Dienst: Pfad ohne Adresse (nur Wazuh); '' = keiner */
   link?: string;
+  /** Verständlicher Aufbau (Regel 163): Was ist los, Was tun, Einzelheiten; ohne `what` gilt `message` */
+  what?: string;
+  todo?: string;
+  details?: string[];
+  /** Rohdaten der Quelle, im Ticket ganz unten und eingeklappt */
+  raw?: string;
+  /** betroffener Server in CMX One (Link in den Einzelheiten) */
+  serverId?: string;
+  /** Die Meldung beschreibt den ganzen Stand: Der Text des Tickets wird ersetzt statt als Kommentar ergänzt */
+  replace?: boolean;
+  /** nur mit `replace`: was seit der letzten Meldung neu ist; leer = nichts Neues, dann entsteht nie ein weiteres Ticket */
+  news?: string;
+  /** nur mit `replace` und `news`: nochmals benachrichtigen */
+  notifyAgain?: boolean;
+  /** behoben: Das Ticket schliesst sich von selbst */
+  closeTicket?: boolean;
+}
+
+/** höchste Länge der Rohdaten je Ticket */
+export const ALARM_RAW_MAX = 60_000;
+
+/** Text des Tickets nach Regel 163 (formatierter Text, siehe light-text) */
+export function alarmTicketText(ev: Pick<AlarmEvent, 'what' | 'todo' | 'details'>, links: { url: string; label: string }[] = []): string {
+  const part = (title: string, text: string) => `<p><strong>${title}:</strong> ${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
+  const attr = (s: string) => escapeHtml(s).replace(/"/g, '&quot;');
+  const items = [...(ev.details ?? []).map(escapeHtml), ...links.map((l) => `<a href="${attr(l.url)}">${escapeHtml(l.label)}</a>`)];
+  return lightFromHtml(
+    [part('Was ist los', ev.what ?? ''), ev.todo ? part('Was tun', ev.todo) : '', items.length ? `<p><strong>Einzelheiten:</strong></p><ul>${items.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''].filter(Boolean).join('<p><br></p>'),
+  );
 }
 
 export interface AlarmSettings {
@@ -96,6 +126,18 @@ const str = (v: unknown, max = 500) => (typeof v === 'string' ? v.replace(/[\u00
 const WAZUH_LINK = /^\/cmx\/(?:ereignis\/wazuh-[a-z0-9-]{1,60}\/[A-Za-z0-9._-]{1,200}\/[A-Za-z0-9._:-]{1,300}|agent\/\d{1,6})$/;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+/** Angaben für das verständliche Ticket (Regel 163) */
+function plainParts(o: Record<string, unknown>): Partial<AlarmEvent> {
+  const what = str(o.what, 3000);
+  return {
+    ...(what ? { what, todo: str(o.todo, 3000), details: (Array.isArray(o.details) ? o.details : []).slice(0, 40).map((x) => str(x, 600)).filter(Boolean) } : {}),
+    ...(typeof o.raw === 'string' && o.raw ? { raw: str(o.raw, ALARM_RAW_MAX) } : {}),
+    ...(typeof o.server_id === 'string' && /^[0-9a-f-]{36}$/.test(o.server_id) ? { serverId: o.server_id } : {}),
+    ...(o.replace === true ? { replace: true, news: str(o.news, 1000), notifyAgain: o.notify_again === true } : {}),
+    ...(o.close_ticket === true ? { closeTicket: true } : {}),
+  };
+}
+
 /** Stabiler, kurzer Schlüssel aus beliebigem Text (FNV-1a 64 Bit, hex) – ohne Kryptografie, nur zur Gruppierung */
 export function stableKey(s: string): string {
   let h = 0xcbf29ce484222325n;
@@ -124,7 +166,7 @@ export function normalizeAlarm(source: AlarmSource, p: unknown, now: number): Al
     const sev = severity(o.severity);
     const prio = o.priority === 'low' || o.priority === 'normal' || o.priority === 'high' || o.priority === 'urgent' ? o.priority : alarmPriority(sev);
     const channels = Array.isArray(o.channels) ? (['email', 'sms'] as const).filter((c) => (o.channels as unknown[]).includes(c)) : defaultChannels(sev);
-    return { eventId, incidentKey, resource: str(o.resource, 200), summary, message: str(o.message, 5000), state, occurredAt: occurred ?? now, sequence: num(o.sequence) ?? 0, severity: sev, priority: prio, channels, link: source === 'wazuh' && typeof o.link === 'string' && WAZUH_LINK.test(o.link) ? o.link : '' };
+    return { eventId, incidentKey, resource: str(o.resource, 200), summary, message: str(o.message, 5000), state, occurredAt: occurred ?? now, sequence: num(o.sequence) ?? 0, severity: sev, priority: prio, channels, link: source === 'wazuh' && typeof o.link === 'string' && WAZUH_LINK.test(o.link) ? o.link : '', ...plainParts(o) };
   }
   if (source === 'uptime-kuma' && o.monitor && typeof o.monitor === 'object') {
     const m = o.monitor as Record<string, unknown>;

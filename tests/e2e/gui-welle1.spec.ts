@@ -2567,6 +2567,17 @@ test('Integration 8.5: Alarmierung – Empfänger, Alarm-Schlüssel einmal anzei
     await expect(inc).toContainText('Aktiv');
     await inc.getByRole('link').click();
     await expect(page.getByRole('heading', { name: /\[System\] Speicher fast voll/ })).toBeVisible();
+    await expect(page.getByTestId('ticket-raw')).toHaveCount(0);
+    // Regel 163: verständlicher Aufbau, Rohdaten eingeklappt am Schluss
+    await page.getByTestId('settings-dialog').getByRole('button', { name: 'Dialog schliessen' }).click();
+    await expect(page.getByTestId('settings-dialog')).toHaveCount(0);
+    const p = await page.request.post('/api/v1/monitoring/system', { headers: { Authorization: `Bearer ${key}` }, data: { schema: 1, event_id: 'e2e-2', incident_key: 'plain', summary: 'Sicherheitslücke im Linux-Kern (web1)', what: 'Auf dem Server «web1» ist eine Sicherheitslücke bekannt.', todo: 'Es gibt noch kein Update dafür, du musst im Moment nichts tun.', details: ['linux-image: CVE-2026-1'], raw: '{"vulnerability":{"id":"CVE-2026-1"}}', state: 'firing', severity: 'warning' } });
+    await page.goto(`/#/tickets/${(await p.json()).ticket_id}?module=tickets`);
+    await expect(page.getByTestId('ticket-editor')).toContainText('Was tun: Es gibt noch kein Update dafür');
+    const raw = page.getByTestId('ticket-raw');
+    await expect(raw.locator('pre')).toBeHidden();
+    await raw.getByText('Rohdaten').click();
+    await expect(raw.locator('pre')).toHaveText('{"vulnerability":{"id":"CVE-2026-1"}}');
     return;
   }
   // widerrufen

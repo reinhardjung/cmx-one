@@ -124,7 +124,7 @@ export function buildAlertRulesPdf(now: Date, installation = ''): Buffer {
     doc.text(x + 6, y + 4, r.channels.includes('email') ? 'ja' : '–', { size: 8.5, color: r.channels.includes('email') ? NAVY : MUTED, bold: r.channels.includes('email') });
     x += cols[4]!.w;
     doc.text(x + 6, y + 4, r.channels.includes('sms') ? 'ja' : '–', { size: 8.5, color: r.channels.includes('sms') ? SEV.critical : MUTED, bold: r.channels.includes('sms') });
-    if (r.autoResolves) doc.text(M + cols[0]!.w + 6, y + h - 10, 'erledigt sich von selbst („Entstört“), sobald behoben', { size: 7, color: [0.1, 0.55, 0.35] });
+    if (r.autoResolves) doc.text(M + cols[0]!.w + 6, y + h - 10, r.closesTicket ? 'Ticket schliesst sich von selbst, sobald behoben' : 'erledigt sich von selbst („Entstört“), sobald behoben', { size: 7, color: [0.1, 0.55, 0.35] });
     y += h;
     doc.line(M, y - 8, M + W, y - 8, LINE);
   });

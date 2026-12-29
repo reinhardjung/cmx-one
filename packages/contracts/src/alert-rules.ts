@@ -31,6 +31,8 @@ export interface AlertRule {
   groupedBy: string;
   /** erledigt sich das Ticket von selbst („Entstört“-Kommentar), sobald der Zustand behoben ist? */
   autoResolves: boolean;
+  /** schliesst sich auch das Ticket von selbst? (sonst schliesst es ein Mensch) */
+  closesTicket?: boolean;
 }
 
 /** Wazuh 5: sicherheitskritische Dateien (Dateiüberwachung, W2); Pfade mit / am Ende gelten für den ganzen Ordner */
@@ -47,6 +49,9 @@ export const BESZEL_LOAD_MINUTES = 10;
 /** Website-Sicherungen auf Hosting-Servern (S3): jüngste tägliche Sicherung älter als so viele Stunden → Ticket; ab der zweiten Grenze rot */
 export const SITE_BACKUP_STALE_HOURS = 26;
 export const SITE_BACKUP_CRITICAL_HOURS = 50;
+
+/** Sicherheitsstatus (S4): Zwei stündliche Abfragen hintereinander gescheitert = der erste Fehler liegt mindestens so lange zurück */
+export const HOST_CHECK_FAILED_MINUTES = 45;
 
 export const ALERT_RULES: readonly AlertRule[] = [
   {
@@ -100,14 +105,16 @@ export const ALERT_RULES: readonly AlertRule[] = [
   {
     id: 'W5',
     source: 'wazuh',
-    title: 'Kritische Schwachstelle',
-    trigger: 'Die Schwachstellenprüfung findet auf einem Server ein Paket mit kritischer oder hoher Schwachstelle (CVE).',
-    technical: 'Neue Einträge in wazuh-states-vulnerabilities mit vulnerability.severity Critical oder High',
+    title: 'Sicherheitslücken auf einem Server',
+    trigger:
+      'Auf einem Server ist mindestens eine Sicherheitslücke der Stufe „kritisch“ oder „hoch“ bekannt, auch wenn es noch kein Update gibt. Ein Ticket enthält alle Lücken des Servers und wird nachgeführt. Kommen Lücken dazu oder erscheint ein Update, gibt es höchstens einmal am Tag eine weitere E-Mail.',
+    technical: 'Bestand in wazuh-states-vulnerabilities mit vulnerability.severity Critical oder High, alle 10 Minuten; die gleichen Lücken als Wazuh-Meldung (Datensatz wazuh.vd) zählen nicht bei W1 und W3',
     severity: 'warning',
     priority: 'high',
     channels: ['email'],
-    groupedBy: 'Server und Tag',
-    autoResolves: false,
+    groupedBy: 'Server',
+    autoResolves: true,
+    closesTicket: true,
   },
   {
     id: 'W6',
@@ -254,6 +261,19 @@ export const ALERT_RULES: readonly AlertRule[] = [
     groupedBy: 'Website',
     autoResolves: true,
   },
+  {
+    id: 'S4',
+    source: 'system',
+    title: 'CMX One kann einen Server nicht abfragen',
+    trigger: 'Der stündliche Sicherheitsstatus eines Servers ist zweimal hintereinander gescheitert. Während eines Neustarts aus CMX One zählt das nicht. Antwortet der SSH-Zugang von CMX One (Termix) gar nicht, gibt es ein einziges Ticket für alle Server.',
+    technical: `Serverauftrag „Sicherheitsstatus abrufen“ gescheitert, erster Fehler vor mindestens ${HOST_CHECK_FAILED_MINUTES} Minuten`,
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: true,
+    closesTicket: true,
+  },
 ];
 
 /** Grundsätze, die für alle Quellen gelten (auch Uptime Kuma, Beszel) */
@@ -263,11 +283,13 @@ export const ALERT_PRINCIPLES: readonly string[] = [
   'SMS nur bei dringenden Vorfällen; alles andere nur per E-Mail.',
   'Wird ein Ticket abgeschlossen oder gelöscht und tritt der Vorfall erneut auf, entsteht ein neues Ticket.',
   'Startet CMX One einen Hosting-Server neu, warten Ausfallmeldungen seiner Websites (Uptime Kuma, Beszel): Sie kommen nur, wenn die Website 5 Minuten nach dem Neustart noch weg ist oder der Server sich 15 Minuten lang nicht zurückmeldet.',
-  'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch.',
+  'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch. Ausnahmen: Tickets zu Sicherheitslücken (W5) und zu gescheiterten Abfragen (S4) schliessen sich selbst.',
+  'Tickets aus Wazuh sagen auf Deutsch, was los ist und was zu tun ist. Die Rohdaten von Wazuh stehen eingeklappt am Schluss.',
 ];
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-29', text: 'Sicherheitslücken (W5): ein Ticket je Server mit allen Lücken, auch ohne verfügbares Update; es schliesst sich selbst. Dieselben Lücken melden sich nicht mehr zusätzlich über W1 und W3, darum gibt es dafür keine SMS mehr. Neu S4: Ticket, wenn CMX One einen Server zweimal hintereinander nicht abfragen kann. Texte der Wazuh-Tickets auf Deutsch.' },
   { date: '2026-12-22', text: 'Neustart eines Hosting-Servers aus CMX One: Ausfallmeldungen seiner Websites warten bis 5 Minuten nach dem Neustart und kommen nur, wenn der Ausfall bleibt.' },
   { date: '2026-12-20', text: `Website-Sicherungen auf den Hosting-Servern (S3): Ticket, wenn die jüngste Sicherung einer Website älter als ${SITE_BACKUP_STALE_HOURS} Stunden ist, fehlt oder fehlgeschlagen ist.` },
   { date: '2026-12-20', text: 'Wazuh 5: CMX holt die Meldungen jede Minute selbst ab (keine Integration mehr). Stufen heissen jetzt kritisch/hoch/mittel/niedrig/Info statt Zahlen; W1 = kritisch, W3 = hoch. Neue Benutzer aus dem Inventar, getrennte Agenten über die Wazuh-API.' },

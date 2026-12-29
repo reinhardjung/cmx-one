@@ -64,6 +64,11 @@ export function TicketEditor({ id }: { id: string }) {
     if (!recId) return setTiming(null);
     api.tickets.timing(recId).then(setTiming, () => setTiming(null));
   }, [api, recId, recVersion]);
+  const [raw, setRaw] = useState<string | null>(null);
+  useEffect(() => {
+    if (!recId) return setRaw(null);
+    api.tickets.raw(recId).then(setRaw, () => setRaw(null));
+  }, [api, recId, recVersion]);
   const statusEvents: TimelineEvent[] | undefined = timing?.history.map((h, i) => ({
     key: `status-${i}`,
     at: h.at,
@@ -136,6 +141,13 @@ export function TicketEditor({ id }: { id: string }) {
             <TicketServerField value={d.serverId ?? null} onChange={(v) => set({ serverId: v })} disabled={ro} />
             <DateField due label="Fälligkeit" value={d.dueDate ?? ''} onChange={(v) => set({ dueDate: v || null })} error={ed.fieldErrors.dueDate} disabled={ro} data-testid="field-dueDate" />
           </FormGrid>
+          {/* Regel 163: Rohdaten der Quelle, eingeklappt am Schluss */}
+          {raw ? (
+            <details className="mt-3" data-testid="ticket-raw">
+              <summary className="cursor-pointer text-sm text-[var(--muted)]">Rohdaten</summary>
+              <pre className="mt-1 max-h-96 overflow-auto rounded-lg bg-[var(--surface-secondary)] p-2 text-xs whitespace-pre-wrap break-all">{raw}</pre>
+            </details>
+          ) : null}
         </SectionCard>
         {ed.record ? <TicketTimeline ticketId={ed.record.id} canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} templates={placeholders} insert={insert} /> : null}
         <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro && !notesOnly} ownOnly={notesOnly} errors={ed.fieldErrors} origin={`Ticket „${d.subject}“`} contactId={d.contactId} serverId={d.serverId} />

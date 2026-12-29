@@ -8,11 +8,11 @@ Schwellen in Wazuh und PatchMon sowie Ticket-Priorität und Kanäle im Alarm-Ein
 
 | Quelle | Weg | Wann |
 |---|---|---|
-| Wazuh 5 | `deploy/services/wazuh/alarms.py` liest nur lesend Meldungen (Stufen kritisch, hoch), Dateiüberwachung, neue Benutzer, Schwachstellen und den Agentenstatus (Wazuh-API) und meldet kanonische Ereignisse an `POST /api/v1/monitoring/wazuh` (Wazuh 5 hat keine Integrationen mehr) | jede Minute (`cmx-wazuh-alarms.timer`) |
+| Wazuh 5 | `deploy/services/wazuh/alarms.py` liest nur lesend Meldungen (Stufen kritisch, hoch), Dateiüberwachung, neue Benutzer, Schwachstellen und den Agentenstatus (Wazuh-API) und meldet kanonische Ereignisse an `POST /api/v1/monitoring/wazuh` (Wazuh 5 hat keine Integrationen mehr) | jede Minute (`cmx-wazuh-alarms.timer`), Sicherheitslücken alle 10 Minuten |
 | PatchMon | `deploy/services/patchmon/alarms.py` fragt die Hosts ab und meldet Zustandswechsel (firing/resolved) an `POST /api/v1/monitoring/patchmon` | stündlich (`cmx-patchmon-alarms.timer`) |
 | Uptime Kuma, Beszel | wie bisher (Webhook) | sofort |
 
-CMX macht daraus ein Ticket „[System] …“ je Vorfall (Wazuh: je Regel und Server, Schwachstellen je Server und Tag),
+CMX macht daraus ein Ticket „[System] …“ je Vorfall (Wazuh: je Regel und Server, Sicherheitslücken je Server; Texte nach Regel 163),
 Wiederholungen werden Kommentare. E-Mail und SMS gehen an die Empfänger aus Einstellungen → SMS und Alarmierung;
 **SMS nur bei dringenden Vorfällen**. Die Alarm-Schlüssel für Wazuh und PatchMon legt `services/setup.sh` an
 (`secrets/wazuh_cmx_alarm_key`, `secrets/patchmon_cmx_alarm_key`).
@@ -41,5 +41,7 @@ widersprechen womöglich dem Katalog und fehlen bei der nächsten Neuinstallatio
 
 - Wazuh 5: Alarm „neuer Benutzer“ (Inventar, Abgleich stündlich) und „Server meldet sich nicht“ im Betrieb beobachten
   (Protokoll: `journalctl -u cmx-wazuh-alarms.service`).
+- Sicherheitslücken (W5): ob `vulnerability.scanner.condition` in allen Fällen erkennen lässt, ob es ein Update gibt
+  („Package less than …“ = ja, „no fixed version“ und „default status“ = nein, sonst „nicht bekannt“).
 - PatchMon 2.1: Feldnamen für Sicherheitsupdates, Neustart und letzte Meldung (das Skript liest mehrere Varianten und
   meldet unbekannte Felder im Journal von `cmx-patchmon-alarms.service`).

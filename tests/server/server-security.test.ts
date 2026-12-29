@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hostActionTick } from '../../apps/server/src/hostsec/actions';
 import { evaluateHostAlarms, hostWatchTick } from '../../apps/server/src/hostsec/watch';
+import { statusFailed, statusWorked } from '../../apps/server/src/hostsec/check-failed';
 import { ensureDoctorSnippet, OWN_SERVER_NOTE } from '../../apps/server/src/platform/install-owner';
 import { Client, startServer } from './helpers';
 
@@ -171,5 +172,65 @@ describe('Snippet „CMX One Doctor“', () => {
     expect(doc.content).toContain('cd /opt/cmx-one/deploy && sudo ./cmx.sh doctor');
     await api.snippets.remove(doc.id, doc.version);
     expect(await ensureDoctorSnippet(s.db)).toBe(false);
+  });
+});
+
+describe('Abfrage gescheitert (S4)', () => {
+  const ago = (s: Awaited<ReturnType<typeof setup>>['s'], id: string) => s.db.query("UPDATE host_security SET error_since = now() - interval '1 hour' WHERE server_id = $1", [id]);
+  const list = async (s: Awaited<ReturnType<typeof setup>>['s']) => (await s.db.query("SELECT subject, status, priority FROM ticket WHERE subject LIKE '[System]%' ORDER BY created_at")).rows;
+
+  it('erst beim zweiten Mal in Folge, mehrmals klicken zählt nicht; klappt es wieder, schliesst sich das Ticket', async () => {
+    const { s, api, other } = await setup();
+    const fail = () => statusFailed(s.db, s.config, other.id, 'Server nicht erreichbar.');
+    await fail();
+    await fail();
+    expect(await list(s)).toEqual([]);
+    // dazwischen gelungen: die Reihe beginnt neu
+    await ago(s, other.id);
+    await statusWorked(s.db, s.config, other.id);
+    await fail();
+    expect(await list(s)).toEqual([]);
+    await ago(s, other.id);
+    await fail();
+    await fail();
+    expect(await list(s)).toEqual([{ subject: '[System] CMX One kann den Server nicht abfragen (Kunde 1)', status: 'open', priority: 'high' }]);
+    const id = (await s.db.query("SELECT id FROM ticket WHERE subject LIKE '[System]%'")).rows[0].id;
+    const text = (await api.tickets.get(id)).description;
+    expect(text).toContain('Fehlermeldung: Server nicht erreichbar.');
+    expect(text).toContain(`#/servers/${other.id}?module=server`);
+    await statusWorked(s.db, s.config, other.id);
+    expect((await list(s))[0].status).toBe('closed');
+  });
+
+  it('während eines Neustarts und danach beginnt die Zählung von vorn', async () => {
+    const { s, other } = await setup();
+    const job = (await s.db.query("INSERT INTO server_job (id, server_id, action, state) VALUES (gen_random_uuid(), $1, 'reboot', 'succeeded') RETURNING id", [other.id])).rows[0].id;
+    await statusFailed(s.db, s.config, other.id, 'Server nicht erreichbar.');
+    await ago(s, other.id);
+    await s.db.query("INSERT INTO host_action (id, server_id, action, state, job_id, actor_id) VALUES (gen_random_uuid(), $1, 'reboot', 'running', $2, (SELECT id FROM app_user LIMIT 1))", [other.id, job]);
+    await statusFailed(s.db, s.config, other.id, 'Server nicht erreichbar.');
+    await s.db.query("UPDATE host_action SET state = 'succeeded', finished_at = now() - interval '10 minutes'");
+    await statusFailed(s.db, s.config, other.id, 'Server nicht erreichbar.');
+    expect(await list(s)).toEqual([]);
+  });
+
+  it('Termix antwortet nicht: ein Ticket für alle Server; antwortet ein anderer Server, liegt es am einzelnen', async () => {
+    const { s, own, other } = await setup();
+    const both = async () => {
+      for (const id of [own.id, other.id]) {
+        await statusFailed(s.db, s.config, id, 'Termix antwortet mit 503.', true);
+        await ago(s, id);
+        await statusFailed(s.db, s.config, id, 'Termix antwortet mit 503.', true);
+      }
+    };
+    await both();
+    expect((await list(s)).map((t) => t.subject)).toEqual(['[System] CMX One kann die Server nicht abfragen']);
+    await s.db.query('UPDATE host_security SET checked_at = now() WHERE server_id = $1', [own.id]);
+    await statusWorked(s.db, s.config, own.id);
+    await statusFailed(s.db, s.config, other.id, 'Termix antwortet mit 503.', true);
+    expect((await list(s)).map((t) => [t.subject, t.status])).toEqual([
+      ['[System] CMX One kann die Server nicht abfragen', 'closed'],
+      ['[System] CMX One kann den Server nicht abfragen (Kunde 1)', 'open'],
+    ]);
   });
 });
