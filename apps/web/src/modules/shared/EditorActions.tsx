@@ -89,12 +89,13 @@ export function EditorActions({
       {onDuplicate && duplicateAs?.length && canDuplicate ? (
         <ActionMenu
           label="Duplizieren"
+          align="start"
           trigger={
             <span title="Duplizieren" className="grid size-full place-items-center">
               <Copy size={18} aria-hidden />
             </span>
           }
-          triggerClassName="inline-flex size-10 md:size-9 items-center justify-center rounded-full hover:bg-[var(--default)] cursor-pointer"
+          triggerClassName="inline-flex size-10 md:size-9 items-center justify-center rounded-full hover:bg-[var(--default)] aria-expanded:bg-[var(--default)] cursor-pointer"
           testId={tid('duplicate')}
           actions={[{ label: 'Duplizieren', run: onDuplicate }, ...duplicateAs].map((x) => ({ key: x.label, label: x.label, icon: Copy, onAction: () => void duplicate(x.run) }))}
         />

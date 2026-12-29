@@ -48,3 +48,18 @@ test('Andere Module: „Duplizieren“ bleibt ein einfacher Knopf; reines Dupliz
   await page.getByRole('row', { name: /Kim Berger/ }).getByTestId('row-menu').click();
   await expect(page.getByRole('menuitem', { name: /uplizieren/ })).toHaveText(['Duplizieren']);
 });
+
+test('Menü beginnt an der linken Kante des Duplizieren-Symbols und bleibt am Handy im Bild', async ({ page }) => {
+  await boot(page, 'receipts?module=business');
+  await page.getByRole('row', { name: /Offerte/ }).first().getByTestId('row-menu').click();
+  await page.getByRole('menuitem', { name: 'Bearbeiten' }).click();
+  const button = page.getByTestId('receipt-duplicate');
+  const popover = page.locator('[data-slot="dropdown-popover"]');
+  await button.click();
+  await expect.poll(async () => Math.abs((await popover.boundingBox())!.x - (await button.boundingBox())!.x)).toBeLessThan(3);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button.click();
+  await expect(popover).toBeVisible();
+  await expect.poll(async () => { const b = (await popover.boundingBox())!; return b.x >= 0 && b.x + b.width <= 390; }).toBe(true);
+});
