@@ -9,6 +9,7 @@
 #                     CMX One (update <version>) oder ein Zusatzdienst (update-services.py, Katalog update-catalog.json);
 #                     Zustand update/state, Protokoll update/update.log
 #   update-watch      (cmx-update-watch.timer, alle 5 Min.) Fallback nach Dienst-Updates, Stand nach update/services.json
+#                     und CMX-Plugin in Termix wieder einschalten, falls es aus ist
 #   release <version> (Release-Betrieb) ohne Pipeline: Stand vX.Y.Z von GitHub holen, Abbilder hier bauen, dann update
 #   pull-images       Abbilder aller aktiven Dienste laden (begrenzt parallel, je Abbild bis zu 5 Versuche);
 #                     fehlende stehen danach in deploy/.cmx-missing-images („Dienst Abbild“), Exit 1 bei Fehlern
@@ -271,6 +272,30 @@ termix_plugin_sync() {
     echo "Termix: CMX-Plugin $want aktiv."
   else
     echo "WARNUNG: CMX-Plugin $want nach dem Neustart nicht aktiv (sudo ./cmx.sh termix-setup)." >&2; return 1
+  fi
+}
+# Ohne das CMX-Plugin kommt CMX One auf keinen Server (Regel 164, 29.12.2026: in Termix ausgeschaltet, jede Abfrage
+# endete mit 503). Läuft bei up/Update und alle 5 Minuten (update-watch): ein kurzer Aufruf im Container sagt, ob es aus
+# ist; nur dann meldet sich CMX One als Notfall-Administrator an und schaltet es ein. Beim ersten Mal erledigt es dabei
+# auch die einmalige Plugin-Auswahl von Termix (Merker secrets/termix_picker_done). Nach einem Fehlschlag 15 Minuten Pause.
+termix_plugin_ensure() {
+  [[ "${CMX_TERMIX:-0}" == "1" && -s secrets/termix.json && -s secrets/termix_admin ]] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+  local c code out tried=secrets/termix_ensure_failed
+  c="$(docker ps -q --filter label=com.docker.compose.project=cmx-one --filter label=com.docker.compose.service=termix 2>/dev/null | head -1)"
+  [[ -n "$c" ]] || return 0
+  if [[ -e secrets/termix_picker_done ]]; then
+    code="$(docker exec "$c" node -e 'fetch("http://localhost:8080/plugin-api/cmx-one/config",{signal:AbortSignal.timeout(5000)}).then((r)=>console.log(r.status),()=>console.log(0))' </dev/null 2>/dev/null || true)"
+    if [[ "$code" != "503" ]]; then rm -f "$tried"; return 0; fi
+  fi
+  if [[ -n "$(find "$tried" -mmin -15 2>/dev/null)" ]]; then return 0; fi
+  if out="$(python3 -c 'import json; print(json.dumps({"mode":"ensure","admin_password":open("secrets/termix_admin").read().strip()}))' \
+    | docker exec -i "$c" node -e "$(cat termix-connector.js)")"; then
+    rm -f "$tried"; (umask 077; : > secrets/termix_picker_done)
+    if [[ "$out" == *'"enabled":true'* ]]; then echo "$(date '+%F %T') Termix: Das CMX-Plugin war aus und ist wieder eingeschaltet."; fi
+  else
+    (umask 077; : > "$tried")
+    echo "$(date '+%F %T') WARNUNG: CMX-Plugin in Termix nicht geprüft oder nicht eingeschaltet (sudo ./cmx.sh termix-setup)." >&2; return 1
   fi
 }
 # Bis 1.0.45 gab /cmx-sso das Token des Fleet-Administrators schon vor der Anmeldung heraus (22.12.2026): nach dem Update
@@ -768,6 +793,7 @@ case "${1:-}" in
       fleet_reader || true
       fleet_revoke || true
       termix_plugin_sync || true
+      termix_plugin_ensure || true
       newsletter_no_stalwart || true
       vpn_finish || true
       templates_finish || true
@@ -973,6 +999,7 @@ case "${1:-}" in
     load_env
     update_dirs
     [[ -f services/ipv4-only.sh ]] && bash services/ipv4-only.sh >/dev/null || true   # nach einem Neustart kann IPv6 wieder an sein
+    termix_plugin_ensure >> update/watch.log 2>&1 || true
     [[ -f update-catalog.json ]] || exit 0
     python3 update-services.py watch >> update/watch.log 2>&1 </dev/null || true
     tail -n 500 update/watch.log > update/watch.log.tmp 2>/dev/null && mv -f update/watch.log.tmp update/watch.log; chmod 644 update/watch.log 2>/dev/null || true
@@ -1020,6 +1047,7 @@ case "${1:-}" in
       fleet_reader || true
       fleet_revoke || true
       termix_plugin_sync || true
+      termix_plugin_ensure || true
       newsletter_no_stalwart || true
       vpn_finish || true
       templates_finish || true

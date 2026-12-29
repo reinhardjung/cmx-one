@@ -382,6 +382,10 @@ Connector-Benutzer ohne Adminrechte und das geprüfte CMX-Plugin (`deploy/termix
 Der Befehl ist wiederholbar; bestehende Konten und Secrets bleiben erhalten. Bringt ein CMX-Update eine neue Plugin-Version
 (`termix-plugin/manifest.json`), übernimmt `up`/Update sie selbst: Termix neu starten, mitgelieferte Version
 wiederherstellen, neue Rechte freigeben, aktivieren, prüfen (Merker `secrets/termix_plugin_version`).
+Die einmalige Plugin-Auswahl von Termix erledigt CMX One selbst, ohne ein Plugin zu ändern (Merker
+`secrets/termix_picker_done`). Ist das CMX-Plugin aus, schaltet `update-watch` es innert 5 Minuten wieder ein und
+schreibt das nach `update/watch.log`; nach einem Fehlschlag 15 Minuten Pause (`secrets/termix_ensure_failed`).
+Ohne Update-Dienst (kein Release-Betrieb) geschieht das nur bei `cmx.sh up`.
 
 CMX trägt einen Server beim ersten „Per SSH öffnen“ in Termix ein (Name, Adresse, Port, Benutzer; nie Passwörter oder
 Schlüssel) und gibt ihn der Termix-Administratorrolle mit „connect“ frei. SSH-Zugang und Host-Schlüssel werden in Termix

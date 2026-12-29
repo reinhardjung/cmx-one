@@ -11,6 +11,7 @@ import type { ServerConfig } from '../config';
 import type { Db } from '../db/pool';
 import { alreadyReported } from '../platform/auto-entry';
 import { alarmIntake } from '../routes/alarms';
+import { PLUGIN_OFF } from '../termix/client';
 import { REBOOT_WINDOW_SQL } from './reboot';
 
 const SHARED = 'hostcheck:alle';
@@ -47,7 +48,7 @@ export async function statusFailed(db: Db, config: ServerConfig, serverId: strin
       what: all
         ? 'CMX One kommt seit mindestens zwei Abfragen auf keinen Server mehr. Solange das so bleibt, bemerkt CMX One Sicherheitsprobleme auf den Servern nicht.'
         : `CMX One konnte den Server «${server.name}» zweimal hintereinander nicht abfragen. Solange das so bleibt, bemerkt CMX One Sicherheitsprobleme auf diesem Server nicht.`,
-      todo: `${all ? 'Der Dienst für den Zugang zu den Servern (Termix) antwortet nicht. Öffne Termix in der Fusszeile und prüfe, ob es läuft.' : access ? 'Öffne den Server in CMX One und prüfe den Zugang.' : 'Prüfe, ob der Server läuft. Klicke danach beim Server in der Kachel «Sicherheit» auf «Status abrufen».'} Das Ticket schliesst sich von selbst, sobald die Abfrage wieder klappt.`,
+      todo: `${error === PLUGIN_OFF ? 'CMX One schaltet die CMX-Erweiterung in Termix normalerweise selbst wieder ein, das hat bisher nicht geklappt. Öffne Termix in der Fusszeile, gehe zu den Plugins und schalte «CMX One» ein.' : all ? 'Der Dienst für den Zugang zu den Servern (Termix) antwortet nicht. Öffne Termix in der Fusszeile und prüfe, ob es läuft.' : access ? 'Öffne den Server in CMX One und prüfe den Zugang.' : 'Prüfe, ob der Server läuft. Klicke danach beim Server in der Kachel «Sicherheit» auf «Status abrufen».'} Das Ticket schliesst sich von selbst, sobald die Abfrage wieder klappt.`,
       details: [`Fehlermeldung: ${error}`, `Letzte gelungene Abfrage${all ? ` von «${server.name}»` : ''}: ${last}`],
       ...(all ? {} : { server_id: serverId }),
       state: 'firing',

@@ -63,6 +63,8 @@ export interface FakeTermix {
   execUsers: string[];
   /** Anzahl Anmeldungen (Termix 26.12 begrenzt auf 10/min und Konto) */
   logins: { count: number };
+  /** CMX-Plugin in Termix ausgeschaltet (503 wie Termix 26.12) */
+  pluginOff: { value: boolean };
   /** alle Sitzungen verwerfen (wie abgelaufenes JWT) */
   expireSessions(): void;
   /** native Termix-Sitzung des Browser-Benutzers (lokale sh) öffnen */
@@ -91,6 +93,7 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
   const execUsers: string[] = [];
   const loginTimes = new Map<string, number[]>();
   const logins = { count: 0 };
+  const pluginOff = { value: false };
   const routes: { path: string; handlers: Handler[] }[] = [];
   let nextHost = 1;
 
@@ -250,6 +253,7 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
       tokens.set(t, user.id);
       return send(res, 200, { success: true }, { 'Set-Cookie': `jwt=${t}; HttpOnly; Path=/` });
     }
+    if (pluginOff.value && p.startsWith('/plugin-api/cmx-one/')) return send(res, 503, { error: 'This feature is not available', pluginId: 'cmx-one' });
     if (!userId) return send(res, 401, { error: 'unauthenticated' });
     if (req.method === 'POST' && p === '/users/logout') return send(res, 200, { success: true });
     if (req.method === 'GET' && p === '/host/db/host') return send(res, 200, hosts.filter((h) => h.userId === userId));
@@ -295,6 +299,7 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
     execHandler,
     execUsers,
     logins,
+    pluginOff,
     expireSessions: () => tokens.clear(),
     openSession(user, hostId) {
       const id = 'sess-' + randomBytes(4).toString('hex');
