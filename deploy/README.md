@@ -645,6 +645,15 @@ Betriebsdateien `deploy/` auf den Tag `v1.3.0` (mit git per `checkout`, sonst Ar
 Version nicht sauber, stellt `update` die vorherige Version wieder her und nennt die Sicherung für `restore`,
 falls Migrationen die Datenbank schon umgestellt haben.
 
+**Neustart mitten im Update** (29.12.2026): Die neuen Betriebsdateien liegen zuerst vollständig neben den alten
+(`deploy/.neu`) und fest auf der Platte, dann wird jede in einem Schritt getauscht. Vorher kopiert `update` die `.env`
+und alle Dateien, die es ersetzt, nach `deploy/.vor-update/` (nur root, nur das letzte Update). Startet der Server
+währenddessen hart neu, räumt `update-watch` innert etwa 5 Minuten auf: Lief die neue Version noch nicht, kommt die alte ganz
+zurück und das Update lässt sich nochmals auslösen; lief sie schon, wird der Rest eingerichtet. System → Updates zeigt
+das Ergebnis. Eine Sicherung heisst erst `cmx-<zeit>.tar.gz`, wenn sie fertig geschrieben und lesbar ist. Das Update
+**auf** die erste Version mit diesem Schutz führt noch das alte `cmx.sh` aus; geschützt sind erst die Updates danach. Mit einem
+Git-Checkout statt des Archivs gibt es keine Kopie und kein automatisches Zurück.
+
 Entwicklungsbetrieb (Bauen aus dem Quellcode):
 
 ```sh
