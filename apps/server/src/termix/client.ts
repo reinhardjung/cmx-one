@@ -69,6 +69,8 @@ export interface TermixHost {
 export const termixHooks: { fetch?: typeof fetch } = {};
 
 const UNAVAILABLE = 'Termix ist nicht erreichbar. Der Server bleibt gespeichert.';
+/** Regel 164: Termix läuft, aber das CMX-Plugin ist aus; deploy/cmx.sh termix_plugin_ensure schaltet es wieder ein */
+export const PLUGIN_OFF = 'Die CMX-Erweiterung in Termix läuft gerade nicht. CMX One schaltet sie in wenigen Minuten selbst wieder ein.';
 
 /**
  * Connector-Sitzung, über Vorgänge hinweg wiederverwendet. Termix 26.12 begrenzt Anmeldungen auf 10 pro Minute und
@@ -117,12 +119,15 @@ async function patient(cfg: TermixConfig, method: string, path: string, body: un
 }
 function failure(r: Raw): ApiError {
   let reason = '';
+  let off = false;
   try {
-    reason = String((JSON.parse(r.text) as { reason?: string }).reason ?? '');
+    const body = JSON.parse(r.text) as { reason?: string; pluginId?: string };
+    reason = String(body.reason ?? '');
+    off = r.status === 503 && !reason && body.pluginId === 'cmx-one';
   } catch {
     /* kein JSON */
   }
-  const e = new ApiError(r.status === 409 ? 'conflict' : 'unavailable', reason ? `Termix: ${reason}` : `Termix antwortet mit ${r.status}.`);
+  const e = new ApiError(r.status === 409 ? 'conflict' : 'unavailable', reason ? `Termix: ${reason}` : off ? PLUGIN_OFF : `Termix antwortet mit ${r.status}.`);
   (e as ApiError & { status?: number; reason?: string }).status = r.status;
   (e as ApiError & { reason?: string }).reason = reason;
   return e;

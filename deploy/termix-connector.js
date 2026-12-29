@@ -7,16 +7,16 @@ process.stdin.on('end', async () => {
   let cookie = '';
   let phase = 'start';
   const base = 'http://localhost:8080';
-  async function call(path, method = 'GET', data) {
+  async function call(path, method = 'GET', data, timeout = 15000) {
     return fetch(base + path, {
       method,
       headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
       ...(data === undefined ? {} : { body: JSON.stringify(data) }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(timeout),
     });
   }
-  async function api(path, method = 'GET', data) {
-    const response = await call(path, method, data);
+  async function api(path, method = 'GET', data, timeout) {
+    const response = await call(path, method, data, timeout);
     if (!response.ok) throw Error(phase + ': HTTP ' + response.status);
     const cookies = response.headers.getSetCookie();
     if (cookies.length) cookie = cookies.map((value) => value.split(';')[0]).join('; ');
@@ -27,6 +27,17 @@ process.stdin.on('end', async () => {
     const cookies = r.headers.getSetCookie();
     if (r.ok && cookies.length) cookie = cookies.map((value) => value.split(';')[0]).join('; ');
     return r.ok && cookies.length > 0;
+  };
+  // Termix fragt den ersten Administrator einmal, welche Plugins er will, und wählt das CMX-Plugin dabei nicht vor
+  // (29.12.2026, cloudmeister.one: nach „Bestätigen“ war es aus). CMX One beantwortet die Frage selbst, ohne etwas zu
+  // ändern: Jedes Plugin bleibt, wie es ist. true = die Frage stand noch offen.
+  const settlePicker = async () => {
+    const r = await call('/plugins/onboarding');
+    if (r.status === 404) return false; // ältere Termix-Version ohne diese Frage
+    if (!r.ok) throw Error('Plugin-Auswahl: HTTP ' + r.status);
+    if ((await r.json()).pending !== true) return false;
+    await api('/plugins/onboarding/apply', 'POST', { choices: {} });
+    return true;
   };
   try {
     const config = JSON.parse(input);
@@ -54,6 +65,34 @@ process.stdin.on('end', async () => {
       // Standard-Theme aller Benutzer: „CMX Blau“ aus dem CMX-Plugin (jeder kann es in den Einstellungen ändern)
       try { await api('/user-preferences/look/defaults', 'PUT', { theme: 'cmx-blau' }); } catch { /* ältere Termix-Version ohne Themes */ }
       process.stdout.write(JSON.stringify({ active: true }));
+      return;
+    }
+    if (config.mode === 'ensure') {
+      // cmx.sh termix_plugin_ensure (nach up/Update und alle 5 Minuten bei Bedarf): Plugin-Auswahl erledigen und das
+      // CMX-Plugin wieder einschalten, wenn es aus ist. Version, Rechte und Konten bleiben unberührt.
+      phase = 'ensure';
+      if (!(await login('cmx-admin', config.admin_password))) throw Error('administrator login');
+      const settled = await settlePicker();
+      const read = async () => (await api('/plugins')).find((x) => x.id === 'cmx-one');
+      // startet Termix gerade, läuft das Plugin von selbst an: bis 1 Minute warten statt einzugreifen
+      const wait = async () => {
+        let p = await read();
+        for (let i = 0; i < 30 && ['loaded', 'activating'].includes(p?.state); i++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          p = await read();
+        }
+        return p;
+      };
+      let p = await wait();
+      if (!p) throw Error('CMX-Plugin fehlt in Termix (deploy/cmx.sh termix-setup)');
+      const enabled = p.state !== 'active';
+      if (enabled) {
+        phase = 'ensure_activation';
+        await api('/plugins/cmx-one/state', 'PATCH', { enabled: true }, 60000);
+        p = await wait();
+        if (p?.state !== 'active') throw Error('CMX-Plugin lässt sich nicht einschalten: ' + String(p?.lastError || p?.state || 'fehlt').slice(0, 160));
+      }
+      process.stdout.write(JSON.stringify({ settled, enabled }));
       return;
     }
     if (config.mode === 'plugin') {
@@ -154,6 +193,8 @@ process.stdin.on('end', async () => {
     if (plugins[0].state !== 'active') await api('/plugins/cmx-one/state', 'PATCH', { enabled: true });
     plugins = (await api('/plugins')).filter((p) => p.id === 'cmx-one');
     if (plugins.length !== 1 || plugins[0].state !== 'active') throw Error('CMX-Plugin nicht aktiv: ' + String(plugins[0]?.lastError || plugins[0]?.state || 'fehlt').slice(0, 160));
+    // nicht entscheidend für die Einrichtung: termix_plugin_ensure holt es sonst nach
+    await settlePicker().catch(() => undefined);
     // Anmeldung über Pocket ID: Termix schaltet „sso“ nur bei der Erstinbetriebnahme mit OIDC ein – hier nachholen
     if (config.sso === true) {
       phase = 'sso';
