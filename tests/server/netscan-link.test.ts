@@ -15,6 +15,7 @@ import { Client, ORIGIN, startServer } from './helpers';
 /** Netzscan mit Link (28.12.2026, Regel 150): verschicken, starten, hochladen, Bericht, Rechnung, Ergebnis-Link, Fehler */
 const INVENTUR = readFileSync(resolve(__dirname, '../fixtures/netscan-inventur.json'));
 const ARTICLE = '00000000-0004-4000-8000-000000000001';
+const SIGNATURE = 'M10 10L20 20L30 15L40 30L50 20L60 40';
 const uuidOf = (url: string) => url.split('/').pop()!;
 
 afterEach(() => {
@@ -56,14 +57,84 @@ async function setup() {
   const tick = () => runNetscanTick(s.db, s.config);
   // wie curl beim Kunden: ohne Cookie und ohne Origin
   const pub = (method: string, path: string, body?: BodyInit, headers: Record<string, string> = {}) => fetch(`${s.url}${path}`, { method, body, headers });
-  /** Skript beim Kunden: starten und hochladen */
-  const start = async (url: string) => (await pub('POST', `/netscan/${uuidOf(url)}/start`)).text();
+  const sign = (url: string, body: unknown = { signer: 'Mia Muster', signature: SIGNATURE, scope: 'once' }) => pub('POST', `/netscan/${uuidOf(url)}/unterschrift`, JSON.stringify(body));
+  /** Skript beim Kunden: unterschreiben (gilt für den ganzen Netzscan), starten und hochladen */
+  const start = async (url: string) => (await sign(url), await pub('POST', `/netscan/${uuidOf(url)}/start`)).text();
   const zip = async (data: Uint8Array = new Uint8Array(INVENTUR)) => Buffer.from(await writeZip([{ name: '261228-1000/inventur.json', data }]));
   const upload = async (url: string, key: string, body?: Buffer) => pub('POST', `/netscan/${uuidOf(url)}/ergebnis`, new Uint8Array(body ?? (await zip())), { Authorization: `Bearer ${key}` });
-  return { s, c, api, sms, mails, contact, uid, article, mailbox, make, tick, pub, start, upload, zip };
+  return { s, c, api, sms, mails, contact, uid, article, mailbox, make, tick, pub, sign, start, upload, zip };
 }
 
 describe('Netzscan mit Link', () => {
+  it('fragt mit Dauer-Einverständnis nicht mehr nach der Unterschrift, bis es widerrufen ist', async () => {
+    const x = await setup();
+    const urlOf = async () => {
+      const n = await x.make();
+      return { id: n.id, url: (await x.api.netscans.status(n.id)).url! };
+    };
+    const one = await urlOf();
+    // keine Vorgabe: ohne Wahl keine Unterschrift
+    expect((await x.sign(one.url, { signer: 'Mia Muster', signature: SIGNATURE })).status).toBe(422);
+    expect((await x.sign(one.url, { signer: 'Mia Muster', signature: SIGNATURE, scope: 'always' })).status).toBe(200);
+    const two = await urlOf();
+    const page = await (await x.pub('GET', `/netscan/${uuidOf(two.url)}`)).text();
+    expect(page).toContain('/start)');
+    expect(page).toContain('nur für dasselbe Netzwerk wie damals');
+    const c = (await x.api.netscans.status(two.id)).consent;
+    expect(c).toMatchObject({ scope: 'always', signer: 'Mia Muster' });
+    // erster Scan legt das Netz fest, ein anderes Netz fällt im Verlauf auf
+    expect((await x.upload(one.url, await (await x.pub('POST', `/netscan/${uuidOf(one.url)}/start`)).text())).status).toBe(200);
+    await x.tick();
+    const other = JSON.parse(INVENTUR.toString('utf8'));
+    other.netz.cidr = '10.9.8.0/24';
+    for (const g of other.geraete) if (g.ist_router) g.mac = 'aa:bb:cc:dd:ee:ff';
+    const key = await (await x.pub('POST', `/netscan/${uuidOf(two.url)}/start`)).text();
+    expect((await x.upload(two.url, key, await x.zip(new TextEncoder().encode(JSON.stringify(other))))).status).toBe(200);
+    await x.tick();
+    expect((await x.api.netscans.status(one.id)).log.map((l) => l.text).join()).not.toMatch(/anderes Netzwerk/);
+    expect((await x.api.netscans.status(two.id)).log.map((l) => l.text).join()).toMatch(/anderes Netzwerk/);
+    await x.api.scanConsents.revoke(c.id!);
+    const three = await urlOf();
+    expect(await (await x.pub('GET', `/netscan/${uuidOf(three.url)}/skript`)).text()).toMatch(/unterschreiben/);
+    expect(await code(x.api.scanConsents.revoke(c.id!))).toMatch(/^not_found/);
+  });
+
+  it('gibt Anleitung, Skript und Start erst nach der Unterschrift des Kunden frei und legt den Nachweis ab', async () => {
+    const x = await setup();
+    const n = await x.make();
+    const url = (await x.api.netscans.status(n.id)).url!;
+    const path = `/netscan/${uuidOf(url)}`;
+    const before = await (await x.pub('GET', path)).text();
+    expect(before).toContain('Unterschrift');
+    expect(before).not.toMatch(/curl|Geheim/);
+    for (const p of ['/start', '/skript']) expect(await (await x.pub('GET', path + p)).text()).toMatch(/^echo "[^"]*unterschreiben/);
+    expect((await x.pub('POST', `${path}/start`)).status).toBe(410);
+    expect((await x.sign(url, { signer: ' ', signature: SIGNATURE, scope: 'once' })).status).toBe(422);
+    expect((await x.api.netscans.status(n.id)).consent).toEqual({ id: null, scope: null, required: true, signer: '', signedAt: null, file: null });
+
+    expect((await x.sign(url)).status).toBe(200);
+    expect((await x.sign(url)).status).toBe(410);
+    expect(await (await x.pub('GET', path)).text()).toContain('/start)');
+    await x.tick();
+    const st = await x.api.netscans.status(n.id);
+    expect(st.consent).toMatchObject({ required: true, scope: 'once', signer: 'Mia Muster', signedAt: expect.any(String), file: { name: expect.stringMatching(/^Einverständnis NetScan .*\.pdf$/) } });
+    expect(st.log[0]!.text).toBe('Einverständnis unterschrieben von Mia Muster');
+    // ein neuer Link braucht keine zweite Unterschrift, ein anderer Kunde schon
+    const next = (await x.api.netscans.newLink(n.id)).url!;
+    expect(await (await x.pub('GET', `/netscan/${uuidOf(next)}`)).text()).toContain('/start)');
+    const cur = await x.api.netscans.get(n.id);
+    await x.api.netscans.save({ id: n.id, expectedVersion: cur.version, data: { contactId: '00000000-0003-4000-8000-000000000065', articleId: null, variantId: null, autoInvoice: false, responsibleUserId: x.uid, notes: [] } });
+    expect(await (await x.pub('GET', `/netscan/${uuidOf(next)}/skript`)).text()).toMatch(/unterschreiben/);
+    expect((await x.api.netscans.status(n.id)).consent.signedAt).toBeNull();
+    // «nur dieser Scan» gilt nicht für den nächsten
+    expect((await x.api.netscans.status((await x.make()).id)).consent.signedAt).toBeNull();
+    // eigene Firma: kein Einverständnis
+    await x.s.db.query('UPDATE contact SET is_own_company = false WHERE is_own_company');
+    await x.s.db.query("UPDATE contact SET is_own_company = true WHERE id = '00000000-0003-4000-8000-000000000065'");
+    expect((await x.api.netscans.status(n.id)).consent.required).toBe(false);
+    expect((await x.pub('POST', `/netscan/${uuidOf(next)}/start`)).status).toBe(200);
+  });
+
   it('verschickt nur an Adressen des Kontakts, startet einmal, nimmt genau ein Ergebnis an und erstellt den Bericht', async () => {
     const x = await setup();
     const n = await x.make();
@@ -89,6 +160,7 @@ describe('Netzscan mit Link', () => {
     st = await x.api.netscans.send(n.id, 'copy');
     expect(st.log.map((l) => [l.text, l.link])).toEqual([['Link kopiert', url], ['Link per SMS an +41791234567 verschickt', url], ['Link per E-Mail an info@kunde.example verschickt', url]]);
 
+    expect((await x.sign(url)).status).toBe(200);
     // öffentliche Wege: kein Kundenname, Seite öffnen verbraucht nichts
     for (const p of ['', '/start', '/skript']) {
       const r = await x.pub('GET', `/netscan/${uuidOf(url)}${p}`);

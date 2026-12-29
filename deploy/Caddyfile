@@ -103,7 +103,7 @@
 		respond 404
 	}
 
-	# Netzscans (Regel 150, 28.12.2026): Anleitung und Skript zum Link, Hochladen des Ergebnisses mit Schlüssel und das
+	# Netzscans (Regel 150, 28.12.2026): Unterschrift des Kunden (auch für den WebScan, Regel 123), Anleitung und Skript zum Link, Hochladen des Ergebnisses mit Schlüssel und das
 	# Ergebnis für den Kunden. Gleiche Bauweise wie /user/. Ohne Zugriffsprotokoll: keine IP-Adressen, keine Links.
 	@netscanAlle path /netscan/*
 	log_skip @netscanAlle
@@ -117,7 +117,7 @@
 	}
 	@netscanSenden {
 		method POST
-		path_regexp netscanSenden ^/netscan/([0-9a-f-]{36})(/start|/ergebnis)$
+		path_regexp netscanSenden ^/netscan/([0-9a-f-]{36})(/start|/ergebnis|/unterschrift)$
 	}
 	handle @netscanSenden {
 		request_body {

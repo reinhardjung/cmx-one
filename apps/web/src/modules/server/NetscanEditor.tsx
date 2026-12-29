@@ -1,6 +1,6 @@
-import { type Netscan, type NetscanInput, type NetscanStatus, type NetscanTarget, type NetscanTargets, type NetscanVia } from '@cmx/contracts';
+import { type Netscan, type NetscanInput, type NetscanStatus, type NetscanVia } from '@cmx/contracts';
 import {
-  ActionMenu, Checkbox, ConfirmDialog, Copy, EditorHeader, ErrorState, FileText, Folder, ForbiddenState, History, IconButton, LoadingState, Mail, MessageSquare, Network, notify, Receipt as ReceiptIcon, RefreshCw, SectionCard, TextField, Ticket, Upload, useFormat, Users,
+  Checkbox, ConfirmDialog, Copy, EditorHeader, ErrorState, FileText, Folder, ForbiddenState, History, IconButton, LoadingState, Network, notify, Receipt as ReceiptIcon, RefreshCw, SectionCard, TextField, Ticket, Upload, useFormat, Users,
 } from '@cmx/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -15,10 +15,9 @@ import { ContactCard, useArticles, UserField } from '../shared/fields';
 import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
 import { NetscanStateChip } from './Netscan';
+import { ConsentLine, SendIcons, useScanTargets } from './ScanConsent';
 
 const back = () => navigate(href('netscan', 'system'));
-const NO_TARGETS: NetscanTargets = { emails: [], mobiles: [], invoice: false };
-const iconSize = 'inline-flex size-9 items-center justify-center rounded-lg text-[var(--foreground)] hover:bg-[var(--default)] pointer-coarse:size-11';
 
 /**
  * Netzscan (28.12.2026, Reiny, Regel 150): Kontakt und Artikel wählen, Link per E-Mail oder SMS schicken. Alles Weitere
@@ -32,12 +31,11 @@ export function NetscanEditor({ id }: { id: string }) {
   const articles = useArticles();
   const ed = useEditor<Netscan, NetscanInput>(api.netscans, id, () => ({ contactId: null, articleId: null, variantId: null, autoInvoice: false, responsibleUserId: session.user.id, notes: [] }));
   const [now, setNow] = useState<NetscanStatus | null>(null);
-  const [targets, setTargets] = useState(NO_TARGETS);
-  const [ask, setAsk] = useState<{ via: 'email' | 'sms'; to: NetscanTarget } | 'link' | null>(null);
+  const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const recordId = ed.record?.id;
-  const contactId = ed.draft.contactId;
+  const targets = useScanTargets(ed.draft.contactId);
 
   const refresh = useCallback(() => {
     if (recordId) api.netscans.status(recordId).then(setNow, () => undefined);
@@ -49,16 +47,6 @@ export function NetscanEditor({ id }: { id: string }) {
     const t = setInterval(() => document.visibilityState === 'visible' && refresh(), 10_000);
     return () => clearInterval(t);
   }, [live, refresh]);
-  useEffect(() => {
-    setTargets(NO_TARGETS);
-    if (!contactId) return;
-    let alive = true;
-    api.netscans.targets(contactId).then((t) => alive && setTargets(t), () => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [api, contactId]);
-
   if (ed.status === 'loading') return <LoadingState rows={6} />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Netzscan" />;
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
@@ -106,19 +94,6 @@ export function NetscanEditor({ id }: { id: string }) {
       notify.success(`Rechnung ${r.number} erstellt`);
       navigate(href(`receipts/${r.id}`, 'business'));
     });
-
-  const sendIcon = (via: 'email' | 'sms', list: NetscanTarget[]) => {
-    const icon = via === 'email' ? Mail : MessageSquare;
-    const Icon = icon;
-    const label = via === 'email' ? 'Link per E-Mail senden' : 'Link per SMS senden';
-    const missing = via === 'email' ? 'Beim Kontakt steht keine E-Mail-Adresse' : 'Beim Kontakt steht keine Handynummer';
-    if (!canSend || !list.length) return <IconButton icon={icon} label={canSend && d.contactId ? missing : label} isDisabled className="pointer-coarse:size-11" data-testid={`netscan-${via}`} />;
-    return (
-      <span title={label}>
-        <ActionMenu label={label} trigger={<Icon size={18} aria-hidden />} triggerClassName={iconSize} testId={`netscan-${via}`} actions={list.map((t) => ({ key: t.value, label: t.value, hint: t.name || undefined, onAction: () => setAsk({ via, to: t }) }))} />
-      </span>
-    );
-  };
 
   return (
     <div className="pb-6" data-testid="netscan-editor">
@@ -195,10 +170,16 @@ export function NetscanEditor({ id }: { id: string }) {
                     }
                   />
                 </div>
-                {sendIcon('email', targets.emails)}
-                {sendIcon('sms', targets.mobiles)}
-                <IconButton icon={RefreshCw} label="Neuer Link" isDisabled={ro || busy || !now?.open} onPress={() => setAsk('link')} className="pointer-coarse:size-11" data-testid="netscan-new-link" />
+                <SendIcons what="Link" targets={targets} hasContact={!!d.contactId} disabled={!canSend} onSend={(via, to) => void send(via, to)} testId="netscan" />
+                <IconButton icon={RefreshCw} label="Neuer Link" isDisabled={ro || busy || !now?.open} onPress={() => setAsk(true)} className="pointer-coarse:size-11" data-testid="netscan-new-link" />
               </div>
+              {now?.consent.signedAt ? (
+                <ConsentLine consent={now.consent} onRevoked={refresh} readOnly={ro} />
+              ) : now?.consent.required ? (
+                <p className="text-sm text-[var(--muted)]" data-testid="netscan-consent-open">
+                  Der Kunde unterschreibt zuerst auf der Seite des Links. Erst danach bekommt er das Skript.
+                </p>
+              ) : null}
               {billing ? (
                 <>
                   <ArticleVariantSelect
@@ -262,16 +243,14 @@ export function NetscanEditor({ id }: { id: string }) {
         </EditorAside>
       </div>
       <ConfirmDialog
-        open={!!ask}
-        title={ask === 'link' ? 'Neuer Link' : ask?.via === 'sms' ? 'SMS senden' : 'E-Mail senden'}
-        message={ask === 'link' ? 'Der bisherige Link gilt dann nicht mehr.' : ask ? `Den Link an ${ask.to.value}${ask.to.name ? ` (${ask.to.name})` : ''} senden?` : ''}
-        confirmLabel={ask === 'link' ? 'Neuer Link' : 'Senden'}
-        onClose={() => setAsk(null)}
+        open={ask}
+        title="Neuer Link"
+        message="Der bisherige Link gilt dann nicht mehr."
+        confirmLabel="Neuer Link"
+        onClose={() => setAsk(false)}
         onConfirm={() => {
-          const a = ask;
-          setAsk(null);
-          if (a === 'link') void run('Kein neuer Link', async () => setNow(await api.netscans.newLink(recordId!)));
-          else if (a) void send(a.via, a.to.value);
+          setAsk(false);
+          void run('Kein neuer Link', async () => setNow(await api.netscans.newLink(recordId!)));
         }}
       />
     </div>

@@ -293,10 +293,15 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       upload: (id, file) => rawUpload(`${BASE}/netscans/${encodeURIComponent(id)}/result`, file),
       createReceipt: (id) => call('POST', `/netscans/${encodeURIComponent(id)}/receipt`),
     },
+    scanConsents: { revoke: (id) => call('POST', `/scan-consents/${encodeURIComponent(id)}/revoke`) },
     webscan: {
       overview: (serverId) => call('GET', serverId ? `/webscan?server=${encodeURIComponent(serverId)}` : '/webscan'),
       check: (input) => call('POST', '/webscan/check', input),
       start: (input) => call('POST', '/webscan', input),
+      createConsent: (input) => call('POST', '/webscan/consents', input),
+      sendConsent: (id, via, to) => call('POST', `/webscan/consents/${encodeURIComponent(id)}/send`, { via, to }),
+      send: (id, via, to) => call('POST', `/webscan/${encodeURIComponent(id)}/send`, { via, to }),
+      createReceipt: (id, input) => call('POST', `/webscan/${encodeURIComponent(id)}/receipt`, input),
       addScanner: (input) => call('POST', '/webscan/scanner', input),
     },
     sms: {
