@@ -1,4 +1,4 @@
-import { lostSummary, normalizeLookupLabel, parseCsv, readZip, recordsToTables, tablesToRecords, toCsv, toPortableLookups, usedLookups, writeZip, type CmxApi, type ExportScope, type FileRecord, type ListQuery, type ListResult, type LostLink, type PortableLookup, type PortableOrigin, type RecordMeta } from '@cmx/contracts';
+import { lostSummary, normalizeLookupLabel, parseCsv, readZip, recordsToTables, tablesToRecords, toCsv, toPortableLookups, usedLookups, writeZip, type CmxApi, type ExportScope, type FileRecord, type ListQuery, type ListResult, type LostLink, type PortableLookup, type PortableOrigin, type RecordMeta, zoneDay } from '@cmx/contracts';
 
 /**
  * Datensicherung je Modul (G37/G38): ZIP mit Haupttabelle, Teiltabellen und verknüpften Dateien.
@@ -117,7 +117,7 @@ export async function packBackup({ api, may }: BackupCtx, resource: string, enti
     ['umfang', scope && 'ids' in scope ? 'markierte' : scope ? 'gefilterte' : 'alle'],
   ]);
   const zip = await writeZip([{ name: 'manifest.csv', data: enc.encode(manifest) }, ...[...tables, ...lookupTables, ...originTables, ...fileTables].map((t) => ({ name: `${t.name}.csv`, data: enc.encode(toCsv(t.header, t.rows)) })), ...entries]);
-  const fileName = `cmx-${resource}-${new Date().toISOString().slice(0, 10)}.zip`;
+  const fileName = `cmx-${resource}-${zoneDay()}.zip`;
   return { zip, fileName, count: records.length, missingFiles };
 }
 

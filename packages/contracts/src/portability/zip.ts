@@ -5,6 +5,8 @@
  * ZIP64 nur für die Anzahl der Einträge (mehr als 65 534).
  */
 
+import { zoneParts } from '../region';
+
 export interface ZipEntry {
   name: string;
   data: Uint8Array;
@@ -55,8 +57,10 @@ const deflateRaw = (d: Uint8Array) => viaStream(d, new CompressionStream('deflat
 const inflateRaw = (d: Uint8Array) => viaStream(d, new DecompressionStream('deflate-raw') as unknown as TransformStream<Uint8Array, Uint8Array>);
 
 function dosDateTime(d: Date): [number, number] {
-  const time = (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2);
-  const date = ((Math.max(1980, d.getFullYear()) - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  // ZIP kennt keine Zeitzone: Ortszeit der Installation
+  const p = zoneParts(d);
+  const time = (p.hour << 11) | (p.minute << 5) | Math.floor(p.second / 2);
+  const date = ((Math.max(1980, p.year) - 1980) << 9) | (p.month << 5) | p.day;
   return [time, date];
 }
 

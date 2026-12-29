@@ -108,6 +108,7 @@ export function KanbanBoard<T extends { id: string }, K extends string>({
               <div
                 key={t.id}
                 role="button"
+                data-entry=""
                 tabIndex={0}
                 draggable={canWrite}
                 aria-label={`${title(t)} öffnen${canWrite ? ' – Alt+Pfeiltaste verschiebt' : ''}`}
@@ -279,7 +280,7 @@ export function Timeline({ rows, label, nameHeader }: { rows: TimelineRow[]; lab
                     ) : !child ? (
                       <span className="size-6" aria-hidden />
                     ) : null}
-                    <button type="button" className="min-w-0 text-left" onClick={r.open}>
+                    <button type="button" data-entry="" className="min-w-0 text-left" onClick={r.open}>
                       <span className={cx('block truncate hover:text-[var(--accent)]', child ? 'text-sm' : 'font-semibold')}>{r.title}</span>
                       <span className="block text-[11px] text-[var(--muted)] truncate">
                         {s ? fmt.date(s) : '–'} – {e ? fmt.date(e) : '–'}

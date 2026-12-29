@@ -84,7 +84,7 @@ export function MailScanPage() {
         columns={columns}
         rowLabel={(m) => `MailScan ${m.username}`}
         defaultSort={{ field: 'customer', direction: 'asc' }}
-        onOpen={(m) => navigate(href(`mailscan/${m.id}`, 'system'))}
+        rowHref={(m) => href(`mailscan/${m.id}`, 'system')}
         onNew={() => navigate(href('mailscan/new', 'system'))}
         registerNew={registerNew}
         reloadKey={s?.mode}

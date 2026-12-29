@@ -298,7 +298,7 @@ function ItemHandoversCard({ item, ro, dirty }: { item: InventoryItem; ro: boole
           {rows.map((h, n) => (
             <li key={h.id} className={`flex items-center gap-3 px-1 py-1.5 text-sm ${n < rows.length - 1 ? 'border-b border-[var(--separator)]' : ''}`} data-testid="inv-handover-row">
               <StatusChip tone={KIND_TONE[h.kind]}>{HANDOVER_KIND_TEXT[h.kind]}</StatusChip>
-              <button type="button" className="flex-1 min-w-0 truncate text-left hover:underline" onClick={() => navigate(href(`inventory-handovers/${h.id}`, 'inventory', { back }))}>
+              <button type="button" data-entry="" className="flex-1 min-w-0 truncate text-left hover:underline" onClick={() => navigate(href(`inventory-handovers/${h.id}`, 'inventory', { back }))}>
                 {h.kind === 'return' ? 'von' : 'an'} {name(h)}
               </button>
               <span className="text-[var(--muted)] whitespace-nowrap">{h.actualDate ? fmt.date(h.actualDate) : `geplant ${fmt.date(h.plannedDate)}`}</span>

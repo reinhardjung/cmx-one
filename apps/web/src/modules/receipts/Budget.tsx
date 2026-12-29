@@ -58,7 +58,7 @@ export function BudgetPage() {
         columns={columns}
         rowLabel={(b) => b.title}
         defaultSort={{ field: 'title', direction: 'asc' }}
-        onOpen={(b) => navigate(href(`budget/${b.id}`, 'business'))}
+        rowHref={(b) => href(`budget/${b.id}`, 'business')}
         onNew={() => navigate(href('budget/new', 'business'))}
         registerNew={registerNew}
         emptyTitle="Noch keine Budgetposten."

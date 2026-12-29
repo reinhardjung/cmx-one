@@ -11,7 +11,10 @@ import {
   type MeetingInput,
   type MeetingState,
   type RecordMeta,
+  zurichLocalOf,
+  zurichLocalToIso,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import {
   ActionMenu,
   Button,
@@ -200,6 +203,7 @@ export function MeetingsList() {
         ),
     },
   ];
+  const pageOf = (m: MeetingRow) => (m.state === 'ended' ? undefined : m.state === 'running' ? href('meeting-call', mod, { id: m.id }) : href(`meetings/${m.id}`, mod));
   return (
     <>
     <ResourceListPage<MeetingRow>
@@ -211,7 +215,8 @@ export function MeetingsList() {
       service={service}
       columns={columns}
       rowLabel={(m) => m.title}
-      onOpen={(m) => (m.state === 'running' ? navigate(href('meeting-call', mod, { id: m.id })) : m.state === 'ended' ? setAskRestart(m) : navigate(href(`meetings/${m.id}`, mod)))}
+      rowHref={pageOf}
+      onOpen={(m) => (m.state === 'ended' ? setAskRestart(m) : navigate(pageOf(m)!))}
       onNew={() => navigate(href('meetings/new', mod))}
       addActions={[
         { key: 'now', label: 'Jetzt starten', icon: Video, onAction: () => void startMeetingWith(api, null).catch((e) => notify.error('Meeting nicht gestartet', errorMessage(e))) },
@@ -330,7 +335,8 @@ export function InviteDialog({ meeting, open, onClose, onSent }: { meeting: Meet
   const mail = useMailSettings();
   const [to, setTo] = useState('');
   const [message, setMessage] = useState('');
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { recipients: to.split('\n') });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -405,12 +411,7 @@ export async function copyInvite(url: string) {
 }
 
 /* ------------------------------------------------------------------------------- Editor (planen) */
-const splitLocal = (iso: string | null) => {
-  if (!iso) return { date: '', time: '' };
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
-};
+const splitLocal = (iso: string | null) => (iso ? zurichLocalOf(Date.parse(iso)) : { date: '', time: '' });
 
 export function MeetingEditor({ id }: { id: string }) {
   const { api } = useApp();
@@ -428,7 +429,8 @@ export function MeetingEditor({ id }: { id: string }) {
   const [base, setBase] = useState('');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [loadError, setLoadError] = useState('');
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { ...d, plannedAt: [d.date, d.time] });
   const [saving, setSaving] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const contacts = useContactOptions();
@@ -484,7 +486,7 @@ export function MeetingEditor({ id }: { id: string }) {
     setSaving(true);
     setErr(null);
     try {
-      const plannedAt = d.date ? new Date(`${d.date}T${d.time || '00:00'}`).toISOString() : null;
+      const plannedAt = d.date ? zurichLocalToIso(d.date, d.time || '00:00') : null;
       const m = await api.meetings.save(rec?.id ?? null, { title: d.title, plannedAt, contactIds: d.contactIds, notes: d.notes, articleId: d.articleId ?? null }, rec?.version);
       apply(m);
       leaveGuard.markSaved(); // gespeichert: Wechsel auf die Detailseite ohne „Ungespeichert“-Abfrage

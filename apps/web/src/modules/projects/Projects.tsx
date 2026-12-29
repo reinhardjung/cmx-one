@@ -30,7 +30,8 @@ export function ProjectsList() {
   const [k, setK] = useState(0);
   const wf = useWorkflow('project.status');
   const base: Record<string, string> = { ...(mine ? { responsibleUserId: session.user.id } : {}), ...(group ? { groupId: group } : {}) };
-  const open = (p: Project) => navigate(href(`projects/${p.id}`, mod));
+  const pageOf = (p: Project) => href(`projects/${p.id}`, mod);
+  const open = (p: Project) => navigate(pageOf(p));
   // Original CMX One 1.17.39 (apps/projects Views.tsx): Titel mit Symbol und Gruppe, Status, Verantwortlich, Fälligkeit;
   // Status- und Benutzerfilter im Spaltenkopf statt Reiter. Weitere Spalten (Fortschritt, Kunde, Start, Änderung) über die Spaltenauswahl.
   const columns: ColumnDef<Project>[] = [
@@ -80,7 +81,7 @@ export function ProjectsList() {
       columns={columns}
       rowLabel={(p) => p.name}
       defaultSort={{ field: 'name', direction: 'asc' }}
-      onOpen={open}
+      rowHref={pageOf}
       onNew={() => navigate(href('projects/new', mod))}
       baseFilters={Object.keys(base).length ? base : undefined}
       reloadKey={`${group}-${mine}-${k}`}

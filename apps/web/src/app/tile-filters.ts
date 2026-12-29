@@ -46,6 +46,7 @@ import {
   type Task,
   type Ticket,
   type TimeEntry,
+  zoneDay,
 } from '@cmx/contracts';
 import { articleSales } from '../modules/articles/article-sales';
 import { contactEvents } from '../modules/contacts/contact-events';
@@ -81,12 +82,8 @@ const rangeText = (range = '') => {
   const [from = '', to = ''] = range.split('..');
   return from && from === to ? `am ${dmy(from)}` : from && to ? `${dmy(from)} bis ${dmy(to)}` : from ? `ab ${dmy(from)}` : to ? `bis ${dmy(to)}` : '';
 };
-/** Kalendertag eines Zeitpunkts auf diesem Gerät, wie in den Diagrammen (perDay) */
-const localDay = (at: string | null | undefined): IsoDate | null => {
-  if (!at) return null;
-  const d = new Date(at);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+/** Kalendertag eines Zeitpunkts in der Zeitzone der Installation, wie in den Diagrammen (perDay) */
+const localDay = (at: string | null | undefined): IsoDate | null => (at ? zoneDay(at) : null);
 const lookupName = (id: string | undefined, x: TileContext) => x.lookups.find((l) => l.id === id)?.label ?? 'Unbekannt';
 const contactName = async (id: string | undefined, x: TileLabelContext) => {
   const c = id ? await x.api.contacts.get(id).catch(() => null) : null;

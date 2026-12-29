@@ -1,5 +1,5 @@
 /** Bankbuchungen im Budget (22.12.2026, Regel 115): laden, speichern, wiederkehrende automatisch zuordnen */
-import { autoBudgetBookings, budgetSuggestions, type BudgetBankTransaction, type BudgetBooking, type BudgetItem, type BudgetSuggestContext, type Id, type Receipt } from '@cmx/contracts';
+import { autoBudgetBookings, budgetSuggestions, type BudgetBankTransaction, type BudgetBooking, type BudgetItem, type BudgetSuggestContext, type Id, type Receipt, zoneDay } from '@cmx/contracts';
 import { audit } from './audit';
 import type { Queryable, Tx } from './db/pool';
 import { loadRecords } from './engine/repo';
@@ -23,7 +23,7 @@ export async function loadBudgetBank(q: Queryable): Promise<BudgetSuggestContext
       `SELECT t.id, t.bank_account_id, t.booking_date::text AS booking_date, t.amount, t.currency, t.counterparty, t.counterparty_iban, t.contact_id, t.reversal_of_id,
               b.state, b.origin, b.source_transaction_id
          FROM payment_transaction t LEFT JOIN budget_booking b ON b.transaction_id = t.id
-        WHERE t.deleted_at IS NULL AND (b.transaction_id IS NOT NULL OR t.booking_date > current_date - ${DAYS})
+        WHERE t.deleted_at IS NULL AND (b.transaction_id IS NOT NULL OR t.booking_date > '${zoneDay()}'::date - ${DAYS})
         ORDER BY t.booking_date, t.id`,
     )
   ).rows;
@@ -53,7 +53,7 @@ export async function loadBudgetBank(q: Queryable): Promise<BudgetSuggestContext
   // Belege ohne verknüpfte Zahlung: gleicher Betrag heisst „erst mit dem Beleg verknüpfen“ statt doppelt zählen
   const receiptIds = (
     await q.query(
-      `SELECT r.id FROM receipt r WHERE r.deleted_at IS NULL AND NOT r.archived AND r.status <> 'cancelled' AND r.type IN ('invoice','credit_note','receipt') AND r.receipt_date > current_date - ${DAYS + 60}
+      `SELECT r.id FROM receipt r WHERE r.deleted_at IS NULL AND NOT r.archived AND r.status <> 'cancelled' AND r.type IN ('invoice','credit_note','receipt') AND r.receipt_date > '${zoneDay()}'::date - ${DAYS + 60}
           AND NOT EXISTS (SELECT 1 FROM payment_allocation a JOIN payment_transaction t ON t.id = a.transaction_id WHERE a.receipt_id = r.id AND t.deleted_at IS NULL)`,
     )
   ).rows.map((r) => r.id as string);

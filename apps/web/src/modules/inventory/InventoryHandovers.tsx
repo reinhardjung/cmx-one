@@ -85,7 +85,7 @@ export function InventoryHandoversPage() {
         service={api.handovers}
         columns={columns}
         rowLabel={(h) => `${HANDOVER_KIND_TEXT[h.kind]} ${h.actualDate ?? h.plannedDate ?? ''}`}
-        onOpen={(h) => navigate(href(`inventory-handovers/${h.id}`, 'inventory'))}
+        rowHref={(h) => href(`inventory-handovers/${h.id}`, 'inventory')}
         onNew={() => navigate(href('inventory-handovers/new', 'inventory'))}
         registerNew={registerNew}
         extraRowActions={(h) => [{ key: 'pdf', label: 'Übergabeprotokoll (PDF)', icon: FileText, onAction: () => setPdf(h) }]}

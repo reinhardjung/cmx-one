@@ -1,4 +1,5 @@
 import { ApiError, smsNumber, smsSegments, SMS_MAX_LENGTH, SMS_STATE_TEXT, type CommunicationChannel, type SmsMessage, type SmsSettings } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Button, Checkbox, Dialog, FormGrid, MessageSquare, notify, RadioGroup, SelectField, StatusChip, TextArea, TextField, useFormat } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -33,7 +34,8 @@ export function SmsDialog({ open, onClose, contactId, channels, onSent }: { open
   const [via, setVia] = useState<'sms' | 'whatsapp'>('sms');
   const [key, setKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { recipient, message });
   const [result, setResult] = useState<SmsMessage | null>(null);
   // Zurücksetzen nur beim Öffnen (nicht bei jedem Neuzeichnen der Kontaktseite)
   const wasOpen = useRef(false);
@@ -169,7 +171,8 @@ export function SmsSettingsPanel() {
   const [clear, setClear] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { sender, apiKey });
   const [reload, setReload] = useState(0);
   useEffect(() => {
     api.sms.settings().then(

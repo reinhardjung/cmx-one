@@ -174,7 +174,7 @@ export function TaskEditor({ id }: { id: string }) {
                   {children.map((c) => (
                     <li key={c.id} className="py-1.5 flex items-center gap-2 text-sm">
                       {c.isMilestone ? <Diamond size={14} className="text-[var(--accent)] shrink-0" aria-label="Meilenstein" /> : null}
-                      <button type="button" className="font-medium hover:underline truncate text-left" onClick={() => navigate(href(`tasks/${c.id}`, mod))}>
+                      <button type="button" data-entry="" className="font-medium hover:underline truncate text-left" onClick={() => navigate(href(`tasks/${c.id}`, mod))}>
                         {c.title}
                       </button>
                       <StatusChip tone={c.status === 'done' ? 'success' : c.status === 'in_progress' ? 'accent' : 'neutral'}>{TASK_STATUS[c.status].label}</StatusChip>
@@ -210,7 +210,7 @@ export function TaskEditor({ id }: { id: string }) {
                   const t = allTasks.find((x) => x.id === rid);
                   return (
                     <li key={rid} className="flex items-center gap-2 text-sm">
-                      <button type="button" className="font-medium hover:underline truncate text-left" onClick={() => navigate(href(`tasks/${rid}`, mod))}>
+                      <button type="button" data-entry="" className="font-medium hover:underline truncate text-left" onClick={() => navigate(href(`tasks/${rid}`, mod))}>
                         {t?.title ?? 'Aufgabe nicht verfügbar'}
                       </button>
                       {t ? <StatusChip tone={t.status === 'done' ? 'success' : 'warning'}>{TASK_STATUS[t.status].label}</StatusChip> : null}

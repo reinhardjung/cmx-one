@@ -29,6 +29,9 @@ import {
   type ServerPrepareInput,
   type ServerPrepareResult,
   type WpSetupChoice,
+  zoneDay,
+  zoneTime,
+  regionTimeZone,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -306,7 +309,7 @@ async function storeProtocol(db: Db, config: ServerConfig, actor: Actor, server:
   const path = objectPath(config.storageDir, key);
   await mkdir(dirname(path), { recursive: true });
   await writeFile(path, content, { mode: 0o600, flag: 'wx' });
-  const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '-');
+  const stamp = `${zoneDay()} ${zoneTime().replace(':', '-')}`;
   await withTx(db, async (tx) => {
     await insertFile(tx, actor, {
       name: `Setup-Protokoll ${server.name.replace(/[\\/:*?"<>|]/g, '-')} ${stamp}.txt`,
@@ -338,7 +341,7 @@ async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, act
     }
     await setStep(db, runId, { step: 'upload', state: 'ok', msg: 'Skripte übertragen' });
     const hostname = DOMAIN_RE.test(server.hostname) ? server.hostname : hostingDomain(server.name)!;
-    const started = await job(cfg, hostId, fingerprint, { action: 'bootstrap', name: server.name, hostname, ...(config.hostingMonitor.length ? { monitor: config.hostingMonitor } : {}) });
+    const started = await job(cfg, hostId, fingerprint, { action: 'bootstrap', name: server.name, hostname, monitor: [...config.hostingMonitor, `SERVER_TIMEZONE=${regionTimeZone()}`] });
     if (started.exit_code !== 0 || !started.job) return await fail('upload', 'Bootstrap liess sich nicht starten.');
     const res = await follow(db, cfg, hostId, fingerprint, runId, started.job);
     if (res.code !== 0) return await finishRun(db, runId, 'fail', 'Bootstrap mit Fehler beendet.').then(() => db.query("UPDATE server_hosting SET state = 'failed', updated_at = now() WHERE server_id = $1", [server.id]));

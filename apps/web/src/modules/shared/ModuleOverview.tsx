@@ -189,7 +189,7 @@ type Svc<T> = { list(q: ListQuery): Promise<ListResult<T>> };
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-[var(--muted)] py-1">{children}</p>;
 
 /** Zuletzt geändert: die sechs jüngsten Änderungen, Klick öffnet den Eintrag. */
-export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, label, detail, onOpen }: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; label: (r: T) => string; detail?: (r: T) => string; onOpen?: (r: T) => void }) {
+export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, label, detail, onOpen, rowHref }: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; label: (r: T) => string; detail?: (r: T) => string; onOpen?: (r: T) => void; rowHref?: (r: T) => string | undefined }) {
   const fmt = useFormat();
   const { value } = useLoad(() => service.list({ page: 1, pageSize: 6, filters, sort: { field: 'updatedAt', direction: 'desc' } }), [service, JSON.stringify(filters ?? {}), reloadKey]);
   if (!value) return <Empty>Wird geladen …</Empty>;
@@ -198,7 +198,7 @@ export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, 
     <ul className="divide-y divide-[var(--separator)]">
       {value.items.map((r) => (
         <li key={r.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0">
-          <button type="button" className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => onOpen?.(r)} disabled={!onOpen}>
+          <button type="button" data-entry={rowHref?.(r) ? '' : undefined} className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => onOpen?.(r)} disabled={!onOpen}>
             {label(r) || '–'}
           </button>
           {detail?.(r) ? <span className="text-xs text-[var(--muted)] truncate max-w-[40%]">{detail(r)}</span> : null}
@@ -210,7 +210,7 @@ export function RecentTile<T extends RecordMeta>({ service, filters, reloadKey, 
 }
 
 /** Standardkacheln jedes Moduls */
-export function defaultOverviewTiles<T extends RecordMeta>(o: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; label: (r: T) => string; detail?: (r: T) => string; onOpen?: (r: T) => void; /** Liste steht auf einer anderen Seite oder in einem Reiter */ openList?: (tile: 'all' | 'recent') => () => void }): OverviewTileDef[] {
+export function defaultOverviewTiles<T extends RecordMeta>(o: { service: Svc<T>; filters?: Record<string, string>; reloadKey?: unknown; label: (r: T) => string; detail?: (r: T) => string; onOpen?: (r: T) => void; rowHref?: (r: T) => string | undefined; /** Liste steht auf einer anderen Seite oder in einem Reiter */ openList?: (tile: 'all' | 'recent') => () => void }): OverviewTileDef[] {
   const openList = o.openList ?? ((tile: 'all' | 'recent') => tileHere(tile));
   return [
     {
@@ -223,6 +223,6 @@ export function defaultOverviewTiles<T extends RecordMeta>(o: { service: Svc<T>;
         return value ? { value: <>{value.total}<EntryUnit n={value.total} /></>, testId: 'overview-count-value' } : null;
       },
     },
-    { key: 'recent', label: 'Zuletzt geändert', icon: Clock, onOpen: openList('recent'), render: () => <RecentTile service={o.service} filters={o.filters} reloadKey={o.reloadKey} label={o.label} detail={o.detail} onOpen={o.onOpen} /> },
+    { key: 'recent', label: 'Zuletzt geändert', icon: Clock, onOpen: openList('recent'), render: () => <RecentTile service={o.service} filters={o.filters} reloadKey={o.reloadKey} label={o.label} detail={o.detail} onOpen={o.onOpen} rowHref={o.rowHref} /> },
   ];
 }

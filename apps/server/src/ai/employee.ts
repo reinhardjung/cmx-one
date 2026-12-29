@@ -51,6 +51,7 @@ import {
   type Ticket,
   type TicketPrep,
   type TicketPrepPart,
+  zoneDay,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { audit } from '../audit';
@@ -445,7 +446,7 @@ export async function runEmployeeTick(db: Db, config: ServerConfig, log: Log = (
 export async function resumeEmployee(db: Db): Promise<void> {
   waiting.clear();
   await db.query("UPDATE ai_ticket_prep SET state = 'queued' WHERE state = 'running'");
-  await db.query('DELETE FROM ai_day_intro WHERE day < current_date - 14');
+  await db.query('DELETE FROM ai_day_intro WHERE day < $1::date - 14', [zoneDay()]);
   await db.query("DELETE FROM ai_ticket_prep WHERE state = 'done' AND prepared_at < now() - make_interval(days => $1)", [employeeLimits.keepDays]);
 }
 

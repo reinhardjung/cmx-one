@@ -81,7 +81,7 @@ export function InventorySetsPage() {
         columns={columns}
         rowLabel={(d) => `${d.setNumber} ${d.name}`}
         defaultSort={{ field: 'setNumber', direction: 'asc' }}
-        onOpen={(d) => navigate(href(`inventory-sets/${d.id}`, 'inventory'))}
+        rowHref={(d) => href(`inventory-sets/${d.id}`, 'inventory')}
         onNew={() => navigate(href('inventory-sets/new', 'inventory'))}
         registerNew={registerNew}
         extraRowActions={(d) => [{ key: 'label', label: 'QR-Etikett', icon: QrCode, onAction: () => setLabels([setLabel(d)]) }]}

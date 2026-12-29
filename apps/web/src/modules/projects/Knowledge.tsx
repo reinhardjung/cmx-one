@@ -5,7 +5,7 @@
  * ausgefüllt). Liste wie Kontakte, Editor-Seite zweispaltig nach Regel 33 – keine Dialoge.
  */
 import { emptyKnowledgeEntry, helpEntryUrl, KNOWLEDGE_PLACEHOLDERS, knowledgeMatches, knowledgeReplyText, richTextToPlain, type KnowledgeEntry, type KnowledgeEntryInput, type KnowledgePlaceholder } from '@cmx/contracts';
-import { BookOpen, Button, Dialog, EditorHeader, ErrorState, ForbiddenState, Globe, LoadingState, notify, SectionCard, StatusChip, SwitchField, TextField, type ColumnDef } from '@cmx/core';
+import { BookOpen, Button, Dialog, EditorHeader, ErrorState, ForbiddenState, Globe, LoadingState, notify, SectionCard, StatusChip, SwitchField, TextField, useFormat, type ColumnDef } from '@cmx/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -44,6 +44,7 @@ export function KnowledgeList() {
   const { api, lookups } = useApp();
   const lookupLabel = useLookupLabel();
   const cats = lookups.filter((l) => l.type === 'ticket.knowledgeCategory' && l.active);
+  const fmt = useFormat();
   const columns: ColumnDef<KnowledgeEntry>[] = [
     { key: 'title', label: 'Titel', width: 320, primary: true, render: (k) => <span className="font-semibold truncate">{k.title}</span> },
     { key: 'category', label: 'Kategorie', width: 180, filter: 'select', filterOptions: cats.map((c) => ({ value: c.label, label: c.label })), render: (k) => lookupLabel(k.categoryId) || '–' },
@@ -60,7 +61,7 @@ export function KnowledgeList() {
     },
     { key: 'keywords', label: 'Stichwörter', width: 220, render: (k) => <span className="truncate">{k.keywords}</span> },
     { key: 'body', label: 'Text', width: 320, defaultVisible: false, render: (k) => <span className="line-clamp-1">{richTextToPlain(k.body)}</span> },
-    { key: 'updatedAt', label: 'Letzte Änderung', width: 170, filter: 'none', defaultVisible: false, render: (k) => new Date(k.updatedAt).toLocaleString('de-CH') },
+    { key: 'updatedAt', label: 'Letzte Änderung', width: 170, filter: 'none', defaultVisible: false, render: (k) => fmt.dateTime(k.updatedAt) },
   ];
   return (
     <ResourceListPage<KnowledgeEntry>
@@ -73,7 +74,7 @@ export function KnowledgeList() {
       columns={columns}
       rowLabel={(k) => k.title}
       defaultSort={{ field: 'title', direction: 'asc' }}
-      onOpen={(k) => navigate(href(`knowledge/${k.id}`, 'tickets'))}
+      rowHref={(k) => href(`knowledge/${k.id}`, 'tickets')}
       onNew={() => navigate(href('knowledge/new', 'tickets'))}
     />
   );

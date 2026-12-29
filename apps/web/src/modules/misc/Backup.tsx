@@ -12,6 +12,7 @@ import {
   type BackupEntry,
   type BackupSnapshot,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Archive, Button, Checkbox, Copy, Dialog, Download, ErrorState, FolderOpen, RotateCcw, FileText, FormGrid, formatBytes, LoadingState, notify, PageHeader, RefreshCw, SectionCard, SelectField, Settings, ShieldCheck, SimulatedBadge, StatusChip, TextField, useFormat } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { ADAPTER_KIND } from '../../adapters';
@@ -247,7 +248,8 @@ function BackupSettingsCard({ onConnect, onSaved, connecting, activeJob }: { onC
   const [secret, setSecret] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { ...d, secretKey: secret, repositoryPassword: password });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api.backup.settings().then(
@@ -320,7 +322,7 @@ function BackupSettingsCard({ onConnect, onSaved, connecting, activeJob }: { onC
           <div className="flex items-end gap-3 pb-1">
             <Checkbox label="Täglich automatisch sichern" checked={d.scheduleEnabled} onChange={(v) => set({ scheduleEnabled: v })} data-testid="backup-schedule" />
           </div>
-          <TextField label="Uhrzeit (Zürich)" value={d.scheduleTime} onChange={(v) => set({ scheduleTime: v })} placeholder="02:30" error={fieldError(err, 'scheduleTime')} disabled={!d.scheduleEnabled} data-testid="backup-time" />
+          <TextField label="Uhrzeit" value={d.scheduleTime} onChange={(v) => set({ scheduleTime: v })} placeholder="02:30" error={fieldError(err, 'scheduleTime')} disabled={!d.scheduleEnabled} data-testid="backup-time" />
           <SelectField<BackupRetention>
             label="Aufbewahrung"
             value={d.retention}

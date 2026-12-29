@@ -153,7 +153,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       columns={columns}
       rowLabel={(a) => a.title}
       defaultSort={{ field: 'title', direction: 'asc' }}
-      onOpen={(a) => navigate(href(`articles/${a.id}`, mod))}
+      rowHref={(a) => href(`articles/${a.id}`, mod)}
       onNew={() => navigate(href('articles/new', mod))}
       onRemoveFailed={inUse.onRemoveFailed}
       reloadKey={tick}

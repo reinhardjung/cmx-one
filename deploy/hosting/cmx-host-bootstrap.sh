@@ -234,10 +234,14 @@ step haertung "Grundhärtung" s_haertung
 
 # ---------------------------------------------------------------------------------------------------- Grundeinrichtung
 s_basics() {
-  timedatectl set-timezone Europe/Zurich
+  # Zeitzone der CMX-Installation (Regel 173), sonst Zürich
+  local tz=""
+  [ -n "$MONITOR_ENV" ] && [ -f "$MONITOR_ENV" ] && tz=$(sed -n 's/^SERVER_TIMEZONE=//p' "$MONITOR_ENV" | head -n 1)
+  [[ "$tz" =~ ^[A-Za-z_]+(/[A-Za-z0-9_+-]+){0,2}$ ]] || tz=Europe/Zurich
+  timedatectl set-timezone "$tz" || { tz=Europe/Zurich; timedatectl set-timezone "$tz"; }
   [ "$(hostname -f 2>/dev/null)" = "$HOSTNAME_FQDN" ] || hostnamectl set-hostname "$HOSTNAME_FQDN"
   grep -q "[[:space:]]$HOSTNAME_FQDN\$" /etc/hosts || printf '127.0.1.1 %s %s\n' "$HOSTNAME_FQDN" "${HOSTNAME_FQDN%%.*}" >>/etc/hosts
-  echo "Europe/Zurich, Hostname $HOSTNAME_FQDN"
+  echo "$tz, Hostname $HOSTNAME_FQDN"
 }
 step basics "Zeitzone und Hostname" s_basics
 

@@ -3,7 +3,7 @@
  * gerechnet wird überall gleich. Beträge, offene Rechnungen und Verträge nutzen dieselben Regeln wie Belege, Dashboards
  * und Verträge, damit Bildschirm und CMX nie verschiedene Zahlen zeigen.
  */
-import { regionCurrency, regionNumber, perTimeZone } from './region';
+import { regionCurrency, regionNumber, perTimeZone, zoneDay } from './region';
 import type { IsoDate } from './common';
 import { addDays, monthRange, sumByCurrency, weekRange } from './dashboards';
 import type { Weather } from './dashboard-info';
@@ -98,10 +98,9 @@ export interface TileFacts {
 }
 
 /* ------------------------------------------------------------------------------- Zeit und Zahlen */
-const dayFmt = perTimeZone((timeZone) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }));
 const hourFmt = perTimeZone((timeZone) => new Intl.DateTimeFormat('de-CH', { timeZone, hour: '2-digit', minute: '2-digit' }));
 /** Kalendertag am Ort der Installation zu einem Zeitpunkt */
-export const zurichDay = (iso: string | Date): IsoDate => dayFmt().format(typeof iso === 'string' ? new Date(iso) : iso);
+export const zurichDay = (at: string | Date): IsoDate => zoneDay(at);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

@@ -9,7 +9,6 @@ import {
   countryTimeZone,
   REGION_COUNTRIES,
   withHomeCountry,
-  regionTimeZone,
   billsServices,
   claimIssue,
   fixedShareOf,
@@ -464,6 +463,12 @@ import {
   NO_SYSTEM_MAILBOX,
   addDays,
   type WebsiteStatsPeriod,
+  zoneDay,
+  zoneFileStamp,
+  zoneTime,
+  zoneParts,
+  csvFile,
+  csvReadme,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook, type MockNetscan, type MockSitescan } from './db';
 import { mockDisplayTiles } from './display-tiles';
@@ -486,7 +491,7 @@ const selectedAll = (sel: Partial<Record<'contacts' | 'articles' | 'receipts', s
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
 /** Heutiges Datum in Zürich (wie Backend) */
-const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone() }).format(new Date());
+const todayIso = () => zoneDay();
 const uuid = () => crypto.randomUUID();
 const norm = (s: unknown) => (typeof s === 'string' ? lightToPlain(s) : String(s ?? '')).toLocaleLowerCase('de-CH');
 
@@ -1323,16 +1328,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
 
   /* R16: nicht verrechenbare Tätigkeit „Videokonferenz“ (wie Backend addVideoActivity) */
   const videoActivity = (c: Contact, startedAt: string, durationMinutes: number, info = 'Meeting') => {
-    const d = new Date(startedAt);
-    const pad = (n: number) => String(n).padStart(2, '0');
     c.activities.unshift({
       id: uuid(),
       service: '',
       product: '',
       durationHours: Math.round((durationMinutes / 60) * 100) / 100,
       info,
-      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
-      time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+      date: zoneDay(startedAt),
+      time: zoneTime(startedAt),
       billable: false,
       billed: false,
       source: 'videoconference',
@@ -1707,7 +1710,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     prepare: (_a, existing, st) => {
       if (existing) return {};
       st.counters.agreements = (st.counters.agreements ?? st.collections.agreements.length) + 1;
-      return { number: formatAgreementNumber(st.counters.agreements, new Date(now()).getFullYear()) } as Partial<Agreement>;
+      return { number: formatAgreementNumber(st.counters.agreements, zoneParts(now()).year) } as Partial<Agreement>;
     },
   });
   // Budgetposten (22.12.2026, Regel 114)
@@ -2117,7 +2120,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       }
       if (existing) return {};
       st.counters.sets = (st.counters.sets ?? st.collections.devices.length) + 1;
-      return { setNumber: formatSetNumber(st.counters.sets, new Date(now()).getFullYear()) } as Partial<InventoryDevice>;
+      return { setNumber: formatSetNumber(st.counters.sets, zoneParts(now()).year) } as Partial<InventoryDevice>;
     },
     after: (dev, st) => {
       for (const i of st.collections.inventory) if (dev.componentIds.includes(i.id)) i.deviceId = dev.id;
@@ -2267,7 +2270,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   /* E-Mail-Versand (Mock) */
   const mailSettingsOf = (uid: Id): MailSettings => {
     const m = db.state.mail?.[uid];
-    if (!m) return { smtpHost: '', smtpPort: 587, smtpTls: 'starttls', fromAddress: '', fromName: '', smtpUser: '', passwordConfigured: false, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Zurich', version: 0, configured: false };
+    if (!m) return { smtpHost: '', smtpPort: 587, smtpTls: 'starttls', fromAddress: '', fromName: '', smtpUser: '', passwordConfigured: false, timezone: db.state.settings.timeZone, version: 0, configured: false };
     return { ...m, configured: !!(m.smtpHost && m.fromAddress) };
   };
   /* E-Mail-Absender (Mock): gleiche Regeln wie das Backend, verschickt wird nichts */
@@ -3750,9 +3753,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         audit('sms', msg.id, 'create', `SMS an ${input.recipient}: vom Anbieter angenommen`);
         const c = input.contactId ? db.state.collections.contacts.find((x) => x.id === input.contactId) : undefined;
         if (c) {
-          const d = new Date();
-          const pad = (n: number) => String(n).padStart(2, '0');
-          c.activities.unshift({ id: uuid(), service: '', product: '', durationHours: 0, info: `SMS an ${input.recipient}: ${input.message}`.slice(0, 2000), date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, billable: false, billed: false, source: 'sms', articleId: null });
+          c.activities.unshift({ id: uuid(), service: '', product: '', durationHours: 0, info: `SMS an ${input.recipient}: ${input.message}`.slice(0, 2000), date: zoneDay(), time: zoneTime(), billable: false, billed: false, source: 'sms', articleId: null });
           c.version++;
           c.updatedAt = now();
         }
@@ -5624,8 +5625,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const cols = db.state.collections as unknown as Record<string, unknown[]>;
         const entries = Object.entries(cols).filter(([, v]) => Array.isArray(v)).map(([k, v]) => ({ name: `data/${k}.json`, data: enc.encode(JSON.stringify(v)) }));
         entries.unshift({ name: 'manifest.json', data: enc.encode(JSON.stringify({ format: 'cmx-one-data', version: 1, createdAt: new Date().toISOString(), mock: true })) });
+        // Vorschau: nur Kontakte; alle Bereiche schreibt der Server (data-csv.ts)
+        entries.push(csvReadme(), csvFile('Kontakte', ['Kundennummer', 'Name', 'Website'], db.state.collections.contacts.filter((c) => !c.deletedAt).map((c) => [c.customerNumber ?? '', c.displayName, c.website ?? ''])));
         const zip = await writeZip(entries);
-        return { fileName: `cmx-daten-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`, blob: new Blob([zip as BlobPart], { type: 'application/zip' }) };
+        return { fileName: `cmx-daten-${zoneFileStamp()}.zip`, blob: new Blob([zip as BlobPart], { type: 'application/zip' }) };
       },
       async deleteAll(confirm: string) {
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');

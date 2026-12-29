@@ -1,5 +1,5 @@
 import { LeaveConfirmHost } from './LeaveConfirmHost';
-import { isoWeek, LOOKUP_TYPES, type LookupType } from '@cmx/contracts';
+import { isoWeek, LOOKUP_TYPES, type LookupType, type ZoneParts, zoneParts } from '@cmx/contracts';
 import { Popover } from '@heroui/react';
 import { Button, Checkbox, formatBytes, HoverHint, IconButton, LogOut, Menu, Moon, notify, Settings, Sun, Table2, Trash2, LifeBuoy, HardDrive, useTheme, X, cx } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -93,17 +93,17 @@ function useClockPrefs(): [ClockPrefs, (p: Partial<ClockPrefs>) => void] {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const weekdayText = (now: Date, f: WdFmt) => (f === 'long' ? WD_LONG[now.getDay()]! : f === 'short' ? WD_LONG[now.getDay()]!.slice(0, 2) : '');
+const weekdayText = (now: ZoneParts, f: WdFmt) => (f === 'long' ? WD_LONG[now.weekday]! : f === 'short' ? WD_LONG[now.weekday]!.slice(0, 2) : '');
 /** Datumszeile aus den Bausteinen, z. B. „Mi 09.Dez.26“, „Mittwoch 09-12-2026“, „9. Dezember 2026“ */
-function clockDate(now: Date, c: Pick<ClockPrefs, 'dateWeekday' | 'day' | 'month' | 'year' | 'sep'>): string {
-  const y = c.year === '4' ? String(now.getFullYear()) : c.year === '2' ? String(now.getFullYear()).slice(2) : '';
+function clockDate(now: ZoneParts, c: Pick<ClockPrefs, 'dateWeekday' | 'day' | 'month' | 'year' | 'sep'>): string {
+  const y = c.year === '4' ? String(now.year) : c.year === '2' ? String(now.year).slice(2) : '';
   let d: string;
   if (c.month === 'long') {
     // ausgeschriebener Monat liest sich mit Leerzeichen: „9. Dezember 2026“
-    d = [c.day ? `${now.getDate()}.` : '', MONTH_LONG[now.getMonth()], y].filter(Boolean).join(' ');
+    d = [c.day ? `${now.day}.` : '', MONTH_LONG[now.month - 1], y].filter(Boolean).join(' ');
   } else {
-    const m = c.month === 'num' ? pad(now.getMonth() + 1) : c.month === 'short' ? MO[now.getMonth()]! : '';
-    d = [c.day ? pad(now.getDate()) : '', m, y].filter(Boolean).join(c.sep);
+    const m = c.month === 'num' ? pad(now.month) : c.month === 'short' ? MO[now.month - 1]! : '';
+    d = [c.day ? pad(now.day) : '', m, y].filter(Boolean).join(c.sep);
   }
   return [weekdayText(now, c.dateWeekday), d].filter(Boolean).join(' ');
 }
@@ -147,14 +147,15 @@ function ClockOptions({ label, testId, trigger, children }: { label: string; tes
 
 function ClockBlock() {
   const [c, set] = useClockPrefs();
-  const now = useNow(c.seconds ? 1000 : 15000);
+  const at = useNow(c.seconds ? 1000 : 15000);
+  const now = zoneParts(at);
   const [weatherShown, setWeatherShown] = useWeatherShown();
   const wd = () => [
     { value: 'off' as const, label: 'aus' },
     { value: 'short' as const, label: weekdayText(now, 'short') },
     { value: 'long' as const, label: weekdayText(now, 'long') },
   ];
-  const dateLine = `${clockDate(now, c)}${c.week ? `  KW ${isoWeek(now)}` : ''}`;
+  const dateLine = `${clockDate(now, c)}${c.week ? `  KW ${isoWeek(at)}` : ''}`;
   return (
     <div className="flex flex-col items-end justify-center leading-tight px-3 min-w-0 max-w-full overflow-hidden whitespace-nowrap" aria-label="Datum und Uhrzeit">
       <div className="flex items-center gap-2 max-w-full min-w-0">
@@ -162,11 +163,11 @@ function ClockBlock() {
           label="Anzeige der Uhrzeit wählen"
           testId="clock-time"
           trigger={
-            <span className="text-lg font-semibold tabular-nums" aria-label={`${weekdayText(now, c.timeWeekday)} ${pad(now.getHours())}:${pad(now.getMinutes())}${c.seconds ? `:${pad(now.getSeconds())}` : ''}`.trim()}>
+            <span className="text-lg font-semibold tabular-nums" aria-label={`${weekdayText(now, c.timeWeekday)} ${pad(now.hour)}:${pad(now.minute)}${c.seconds ? `:${pad(now.second)}` : ''}`.trim()}>
               {c.timeWeekday !== 'off' ? `${weekdayText(now, c.timeWeekday)} ` : ''}
-              {pad(now.getHours())}:{pad(now.getMinutes())}
+              {pad(now.hour)}:{pad(now.minute)}
               {/* Sekunden klein und hochgestellt: die Uhrzeit wird kaum breiter */}
-              {c.seconds ? <sup className="ml-px text-[11px] font-medium text-[var(--muted)] align-super relative top-[2px]" data-testid="clock-seconds">{pad(now.getSeconds())}</sup> : null}
+              {c.seconds ? <sup className="ml-px text-[11px] font-medium text-[var(--muted)] align-super relative top-[2px]" data-testid="clock-seconds">{pad(now.second)}</sup> : null}
             </span>
           }
         >
@@ -193,16 +194,16 @@ function ClockBlock() {
         >
           <p className="text-xs font-semibold text-[var(--muted)]">Datum anzeigen</p>
           <Choice label="Wochentag" value={c.dateWeekday} onChange={(v) => set({ dateWeekday: v })} options={wd()} testId="clock-date-weekday" />
-          <Choice label="Tag" value={c.day ? 'on' : 'off'} onChange={(v) => set({ day: v === 'on' })} options={[{ value: 'off', label: 'aus' }, { value: 'on', label: pad(now.getDate()) }]} testId="clock-date-day" />
+          <Choice label="Tag" value={c.day ? 'on' : 'off'} onChange={(v) => set({ day: v === 'on' })} options={[{ value: 'off', label: 'aus' }, { value: 'on', label: pad(now.day) }]} testId="clock-date-day" />
           <Choice
             label="Monat"
             value={c.month}
             onChange={(v) => set({ month: v })}
             options={[
               { value: 'off', label: 'aus' },
-              { value: 'num', label: pad(now.getMonth() + 1) },
-              { value: 'short', label: MO[now.getMonth()]! },
-              { value: 'long', label: MONTH_LONG[now.getMonth()]! },
+              { value: 'num', label: pad(now.month) },
+              { value: 'short', label: MO[now.month - 1]! },
+              { value: 'long', label: MONTH_LONG[now.month - 1]! },
             ]}
             testId="clock-date-month"
           />
@@ -212,8 +213,8 @@ function ClockBlock() {
             onChange={(v) => set({ year: v })}
             options={[
               { value: 'off', label: 'aus' },
-              { value: '2', label: String(now.getFullYear()).slice(2) },
-              { value: '4', label: String(now.getFullYear()) },
+              { value: '2', label: String(now.year).slice(2) },
+              { value: '4', label: String(now.year) },
             ]}
             testId="clock-date-year"
           />

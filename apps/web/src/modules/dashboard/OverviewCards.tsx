@@ -1,5 +1,5 @@
 import { contactListName, favoriteLinkIssue, receiptTotals, SECURITY_NOTICE_KIND_TEXT, type Contact, type FavoriteLink, type Receipt, type SecurityNotices, type Task, type TileSize, type UnreadMailbox } from '@cmx/contracts';
-import { TileCard, Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, SelectField, ShieldAlert, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon } from '@cmx/core';
+import { TileCard, Button, CalendarDays, Clock, ExternalLink, formatMoney, IconButton, Link as LinkIcon, Mail, notify, Plus, Receipt as ReceiptIcon, RefreshCw, SelectField, ShieldAlert, todayIso, Trash2, Users, useFormat, Wallet, type LucideIcon, nowTime } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -212,7 +212,7 @@ function Card({ tileKey, title, icon, hint, onOpen, size, onSize, onRemove, chil
 export function Row({ title, detail, right, onOpen, danger }: { title: string; detail?: string; right?: string; onOpen: () => void; danger?: boolean }) {
   return (
     <li className="py-1.5 flex items-center gap-2 text-sm min-w-0">
-      <button type="button" className="font-medium truncate text-left hover:underline min-w-0 shrink-0 max-w-[60%]" onClick={onOpen}>
+      <button type="button" data-entry="" className="font-medium truncate text-left hover:underline min-w-0 shrink-0 max-w-[60%]" onClick={onOpen}>
         {title}
       </button>
       {detail ? <span className={`text-xs truncate min-w-0 ${danger ? 'text-[var(--danger)]' : 'text-[var(--muted)]'}`}>{detail}</span> : null}
@@ -318,8 +318,7 @@ function UnreadMail({ limit }: { limit: number }) {
   const when = (d: string | null) => {
     if (!d) return '';
     const t = new Date(d);
-    if (t.toDateString() === new Date().toDateString()) return t.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
-    return fmt.date(`${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`);
+    return todayIso(t) === todayIso() ? nowTime(t) : fmt.date(todayIso(t));
   };
   if (error) return <Empty>Derzeit nicht verfügbar: {error}</Empty>;
   if (!box) return <Empty>Ungelesene E-Mails werden geladen …</Empty>;

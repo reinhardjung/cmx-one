@@ -43,7 +43,7 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
               <li key={`${t.articleId}|${t.currency}`} className="py-1.5 flex items-center gap-2 text-sm">
                 <span className="w-5 text-[var(--muted)] tabular-nums">{i + 1}.</span>
                 <Package size={14} className="text-[var(--muted)] shrink-0" aria-hidden />
-                <button type="button" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`articles/${t.articleId}`, 'business'))}>
+                <button type="button" data-entry="" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`articles/${t.articleId}`, 'business'))}>
                   {title(t.articleId)}
                 </button>
                 <span className="ml-auto text-[var(--muted)] tabular-nums shrink-0">{regionNumber(t.quantity)} ×</span>
@@ -61,7 +61,7 @@ export function ArticleDashboard({ reloadKey, show = () => true, hide }: { reloa
             {data!.sales.customers.slice(0, 6).map((c, i) => (
               <li key={`${c.contactId}|${c.currency}`} className="py-1.5 flex items-center gap-2 text-sm">
                 <span className="w-5 text-[var(--muted)] tabular-nums">{i + 1}.</span>
-                <button type="button" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`contacts/${c.contactId}`, 'start'))}>
+                <button type="button" data-entry="" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`contacts/${c.contactId}`, 'start'))}>
                   {cname(c.contactId)}
                 </button>
                 <span className="ml-auto tabular-nums shrink-0">{formatMoney(c.revenue, c.currency)}</span>

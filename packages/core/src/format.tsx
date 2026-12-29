@@ -2,6 +2,22 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
 export type DateFormatPattern = 'dd.MM.yyyy' | 'dd.MM.yy' | 'yyyy-MM-dd';
 
+/** Teile eines Zeitpunkts in der Zeitzone der Installation; weekday 0 = Sonntag */
+export interface ZoneClock {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  weekday: number;
+}
+let zone = (d: Date): ZoneClock => ({ year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate(), hour: d.getHours(), minute: d.getMinutes(), second: d.getSeconds(), weekday: d.getDay() });
+/** Zeitzone der Installation; setzt die App beim Laden der Einstellungen (Regel 173), wie das Zahlenformat */
+export const setZoneClock = (parts: typeof zone): void => {
+  zone = parts;
+};
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** Formatiert ISO-Datum/-Zeitstempel nach System-Datumsformat (R15). Ungültig/leer → „–“. */
@@ -13,9 +29,7 @@ export function formatDatePattern(value: string | null | undefined, pattern: Dat
   if (value.length > 10) {
     const dt = new Date(value);
     if (Number.isNaN(dt.getTime())) return '–';
-    y = dt.getFullYear();
-    mo = dt.getMonth() + 1;
-    d = dt.getDate();
+    ({ year: y, month: mo, day: d } = zone(dt));
   } else {
     y = Number(m[1]);
     mo = Number(m[2]);
@@ -35,7 +49,7 @@ export function formatTime(value: string | null | undefined): string {
   if (!value) return '';
   const dt = new Date(value);
   if (Number.isNaN(dt.getTime())) return '';
-  return `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+  return nowTime(dt);
 }
 
 export function formatBytes(bytes: number | null | undefined): string {
@@ -70,8 +84,15 @@ export function formatMoney(value: number | null | undefined, currency = numbers
   return formatNumber(value, { style: 'currency', currency, minimumFractionDigits: 2 });
 }
 
-export const todayIso = (d = new Date()): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-export const nowTime = (d = new Date()): string => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/** Kalendertag und Uhrzeit in der Zeitzone der Installation (Vorgabe: jetzt), nie in jener des Geräts */
+export const todayIso = (d = new Date()): string => {
+  const p = zone(d);
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}`;
+};
+export const nowTime = (d = new Date()): string => {
+  const p = zone(d);
+  return `${pad(p.hour)}:${pad(p.minute)}`;
+};
 
 interface FormatCtx {
   datePattern: DateFormatPattern;

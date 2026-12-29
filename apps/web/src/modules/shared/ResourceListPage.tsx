@@ -39,7 +39,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage, useResourceList } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
-import { useRoute } from '../../app/router';
+import { navigate, useRoute } from '../../app/router';
 import { clearTile } from '../../app/tile-filters';
 import { listAll } from './backup';
 import { BackupImportPanel, useBackupExport } from './DataBackup';
@@ -66,7 +66,10 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   /** Spalte „Bestand“ standardmässig ausgeblendet (Filter bleibt wirksam, über „Spalten konfigurieren“ einblendbar). */
   stockColumnHidden?: boolean;
   rowLabel: (r: T) => string;
+  /** Eintrag öffnen; ohne Angabe die Seite aus `rowHref` */
   onOpen?: (r: T) => void;
+  /** Adresse der Seite des Eintrags (Regel 171); ohne Seite, z. B. nur ein Fenster, weglassen oder undefined liefern */
+  rowHref?: (r: T) => string | undefined;
   onNew?: () => void;
   /** Feste Filter (z. B. Dateibereich), nicht sichtbar. */
   baseFilters?: Record<string, string>;
@@ -186,6 +189,11 @@ function ViewSwitch({ views, current, onChange }: { views: { key: ListView; labe
 export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<T>) {
   const { prefs, updatePrefs, api } = useApp();
   const can = useCan();
+  const { rowHref } = p;
+  const onOpen = p.onOpen ?? (rowHref && ((r: T) => {
+    const to = rowHref(r);
+    if (to) navigate(to);
+  }));
   const fmt = useFormat();
   const text = PAGE_TEXT[p.pageKey] ?? { title: p.pageKey, subtitle: '' };
   // Spaltenfilter aus der Adresse (#/articles?module=…&f.category=Hardware), z. B. von der KI geöffnet
@@ -324,7 +332,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   }, [registerNew, canNew]);
 
   const rowActions = (r: T): MenuAction[] => [
-    ...(p.onOpen ? [{ key: 'open', label: write ? 'Bearbeiten' : 'Ansehen', icon: SquarePen, onAction: () => p.onOpen!(r) }] : []),
+    ...(onOpen ? [{ key: 'open', label: write ? 'Bearbeiten' : 'Ansehen', icon: SquarePen, onAction: () => onOpen(r) }] : []),
     ...(p.extraRowActions?.(r) ?? []),
     ...(p.noDuplicate ? [] : [{ key: 'dup', label: 'Duplizieren', icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r) }, ...(p.duplicateAs?.(r) ?? []).map((x) => ({ key: x.label, label: x.label, icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r, x.run) }))]),
     ...(p.noArchive
@@ -404,7 +412,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       const copy = await duplicate(r.id);
       notify.success('Duplikat angelegt');
       reload();
-      if (p.onOpen && copy?.id) p.onOpen(copy);
+      if (onOpen && copy?.id) onOpen(copy);
     } catch (e) {
       notify.error('Aktion fehlgeschlagen', errorMessage(e));
     } finally {
@@ -415,7 +423,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   // Spalten nur bei offenem Schloss verschieben (15.12.2026)
   const layoutUnlocked = useDashboardConfig().editing;
   const overviewOn = p.overview !== false && !p.hideHeader && !p.headerIcon;
-  const defaults = defaultOverviewTiles<T>({ service: svc as never, filters: p.baseFilters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, label: p.rowLabel, onOpen: p.onOpen });
+  const defaults = defaultOverviewTiles<T>({ service: svc as never, filters: p.baseFilters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, label: p.rowLabel, onOpen, rowHref });
   const overview = useModuleOverview(p.listKey, overviewOn ? (typeof p.overview === 'function' ? p.overview(defaults) : defaults) : [], { compact: p.overviewCompact });
 
   const isOpen = (r: T) => openRows[r.id] ?? (allOpen || !!p.subRows?.hit?.(r, dataFilters));
@@ -537,7 +545,8 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         status={status}
         errorMessage={error}
         onRetry={reload}
-        onOpen={p.onOpen}
+        onOpen={onOpen}
+        rowHref={p.rowHref}
         rowActions={rowActions}
         subRows={subRows}
         selected={selected}

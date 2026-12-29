@@ -3,7 +3,7 @@
  * ohne Anmeldung, nur lesend (lokal unter /help). Kunden suchen hier, bevor sie ein Ticket eröffnen; wer nichts findet,
  * schreibt an die Adresse des Ticket-Eingangs. Eigenes, schlichtes Design wie der Shop (nicht die CMX-Oberfläche).
  */
-import { helpPageTitle, type HelpEntry, type HelpEntrySummary, type HelpInfo } from '@cmx/contracts';
+import { helpPageTitle, type HelpEntry, type HelpEntrySummary, type HelpInfo, regionTimeZone, setRegion } from '@cmx/contracts';
 import { useEffect, useMemo, useState, type AnchorHTMLAttributes } from 'react';
 import { logoTone } from '../shell/logo-tone';
 import './help.css';
@@ -100,7 +100,7 @@ export function HelpApp() {
   const [entries, setEntries] = useState<HelpEntrySummary[] | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    get<HelpInfo>('/info').then(setInfo, (e) => setError((e as Error).message));
+    get<HelpInfo>('/info').then((i) => (i.region && setRegion(i.region.country, i.region.timeZone), setInfo(i)), (e) => setError((e as Error).message));
     get<HelpEntrySummary[]>('/entries').then(setEntries, (e) => setError((e as Error).message));
   }, []);
   useEffect(() => {
@@ -245,7 +245,7 @@ function Article({ id, info }: { id: string; info: HelpInfo | null }) {
                 ))}
             </ul>
           ) : null}
-          <p className="upd">Zuletzt aktualisiert am {new Date(e.updatedAt).toLocaleDateString('de-CH')}</p>
+          <p className="upd">Zuletzt aktualisiert am {new Date(e.updatedAt).toLocaleDateString('de-CH', { timeZone: regionTimeZone() })}</p>
         </>
       )}
     </article>

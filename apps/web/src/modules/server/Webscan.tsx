@@ -46,7 +46,7 @@ export function WebscanPage() {
         columns={columns}
         rowLabel={(n) => `WebScan ${n.customer}`}
         defaultSort={{ field: 'createdAt', direction: 'desc' }}
-        onOpen={(n) => navigate(href(`webscan/${n.id}`, 'system'))}
+        rowHref={(n) => href(`webscan/${n.id}`, 'system')}
         onNew={() => navigate(href('webscan/new', 'system'))}
         registerNew={registerNew}
         emptyTitle="Noch keine WebScans."

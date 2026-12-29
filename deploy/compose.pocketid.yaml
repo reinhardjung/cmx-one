@@ -14,7 +14,7 @@ services:
       # Sitzung so lang wie in CMX One (CMX_SESSION_HOURS, umgerechnet in cmx.sh load_env): Wer in CMX One angemeldet ist,
       # öffnet die Dienste ohne zweiten Passkey (22.12.2026). Geht dem Wert in der Pocket-ID-Oberfläche vor.
       SESSION_DURATION: ${CMX_POCKETID_SESSION_MINUTES:-480}
-      TZ: ${TZ:-Europe/Zurich}
+      TZ: ${CMX_TZ:-Europe/Zurich}
     secrets: [pocketid_encryption_key]
     volumes:
       - pocketid:/app/data
