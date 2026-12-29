@@ -12,9 +12,10 @@ import { useArticles } from '../shared/fields';
 interface ScanRow extends RecordMeta {
   contactId: string | null;
   customer: string;
-  articleId: string | null;
-  variantId: string | null;
-  article: string;
+  /** fehlt beim MailScan: Dort wird nichts je Postfach verrechnet */
+  articleId?: string | null;
+  variantId?: string | null;
+  article?: string;
 }
 
 /** Spalten „Kontakt“ und „Artikel“: Der Filter bietet nur an, was vorkommt. Klick öffnet Kontakt oder Artikel, der Rest der Zeile den Scan. */
@@ -24,7 +25,7 @@ export function useScanColumns<T extends ScanRow>(service: Pick<ResourceService<
   const options = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true })).map((value) => ({ value, label: value }));
   return [
     { key: 'customer', label: 'Kontakt', width: 260, primary: true, filter: 'suggest', filterOptions: options(all.map((n) => n.customer)), href: (n) => (n.contactId && n.customer && can('contacts.read') ? href(`contacts/${n.contactId}`, 'start') : undefined), render: (n) => n.customer || '–' },
-    { key: 'article', label: 'Artikel', width: 260, filter: 'suggest', filterOptions: options(all.map((n) => n.article)), href: (n) => (n.article && can('articles.read') ? href(`articles/${n.articleId}`, 'business', n.variantId ? { variant: n.variantId } : {}) : undefined), render: (n) => n.article || '–' },
+    { key: 'article', label: 'Artikel', width: 260, filter: 'suggest', filterOptions: options(all.map((n) => n.article ?? '')), href: (n) => (n.article && can('articles.read') ? href(`articles/${n.articleId}`, 'business', n.variantId ? { variant: n.variantId } : {}) : undefined), render: (n) => n.article || '–' },
   ];
 }
 

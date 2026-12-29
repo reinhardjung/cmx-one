@@ -466,7 +466,8 @@ import {
 import { MockDb, type Collections, type DbState, type MockAddressBook, type MockNetscan, type MockSitescan } from './db';
 import { mockDisplayTiles } from './display-tiles';
 import { MOCK_AI_MODEL, mockEmployee } from './employee';
-import { mockSpam } from './spam';
+import { MAILSCAN_STATE_TEXT, mailscanIssues, mailscanSameLogin, type Mailscan, type MailscanInput, type MailscanState } from '@cmx/contracts';
+import { MAIL as MOCK_MAIL, mockSpam, type MockMailscan } from './spam';
 import { mockBusinessCard } from './business-card';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
 import { SIM_FLEET_HOSTS, simulatedFleetDetail, simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
@@ -1097,7 +1098,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
 
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
-  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans', 'webscans', 'sitescans']);
+  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans', 'webscans', 'sitescans', 'mailscans']);
   const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans', 'webscans', 'sitescans']);
 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): MockService<T, I> {
@@ -1962,6 +1963,38 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     addScanner: webscanOnlyReal,
   };
 
+  // MailScan (Regeln 125 und 169): Datensatz wie das Backend; Postfach und KI sind simuliert
+  const mailscan = mockSpam({ db, gate, user, audit, mailbox: () => mailboxOf(user().id) });
+  const mailscanState = (n: Mailscan): MailscanState => (!n.active ? 'paused' : (db.state.spam?.mode ?? 'off') === 'off' ? 'off' : 'active');
+  const mailscansBase = resource<MockMailscan, MailscanInput>({
+    entity: 'mailscan',
+    coll: 'mailscans',
+    module: 'files',
+    title: (n) => `MailScan ${n.username}`.trim(),
+    href: (n) => `#/mailscan/${n.id}?module=system`,
+    searchKeys: ['username', 'customer'],
+    text: (n, k, st) => (k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(MAILSCAN_STATE_TEXT[mailscanState(n)]) : norm((n as unknown as AnyRecord)[k])),
+    access: () => (user().role === 'admin' ? 'manage' : null),
+    decorate: (n, st) => ({ ...n, own: false, external: n.imapHost !== MOCK_MAIL.imapHost, customer: contactName(st, n.contactId), state: mailscanState(n), checkedAt: mailscan.checkedAt(n.active), ...mailscan.numbers(mailscan.itemsOf(n.id, n.active)) }),
+    validate: (n, existing, st) => {
+      if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+      const e = mailscanIssues(n);
+      if (!n.password && !(existing && mailscanSameLogin(existing, n))) e.push({ field: 'password', message: existing ? 'Anderer Server oder Benutzer: Kennwort neu eingeben.' : 'Bitte das Kennwort eingeben.' });
+      if (!e.length && st.collections.mailscans.some((b) => b.id !== existing?.id && !b.deletedAt && b.imapHost.toLowerCase() === n.imapHost.toLowerCase() && b.username.toLowerCase() === n.username.toLowerCase() && b.folder === n.folder)) e.push({ field: 'username', message: 'Dieses Postfach gibt es schon.' });
+      if (!e.length && n.active && db.controls.servicesDown) throw new ApiError('validation', 'Verbindung fehlgeschlagen: Server nicht erreichbar (simuliert).');
+      return e;
+    },
+    // das Kennwort wird nie abgelegt
+    prepare: () => ({ password: undefined }) as Partial<MockMailscan>,
+  });
+  const mailscans: CmxApi['mailscans'] = {
+    ...(mailscansBase as unknown as ResourceService<Mailscan, MailscanInput>),
+    async status(id) {
+      const n = await mailscansBase.get(id);
+      return structuredClone({ state: n.state, error: '', checkedAt: n.checkedAt, checkedWeek: n.checkedWeek, spamWeek: n.spamWeek, phishingWeek: n.phishingWeek, items: mailscan.itemsOf(id, n.active), allowed: mailscan.allowed(id) });
+    },
+  };
+
   // SiteScan (Regel 160): fester Musterscan, damit sich die Seite ohne Server bedienen lässt; das PDF entsteht nur mit dem echten Server
   const sampleSitescan = (address: string): SitescanResult => ({
     url: `https://${address}/`,
@@ -1985,10 +2018,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     module: 'files',
     title: (n) => `SiteScan ${n.address}`.trim(),
     href: (n) => `#/sitescan/${n.id}?module=system`,
-    searchKeys: ['address', 'customer'],
-    text: (n, k, st) => (k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${SITESCAN_STATE_TEXT[n.state]} ${n.state}`) : norm((n as unknown as AnyRecord)[k])),
+    searchKeys: ['address', 'customer', 'article'],
+    text: (n, k, st) => (k === 'article' ? norm(articleLabel(st, n)) : k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${SITESCAN_STATE_TEXT[n.state]} ${n.state}`) : norm((n as unknown as AnyRecord)[k])),
     access: () => (user().role === 'admin' ? 'manage' : null),
-    decorate: ({ now: _n, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId) }) as MockSitescan,
+    decorate: ({ now: _n, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId), article: articleLabel(st, n) }) as MockSitescan,
     validate: (n, existing) => {
       if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
       const fixed = !!existing && existing.state !== 'new' && existing.state !== 'failed';
@@ -3664,6 +3697,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     netscans,
     webscans,
     sitescans,
+    mailscans,
     scanConsents: {
       async revoke() {
         await gate('files.write', 'write');
@@ -5967,7 +6001,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return mockChatOut(c);
       },
     },
-    spam: mockSpam({ db, gate, user, audit, mailbox: () => mailboxOf(user().id) }),
+    spam: mailscan.spam,
     employee: mockEmployee({ db, gate, user, audit, api: () => api, sources: async (id) => (await mockAiSources('ticket', id)).sources }),
     ai: {
       async config() {

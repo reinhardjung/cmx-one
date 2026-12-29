@@ -2,13 +2,14 @@ import { ApiError, ticketTiming, type Contact, type FieldError, type ListQuery, 
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
-import { withTx, type Queryable, type Tx } from '../db/pool';
+import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
 import { archiveRecord, checkRowAccess, duplicateRecord, getRecord, listRecords, loadRecords, removeRecord, requirePerm, restoreRecord, saveRecord, saveRecordTx } from '../engine/repo';
 import { decField } from '../auth/keys';
 import type { Actor, EntityDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { contactNameSql, contacts, credentials, ENTITIES, tickets } from '../entities';
 import { addVideoActivity } from './meetings';
+import { checkMailscan } from '../mail/spam';
 import type { Req, Router } from '../http/http';
 
 export function parseListQuery(qs: URLSearchParams): ListQuery {
@@ -49,6 +50,9 @@ const validId = (id: string) => {
   if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Datensatz nicht gefunden.');
   return id.toLowerCase();
 };
+
+/** Prüfungen gegen fremde Server vor dem Speichern: Sie dürfen keine Transaktion offen halten */
+const BEFORE_SAVE: Record<string, (db: Db, actor: Actor, id: string | null, data: Record<string, unknown>) => Promise<void>> = { mailscans: checkMailscan };
 
 export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
   /* R16: kontaktgestartete Videokonferenz → nicht verrechenbare Tätigkeit */
@@ -305,10 +309,16 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
     const d = def as EntityDef<never, never>;
     r.get(base, (req) => listRecords(db, d, parseListQuery(req.query), actorOf(req)));
     r.get(`${base}/:id`, (req) => getRecord(db, d, validId(req.params.id!), actorOf(req)));
-    r.post(base, async (req) => saveRecord(db, d, await saveBody(req) as never, actorOf(req), { manual: true }));
+    const before = BEFORE_SAVE[def.resource];
+    r.post(base, async (req) => {
+      const body = await saveBody(req);
+      await before?.(db, actorOf(req), null, body.data as Record<string, unknown>);
+      return saveRecord(db, d, body as never, actorOf(req), { manual: true });
+    });
     r.put(`${base}/:id`, async (req) => {
       const body = await saveBody(req);
       const expectedVersion = ifMatch(req);
+      await before?.(db, actorOf(req), validId(req.params.id!), body.data as Record<string, unknown>);
       return saveRecord(db, d, { id: validId(req.params.id!), expectedVersion, ...body } as never, actorOf(req), { requireVersion: true, manual: true });
     });
     r.delete(`${base}/:id`, async (req) => {

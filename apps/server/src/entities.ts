@@ -101,13 +101,14 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  WEBSCAN_STATE_TEXT, type Webscan, type WebscanInput, SITESCAN_STATE_TEXT, sitescanAddress, type Sitescan, type SitescanInput, type TimeEntryInput, customerNumberFor, receiptLinks, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, NETSCAN_STATE_TEXT, type Netscan, type NetscanInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+  mailscanIssues, mailscanSameLogin, type Mailscan, type MailscanInput, WEBSCAN_STATE_TEXT, type Webscan, type WebscanInput, SITESCAN_STATE_TEXT, sitescanAddress, type Sitescan, type SitescanInput, type TimeEntryInput, customerNumberFor, receiptLinks, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, NETSCAN_STATE_TEXT, type Netscan, type NetscanInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import { articleInputIssues, checkPartsOnTouch, completeArticleInput, completeReceiptPositions, decorateNumberLock, refreshPartOwners, registerNumbers } from './article-parts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
 import { createHash, randomUUID } from 'node:crypto';
 import { audit } from './audit';
 import { ownServerId } from './platform/install-owner';
+import { BOX_PWD, decorateMailscans, MAILSCAN_STATE_LABEL, MAILSCAN_USER, MAILSCAN_VISIBLE, mailscanDuplicate, mailscanWeek } from './mail/mailscan';
 import { assignTicketSla, decorateTicketSla } from './sla';
 import { decField, encField } from './auth/keys';
 import { lightTextSql, loadRecords } from './engine/repo';
@@ -170,7 +171,7 @@ export const noteChild = (ownerType: NoteOwnerType, max?: number): ChildDef => (
     { f: 'createdAt', c: 'created_at', t: 'date', nullable: true, readOnly: true },
   ],
 });
-type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template' | 'netscan' | 'sitescan' | 'webscan';
+type NoteOwnerType = 'mailscan' | 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template' | 'netscan' | 'sitescan' | 'webscan';
 /** Kopien von Aufgaben, Tickets und Projekten beginnen ohne die Notizen des Originals (wie bisher ohne Kommentare) */
 const withoutNotes = (d: Record<string, unknown>) => {
   d.notes = [];
@@ -1618,7 +1619,7 @@ async function scanArticleIssues(tx: Queryable, n: ScanBilling, existing: ScanBi
   return known ? [] : [{ field: 'articleId', message: 'Bitte einen Artikel aus der Liste wählen.' }];
 }
 /** Kontakt und Artikel zu Scans, für Liste und Editor */
-async function scanLabels(tx: Queryable, table: 'net_scan_request' | 'web_scan', recs: { id: string }[]): Promise<Map<string, { customer: string; article: string }>> {
+async function scanLabels(tx: Queryable, table: 'net_scan_request' | 'web_scan' | 'site_scan', recs: { id: string }[]): Promise<Map<string, { customer: string; article: string }>> {
   const rows = (await tx.query(`SELECT t.id::text, coalesce(${contactNameOf('t.contact_id')}, '') AS customer, coalesce(${articleLabelOf('t.article_id', 't.variant_id')}, '') AS article FROM ${table} t WHERE t.id = ANY($1::uuid[])`, [recs.map((r) => r.id)])).rows;
   return new Map(rows.map((r) => [r.id as string, { customer: r.customer as string, article: r.article as string }]));
 }
@@ -1762,10 +1763,11 @@ export const sitescans: EntityDef<Sitescan, SitescanInput> = {
   listExpr: {
     customer: contactNameOf('t.contact_id'),
     state: labelExpr('t.state', SITESCAN_STATE_TEXT),
+    article: articleLabelOf('t.article_id', 't.variant_id'),
     createdAt: `to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
     scannedAt: `to_char(t.scanned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
   },
-  searchKeys: ['address', 'customer'],
+  searchKeys: ['address', 'customer', 'article'],
   titleExpr: `'SiteScan ' || t.address`,
   title: (n) => `SiteScan ${n.address}`.trim(),
   href: (id) => `#/sitescan/${id}?module=system`,
@@ -1774,11 +1776,8 @@ export const sitescans: EntityDef<Sitescan, SitescanInput> = {
   /** Nur Kontakt, Adresse und Artikel; so entsteht auch der zweite Scan für vorher und nachher */
   duplicate: (d) => withoutNotes(d),
   async decorate(recs, { tx }) {
-    const names = new Map((await tx.query(`SELECT c.id::text, ${contactNameSql('c')} AS name FROM contact c WHERE c.id = ANY($1::uuid[])`, [recs.map((r) => r.contactId).filter(Boolean)])).rows.map((r) => [r.id as string, r.name as string]));
-    for (const r of recs) {
-      r.customer = names.get(r.contactId ?? '') ?? '';
-      r.scannedAt = r.scannedAt ? new Date(r.scannedAt).toISOString() : null;
-    }
+    const labels = await scanLabels(tx, 'site_scan', recs);
+    for (const r of recs) Object.assign(r, labels.get(r.id), { scannedAt: r.scannedAt ? new Date(r.scannedAt).toISOString() : null });
   },
   normalize: (n) => {
     if (typeof n.address === 'string') n.address = sitescanAddress(n.address) ?? n.address.trim();
@@ -1795,6 +1794,64 @@ export const sitescans: EntityDef<Sitescan, SitescanInput> = {
     else if (existing && n.address !== existing.address && existing.state !== 'new' && existing.state !== 'failed') e.push({ field: 'address', message: 'Diese Website ist schon gescannt. Für eine andere bitte einen neuen SiteScan anlegen.' });
     e.push(...(await scanArticleIssues(tx, n, existing)));
     return e;
+  },
+};
+
+/* ================================================================== MailScan (24.12.2026, Regeln 125 und 169) */
+const MAILSCAN_CUSTOMER = `coalesce(${userNameOf('t.user_id')}, ${contactNameOf('t.contact_id')})`;
+export const mailscans: EntityDef<Mailscan, MailscanInput> = {
+  resource: 'mailscans',
+  entity: 'mailscan',
+  module: 'files',
+  table: 'spam_mailbox',
+  cols: [
+    ref('contactId', 'contact_id'),
+    ref('responsibleUserId', 'responsible_user_id'),
+    text('username', 'username'),
+    text('imapHost', 'imap_host'),
+    int('imapPort', 'imap_port', false),
+    oneOf('imapTls', 'imap_tls', ['imaps', 'starttls']),
+    text('folder', 'folder'),
+    bool('active', 'active'),
+    { f: 'checkedAt', c: 'checked_at', t: 'text', readOnly: true },
+  ],
+  children: [noteChild('mailscan')],
+  listExpr: {
+    customer: MAILSCAN_CUSTOMER,
+    username: MAILSCAN_USER,
+    state: MAILSCAN_STATE_LABEL,
+    spamWeek: `lpad(${mailscanWeek('t.id').spam}::text, 9, '0')`,
+    createdAt: `to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+    checkedAt: `to_char(t.checked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+  },
+  searchKeys: ['username', 'customer'],
+  titleExpr: `'MailScan ' || ${MAILSCAN_USER}`,
+  title: (n) => `MailScan ${n.username}`.trim(),
+  href: (id) => `#/mailscan/${id}?module=system`,
+  // nur Administration; Postfächer der Benutzer sind nicht änderbar, ihre Ergebnisse sieht nur die Person selbst
+  rowAccess: (actor, mode) => (actor.user.role !== 'admin' ? '$UID IS NULL' : `$UID IS NOT NULL AND ${mode === 'read' ? MAILSCAN_VISIBLE : 't.user_id IS NULL'}`),
+  duplicate: (d) => withoutNotes(d),
+  decorate: (recs, { tx }) => decorateMailscans(tx, recs, contactNameOf('t.contact_id')),
+  normalize: (n) => {
+    for (const f of ['username', 'imapHost', 'folder'] as const) if (typeof n[f] === 'string') n[f] = n[f].trim();
+    n.folder ||= 'INBOX';
+  },
+  async validate(n, existing, { tx, actor, recordId }) {
+    if (actor.user.role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+    const e: FieldError[] = mailscanIssues(n);
+    if (n.contactId && n.contactId !== existing?.contactId && !(await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL', [n.contactId])).rowCount) e.push({ field: 'contactId', message: 'Kontakt nicht gefunden.' });
+    if (!n.password && !(existing && mailscanSameLogin(existing, n))) e.push({ field: 'password', message: existing ? 'Anderer Server oder Benutzer: Kennwort neu eingeben.' : 'Bitte das Kennwort eingeben.' });
+    return e.length ? e : mailscanDuplicate(tx, recordId, n);
+  },
+  prepare(n, existing, { actor, recordId }): Record<string, unknown> {
+    // geänderter Zugang oder wieder eingeschaltet: gleich neu prüfen
+    const fresh = existing && (n.password || !mailscanSameLogin(existing, n) || existing.imapTls !== n.imapTls || existing.folder !== n.folder || existing.active !== n.active);
+    if (n.password && !actor.keys?.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+    return { ...(n.password ? { password: encField(actor.keys!.sharedKey(), ...BOX_PWD(recordId), n.password) } : {}), ...(fresh ? { error: '', failed_since: null, next_at: new Date() } : {}) };
+  },
+  /** Archiviert oder im Papierkorb wird nicht geprüft; ein gemeldeter Ausfall gilt damit als erledigt */
+  async afterTouch(rec, _action, { tx }) {
+    await tx.query("UPDATE spam_mailbox SET error = '', failed_since = NULL, next_at = now() WHERE id = $1", [rec.id]);
   },
 };
 
@@ -2016,6 +2073,6 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials, netscans, webscans, sitescans] as unknown as EntityDef[];
+export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials, netscans, webscans, sitescans, mailscans] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

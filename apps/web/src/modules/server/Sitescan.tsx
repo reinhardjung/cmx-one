@@ -4,6 +4,7 @@ import { useApp } from '../../app/context';
 import { href, navigate } from '../../app/router';
 import { useRegisterNew } from '../inventory/inventoryCommon';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { useScanColumns } from './scan-ui';
 
 const STATE_TONE: Record<SitescanState, Tone> = { new: 'neutral', running: 'accent', review: 'warning', done: 'success', failed: 'danger' };
 const STATE_OPTIONS = (Object.keys(SITESCAN_STATE_TEXT) as SitescanState[]).map((value) => ({ value, label: SITESCAN_STATE_TEXT[value] }));
@@ -18,9 +19,11 @@ export function SitescanPage() {
   const { api } = useApp();
   const fmt = useFormat();
   const { addFn, registerNew } = useRegisterNew();
+  const [customer, article] = useScanColumns(api.sitescans);
   const columns: ColumnDef<Sitescan>[] = [
-    { key: 'address', label: 'Website', width: 240, primary: true, render: (n) => n.address },
-    { key: 'customer', label: 'Kunde', width: 220, render: (n) => n.customer || '–' },
+    customer!,
+    { key: 'address', label: 'Website', width: 220, render: (n) => n.address },
+    article!,
     { key: 'state', label: 'Status', width: 150, filter: 'select', filterOptions: STATE_OPTIONS, render: (n) => <SitescanStateChip state={n.state} /> },
     { key: 'score', label: 'Punkte', width: 110, render: (n) => (n.score === null ? '–' : `${n.score} von ${SITESCAN_MAX_SCORE}`) },
     { key: 'scannedAt', label: 'Gescannt', width: 170, filter: 'date', render: (n) => (n.scannedAt ? fmt.dateTime(n.scannedAt) : '–') },

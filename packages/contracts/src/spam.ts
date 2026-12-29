@@ -4,7 +4,8 @@
  * nichts. Reine Funktionen – gemeinsam für Server, Mock und Oberfläche.
  */
 import { aiForeignText, swissSpelling } from './ai';
-import type { FieldError, Id, IsoDateTime } from './common';
+import type { FieldError, Id, IsoDateTime, RecordMeta } from './common';
+import type { Note } from './domain';
 import { mailboxIssues } from './dashboard-info';
 import { employeeLevel } from './employee';
 import { spamFacts, spamNoBait } from './spam-facts';
@@ -44,38 +45,47 @@ export interface SpamStatus {
   /** zuletzt erkannte eigene Mails, neueste zuerst */
   items: SpamItem[];
 }
-/** Zugang zu einem Kundenpostfach (System → MailScan) */
-export interface SpamMailboxInput {
+/** Zustand eines geprüften Postfachs, vom Server bestimmt */
+export type MailscanState = 'new' | 'active' | 'failed' | 'paused' | 'off';
+export const MAILSCAN_STATE_TEXT: Record<MailscanState, string> = { new: 'Noch nicht geprüft', active: 'Wird geprüft', failed: 'Störung', paused: 'Pausiert', off: 'KI-Prüfung aus' };
+/** Geprüftes Postfach (System → MailScan), Datensatz mit Liste und Editor wie die anderen Scans (Regeln 125 und 169) */
+export interface Mailscan extends RecordMeta {
   contactId: Id | null;
+  responsibleUserId: Id | null;
   imapHost: string;
   imapPort: number;
   imapTls: 'imaps' | 'starttls';
   username: string;
   folder: string;
   active: boolean;
-  /** leer = gespeichertes Kennwort behalten (nur beim gleichen Server) */
-  password?: string;
-}
-export interface SpamMailbox extends Omit<SpamMailboxInput, 'password'> {
-  id: Id;
+  notes?: Note[];
+  /* nur lesend */
   /** Postfach eines CMX-Benutzers: hier nur Zahlen, Zugang und Ergebnisse stehen in dessen Einstellungen */
   own: boolean;
   /** liegt bei einem anderen Anbieter, nicht auf dem eigenen Mailserver */
   external: boolean;
   /** Kunde bzw. Benutzer; leer = nicht zugeordnet */
-  name: string;
-  version: number;
+  customer: string;
+  state: MailscanState;
   checkedAt: IsoDateTime | null;
-  error: string;
   /** letzte 7 Tage */
   checkedWeek: number;
   spamWeek: number;
   phishingWeek: number;
 }
-export interface SpamMailboxDetail extends SpamMailbox {
+export interface MailscanInput extends Pick<Mailscan, 'contactId' | 'responsibleUserId' | 'imapHost' | 'imapPort' | 'imapTls' | 'username' | 'folder' | 'active' | 'notes'> {
+  /** leer = gespeichertes Kennwort behalten (nur beim gleichen Server und Benutzer) */
+  password?: string;
+}
+/** Laufender Stand eines Kundenpostfachs, getrennt vom Datensatz, damit Nachladen keine Eingaben überschreibt */
+export interface MailscanStatus extends Pick<Mailscan, 'state' | 'checkedAt' | 'checkedWeek' | 'spamWeek' | 'phishingWeek'> {
+  error: string;
   items: SpamItem[];
   allowed: SpamSender[];
 }
+type MailscanAccess = Pick<MailscanInput, 'imapHost' | 'imapPort' | 'imapTls' | 'username' | 'folder' | 'password'>;
+/** Das gespeicherte Kennwort geht nie an einen anderen Server oder Benutzer */
+export const mailscanSameLogin = (a: MailscanAccess, b: MailscanAccess): boolean => a.imapHost.toLowerCase() === b.imapHost.toLowerCase() && a.imapPort === b.imapPort && a.username === b.username;
 export interface SpamOverview {
   mode: SpamMode;
   model: string;
@@ -86,7 +96,6 @@ export interface SpamOverview {
   /** Weist der eigene Mailserver gesperrte Absender ab? none = kein eigener Mailserver */
   server: 'none' | 'active' | 'pending' | 'error';
   serverError: string;
-  mailboxes: SpamMailbox[];
 }
 
 /** Postfach zur Auswahl beim Hinzufügen; was schon geprüft wird, fehlt */
@@ -104,10 +113,10 @@ export interface SpamCandidates {
   /** eigener Mailserver; null = keiner eingerichtet */
   server: { domain: string; imapHost: string; imapPort: number } | null;
   /** schon benutzter IMAP-Server je Domain */
-  known: { domain: string; imapHost: string; imapPort: number; imapTls: SpamMailboxInput['imapTls'] }[];
+  known: { domain: string; imapHost: string; imapPort: number; imapTls: Mailscan['imapTls'] }[];
 }
 
-export function spamMailboxIssues(m: SpamMailboxInput): FieldError[] {
+export function mailscanIssues(m: MailscanAccess): FieldError[] {
   const e = mailboxIssues({ ...m, webmailUrl: '', expectedVersion: 0 });
   if (!m.imapHost.trim()) e.push({ field: 'imapHost', message: 'Bitte den IMAP-Server angeben.' });
   if (!m.username.trim()) e.push({ field: 'username', message: 'Bitte den Benutzernamen angeben, meist die E-Mail-Adresse.' });

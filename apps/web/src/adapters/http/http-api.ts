@@ -305,6 +305,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       createReceipt: (id) => call('POST', `/netscans/${encodeURIComponent(id)}/receipt`),
     },
     scanConsents: { revoke: (id) => call('POST', `/scan-consents/${encodeURIComponent(id)}/revoke`) },
+    mailscans: { ...resource('mailscans'), status: (id) => call('GET', `/mailscans/${encodeURIComponent(id)}/status`) },
     webscans: {
       ...resource('webscans'),
       status: (id) => call('GET', `/webscans/${encodeURIComponent(id)}/status`),
@@ -651,9 +652,6 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       saveSettings: (input) => call('PUT', '/mailscan/settings', input),
       block: (value) => call('POST', '/mailscan/senders', { value }),
       candidates: () => call('GET', '/mailscan/candidates'),
-      mailbox: (id) => call('GET', `/mailscan/mailboxes/${encodeURIComponent(id)}`),
-      saveMailbox: (id, input) => (id ? call('PUT', `/mailscan/mailboxes/${encodeURIComponent(id)}`, input) : call('POST', '/mailscan/mailboxes', input)),
-      removeMailbox: (id) => call('DELETE', `/mailscan/mailboxes/${encodeURIComponent(id)}`),
     },
     employee: {
       info: () => call('GET', '/employee'),

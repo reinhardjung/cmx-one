@@ -6,7 +6,7 @@
  *   „Kein Spam“) bleiben unberührt; den Rest beurteilt die lokale KI. Verschoben wird nur, wenn sie sicher ist.
  * Gelöscht wird nie etwas, und bei jedem Fehler bleibt die Mail im Posteingang. Der Inhalt wird nicht gespeichert.
  */
-import { SPAM_CONFIRM_SCHEMA, SPAM_ITEMS, SPAM_SCHEMA, SPAM_TOKENS, SpamAnswerError, parseSpamAnswer, parseSpamConfirm, spamCanMove, spamConfirmMessages, spamMessages, spamNeedsConfirm, spamSenderMatches, spamSieve, type SpamCandidates, type SpamItem, type SpamMailbox, type SpamMailboxDetail, type SpamMode, type SpamOverview, type SpamSender, type SpamStatus, type SpamVerdict } from '@cmx/contracts';
+import { SPAM_CONFIRM_SCHEMA, mailscanIssues, mailscanSameLogin, ApiError, SPAM_ITEMS, SPAM_SCHEMA, SPAM_TOKENS, SpamAnswerError, parseSpamAnswer, parseSpamConfirm, spamCanMove, spamConfirmMessages, spamMessages, spamNeedsConfirm, spamSenderMatches, spamSieve, type SpamCandidates, type SpamItem, type MailscanInput, type MailscanStatus, type SpamMode, type SpamOverview, type SpamSender, type SpamStatus, type SpamVerdict } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
 import { AiError, ollamaCheck, ollamaForm } from '../ai/ollama';
 import { aiQueue } from '../ai/queue';
@@ -17,6 +17,7 @@ import { withTx, type Db, type Queryable } from '../db/pool';
 import type { Actor } from '../engine/types';
 import { alarmIntake } from '../routes/alarms';
 import { dashboardHooks, openMailbox } from '../routes/dashboard-info';
+import { BOX_PWD, MAILSCAN_STATE, mailscanDuplicate, mailscanWeek } from './mailscan';
 import { ImapSession, imapString, internalImapRoute } from './imap';
 import { parseMail, type ParsedMail } from './mime';
 import { jmap, listMailboxes, loadMailProvision, type MailProvisionConfig } from './provision';
@@ -155,7 +156,6 @@ export interface SpamBox {
   /** null = Kundenpostfach */
   userId: string | null;
 }
-export const BOX_PWD = (id: string) => ['spam_mailbox', 'password', id] as const;
 
 export const openCustomerImap = (row: Record<string, unknown>, password: string) =>
   (dashboardHooks.imap ?? ImapSession.open)({ host: row.imap_host as string, port: row.imap_port as number, tls: row.imap_tls as 'imaps' | 'starttls', user: row.username as string, password, timeoutMs: 15_000, via: internalImapRoute(row.imap_host as string) });
@@ -359,7 +359,7 @@ export async function runSpamTick(db: Db, config: ServerConfig, log: Log = () =>
   const boxes = (
     await db.query(
       `SELECT b.id::text, b.user_id::text FROM spam_mailbox b LEFT JOIN user_mailbox m ON m.user_id = b.user_id LEFT JOIN app_user u ON u.id = b.user_id
-        WHERE b.next_at <= now() AND b.active AND (b.user_id IS NULL OR (u.active AND m.password IS NOT NULL AND m.imap_host <> '' AND m.username <> ''))
+        WHERE b.next_at <= now() AND b.active AND NOT b.archived AND b.deleted_at IS NULL AND (b.user_id IS NULL OR (u.active AND m.password IS NOT NULL AND m.imap_host <> '' AND m.username <> ''))
         ORDER BY b.checked_at NULLS FIRST`,
     )
   ).rows.map((r): SpamBox => ({ id: r.id as string, userId: r.user_id as string | null }));
@@ -388,8 +388,8 @@ export async function ticketOnFailure(q: Queryable): Promise<boolean> {
 }
 const failureKey = (id: string) => `mailscan:${id}`;
 
-/** Ausfall behoben, Postfach pausiert oder gelöscht: Vorfall entstören */
-export async function resolveFailure(db: Db, config: ServerConfig, keys: KeyRing, box: { id: string; name: string }, message: string): Promise<void> {
+/** Ausfall behoben, Postfach pausiert, archiviert oder gelöscht: Vorfall entstören */
+async function resolveFailure(db: Db, config: ServerConfig, keys: KeyRing, box: { id: string; name: string }, message: string): Promise<void> {
   const key = failureKey(box.id);
   await alarmIntake(db, config)('system', { schema: 1, event_id: `${key}:resolved:${Date.now()}`, incident_key: key, resource: box.name, summary: `MailScan: ${box.name} in Ordnung`, message, state: 'resolved', severity: 'info', channels: [] }, keys);
 }
@@ -400,15 +400,15 @@ async function reportFailures(db: Db, config: ServerConfig, keys: KeyRing): Prom
   const link = `${config.publicOrigin}/#/mailscan`;
   const boxes = (
     await db.query(
-      `SELECT b.id::text, b.username, b.error, b.failed_since, b.failure_reported, coalesce(c.display_name, '') AS contact FROM spam_mailbox b LEFT JOIN contact c ON c.id = b.contact_id
-        WHERE b.user_id IS NULL AND (b.failure_reported OR (b.active AND b.failed_since < now() - make_interval(mins => $1)))`,
+      `SELECT b.id::text, b.username, b.error, b.failed_since, b.failure_reported, b.active AND NOT b.archived AND b.deleted_at IS NULL AS checked, coalesce(c.display_name, '') AS contact FROM spam_mailbox b LEFT JOIN contact c ON c.id = b.contact_id
+        WHERE b.user_id IS NULL AND (b.failure_reported OR (b.active AND NOT b.archived AND b.deleted_at IS NULL AND b.failed_since < now() - make_interval(mins => $1)))`,
       [spamLimits.ticketAfterMinutes],
     )
   ).rows;
   for (const b of boxes) {
     const name = [b.contact, b.username].filter(Boolean).join(', ');
     if (b.failure_reported && !b.failed_since) {
-      await resolveFailure(db, config, keys, { id: b.id, name }, 'Das Postfach wird wieder geprüft.');
+      await resolveFailure(db, config, keys, { id: b.id, name }, b.checked ? 'Das Postfach wird wieder geprüft.' : 'Die Prüfung wurde beendet.');
       await db.query('UPDATE spam_mailbox SET failure_reported = false WHERE id = $1', [b.id]);
     } else if (!b.failure_reported && want) {
       const key = failureKey(b.id);
@@ -444,9 +444,8 @@ export function startSpamWorker(db: Db, config: ServerConfig, log: Log, everyMs 
 /* ------------------------------------------------------------------ Anzeige */
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const senderDto = (x: Record<string, unknown>): SpamSender => ({ id: x.id as string, value: x.value as string, createdAt: iso(x.created_at)! });
-const WEEK = `(SELECT count(*)::int FROM spam_check k WHERE k.mailbox_id = b.id AND k.created_at > now() - interval '7 days') AS checked_week,
-  (SELECT count(*)::int FROM spam_check k WHERE k.mailbox_id = b.id AND k.created_at > now() - interval '7 days' AND k.verdict <> 'ok' AND k.action <> 'restored') AS spam_week,
-  (SELECT count(*)::int FROM spam_check k WHERE k.mailbox_id = b.id AND k.created_at > now() - interval '7 days' AND k.verdict = 'phishing' AND k.action <> 'restored') AS phishing_week`;
+const W = mailscanWeek('t.id');
+const WEEK = `${W.checked} AS checked_week, ${W.spam} AS spam_week, ${W.phishing} AS phishing_week`;
 
 async function results(q: Queryable, mailboxId: string): Promise<{ items: SpamItem[]; allowed: SpamSender[] }> {
   const items = (await q.query("SELECT id::text, verdict, action, from_address, from_name, subject, reason, created_at FROM spam_check WHERE mailbox_id = $1 AND verdict <> 'ok' ORDER BY created_at DESC LIMIT $2", [mailboxId, SPAM_ITEMS])).rows;
@@ -460,7 +459,7 @@ async function results(q: Queryable, mailboxId: string): Promise<{ items: SpamIt
 /** Eigenes Postfach (Einstellungen → MailScan) */
 export async function spamStatus(db: Db, config: ServerConfig, userId: string): Promise<SpamStatus> {
   const own = (await db.query("SELECT 1 FROM user_mailbox WHERE user_id = $1 AND password IS NOT NULL AND imap_host <> '' AND username <> ''", [userId])).rowCount;
-  const b = (await db.query(`SELECT b.id::text, b.checked_at, b.error, ${WEEK} FROM spam_mailbox b WHERE b.user_id = $1`, [userId])).rows[0];
+  const b = (await db.query(`SELECT t.id::text, t.checked_at, t.error, ${WEEK} FROM spam_mailbox t WHERE t.user_id = $1`, [userId])).rows[0];
   return {
     mode: await spamMode(db),
     model: config.ai?.model ?? '',
@@ -471,34 +470,10 @@ export async function spamStatus(db: Db, config: ServerConfig, userId: string): 
   };
 }
 
-const boxDto = (b: Record<string, unknown>, ownHost: string | undefined): SpamMailbox => ({
-  id: b.id as string,
-  own: !!b.user_id,
-  external: !b.user_id && (b.host as string).toLowerCase() !== ownHost,
-  contactId: b.contact_id as string | null,
-  name: (b.name as string) ?? '',
-  imapHost: b.host as string,
-  imapPort: b.port as number,
-  imapTls: b.tls as SpamMailbox['imapTls'],
-  username: b.uname as string,
-  folder: b.fold as string,
-  active: b.active as boolean,
-  version: b.version as number,
-  checkedAt: iso(b.checked_at),
-  error: b.error as string,
-  checkedWeek: b.checked_week as number,
-  spamWeek: b.spam_week as number,
-  phishingWeek: b.phishing_week as number,
-});
-const BOX_SQL = `SELECT b.*, b.id::text AS id, b.contact_id::text AS contact_id, coalesce(u.display_name, c.display_name, '') AS name, coalesce(m.imap_host, b.imap_host) AS host, coalesce(m.imap_port, b.imap_port) AS port,
-  coalesce(m.imap_tls, b.imap_tls) AS tls, coalesce(m.username, b.username) AS uname, coalesce(m.folder, b.folder) AS fold, ${WEEK}
-  FROM spam_mailbox b LEFT JOIN app_user u ON u.id = b.user_id LEFT JOIN user_mailbox m ON m.user_id = b.user_id LEFT JOIN contact c ON c.id = b.contact_id`;
-
-/** System → MailScan (Administration). Eigene Postfächer der Benutzer nur mit Zahlen, nie mit Absendern oder Betreff. */
+/** System → MailScan (Administration). Die Postfächer sind Datensätze (`mailscans` in entities.ts). */
 export async function spamOverview(db: Db, config: ServerConfig): Promise<SpamOverview> {
   const s = (await db.query('SELECT server_hash, server_error FROM spam_settings WHERE id = 1')).rows[0];
   const blocked = (await db.query("SELECT id::text, value, created_at FROM spam_sender WHERE list = 'block' ORDER BY value")).rows.map(senderDto);
-  const boxes = (await db.query(`${BOX_SQL} WHERE b.user_id IS NULL OR (u.active AND m.password IS NOT NULL AND m.imap_host <> '') ORDER BY b.user_id IS NOT NULL, lower(coalesce(u.display_name, c.display_name, '')), lower(coalesce(m.username, b.username))`)).rows;
   const server = await loadMailProvision(config.mailProvisionFile ?? undefined);
   return {
     mode: await spamMode(db),
@@ -507,7 +482,6 @@ export async function spamOverview(db: Db, config: ServerConfig): Promise<SpamOv
     blocked,
     server: !server ? 'none' : s?.server_error ? 'error' : s?.server_hash || !blocked.length ? 'active' : 'pending',
     serverError: s?.server_error ?? '',
-    mailboxes: boxes.map((b) => boxDto(b, server?.imapHost)),
   };
 }
 
@@ -536,7 +510,7 @@ export async function spamCandidates(db: Db, config: Pick<ServerConfig, 'mailPro
     )
   ).rows.filter((r) => ADDRESS.test(r.address)) as { address: string; name: string; contact_id: string }[];
   const contact = new Map(mails.map((m) => [m.address, m]));
-  const used = new Set((await db.query('SELECT lower(username) AS u FROM spam_mailbox WHERE user_id IS NULL UNION SELECT lower(username) FROM user_mailbox')).rows.map((r) => r.u as string));
+  const used = new Set((await db.query('SELECT lower(username) AS u FROM spam_mailbox WHERE user_id IS NULL AND deleted_at IS NULL UNION SELECT lower(username) FROM user_mailbox')).rows.map((r) => r.u as string));
   const own = boxes.map((b) => ({ address: b.address, name: contact.get(b.address)?.name ?? b.description, contactId: contact.get(b.address)?.contact_id ?? null, own: true }));
   const taken = new Set(own.map((b) => b.address));
   const items = [...own, ...mails.filter((m) => !taken.has(m.address)).map((m) => ({ address: m.address, name: m.name, contactId: m.contact_id, own: false }))].filter((i) => !used.has(i.address));
@@ -549,8 +523,34 @@ export async function spamCandidates(db: Db, config: Pick<ServerConfig, 'mailPro
   return { items, server: cfg ? { domain: cfg.domain, imapHost: cfg.imapHost, imapPort: cfg.imapPort } : null, known };
 }
 
-/** Ein Kundenpostfach mit seinen Ergebnissen; null = nicht vorhanden oder Postfach eines Benutzers */
-export async function spamMailboxDetail(db: Db, config: Pick<ServerConfig, 'mailProvisionFile'>, id: string): Promise<SpamMailboxDetail | null> {
-  const b = (await db.query(`${BOX_SQL} WHERE b.id = $1 AND b.user_id IS NULL`, [id])).rows[0];
-  return b ? { ...boxDto(b, (await loadMailProvision(config.mailProvisionFile ?? undefined))?.imapHost), ...(await results(db, id)) } : null;
+/** Laufender Stand eines Kundenpostfachs; null = nicht vorhanden oder Postfach eines Benutzers */
+export async function mailscanStatus(db: Db, id: string): Promise<MailscanStatus | null> {
+  const b = (await db.query(`SELECT t.checked_at, t.error, ${MAILSCAN_STATE} AS state, ${WEEK} FROM spam_mailbox t WHERE t.id = $1 AND t.user_id IS NULL AND t.deleted_at IS NULL`, [id])).rows[0];
+  return b ? { state: b.state, error: b.error, checkedAt: iso(b.checked_at), checkedWeek: b.checked_week, spamWeek: b.spam_week, phishingWeek: b.phishing_week, ...(await results(db, id)) } : null;
+}
+
+/** Vor dem Speichern: Ein aktives Postfach muss sich mit dem Zugang öffnen lassen. Ändert sich daran nichts, entfällt das. */
+export async function checkMailscan(db: Db, actor: Actor, id: string | null, data: Record<string, unknown>): Promise<void> {
+  if (actor.user.role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const n = { ...data, username: text(data.username), imapHost: text(data.imapHost), folder: text(data.folder) || 'INBOX', password: typeof data.password === 'string' ? data.password : undefined } as MailscanInput;
+  // was so oder so nicht gespeichert wird, meldet die gemeinsame Prüfung in entities.ts
+  if (!n.active || mailscanIssues(n).length) return;
+  const cur = id ? (await db.query('SELECT imap_host AS "imapHost", imap_port AS "imapPort", imap_tls AS "imapTls", username, folder, active, password AS enc FROM spam_mailbox WHERE id = $1 AND user_id IS NULL AND deleted_at IS NULL', [id])).rows[0] : null;
+  if (id && !cur) return;
+  const same = cur && mailscanSameLogin(cur, n);
+  if (!n.password && (!same || (cur.active && cur.imapTls === n.imapTls && cur.folder === n.folder))) return;
+  if ((await mailscanDuplicate(db, id ?? randomUUID(), n)).length) return;
+  if (!actor.keys?.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
+  const password = n.password || decField(actor.keys.sharedKey(), ...BOX_PWD(id!), cur.enc as Buffer);
+  try {
+    const ses = await openCustomerImap({ imap_host: n.imapHost, imap_port: n.imapPort, imap_tls: n.imapTls, username: n.username }, password);
+    try {
+      await ses.examine(n.folder);
+    } finally {
+      await ses.logout();
+    }
+  } catch (e) {
+    throw new ApiError('validation', `Verbindung fehlgeschlagen: ${(e as Error).message}`.slice(0, 300));
+  }
 }

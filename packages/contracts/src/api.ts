@@ -127,7 +127,7 @@ import type { HostingServerOption, InstanceDns, InstanceHosting, ServerHosting, 
 import type { Website, WebsiteCreateInput, WebsiteDeploy, WebsiteIntent, WebsiteSettings, WebsiteSettingsInput, WebsiteForms, WebsiteFormsInput, VisitorsOverview, VisitorsScope, WebsiteStats, WebsiteStatsPeriod } from './websites';
 import type { AddressBook, AddressBookInput, AddressBookSyncInput, SyncResolution } from './address-books';
 import type { Meeting, MeetingConfig, MeetingInput, MeetingInviteInput } from './meetings';
-import type { SpamCandidates, SpamMailboxDetail, SpamMailboxInput, SpamMode, SpamOverview, SpamStatus } from './spam';
+import type { Mailscan, MailscanInput, MailscanStatus, SpamCandidates, SpamMode, SpamOverview, SpamStatus } from './spam';
 import type { AiAnalysis, AiConfig, AiTask } from './ai';
 import type { DayOverview, EmployeeDashboard, EmployeeInfo, EmployeeSettings, EmployeeStatus, TicketPrep, TicketPrepPart } from './employee';
 import type { AssistantChat, AssistantChatSummary } from './assistant';
@@ -212,6 +212,8 @@ export interface CmxApi {
     /** Rechnung als Entwurf */
     createReceipt(id: Id): Promise<{ id: Id; number: string }>;
   };
+  /** MailScan (Regeln 125 und 169): geprüfte Postfächer; ein aktives wird beim Speichern zuerst mit dem Zugang geöffnet. Nur Administration */
+  mailscans: ResourceService<Mailscan, MailscanInput> & { status(id: Id): Promise<MailscanStatus> };
   /** SiteScan (28.12.2026, Regel 160): Website eines Kunden prüfen; nur Administration, der Scan nur mit dem echten Server */
   sitescans: ResourceService<Sitescan, SitescanInput> & {
     status(id: Id): Promise<SitescanStatus>;
@@ -913,10 +915,6 @@ export interface CmxApi {
     block(value: string): Promise<void>;
     /** Postfächer zur Auswahl: eigener Mailserver und E-Mail-Adressen der Kontakte */
     candidates(): Promise<SpamCandidates>;
-    mailbox(id: Id): Promise<SpamMailboxDetail>;
-    /** Kundenpostfach anlegen (id null) oder ändern; ein aktives wird zuerst mit dem Zugang geöffnet */
-    saveMailbox(id: Id | null, input: SpamMailboxInput & { expectedVersion: number }): Promise<{ id: Id }>;
-    removeMailbox(id: Id): Promise<void>;
   };
   /** 8.3 Systemstatus (Administration) */
   systemStatus(): Promise<SystemStatus>;

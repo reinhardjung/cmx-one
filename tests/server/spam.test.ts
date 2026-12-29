@@ -1,4 +1,4 @@
-import { DEFAULT_ADDRESS_BOOK_ID, emptyContactInput } from '@cmx/contracts';
+import { DEFAULT_ADDRESS_BOOK_ID, emptyContactInput, type CmxApi } from '@cmx/contracts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,6 +32,9 @@ afterEach(async () => {
 });
 
 const mail = (from: string, subject: string, extra = '', body = 'Guten Tag') => `From: ${from}\nTo: ada@kmu.example\nSubject: ${subject}\nMessage-ID: <${subject.replace(/\W/g, '')}@x.example>\nDate: Thu, 24 Dec 2026 08:00:00 +0100\n${extra}\n${body}\n`;
+
+/** Liste der geprüften Postfächer */
+const boxes = async (api: CmxApi, filters: Record<string, string> = {}) => (await api.mailscans.list({ page: 1, pageSize: 100, filters })).items;
 
 /** zweite Frage, die jeden Treffer bestätigen muss */
 const isConfirm = (b: Record<string, unknown>) => JSON.stringify(b.format).includes('aussortieren');
@@ -89,13 +92,13 @@ describe('MailScan', () => {
       { address: 'info@kmu.example', name: 'Zentrale', contactId: null, own: true },
       { address: 'info@muster.example', name: 'Muster AG', contactId: org.id, own: false },
     ]);
-    const box = { contactId: org.id, imapHost: 'imap.anbieter.example', imapPort: 143, imapTls: 'starttls' as const, username: 'info@muster.example', folder: 'INBOX', active: false, password: 'x', expectedVersion: 0 };
-    await ben.api.spam.saveMailbox(null, box);
-    await ben.api.spam.saveMailbox(null, { ...box, imapHost: 'mail.kmu.example', username: 'info@kmu.example' });
+    const box = { contactId: org.id, imapHost: 'imap.anbieter.example', imapPort: 143, imapTls: 'starttls' as const, username: 'info@muster.example', folder: 'INBOX', active: false, password: 'x', responsibleUserId: null };
+    await ben.api.mailscans.save({ data: box });
+    await ben.api.mailscans.save({ data: { ...box, imapHost: 'mail.kmu.example', username: 'info@kmu.example' } });
     c = await list();
     expect(c.items).toEqual([]);
     expect(c.known).toContainEqual({ domain: 'muster.example', imapHost: 'imap.anbieter.example', imapPort: 143, imapTls: 'starttls' });
-    expect((await ben.api.spam.overview()).mailboxes.map((m) => [m.username, m.external])).toEqual(expect.arrayContaining([['info@muster.example', true], ['info@kmu.example', false]]));
+    expect((await boxes(ben.api)).map((m) => [m.username, m.external])).toEqual(expect.arrayContaining([['info@muster.example', true], ['info@kmu.example', false]]));
     await expect(ada.api.spam.candidates()).rejects.toMatchObject({ code: 'forbidden' });
   });
 
@@ -130,11 +133,16 @@ describe('MailScan', () => {
     expect(s.items.map((x) => [x.verdict, x.action]).sort()).toEqual([['phishing', 'moved'], ['phishing', 'moved'], ['spam', 'moved']]);
     // andere sehen davon nichts, auch nicht die Administration
     expect((await ben.api.spam.status()).items).toEqual([]);
-    const box = (await ben.api.spam.overview()).mailboxes;
-    expect(box).toMatchObject([{ own: true, name: 'Ada Muster', username: 'ada@kmu.example', checkedWeek: 7, spamWeek: 3, phishingWeek: 2 }]);
+    const box = (await boxes(ben.api));
+    expect(box).toMatchObject([{ own: true, customer: 'Ada Muster', state: 'active', username: 'ada@kmu.example', checkedWeek: 7, spamWeek: 3, phishingWeek: 2 }]);
     expect(JSON.stringify(box)).not.toContain('SPAM');
-    await expect(ben.api.spam.mailbox(box[0]!.id)).rejects.toMatchObject({ code: 'not_found' });
-    await expect(ben.api.spam.removeMailbox(box[0]!.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(ben.api.mailscans.status(box[0]!.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(ben.api.mailscans.remove(box[0]!.id)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(ben.api.mailscans.setArchived(box[0]!.id, true)).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(ben.api.mailscans.save({ id: box[0]!.id, expectedVersion: 1, data: { ...box[0]!, active: false, password: 'x' } })).rejects.toMatchObject({ code: 'forbidden' });
+    expect(await ben.api.mailscans.get(box[0]!.id)).toMatchObject({ own: true, spamWeek: 3 });
+    expect(await boxes(ada.api)).toEqual([]);
+    await expect(ada.api.mailscans.get(box[0]!.id)).rejects.toMatchObject({ code: 'not_found' });
     await expect(ada.api.spam.overview()).rejects.toMatchObject({ code: 'forbidden' });
     // von unauffälligen Mails bleibt kein Betreff gespeichert
     expect((await srv.db.query("SELECT 1 FROM spam_check WHERE verdict = 'ok' AND (subject <> '' OR from_address <> '')")).rowCount).toBe(0);
@@ -272,17 +280,17 @@ describe('MailScan', () => {
     const box = await fakeImap(key, cert, { user: 'info@kunde.example', password: 'Kunde-Geheim-1', junk: true });
     closers.push(() => box.close());
     const kunde = (await srv.db.query("INSERT INTO contact (id, kind, display_name, company_name) VALUES (gen_random_uuid(), 'organization', 'Bäckerei Muster', 'Bäckerei Muster') RETURNING id::text")).rows[0].id as string;
-    const input = { contactId: kunde, imapHost: 'localhost', imapPort: box.port, imapTls: 'imaps' as const, username: 'info@kunde.example', folder: 'INBOX', active: true, expectedVersion: 0 };
-    await expect(ada.api.spam.saveMailbox(null, { ...input, password: 'Kunde-Geheim-1' })).rejects.toMatchObject({ code: 'forbidden' });
-    await expect(ben.api.spam.saveMailbox(null, { ...input, password: 'falsch' })).rejects.toMatchObject({ code: 'validation', message: expect.stringContaining('Verbindung fehlgeschlagen') });
-    await expect(ben.api.spam.saveMailbox(null, input)).rejects.toMatchObject({ code: 'validation' });
-    expect((await ben.api.spam.overview()).mailboxes.filter((m) => !m.own)).toEqual([]);
-    const { id } = await ben.api.spam.saveMailbox(null, { ...input, password: 'Kunde-Geheim-1' });
-    await expect(ben.api.spam.saveMailbox(null, { ...input, password: 'Kunde-Geheim-1' })).rejects.toMatchObject({ code: 'validation' });
+    const input = { contactId: kunde, imapHost: 'localhost', imapPort: box.port, imapTls: 'imaps' as const, username: 'info@kunde.example', folder: 'INBOX', active: true, responsibleUserId: null };
+    await expect(ada.api.mailscans.save({ data: { ...input, password: 'Kunde-Geheim-1' } })).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(ben.api.mailscans.save({ data: { ...input, password: 'falsch' } })).rejects.toMatchObject({ code: 'validation', message: expect.stringContaining('Verbindung fehlgeschlagen') });
+    await expect(ben.api.mailscans.save({ data: input })).rejects.toMatchObject({ code: 'validation' });
+    expect((await boxes(ben.api)).filter((m) => !m.own)).toEqual([]);
+    const { id } = await ben.api.mailscans.save({ data: { ...input, password: 'Kunde-Geheim-1' } });
+    await expect(ben.api.mailscans.save({ data: { ...input, password: 'Kunde-Geheim-1' } })).rejects.toMatchObject({ code: 'validation' });
     const raw = (await srv.db.query('SELECT password FROM spam_mailbox WHERE id = $1', [id])).rows[0].password as Buffer;
     expect(raw.toString('latin1')).not.toContain('Kunde-Geheim');
     // das gespeicherte Kennwort geht nicht an einen anderen Server
-    await expect(ben.api.spam.saveMailbox(id, { ...input, imapHost: 'fremd.example', expectedVersion: 1 })).rejects.toMatchObject({ code: 'validation', fieldErrors: [{ field: 'password' }] });
+    await expect(ben.api.mailscans.save({ id, expectedVersion: 1, data: { ...input, imapHost: 'fremd.example' } })).rejects.toMatchObject({ code: 'validation', fieldErrors: [{ field: 'password' }] });
 
     await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
     const tick = async () => {
@@ -295,9 +303,14 @@ describe('MailScan', () => {
     box.add(mail('c@drei.example', 'Bestellung'));
     await tick();
     expect(box.box.messages).toHaveLength(1);
-    let d = await ben.api.spam.mailbox(id);
-    expect(d).toMatchObject({ own: false, name: 'Bäckerei Muster', checkedWeek: 3, spamWeek: 2, phishingWeek: 1, error: '' });
-    expect(JSON.stringify(d)).not.toContain('Kunde-Geheim');
+    let d = await ben.api.mailscans.status(id);
+    expect(d).toMatchObject({ state: 'active', checkedWeek: 3, spamWeek: 2, phishingWeek: 1, error: '' });
+    const rec = await ben.api.mailscans.get(id);
+    expect(rec).toMatchObject({ own: false, external: true, customer: 'Bäckerei Muster', state: 'active', spamWeek: 2, archived: false });
+    expect(JSON.stringify([d, rec])).not.toMatch(/Kunde-Geheim|password/);
+    // Liste: Filter nach Kontakt und Status wie bei den anderen Scans
+    expect((await boxes(ben.api, { customer: 'Bäckerei', state: 'Wird geprüft' })).map((x) => x.id)).toEqual([id]);
+    expect(await boxes(ben.api, { state: 'Pausiert' })).toEqual([]);
     const today = new Date().toISOString().slice(0, 10);
     const report = () => contactReportData(srv.db, srv.config, kunde, { start: '2020-01-01', end: '2999-01-01' });
     expect((await report()).mailscan).toMatchObject({ mailboxes: 1, checked: 3, spam: 1, phishing: 1, list: [{ from: 'b@zwei.example', subject: 'PHISH zwei' }] });
@@ -306,21 +319,43 @@ describe('MailScan', () => {
     const eins = d.items.find((x) => x.subject === 'SPAM eins')!;
     await expect(ada.api.spam.restore(eins.id)).rejects.toMatchObject({ code: 'not_found' });
     await ben.api.spam.restore(eins.id);
-    d = await ben.api.spam.mailbox(id);
+    d = await ben.api.mailscans.status(id);
     expect([box.box.messages.length, d.allowed.map((x) => x.value)]).toEqual([2, ['a@eins.example']]);
     await expect(ada.api.spam.removeSender(d.allowed[0]!.id)).rejects.toMatchObject({ code: 'forbidden' });
     // kein Ticket für Spam oder Phishing
     expect((await srv.db.query("SELECT 1 FROM ticket WHERE subject LIKE '[System]%'")).rowCount).toBe(0);
-    await ben.api.spam.removeMailbox(id);
+    // interne Notizen speichern, ohne dass das Postfach neu geprüft wird
+    box.box.password = 'geaendert';
+    const noted = await ben.api.mailscans.save({ id, expectedVersion: rec.version, data: { ...input, notes: [{ id: crypto.randomUUID(), subjectId: null, date: '2026-12-29', time: '10:00', text: 'Vereinbarung liegt vor' }] } });
+    expect(noted.notes).toHaveLength(1);
+    box.box.password = 'Kunde-Geheim-1';
+    // Archiv und Papierkorb: Es wird nicht mehr geprüft, die Ergebnisse bleiben bis zum endgültigen Löschen
+    const logins = () => box.box.commands.length;
+    await ben.api.mailscans.setArchived(id, true);
+    let n = logins();
+    await tick();
+    expect(logins()).toBe(n);
+    await ben.api.mailscans.setArchived(id, false);
+    await tick();
+    expect(logins()).toBeGreaterThan(n);
+    await ben.api.mailscans.remove(id);
+    n = logins();
+    await tick();
+    expect(logins()).toBe(n);
+    expect((await report()).mailscan).toBeNull();
+    await ben.api.mailscans.save({ data: { ...input, password: 'Kunde-Geheim-1' } });
+    await expect(ben.api.mailscans.restore(id)).rejects.toMatchObject({ code: 'duplicate' }); // dasselbe Postfach gibt es wieder
+    await srv.db.query('DELETE FROM spam_mailbox WHERE id = $1', [id]);
     expect((await srv.db.query('SELECT 1 FROM spam_check')).rowCount).toBe(0);
+    expect((await srv.db.query("SELECT 1 FROM note WHERE owner_type = 'mailscan'")).rowCount).toBe(0);
   });
 
   it('Ticket erst nach einer Stunde Ausfall, einmal, und Entstörung; abschaltbar', async () => {
     const { srv, ben } = await setup();
     const box = await fakeImap(key, cert, { user: 'info@kunde.example', password: 'Alt-Geheim-1', junk: true });
     closers.push(() => box.close());
-    const input = { contactId: null, imapHost: 'localhost', imapPort: box.port, imapTls: 'imaps' as const, username: 'info@kunde.example', folder: 'INBOX', active: true };
-    const { id } = await ben.api.spam.saveMailbox(null, { ...input, password: 'Alt-Geheim-1', expectedVersion: 0 });
+    const input = { contactId: null, imapHost: 'localhost', imapPort: box.port, imapTls: 'imaps' as const, username: 'info@kunde.example', folder: 'INBOX', active: true, responsibleUserId: null };
+    const { id } = await ben.api.mailscans.save({ data: { ...input, password: 'Alt-Geheim-1' } });
     await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: false });
     const tick = async (since?: string) => {
       await srv.db.query(`UPDATE spam_mailbox SET next_at = now()${since ? `, failed_since = now() - interval '${since}'` : ''} WHERE id = $1`, [id]);
@@ -330,7 +365,7 @@ describe('MailScan', () => {
     await tick();
     box.box.password = 'Neu-Geheim-2';
     await tick();
-    expect((await ben.api.spam.mailbox(id)).error).toContain('Postfach nicht erreichbar');
+    expect((await ben.api.mailscans.status(id)).error).toContain('Postfach nicht erreichbar');
     await tick('2 hours');
     expect(await tickets()).toEqual([]); // abgeschaltet
     await ben.api.spam.saveSettings({ mode: 'move', ticketOnFailure: true });
@@ -343,10 +378,19 @@ describe('MailScan', () => {
     expect(t[0].subject).toBe('[System] MailScan: info@kunde.example nicht erreichbar');
     expect(t[0].description).not.toContain('Geheim');
     // neues Kennwort eingetragen: wird wieder geprüft, Vorfall entstört
-    await ben.api.spam.saveMailbox(id, { ...input, password: 'Neu-Geheim-2', expectedVersion: 1 });
+    await ben.api.mailscans.save({ id, expectedVersion: 1, data: { ...input, password: 'Neu-Geheim-2' } });
     await tick();
-    expect((await ben.api.spam.mailbox(id)).error).toBe('');
+    expect((await ben.api.mailscans.status(id)).error).toBe('');
     expect((await srv.db.query("SELECT state FROM alarm_incident WHERE incident_key = $1", [`mailscan:${id}`])).rows).toEqual([{ state: 'resolved' }]);
     expect(await tickets()).toHaveLength(1);
+    // Ausfall, dann archiviert: Der Vorfall ist damit erledigt
+    box.box.password = 'Nochmals-3';
+    await tick();
+    await tick('61 minutes');
+    const open = async () => (await srv.db.query("SELECT 1 FROM alarm_incident WHERE incident_key = $1 AND state <> 'resolved'", [`mailscan:${id}`])).rowCount;
+    expect(await open()).toBe(1);
+    await ben.api.mailscans.setArchived(id, true);
+    await tick();
+    expect(await open()).toBe(0);
   });
 });

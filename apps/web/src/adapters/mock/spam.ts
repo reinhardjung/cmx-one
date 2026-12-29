@@ -1,5 +1,5 @@
 /** MailScan (Regel 125) in der Frontend Edition: gleiche Regeln wie der Server, Postfächer und KI sind simuliert. */
-import { ApiError, can, spamMailboxIssues, spamSenderMatches, spamSenderValue, type AuditEntry, type CmxApi, type Id, type MailboxSettings, type SessionUser, type SpamItem, type SpamMailbox, type SpamMailboxInput, type SpamMode, type SpamSender } from '@cmx/contracts';
+import { ApiError, can, spamSenderMatches, spamSenderValue, type AuditEntry, type CmxApi, type Id, type MailboxSettings, type Mailscan, type SessionUser, type SpamItem, type SpamMode, type SpamSender } from '@cmx/contracts';
 import type { MockDb } from './db';
 import { MOCK_AI_MODEL } from './employee';
 
@@ -8,10 +8,11 @@ export interface MockSpam {
   mode: SpamMode;
   ticketOnFailure: boolean;
   blocked: SpamSender[];
-  boxes: (Omit<SpamMailboxInput, 'password'> & { id: Id; version: number })[];
   allowed: Record<Id, SpamSender[]>;
   restored: Record<Id, Id[]>;
 }
+/** gespeichert wird nur die Eingabe, Zustand und Zahlen sind berechnet; ein Kennwort nie */
+export type MockMailscan = Mailscan;
 interface Deps {
   db: MockDb;
   gate: (perm: 'settings.manage' | null, kind: 'read' | 'write') => Promise<void>;
@@ -24,10 +25,10 @@ const SAMPLES: Omit<SpamItem, 'action' | 'createdAt'>[] = [
   { id: '00000000-0000-4000-8000-00000000f002', verdict: 'spam', fromAddress: 'mark@seo-boost.example', fromName: 'Mark', subject: 'Page 1 on Google – guaranteed', reason: 'Unverlangte Werbung für Suchmaschinen-Optimierung.' },
 ];
 
-const MAIL = { domain: 'cmx.example', imapHost: 'mail.cmx.example', imapPort: 993 };
+export const MAIL = { domain: 'cmx.example', imapHost: 'mail.cmx.example', imapPort: 993 };
 
-export function mockSpam({ db, gate, user, audit, mailbox }: Deps): CmxApi['spam'] {
-  const state = (): MockSpam => (db.state.spam ??= { mode: 'off', ticketOnFailure: true, blocked: [], boxes: [], allowed: {}, restored: {} });
+export function mockSpam({ db, gate, user, audit, mailbox }: Deps) {
+  const state = (): MockSpam => (db.state.spam ??= { mode: 'off', ticketOnFailure: true, blocked: [], allowed: {}, restored: {} });
   const sender = (value: string): SpamSender => ({ id: crypto.randomUUID(), value, createdAt: new Date().toISOString() });
   const missing = () => new ApiError('not_found', 'Eintrag nicht gefunden.');
   /** Ergebnisse eines Postfachs; die ID enthält das Postfach, damit „Kein Spam“ es wiederfindet */
@@ -41,8 +42,8 @@ export function mockSpam({ db, gate, user, audit, mailbox }: Deps): CmxApi['spam
     return { checkedWeek: items.length ? 14 : 0, spamWeek: found.length, phishingWeek: found.filter((x) => x.verdict === 'phishing').length };
   };
   const checkedAt = (on: boolean) => (on && state().mode !== 'off' ? new Date().toISOString() : null);
-  const boxDto = (b: MockSpam['boxes'][number]): SpamMailbox => ({ ...b, own: false, external: b.imapHost !== MAIL.imapHost, name: db.state.collections.contacts.find((c) => c.id === b.contactId)?.displayName ?? '', checkedAt: checkedAt(b.active), error: '', ...numbers(itemsOf(b.id, b.active)) });
-  return {
+  const boxes = () => db.state.collections.mailscans.filter((b) => !b.deletedAt);
+  const spam: CmxApi['spam'] = {
     async status() {
       await gate(null, 'read');
       const m = mailbox();
@@ -55,7 +56,7 @@ export function mockSpam({ db, gate, user, audit, mailbox }: Deps): CmxApi['spam
       const s = state();
       const [key, sample] = id.split(':') as [Id, Id];
       const item = SAMPLES.find((x) => x.id === sample);
-      if (!item || (key !== user().id && !(can(user(), 'settings.manage') && s.boxes.some((b) => b.id === key)))) throw missing();
+      if (!item || (key !== user().id && !(can(user(), 'settings.manage') && boxes().some((b) => b.id === key)))) throw missing();
       if (!s.restored[key]?.includes(sample)) {
         (s.restored[key] ??= []).push(sample);
         (s.allowed[key] ??= []).push(sender(item.fromAddress));
@@ -75,13 +76,11 @@ export function mockSpam({ db, gate, user, audit, mailbox }: Deps): CmxApi['spam
     async overview() {
       await gate('settings.manage', 'read');
       const s = state();
-      const m = mailbox();
-      const own: SpamMailbox[] = m.configured ? [{ id: user().id, own: true, external: false, contactId: null, name: user().displayName, imapHost: m.imapHost, imapPort: m.imapPort, imapTls: m.imapTls, username: m.username, folder: m.folder, active: true, version: 1, checkedAt: checkedAt(true), error: '', ...numbers(itemsOf(user().id, true)) }] : [];
-      return structuredClone({ mode: s.mode, model: MOCK_AI_MODEL, ticketOnFailure: s.ticketOnFailure, blocked: [...s.blocked].sort((a, b) => a.value.localeCompare(b.value)), server: 'active' as const, serverError: '', mailboxes: [...s.boxes.map(boxDto).sort((a, b) => a.name.localeCompare(b.name) || a.username.localeCompare(b.username)), ...own] });
+      return structuredClone({ mode: s.mode, model: MOCK_AI_MODEL, ticketOnFailure: s.ticketOnFailure, blocked: [...s.blocked].sort((a, b) => a.value.localeCompare(b.value)), server: 'active' as const, serverError: '' });
     },
     async candidates() {
       await gate('settings.manage', 'read');
-      const used = new Set(state().boxes.map((b) => b.username.toLowerCase()));
+      const used = new Set(boxes().map((b) => b.username.toLowerCase()));
       const items = [{ address: `info@${MAIL.domain}`, name: 'Info', contactId: null as Id | null, own: true }];
       for (const c of db.state.collections.contacts) {
         if (c.deletedAt || c.archived) continue;
@@ -90,7 +89,7 @@ export function mockSpam({ db, gate, user, audit, mailbox }: Deps): CmxApi['spam
           if (ch.type === 'email' && address.includes('@') && !items.some((i) => i.address === address)) items.push({ address, name: c.displayName, contactId: c.organizationId ?? c.id, own: false });
         }
       }
-      const known = state().boxes.filter((b) => b.username.includes('@')).map((b) => ({ domain: b.username.toLowerCase().split('@')[1]!, imapHost: b.imapHost, imapPort: b.imapPort, imapTls: b.imapTls }));
+      const known = boxes().filter((b) => b.username.includes('@')).map((b) => ({ domain: b.username.toLowerCase().split('@')[1]!, imapHost: b.imapHost, imapPort: b.imapPort, imapTls: b.imapTls }));
       return structuredClone({ items: items.filter((i) => !used.has(i.address)), server: MAIL, known });
     },
     async saveSettings({ mode, ticketOnFailure }) {
@@ -103,46 +102,12 @@ export function mockSpam({ db, gate, user, audit, mailbox }: Deps): CmxApi['spam
       await gate('settings.manage', 'write');
       const value = spamSenderValue(input);
       if (!value) throw new ApiError('validation', 'Bitte eine E-Mail-Adresse oder Domain eingeben, z. B. werbung@beispiel.ch oder beispiel.ch.');
-      if ([mailbox().username, ...state().boxes.map((b) => b.username)].some((u) => spamSenderMatches(value, u))) throw new ApiError('validation', `${value} gehört zu einem geprüften Postfach und lässt sich nicht sperren.`);
+      if ([mailbox().username, ...boxes().map((b) => b.username)].some((u) => spamSenderMatches(value, u))) throw new ApiError('validation', `${value} gehört zu einem geprüften Postfach und lässt sich nicht sperren.`);
       if (state().blocked.some((b) => b.value === value)) throw new ApiError('validation', `${value} ist schon gesperrt.`);
       state().blocked.push(sender(value));
       audit('spam', '1', 'update', `Absender ${value} gesperrt`);
       db.persist();
     },
-    async mailbox(id) {
-      await gate('settings.manage', 'read');
-      const b = state().boxes.find((x) => x.id === id);
-      if (!b) throw new ApiError('not_found', 'Postfach nicht gefunden.');
-      return structuredClone({ ...boxDto(b), items: itemsOf(id, b.active), allowed: state().allowed[id] ?? [] });
-    },
-    async saveMailbox(id, { password, expectedVersion, ...input }) {
-      await gate('settings.manage', 'write');
-      const s = state();
-      const issues = spamMailboxIssues({ ...input, password });
-      if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
-      const cur = id ? s.boxes.find((x) => x.id === id) : undefined;
-      if (id && !cur) throw new ApiError('not_found', 'Postfach nicht gefunden.');
-      if (cur && cur.version !== expectedVersion) throw new ApiError('conflict', 'Das Postfach wurde inzwischen geändert. Bitte neu laden.');
-      const same = cur && cur.imapHost.toLowerCase() === input.imapHost.toLowerCase() && cur.imapPort === input.imapPort && cur.username === input.username;
-      if (!password && !same) throw new ApiError('validation', 'Bitte das Kennwort eingeben.', [{ field: 'password', message: cur ? 'Anderer Server oder Benutzer: Kennwort neu eingeben.' : 'Bitte das Kennwort eingeben.' }]);
-      if (s.boxes.some((b) => b.id !== id && b.imapHost.toLowerCase() === input.imapHost.toLowerCase() && b.username.toLowerCase() === input.username.toLowerCase() && b.folder === input.folder)) throw new ApiError('validation', 'Dieses Postfach gibt es schon.', [{ field: 'username', message: 'Dieses Postfach gibt es schon.' }]);
-      if (input.active && db.controls.servicesDown) throw new ApiError('validation', 'Verbindung fehlgeschlagen: Server nicht erreichbar (simuliert).');
-      const next = { ...input, id: id ?? crypto.randomUUID(), version: (cur?.version ?? 0) + 1 };
-      s.boxes = [...s.boxes.filter((b) => b.id !== next.id), next];
-      audit('spam', next.id, cur ? 'update' : 'create', `MailScan-Postfach ${input.username} (${input.imapHost})`);
-      db.persist();
-      return { id: next.id };
-    },
-    async removeMailbox(id) {
-      await gate('settings.manage', 'write');
-      const s = state();
-      const b = s.boxes.find((x) => x.id === id);
-      if (!b) throw new ApiError('not_found', 'Postfach nicht gefunden.');
-      s.boxes = s.boxes.filter((x) => x.id !== id);
-      delete s.allowed[id];
-      delete s.restored[id];
-      audit('spam', id, 'delete', `MailScan-Postfach ${b.username} (${b.imapHost}) entfernt`);
-      db.persist();
-    },
   };
+  return { spam, checkedAt, itemsOf, numbers, allowed: (key: Id) => state().allowed[key] ?? [] };
 }

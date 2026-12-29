@@ -3,21 +3,19 @@ import {
   type Sitescan, type SitescanAnswers, type SitescanCategory, type SitescanGrade, type SitescanInput, type SitescanPoint, type SitescanPointKey, type SitescanResult, type SitescanStatus,
 } from '@cmx/contracts';
 import {
-  Button, Check, cx, EditorHeader, ErrorState, Folder, ForbiddenState, Gauge, Globe, History, IconButton, ListChecks, LoadingState, notify, Receipt as ReceiptIcon, SectionCard, StatusChip, TextField, useFormat, Users, type Tone,
+  Button, Check, cx, EditorHeader, ErrorState, Folder, ForbiddenState, Gauge, Globe, IconButton, ListChecks, LoadingState, notify, Receipt as ReceiptIcon, SectionCard, StatusChip, TextField, useFormat, Users, type Tone,
 } from '@cmx/core';
 import { useCallback, useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { pageInstalled } from '../../app/nav';
 import { href, navigate } from '../../app/router';
-import { saveBlob } from '../files/FileContent';
-import { ArticleVariantSelect } from '../shared/ArticleVariantSelect';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
-import { ContactCard, useArticles, UserField } from '../shared/fields';
+import { ContactCard, UserField } from '../shared/fields';
 import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
-import { FileLink } from './scan-ui';
+import { ScanArticle, ScanFiles, ScanLog } from './scan-ui';
 import { SendIcons, useScanTargets } from './ScanConsent';
 import { SitescanStateChip } from './Sitescan';
 
@@ -31,8 +29,6 @@ type Answers = Partial<Record<SitescanPointKey, boolean | null>>;
 export function SitescanEditor({ id }: { id: string }) {
   const { api, session, settings } = useApp();
   const can = useCan();
-  const fmt = useFormat();
-  const articles = useArticles();
   const ed = useEditor<Sitescan, SitescanInput>(api.sitescans, id, () => ({ contactId: null, address: '', articleId: null, variantId: null, responsibleUserId: session.user.id, notes: [] }));
   const [now, setNow] = useState<SitescanStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -135,18 +131,6 @@ export function SitescanEditor({ id }: { id: string }) {
           <SectionCard title="Website" icon={Globe} actions={<span data-testid="sitescan-state"><SitescanStateChip state={state} /></span>}>
             <div className="space-y-4">
               <TextField label="Webadresse" value={d.address} onChange={(address) => ed.update({ address })} placeholder="muster.ch" required error={ed.fieldErrors.address} readOnly={ro || !open} data-testid="sitescan-address" />
-              {billing ? (
-                <ArticleVariantSelect
-                  label="Wird verrechnet mit"
-                  articles={articles.filter((a) => a.active || a.id === d.articleId)}
-                  value={d.variantId}
-                  onChange={(articleId, variantId) => ed.update({ articleId, variantId })}
-                  error={ed.fieldErrors.articleId}
-                  disabled={ro}
-                  hideDiscontinued
-                  testId="sitescan-article"
-                />
-              ) : null}
               {state === 'failed' && now?.error ? (
                 <p className="text-sm text-[var(--danger)]" role="alert" data-testid="sitescan-error">
                   {now.error}
@@ -179,22 +163,7 @@ export function SitescanEditor({ id }: { id: string }) {
             />
           ) : null}
           {now?.result ? <Values result={now.result} previous={now.previous} /> : null}
-          {!ed.isNew ? (
-            <SectionCard title="Verlauf" icon={History}>
-              {now?.log.length ? (
-                <ul className="divide-y divide-[var(--separator)] text-sm" data-testid="sitescan-log">
-                  {now.log.map((e) => (
-                    <li key={e.id} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:gap-4">
-                      <span className="shrink-0 tabular-nums text-[var(--muted)] sm:w-36">{fmt.dateTime(e.at)}</span>
-                      <span className="min-w-0 break-words">{e.text}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-[var(--muted)]">Noch nicht gescannt.</p>
-              )}
-            </SectionCard>
-          ) : null}
+          {!ed.isNew ? <ScanLog log={now?.log} empty="Noch nicht gescannt." testId="sitescan-log" /> : null}
           <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={ed.record ? `SiteScan ${ed.record.address}` : 'SiteScan'} contactId={d.contactId} />
         </div>
         <EditorAside>
@@ -204,15 +173,13 @@ export function SitescanEditor({ id }: { id: string }) {
           <ContactCard value={d.contactId} onChange={(v) => ed.update({ contactId: v })} disabled={ro || !open}>
             {ed.fieldErrors.contactId ? <p className="mt-1 text-sm text-[var(--danger)]">{ed.fieldErrors.contactId}</p> : null}
           </ContactCard>
+          {billing ? (
+            <SectionCard title="Verrechnung" icon={ReceiptIcon}>
+              <ScanArticle articleId={d.articleId} variantId={d.variantId} onChange={(articleId, variantId) => ed.update({ articleId, variantId })} error={ed.fieldErrors.articleId} disabled={ro} testId="sitescan-article" />
+            </SectionCard>
+          ) : null}
           <SectionCard title="Dateien" icon={Folder}>
-            {now?.report || now?.receipt ? (
-              <ul className="space-y-2 text-sm" data-testid="sitescan-files">
-                {now.report ? <FileLink onOpen={() => void run('Download fehlgeschlagen', async () => saveBlob(await api.files.content(now.report!.id), now.report!.name))} text={now.report.name} /> : null}
-                {now.receipt ? <FileLink onOpen={() => navigate(href(`receipts/${now.receipt!.id}`, 'business'))} text={`Rechnung ${now.receipt.number}`} /> : null}
-              </ul>
-            ) : (
-              <p className="text-sm text-[var(--muted)]">Bericht und Rechnung erscheinen hier, sobald es sie gibt.</p>
-            )}
+            <ScanFiles files={[now?.report]} receipt={now?.receipt} empty="Bericht und Rechnung erscheinen hier, sobald es sie gibt." testId="sitescan-files" />
           </SectionCard>
         </EditorAside>
       </div>

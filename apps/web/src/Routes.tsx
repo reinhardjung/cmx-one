@@ -29,7 +29,8 @@ import { SitescanEditor } from './modules/server/SitescanEditor';
 import { NetscanEditor } from './modules/server/NetscanEditor';
 import { WebscanPage } from './modules/server/Webscan';
 import { WebscanEditor } from './modules/server/WebscanEditor';
-import { MailScanBoxPage, MailScanPage } from './modules/mail/MailScan';
+import { MailScanPage } from './modules/mail/MailScan';
+import { MailscanEditor } from './modules/mail/MailscanEditor';
 import { SystemPackagesPage } from './modules/system/SystemPackages';
 import { SystemUpdatesPage } from './modules/system/SystemUpdates';
 import { MeetingCall } from './modules/misc/MeetingCall';
@@ -132,7 +133,7 @@ const ROUTES: Record<string, RouteDef> = {
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
   'system-updates': { adminOnly: true, render: (id) => <SystemUpdatesPage id={id} key={id ?? 'all'} /> },
   'system-packages': { adminOnly: true, render: () => <SystemPackagesPage /> },
-  mailscan: { adminOnly: true, render: (id) => (id ? <MailScanBoxPage id={id} key={id} /> : <MailScanPage />) },
+  mailscan: { perm: 'files', adminOnly: true, render: (id) => (id ? <MailscanEditor id={id} key={id} /> : <MailScanPage />) },
   ki: { render: () => <KiDashboard /> },
   assistant: { render: (id) => <AssistantPage id={id} /> },
   trash: { render: () => <TrashPage /> },
