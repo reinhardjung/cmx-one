@@ -1,4 +1,5 @@
 import { leaveGuard } from '../../app/router';
+import { useLiveErrors } from '../../app/live-errors';
 import { isApiError, type PendingLookup, type RecordMeta, type ResourceService } from '@cmx/contracts';
 import { notify, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -34,7 +35,9 @@ export function useEditor<T extends RecordMeta, I>(
   const [loadError, setLoadError] = useState('');
   const [pending, setPending] = useState<PendingValue[]>([]);
   const [saving, setSaving] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [saveErrors, setFieldErrors] = useState<Record<string, string>>({});
+  // Regel 172: Die rote Meldung verschwindet, sobald ihr Feld geändert wird
+  const fieldErrors = useLiveErrors(saveErrors, draft);
   const [conflict, setConflict] = useState(false);
   const [tick, setTick] = useState(0);
 

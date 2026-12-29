@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import { App } from './App';
 import { showSiteLogoInTab } from './shell/favicon';
-import { installEscClear } from '@cmx/core';
+import { installEscClear, installNumberSelect } from '@cmx/core';
 
 // Escape leert Felder mit Vorschlagsliste (15.12.2026)
 installEscClear();
+installNumberSelect();
 
 const root = createRoot(document.getElementById('root')!);
 // Anzeige-Seite der Bildschirme (Pi/TV, ohne Anmeldung): eigener, schlanker Teil statt der App

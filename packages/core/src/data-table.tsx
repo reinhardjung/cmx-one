@@ -124,6 +124,8 @@ export interface DataTableProps<T> {
   errorMessage?: string;
   onRetry?: () => void;
   onOpen?: (row: T) => void;
+  /** Adresse der Seite des Eintrags: macht die Zeile zum Link (neuer Tab mit CMD/Strg oder mittlerer Maustaste, Regel 171) */
+  rowHref?: (row: T) => string | undefined;
   rowActions?: (row: T) => MenuAction[];
   selectable?: boolean;
   selected?: string[];
@@ -159,6 +161,7 @@ export function DataTable<T>({
   errorMessage,
   onRetry,
   onOpen,
+  rowHref,
   rowActions,
   selectable = true,
   selected = [],
@@ -479,8 +482,9 @@ export function DataTable<T>({
                 {rows.map((r) => {
                   const id = rowKey(r);
                   const isSel = selected.includes(id);
+                  const to = rowHref?.(r);
                   return (
-                    <tr key={id} data-selected={isSel} data-testid="row" data-muted={rowMuted?.(r) || undefined} className={cx(onOpen && 'cursor-pointer', rowMuted?.(r) && 'opacity-60')} onClick={() => onOpen?.(r)}>
+                    <tr key={id} data-entry={to ? '' : undefined} data-selected={isSel} data-testid="row" data-muted={rowMuted?.(r) || undefined} className={cx(onOpen && 'cursor-pointer', rowMuted?.(r) && 'opacity-60')} onClick={() => onOpen?.(r)}>
                       {selectable ? (
                         <td onClick={(e) => e.stopPropagation()}>
                           <Checkbox
@@ -498,11 +502,13 @@ export function DataTable<T>({
                         >
                           {def.primary && onOpen ? (
                             <a
-                              href="#"
+                              href={to ?? '#'}
                               className="hover:text-[var(--accent)] focus-visible:text-[var(--accent)]"
+                              onAuxClick={(e) => !to && e.preventDefault()}
                               onClick={(e) => {
-                                e.preventDefault();
                                 e.stopPropagation();
+                                if (to && (e.metaKey || e.ctrlKey || e.shiftKey)) return; // neuer Tab: macht der Browser
+                                e.preventDefault();
                                 onOpen(r);
                               }}
                             >
@@ -532,7 +538,7 @@ export function DataTable<T>({
               return (
                 <div key={id} className="cmx-subcard p-4 relative" data-testid="card">
                   <div className="absolute top-2 right-2">{rowActions ? <ActionMenu actions={rowActions(r)} label={`Aktionen für ${labelOf(r)}`} /> : null}</div>
-                  <button type="button" className="text-left w-full pr-8" onClick={() => onOpen?.(r)}>
+                  <button type="button" data-entry={rowHref?.(r) ? '' : undefined} className="text-left w-full pr-8" onClick={() => onOpen?.(r)}>
                     {renderCard ? (
                       renderCard(r)
                     ) : (
@@ -726,7 +732,6 @@ export function ColumnConfigDialog<T>({
   const [dragKey, setDragKey] = useState<string | null>(null);
   // Breite während des Tippens frei („2“ auf dem Weg zu „240“), begrenzt wird beim Verlassen des Felds
   const [widthDraft, setWidthDraft] = useState<{ key: string; text: string } | null>(null);
-  const selectOnUp = useRef(false);
   useEffect(() => {
     if (open) setDraft(state);
   }, [open, state]);
@@ -814,19 +819,6 @@ export function ColumnConfigDialog<T>({
                     max={MAX_COLUMN_WIDTH}
                     className="cmx-field w-20 h-9 min-h-9"
                     value={widthDraft?.key === s.key ? widthDraft.text : s.width}
-                    onPointerDown={(e) => {
-                      // erster Klick markiert die ganze Zahl; ein zweiter setzt den Cursor wie gewohnt (27.12.2026)
-                      if (document.activeElement !== e.currentTarget) selectOnUp.current = true;
-                    }}
-                    onFocus={(e) => e.currentTarget.select()}
-                    onMouseUp={(e) => {
-                      // Safari hebt die Markierung sonst beim Loslassen der Maustaste wieder auf
-                      if (selectOnUp.current) e.preventDefault();
-                    }}
-                    onClick={(e) => {
-                      if (selectOnUp.current) e.currentTarget.select();
-                      selectOnUp.current = false;
-                    }}
                     onChange={(e) => {
                       const text = e.target.value;
                       setWidthDraft({ key: s.key, text });

@@ -8,6 +8,7 @@ import { BACKUP_EXTRACT_MAX_BYTES, backupSafeError, backupScheduleDue, isBackupE
 import { spawn } from 'node:child_process';
 import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { applyRegion, loadRegion } from '../region';
 import { decField, type KeyRing } from '../auth/keys';
 import { withTx, type Db } from '../db/pool';
 import { enqueueBackupJob, loadBackupSettings, PASSWORD_AAD, SECRET_AAD, type SettingsRow } from '../routes/backup';
@@ -280,6 +281,7 @@ export async function backupTick(env: BackupEnv, db: Db, keys: KeyRing, now = ne
   await db.query('INSERT INTO backup_worker (id, seen_at, kopia_version) VALUES (1, now(), $1) ON CONFLICT (id) DO UPDATE SET seen_at = now(), kopia_version = $1', [version]);
   await db.query("UPDATE backup_job SET state = 'failed', finished_at = now(), error = 'Der Sicherungsdienst wurde unterbrochen.' WHERE state = 'running' AND lease_until < now()");
   const s = await loadBackupSettings(db);
+  applyRegion(await loadRegion(db)); // eigener Dienst: Zeitplan nach der aktuellen Zeitzone der Installation
   if (s.schedule_enabled && s.connected) {
     const last = (await db.query('SELECT created_at FROM backup_job WHERE scheduled ORDER BY created_at DESC LIMIT 1')).rows[0];
     if (backupScheduleDue(now, s.schedule_time, last ? new Date(last.created_at) : null)) await enqueueBackupJob(db, 'backup', null, true).catch(() => undefined);

@@ -83,7 +83,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
           <ul className="divide-y divide-[var(--separator)]">
             {events.map((e) => (
               <li key={`${e.contactId}:${e.type}`} className="py-1.5 flex items-center gap-2 text-sm">
-                <button type="button" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`contacts/${e.contactId}`, 'start'))}>
+                <button type="button" data-entry="" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`contacts/${e.contactId}`, 'start'))}>
                   {e.name}
                 </button>
                 <span className="text-[var(--muted)] shrink-0">
@@ -106,7 +106,7 @@ export function ContactDashboard({ filters, selected, reloadKey, show = () => tr
               return (
                 <li key={r.id} className="py-1.5 text-sm">
                   <div className="flex items-center gap-2">
-                    <button type="button" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`receipts/${r.id}`, 'business'))}>
+                    <button type="button" data-entry="" className="font-medium truncate text-left hover:underline" onClick={() => navigate(href(`receipts/${r.id}`, 'business'))}>
                       {r.number || 'Entwurf'} · {r.subject}
                     </button>
                     <span className="ml-auto shrink-0 tabular-nums">{formatMoney(t.gross, r.currency)}</span>

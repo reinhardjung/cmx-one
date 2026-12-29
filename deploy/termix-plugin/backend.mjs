@@ -589,7 +589,7 @@ export const LONG_ACTIONS = ['bootstrap', 'create', 'export', 'deploy', 'promote
 /** Rücknahme bei WordPress sichert vorher und prüft danach, läuft darum auch losgelöst */
 export const isLong = (p) => LONG_ACTIONS.includes(p.action) || (p.action === 'rollback' && p.type === 'wordpress');
 const MONITOR_ANY = /^[A-Z][A-Z0-9_]{0,40}=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
-const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|FLEET_URL|FLEET_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
+const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKEN|PATCHMON_URL|PATCHMON_ENROLL_KEY|PATCHMON_ENROLL_SECRET|FLEET_URL|FLEET_ENROLL_SECRET|NETBIRD_URL|NETBIRD_SETUP_KEY|SSH_ALLOW|SERVER_TIMEZONE)=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
 const STATS_SCRIPT = /^https:\/\/([a-z0-9-]+\.)+[a-z0-9-]+\/script\.js$/;
 const STATS_SITE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export function validateJob(p) {

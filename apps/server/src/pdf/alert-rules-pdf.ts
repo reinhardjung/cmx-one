@@ -2,7 +2,7 @@
  * PDF „Alarmregeln CMX One“ aus dem Regelkatalog (packages/contracts/src/alert-rules.ts). Der Inhalt hängt nur vom
  * Katalog ab; alertRulesHash() ändert sich genau dann, wenn sich die Regeln ändern (→ neue Version im Modul Dateien).
  */
-import { ALERT_PRINCIPLES, ALERT_RULES, ALERT_RULES_CHANGELOG, ALARM_SOURCES, PATCHMON_SECURITY_DAYS, PATCHMON_STALE_HOURS, WAZUH_DISCONNECTED_MINUTES, type AlertRule } from '@cmx/contracts';
+import { ALERT_PRINCIPLES, ALERT_RULES, ALERT_RULES_CHANGELOG, ALARM_SOURCES, PATCHMON_SECURITY_DAYS, PATCHMON_STALE_HOURS, WAZUH_DISCONNECTED_MINUTES, type AlertRule, zoneDay } from '@cmx/contracts';
 import { createHash } from 'node:crypto';
 import { PdfDoc, wrap, type Rgb } from './simple-pdf';
 
@@ -69,8 +69,8 @@ export function buildAlertRulesPdf(now: Date, installation = ''): Buffer {
   };
 
   newPage(true);
-  const stand = ALERT_RULES_CHANGELOG[0]?.date ?? now.toISOString().slice(0, 10);
-  para(`Stand der Regeln: ${dmy(stand)}  ·  Erzeugt: ${dmy(now.toISOString().slice(0, 10))}${installation ? `  ·  Installation: ${installation}` : ''}  ·  Prüfsumme ${alertRulesHash().toString('hex').slice(0, 12)}`, { size: 8.5, color: MUTED });
+  const stand = ALERT_RULES_CHANGELOG[0]?.date ?? zoneDay(now);
+  para(`Stand der Regeln: ${dmy(stand)}  ·  Erzeugt: ${dmy(zoneDay(now))}${installation ? `  ·  Installation: ${installation}` : ''}  ·  Prüfsumme ${alertRulesHash().toString('hex').slice(0, 12)}`, { size: 8.5, color: MUTED });
   y += 6;
   para('Dieses Dokument erzeugt CMX One selbst aus seinem Regelkatalog. Ändern sich die Regeln, legt CMX beim nächsten Start eine neue Version dieser Datei an; frühere Fassungen bleiben in den Dateiversionen erhalten.', { size: 10 });
 

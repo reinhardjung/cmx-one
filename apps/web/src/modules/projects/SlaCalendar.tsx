@@ -1,4 +1,4 @@
-import { regionNumber, SLA_HOLIDAYS, SLA_WEEKDAYS, slaCalendarIssues, slaDayMinutes, type SlaCalendar, type SlaHolidayKey } from '@cmx/contracts';
+import { regionNumber, SLA_HOLIDAYS, SLA_WEEKDAYS, slaCalendarIssues, slaDayMinutes, type SlaCalendar, type SlaHolidayKey, regionTimeZone } from '@cmx/contracts';
 import { Button, Checkbox, notify, TextField, Timer } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -48,7 +48,7 @@ export function SlaCalendarPanel({ manage }: { manage: boolean }) {
         <Timer size={18} className="text-[var(--accent)]" aria-hidden /> Bürozeiten für SLAs
       </h3>
       <p className="text-sm text-[var(--muted)]">
-        Die SLA-Fristen laufen nur in dieser Zeit (Zeitzone Zürich). Ausserhalb der Bürozeit, an Feiertagen und im Status „Wartet“ steht die Uhr.
+        Die SLA-Fristen laufen nur in dieser Zeit (Zeitzone {regionTimeZone()}). Ausserhalb der Bürozeit, an Feiertagen und im Status „Wartet“ steht die Uhr.
       </p>
       <div className="flex flex-wrap gap-4" role="group" aria-label="Arbeitstage">
         {SLA_WEEKDAYS.map((w) => (

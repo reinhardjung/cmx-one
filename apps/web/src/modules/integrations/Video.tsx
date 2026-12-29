@@ -4,7 +4,7 @@
  * Ereignisse mit Vorschaubild. Kein Live-Video oder Clip-Streaming durch CMX. Nur Administration, Zugriffe protokolliert.
  */
 import { frigateCameraPath, frigateEventPath, frigateLink, VIDEO_EVENT_LABELS, type VideoCamera, type VideoConfig, type VideoEvent } from '@cmx/contracts';
-import { Button, ErrorState, ExternalLink, ForbiddenState, LoadingState, PageHeader, SelectField, SimulatedBadge, StatusChip, SwitchField, notify, useFormat } from '@cmx/core';
+import { Button, ErrorState, ExternalLink, ForbiddenState, LoadingState, PageHeader, SelectField, SimulatedBadge, StatusChip, SwitchField, notify, useFormat, todayIso } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -111,8 +111,8 @@ export function VideoPage() {
   const duration = (s: number) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);
   const list = cams.value ?? [];
   const online = list.filter((c) => c.state === 'online').length;
-  const today = new Date().toDateString();
-  const isToday = (e: VideoEvent) => new Date(e.startedAt).toDateString() === today;
+  const today = todayIso();
+  const isToday = (e: VideoEvent) => todayIso(new Date(e.startedAt)) === today;
   const todayCount = (all.value ?? []).filter(isToday).length;
   const shownEvents = (events.value ?? []).filter((e) => !onlyToday || isToday(e));
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' });

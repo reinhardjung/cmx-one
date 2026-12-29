@@ -110,7 +110,8 @@ export function DateField({ clearOnEscape, label, value, onChange, error, hint, 
 
   const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const pick = (f: (d: Date) => void) => {
-    const d = new Date();
+    // heute in der Zeitzone der Installation
+    const d = new Date(`${todayIso()}T12:00:00`);
     f(d);
     const r = isoOf(d);
     setText(display(r, datePattern));

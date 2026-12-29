@@ -1,4 +1,5 @@
 import { API_KEY_SCOPE_TEXT, API_KEY_SCOPES, type ApiKey, type ApiKeyScope } from '@cmx/contracts';
+import { useLiveErrors } from '../app/live-errors';
 import { Button, ConfirmDialog, notify, SelectField, TextField, Trash2, useFormat } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { ADAPTER_KIND } from '../adapters';
@@ -28,7 +29,8 @@ export function ApiKeysPanel() {
   const [label, setLabel] = useState('');
   const [scope, setScope] = useState<ApiKeyScope>('read');
   const [expiry, setExpiry] = useState('90');
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saveErrors, setErrors] = useState<Record<string, string>>({});
+  const errors = useLiveErrors(saveErrors, { label, scope, expiresInDays: expiry });
   const [created, setCreated] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [revoke, setRevoke] = useState<ApiKey | null>(null);

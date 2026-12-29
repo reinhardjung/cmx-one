@@ -1,5 +1,5 @@
 import { MAIL_TILE_ITEMS, MAX_VIP_MAILS, normalizeVip, vipMailIssue, type MailOverview, type MailSummary, type VipMail, type VipStatus } from '@cmx/contracts';
-import { Button, Copy, Dialog, ExternalLink, IconButton, Plus, RefreshCw, SimulatedBadge, Star, TextField, notify, useFormat, PageHeader } from '@cmx/core';
+import { Button, Copy, Dialog, ExternalLink, IconButton, Plus, RefreshCw, SimulatedBadge, Star, TextField, notify, useFormat, PageHeader, todayIso } from '@cmx/core';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
@@ -27,9 +27,7 @@ const vipKey = (address: string) => {
 
 function when(fmt: ReturnType<typeof useFormat>, iso: string | null) {
   if (!iso) return '';
-  const d = new Date(iso);
-  const today = new Date();
-  if (d.toDateString() === today.toDateString()) return fmt.dateTime(iso).split(' - ')[1] ?? '';
+  if (todayIso(new Date(iso)) === todayIso()) return fmt.dateTime(iso).split(' - ')[1] ?? '';
   return fmt.dateTime(iso);
 }
 

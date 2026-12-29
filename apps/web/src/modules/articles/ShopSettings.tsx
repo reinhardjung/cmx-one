@@ -1,4 +1,5 @@
 import { ApiError, type ShopSettings } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Button, Checkbox, FormGrid, NumberField, notify, ShoppingCart, TextField } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -17,7 +18,8 @@ export function ShopSettingsPanel() {
   const [sender, setSender] = useState<string | null>(null);
   const [days, setDays] = useState<number | null>(30);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { senderUserId: sender, paymentDays: days });
   // von welcher Adresse der Shop verschickt; hängt auch von der gespeicherten Person ab
   const take = (s: ShopSettings) => (void api.senders.overview().then((o) => setFrom(o.from.shop), () => undefined), setSaved(s), setEnabled(s.enabled), setSender(s.senderUserId), setDays(s.paymentDays));
   useEffect(() => {

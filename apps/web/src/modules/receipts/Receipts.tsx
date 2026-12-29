@@ -306,7 +306,7 @@ export function ReceiptsList() {
       columns={columns}
       rowLabel={(r) => r.subject}
       defaultSort={{ field: 'number', direction: 'desc' }}
-      onOpen={(r) => navigate(href(`receipts/${r.id}`, mod))}
+      rowHref={(r) => href(`receipts/${r.id}`, mod)}
       onNew={() => navigate(href('receipts/new', mod))}
       duplicateAs={(r) => duplicateChoices(api, r.type)}
       above={dash.any ? (ctx) => <ReceiptDashboard reloadKey={ctx.reloadKey} reload={ctx.reload} show={dash.show} hide={dash.hide} /> : undefined}

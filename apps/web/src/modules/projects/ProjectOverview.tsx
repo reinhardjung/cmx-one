@@ -26,7 +26,7 @@ function UpcomingTasks({ reloadKey, mod }: { reloadKey: unknown; mod: string }) 
     <ul className="divide-y divide-[var(--separator)]">
       {open.map((t) => (
         <li key={t.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0">
-          <button type="button" className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => navigate(href(`tasks/${t.id}`, mod))}>
+          <button type="button" data-entry="" className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => navigate(href(`tasks/${t.id}`, mod))}>
             {t.title}
           </button>
           <span className="text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">{t.dueDate ? fmt.date(t.dueDate) : '–'}</span>
@@ -66,7 +66,7 @@ function OpenTickets({ reloadKey, mod }: { reloadKey: unknown; mod: string }) {
     <ul className="divide-y divide-[var(--separator)]">
       {open.map((t) => (
         <li key={t.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0">
-          <button type="button" className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => navigate(href(`tickets/${t.id}`, mod))}>
+          <button type="button" data-entry="" className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => navigate(href(`tickets/${t.id}`, mod))}>
             {t.subject}
           </button>
           <span className="text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">{fmt.date(t.createdAt.slice(0, 10))}</span>

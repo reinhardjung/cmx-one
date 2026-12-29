@@ -99,6 +99,7 @@ export * from './main-domain';
 export * from './spam';
 export * from './spam-facts';
 export * from './data-groups';
+export * from './data-csv';
 export * from './article-page';
 export * from './receipt-mail';
 export * from './receipt-page';

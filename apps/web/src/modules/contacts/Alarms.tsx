@@ -1,4 +1,5 @@
 import { ALARM_DELIVERY_TEXT, ALARM_SOURCES, ApiError, type AlarmIncident, type AlarmKey, type AlarmSettings, type AlarmSource } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Button, ConfirmDialog, FormGrid, notify, SelectField, Siren, StatusChip, TextField, Trash2, useFormat } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -18,7 +19,8 @@ export function AlarmSettingsPanel() {
   const [saved, setSaved] = useState<AlarmSettings | null>(null);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { email, phone });
   const [busy, setBusy] = useState(false);
   const [keys, setKeys] = useState<AlarmKey[]>([]);
   const [label, setLabel] = useState('');

@@ -1,4 +1,4 @@
-import { DATA_GROUPS, emptyContactInput, readZip, writeZip, type ContactInput, type ZipEntry } from '@cmx/contracts';
+import { DATA_GROUPS, emptyContactInput, parseCsv, readZip, receiptTotals, writeZip, type ContactInput, type ZipEntry } from '@cmx/contracts';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -88,6 +88,57 @@ describe('System → Daten: Export und Import', () => {
     expect(new Uint8Array(await (await api.files.content(f.id)).arrayBuffer())).toEqual(big);
     expect(await (await api.files.content(v1.id)).text()).toBe('Fassung zwei ä');
     expect(await (await api.files.revisionContent(v1.id, 1)).text()).toBe('Fassung eins');
+  });
+
+  it('Ordner CSV: lesbare Werte statt Schlüssel, keine Zugangsdaten, der Import beachtet ihn nicht', async () => {
+    const { s, api } = await boot();
+    await fillEmptyTables(s.db, new Set(['schema_migration', 'audit_log']));
+    // fillEmptyTables füllt auch die Spalte des Papierkorbs
+    for (const t of ['payment_transaction', 'agreement', 'inventory_item']) await s.db.query(`UPDATE ${t} SET deleted_at = NULL`);
+    const mueller = person('Jürg', 'Müller');
+    mueller.persons[0]!.channels = [{ id: crypto.randomUUID(), type: 'phone', value: '+41 44 123 45 67', isDefault: true, label: '' }];
+    const c = await api.contacts.save({ data: mueller });
+    await api.tickets.save({ data: { ...(ticket('=1+1; "Zitat"\nzweite Zeile') as object), contactId: c.id } as never });
+    const gone = await api.tickets.save({ data: ticket('Im Papierkorb gelandet') });
+    await s.db.query('UPDATE ticket SET deleted_at = now() WHERE id = $1', [gone.id]);
+    const receipt = (await s.db.query("SELECT r.id, r.number FROM receipt r JOIN receipt_position p ON p.receipt_id = r.id AND p.kind = 'article' AND p.quantity > 0 AND p.unit_price > 0 WHERE r.deleted_at IS NULL AND r.number <> '' LIMIT 1")).rows[0];
+    // geschütztes Zusatzfeld und normales Zusatzfeld
+    const defs = (await s.db.query("INSERT INTO custom_field_definition (id, module, label, type, sort_order) VALUES (gen_random_uuid(), 'contacts', 'Türcode', 'secret', 98), (gen_random_uuid(), 'contacts', 'Lieblingsfarbe', 'text', 99) RETURNING id, type")).rows;
+    await s.db.query("INSERT INTO custom_field_value (field_id, record_id, value_text) VALUES ($1, $2, 'Limette')", [defs.find((d) => d.type === 'text').id, c.id]);
+
+    const zip = await api.systemData.exportZip();
+    const all = await readZip(new Uint8Array(await zip.blob.arrayBuffer()));
+    const csv = new Map(all.filter((e) => e.name.startsWith('CSV/') && e.name.endsWith('.csv')).map((e) => [e.name.slice(4, -4), dec.decode(e.data)]));
+    expect(dec.decode(all.find((e) => e.name === 'CSV/LIESMICH.txt')!.data)).toContain('beachtet diese Dateien beim Import nicht');
+    for (const n of ['Kontakte', 'Artikel', 'Belege', 'Belegpositionen', 'Zahlungen', 'Projekte', 'Aufgaben', 'Tickets', 'Zeiten', 'Verträge', 'Geräte', 'Server', 'Instanzen']) expect(parseCsv(csv.get(n)!).length, n).toBeGreaterThan(1);
+    // Excel: Umlaute (BOM), jede Zeile gleich breit, nie ein Fehlerwert oder ein interner Schlüssel
+    const raw = all.find((e) => e.name === 'CSV/Kontakte.csv')!.data;
+    expect([...raw.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    for (const [n, text] of csv) {
+      const rows = parseCsv(text);
+      expect(rows.every((r) => r.length === rows[0]!.length), n).toBe(true);
+      expect(new Set(rows[0]).size, n).toBe(rows[0]!.length);
+      expect(text, n).not.toMatch(/undefined|\[object|NaN|Invalid/);
+      if (n !== 'Dateien') expect(text, n).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/);
+      expect(rows[0]!.join(' '), n).not.toMatch(/passwor|kennwort|geheim|schlüssel|token|zugang|türcode/i);
+    }
+    const table = (n: string) => {
+      const [head, ...rows] = parseCsv(csv.get(n)!);
+      return rows.map((r) => Object.fromEntries(head!.map((h, i) => [h, r[i]!])));
+    };
+    expect(table('Kontakte').find((x) => x.Nachname === 'Müller' && x.Vorname === 'Jürg')).toMatchObject({ Art: 'Person', Status: 'Aktiv', Telefon: '+41 44 123 45 67', Lieblingsfarbe: 'Limette' });
+    expect(table('Tickets').filter((x) => x.Kontakt?.includes('Müller'))).toMatchObject([{ Betreff: expect.stringMatching(/^'=1\+1; "Zitat"/), Status: 'Offen', Priorität: 'Normal' }]);
+    expect(csv.get('Tickets')).not.toContain('Im Papierkorb gelandet');
+    // Beträge wie im Beleg selbst
+    const totals = receiptTotals(await api.receipts.get(receipt.id as string));
+    expect(table('Belege').find((x) => x.Nummer === receipt.number)).toMatchObject({ Netto: totals.net.toFixed(2), MWST: totals.vat.toFixed(2), Total: totals.gross.toFixed(2), Offen: totals.open.toFixed(2) });
+    expect(table('Belegpositionen').some((x) => x.Beleg === receipt.number && Number(x.Betrag) > 0)).toBe(true);
+
+    // geänderte CSV-Dateien ändern beim Import nichts
+    const before = await snapshot(s.db);
+    const changed = await edit(zip.blob, (es) => es.map((e) => (e.name === 'CSV/Kontakte.csv' ? { ...e, data: enc.encode('Name\r\nFalsch\r\n') } : e)));
+    expect(await api.systemData.importZip(changed, 'replace')).toMatchObject({ errors: [], skippedTables: [] });
+    expect(await snapshot(s.db)).toEqual(before);
   });
 
   it('nach „Alles löschen“ lässt sich weiterarbeiten: Vorgaben und Firmenadressbuch bleiben', async () => {

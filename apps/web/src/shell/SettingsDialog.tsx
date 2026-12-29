@@ -187,7 +187,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
             <div>
               <SelectField label="Land" value={country} onChange={(v) => v && setCountry(v)} options={HOME_COUNTRIES} required isDisabled={!manage} data-testid="home-country" />
               <p className="mt-1 text-xs text-[var(--muted)]" data-testid="home-country-details">
-                {countryDetails(country)}
+                {countryDetails(country, country === settings.defaultCountry ? settings.timeZone : undefined)}
               </p>
             </div>
             <SelectField

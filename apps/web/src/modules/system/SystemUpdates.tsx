@@ -222,7 +222,7 @@ function ServiceList({ v }: { v: SystemUpdateOverview }) {
           </tr>
         </thead>
         <tbody>
-          <tr className="cursor-pointer" onClick={() => open('cmx')} data-testid="updates-service" data-key="cmx">
+          <tr data-entry="" className="cursor-pointer" onClick={() => open('cmx')} data-testid="updates-service" data-key="cmx">
             <td className="cmx-primary-cell">CMX One</td>
             <td>{v.installed}</td>
             <td>–</td>
@@ -230,7 +230,7 @@ function ServiceList({ v }: { v: SystemUpdateOverview }) {
             <td>{latestNewer ? <StatusChip tone="accent">Update verfügbar</StatusChip> : <StatusChip tone="success">Aktuell</StatusChip>}</td>
           </tr>
           {services.map((s) => (
-            <tr key={s.key} className="cursor-pointer" onClick={() => open(s.key)} data-testid="updates-service" data-key={s.key}>
+            <tr key={s.key} data-entry="" className="cursor-pointer" onClick={() => open(s.key)} data-testid="updates-service" data-key={s.key}>
               <td className="cmx-primary-cell">{s.label}</td>
               <td>
                 {show(s.installed)}

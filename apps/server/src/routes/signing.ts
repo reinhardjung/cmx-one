@@ -1,4 +1,4 @@
-import { ApiError, contactListName, createSelfSignedCertificate, pickMainAddress, PdfSignError, signPdf, toPem, type Contact, type SignCrypto, type SigningStatus } from '@cmx/contracts';
+import { ApiError, contactListName, createSelfSignedCertificate, pickMainAddress, PdfSignError, signPdf, toPem, type Contact, type SignCrypto, type SigningStatus, zoneDay } from '@cmx/contracts';
 import { createHash, createPrivateKey, generateKeyPairSync, randomBytes, randomUUID, sign as nodeSign, X509Certificate } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
@@ -95,7 +95,7 @@ export function registerSigningRoutes(r: Router, { db }: AppDeps): void {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [id, actor.user.id, x.subject.replace(/\n/g, ', '), serial.toString('hex').toUpperCase(), notBefore, notAfter, x.fingerprint256, der, seal(ring.sharedKey(), privateKey.export({ type: 'pkcs8', format: 'der' }), aad(id)), prev ? prev.enabled : true],
       );
-      await audit(tx, actor, 'settings', id, prev ? 'update' : 'create', `Signaturzertifikat ${prev ? 'erneuert' : 'erzeugt'} (${subject.commonName}, gültig bis ${notAfter.toISOString().slice(0, 10)})`);
+      await audit(tx, actor, 'settings', id, prev ? 'update' : 'create', `Signaturzertifikat ${prev ? 'erneuert' : 'erzeugt'} (${subject.commonName}, gültig bis ${zoneDay(notAfter)})`);
       return status(tx);
     });
   });

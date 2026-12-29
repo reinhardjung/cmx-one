@@ -18,6 +18,7 @@ import {
   type SupportGrant,
   type SupportGrantCreated,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Activity, Button, Dialog, Download, History, notify, FormGrid, IconButton, KeyRound, ListChecks, RefreshCw, SectionCard, SelectField, SimulatedBadge, StatusChip, TextField, useFormat, X, type Tone } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -275,7 +276,8 @@ function SupportAccess({ services, onChange }: { services: PlatformService[]; on
   const [tick, setTick] = useState(0);
   const grants = useLoad(() => api.platform.grants(), [api, tick]);
   const [form, setForm] = useState<{ managerId: string; managerOrigin: string; managerSubject: string; serviceId: string } | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saveErrors, setErrors] = useState<Record<string, string>>({});
+  const errors = useLiveErrors(saveErrors, form);
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<SupportGrantCreated | null>(null);
   const requestKey = useRef('');

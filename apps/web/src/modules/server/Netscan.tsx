@@ -50,7 +50,7 @@ export function NetscanPage() {
         columns={columns}
         rowLabel={(n) => `Netzscan ${n.customer}`}
         defaultSort={{ field: 'createdAt', direction: 'desc' }}
-        onOpen={(n) => navigate(href(`netscan/${n.id}`, 'system'))}
+        rowHref={(n) => href(`netscan/${n.id}`, 'system')}
         onNew={() => navigate(href('netscan/new', 'system'))}
         registerNew={registerNew}
         emptyTitle="Noch keine Netzscans."

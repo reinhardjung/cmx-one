@@ -26,6 +26,7 @@ import {
   type SendTime,
   type SmtpTls,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Button, Checkbox, Clock, DateField, Dialog, FormGrid, IconButton, Mail, notify, Paperclip, SectionCard, SelectField, TextField, useFormat, X } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -84,7 +85,8 @@ export function MailSettingsPanel() {
   const [password, setPassword] = useState('');
   const [clear, setClear] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, draft);
   useEffect(() => {
     api.mail.settings().then(
       (s) => (setSaved(s), setDraft(s)),
@@ -225,7 +227,8 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf, to:
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { to, subject, body, sendLocal: [date, time], attachments: files.map((f) => f.name) });
   const [result, setResult] = useState<ReceiptDelivery | null>(null);
   const [history, setHistory] = useState<ReceiptDelivery[]>([]);
   const payload = useRef<SendReceiptCommand | null>(null);
@@ -412,7 +415,8 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
   const admin = session.user.role === 'admin';
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, draft);
   useEffect(() => {
     api.deliveries.rule(receipt.id).then(setRule, () => setRule(null));
   }, [api, receipt.id]);

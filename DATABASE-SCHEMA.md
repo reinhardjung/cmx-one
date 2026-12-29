@@ -14,6 +14,8 @@ Bei der bisherigen statischen Suche wurden 294 CREATE-TABLE-Fundstellen in histo
 
 **Zahlungsdateien (Migration 0175, 28.12.2026, Regel 155):** `payment_order` je Datei (pain.001) mit Kennung `message_id`, Konto, Ausführungsdatum und unverändertem Inhalt `xml`. `payment_order_item` je Rechnung mit Betrag und den Angaben zum Empfänger beim Erstellen; `released_at` = zurückgenommen. Der eindeutige Teilindex `payment_order_item_once` lässt je Beleg nur eine gültige Zahlung zu. Der Zahlungsstand bleibt am Beleg und kommt aus dem Bankabgleich.
 
+**Zeitzone der Installation (Migration 0187, 29.12.2026, Regel 173):** `system_setting.time_zone`, gesetzt beim Wechsel des Landes; fehlt sie, gilt `CMX_TZ`, sonst die Zeitzone des Landes.
+
 **Beleg als anderer Typ dupliziert (Migration 0184, 29.12.2026, Regel 165):** `receipt.source_receipt_id` = Ursprungsbeleg der Kopie, leer beim gewöhnlichen Duplikat und nach endgültigem Löschen des Originals.
 
 **Belege verschicken (Migration 0171, 28.12.2026, Regel 151):** `receipt_mail_template` je Belegtyp (Betreff, Text; fehlt die Zeile, gilt der Standard), `receipt_mail_settings` (eine Zeile: HTML-Signatur, beim Speichern bereinigt). `receipt_link` = dauerhafte UUID je Rechnung für `/beleg/<UUID>`. `receipt_view` = Aufrufe durch Kunden, nur Zeitpunkt, bewusst ohne IP-Adresse und Browser. `shop_settings.payrexx_look` = Look-&-Feel-Profil. Neue Art „Rechnung“ in `contact.channelPurpose`.

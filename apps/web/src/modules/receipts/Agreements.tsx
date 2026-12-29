@@ -105,7 +105,7 @@ export function AgreementsPage() {
         columns={columns}
         rowLabel={(a) => `${a.number} ${a.title}`}
         defaultSort={{ field: 'number', direction: 'desc' }}
-        onOpen={(a) => navigate(href(`agreements/${a.id}`, 'business'))}
+        rowHref={(a) => href(`agreements/${a.id}`, 'business')}
         onNew={() => navigate(href('agreements/new', 'business'))}
         registerNew={registerNew}
         emptyTitle="Noch keine Verträge."

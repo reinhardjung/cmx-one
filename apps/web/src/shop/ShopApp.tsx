@@ -6,6 +6,7 @@
 import {
   regionInfo,
   setRegion,
+  zoneParts,
   regionNumber,
   shopRegisterIssues,
   SHOP_MAX_QTY,
@@ -20,6 +21,7 @@ import {
   type ShopRegisterInput,
   variantLabel as labelOf,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../app/live-errors';
 import { namePaste } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { LightTextField } from '../modules/shared/RichTextField';
@@ -442,7 +444,8 @@ function Account({ initial = 'login' }: { initial?: 'login' | 'register' }) {
   const [tab, setTab] = useState<'login' | 'register'>(initial);
   const [email, setEmail] = useState('');
   const [reg, setReg] = useState<ShopRegisterInput>(() => ({ ...EMPTY_REG, country: regionInfo().country }));
-  const [errs, setErrs] = useState<Record<string, string>>({});
+  const [saveErrs, setErrs] = useState<Record<string, string>>({});
+  const errs = useLiveErrors(saveErrs, reg);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const field = (k: keyof ShopRegisterInput, label: string, opts: { type?: string; full?: boolean; auto?: string; paste?: ReturnType<typeof namePaste> } = {}) => (
@@ -846,7 +849,7 @@ export function ShopApp() {
       <footer className="ft">
         <div className="wrap">
           <span>
-            © {new Date().getFullYear()} {info.name}
+            © {zoneParts().year} {info.name}
           </span>
           <span>Alle Preise in {info.currency} exkl. MWST · Bestellung nur für Firmenkunden</span>
         </div>

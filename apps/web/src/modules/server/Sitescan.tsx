@@ -39,7 +39,7 @@ export function SitescanPage() {
         columns={columns}
         rowLabel={(n) => `SiteScan ${n.address}`}
         defaultSort={{ field: 'createdAt', direction: 'desc' }}
-        onOpen={(n) => navigate(href(`sitescan/${n.id}`, 'system'))}
+        rowHref={(n) => href(`sitescan/${n.id}`, 'system')}
         onNew={() => navigate(href('sitescan/new', 'system'))}
         registerNew={registerNew}
         emptyTitle="Noch keine SiteScans."

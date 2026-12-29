@@ -3,7 +3,8 @@
  * über cmx-instance – je Schritt eine Zeile mit LED (grau, läuft, grün, rot) und Live-Fortschritt.
  */
 import { DNS_HIGH_TTL, prepareIssues, type DnsStatus, type HostingRun, type HostingStep, type InstanceDns, type InstanceHosting, type ServerHosting } from '@cmx/contracts';
-import { Button, Checkbox, Dialog, notify, Rocket, SectionCard, StatusChip, TextArea, TextField } from '@cmx/core';
+import { useLiveErrors } from '../../app/live-errors';
+import { Button, Checkbox, Dialog, notify, Rocket, SectionCard, StatusChip, TextArea, TextField, useFormat } from '@cmx/core';
 import { Spinner } from '@heroui/react';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -155,7 +156,8 @@ export function ServerHostingCard({ serverId, name, hostname, ipAddress, sshPort
   const [h, reload] = usePolling<ServerHosting>(() => api.hosting.get(serverId), [api, serverId]);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ ipv6: '', username: 'root', password: '', publicKeys: '' });
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saveErrors, setErrors] = useState<Record<string, string>>({});
+  const errors = useLiveErrors(saveErrors, form);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Lauf eben fertig: Server-Datensatz neu laden (SSH-Benutzer cloudmeister, Status „Aktiv“ setzt CMX beim Abschluss)
@@ -435,6 +437,7 @@ function DnsPanel({ instanceId, disabled, narrow }: { instanceId: string; disabl
 
 /** Instanz auf dem Server anlegen (cmx-instance create) und entfernen (mit Backup, Bestätigung über die Domain) */
 export function InstanceHostingCard({ instanceId, domain, type, dirty, narrow = false, reloadKey = 0 }: { instanceId: string; domain: string; type: string; dirty: boolean; narrow?: boolean; reloadKey?: number }) {
+  const fmt = useFormat();
   const { api, session } = useApp();
   const can = useCan();
   const admin = session.user.role === 'admin' && can('instances.write');
@@ -502,7 +505,7 @@ export function InstanceHostingCard({ instanceId, domain, type, dirty, narrow = 
               ) : (
                 <span className="truncate">{domain}</span>
               )}
-              <span className="ml-auto shrink-0 text-xs text-[var(--muted)]">{h.liveAt ? `seit ${new Date(h.liveAt).toLocaleDateString('de-CH')}` : 'noch nicht live'}</span>
+              <span className="ml-auto shrink-0 text-xs text-[var(--muted)]">{h.liveAt ? `seit ${fmt.date(h.liveAt)}` : 'noch nicht live'}</span>
             </li>
           </ul>
         ) : null}

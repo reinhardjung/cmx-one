@@ -24,6 +24,7 @@ import {
   type WafMode,
   type SiteSecurityPolicy,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { AlertTriangle, Button, Dialog, FormGrid, IconButton, NumberField, notify, RefreshCw, SectionCard, SelectField, ShieldCheck, StatusChip, TextField, useFormat, X, type Tone } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -390,7 +391,8 @@ export function SiteSecurityCard({ instanceId, dirty: editorDirty }: { instanceI
   const [tick, setTick] = useState(0);
   const data = useLoad(() => api.hostSecurity.site(instanceId), [api, instanceId, tick]);
   const [draft, setDraft] = useState<SiteSecurityPolicy | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saveErrors, setErrors] = useState<Record<string, string>>({});
+  const errors = useLiveErrors(saveErrors, draft);
   const [busy, setBusy] = useState(false);
   const [intent, setIntent] = useState<(HostIntent & { key: string }) | null>(null);
   useEffect(() => {

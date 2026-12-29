@@ -58,7 +58,8 @@ export function TasksPage() {
   const [k, setK] = useState(0);
   const base: Record<string, string> = mine ? { responsibleUserId: session.user.id } : {};
   const projectName = (id: string | null) => projects.find((p) => p.id === id)?.name ?? '';
-  const open = (t: Task) => navigate(href(`tasks/${t.id}`, mod));
+  const pageOf = (t: Task) => href(`tasks/${t.id}`, mod);
+  const open = (t: Task) => navigate(pageOf(t));
   // Original CMX One 1.17.39 (apps/projects Views.tsx): Titel mit Symbol und Projekt, Status, Verantwortlich, Fälligkeit, Priorität, Projekt;
   // Filter im Spaltenkopf statt Status-Reiter
   const columns: ColumnDef<Task>[] = [
@@ -108,7 +109,7 @@ export function TasksPage() {
       service={api.tasks}
       columns={columns}
       rowLabel={(t) => t.title}
-      onOpen={open}
+      rowHref={pageOf}
       onNew={() => navigate(href('tasks/new', mod))}
       baseFilters={Object.keys(base).length ? base : undefined}
       reloadKey={`${mine}-${k}`}

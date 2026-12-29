@@ -5,7 +5,7 @@
  * - /api/v1/help/…: öffentliche Hilfeseite help.<Domain> ohne Anmeldung – nur lesend und nur Einträge mit „Für Kunden
  *   sichtbar“ (nicht archiviert, nicht im Papierkorb) samt ihren Bildern und Dateien.
  */
-import { ApiError, helpExcerpt, knowledgeMatches, sanitizeRichText, type HelpEntry, type HelpEntrySummary, type HelpInfo, type SlaCalendar, type SlaLevelTimes } from '@cmx/contracts';
+import { ApiError, helpExcerpt, knowledgeMatches, regionInfo, sanitizeRichText, type HelpEntry, type HelpEntrySummary, type HelpInfo, type SlaCalendar, type SlaLevelTimes } from '@cmx/contracts';
 import { actorOf, type AppDeps } from '../app';
 import { requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
@@ -79,7 +79,7 @@ export function registerKnowledgeRoutes(r: Router, { db, config }: AppDeps): voi
       const rows = await publicRows();
       const cats = new Map<string, { id: string; label: string; count: number }>();
       for (const k of rows) if (k.category_id) cats.set(k.category_id, { id: k.category_id, label: k.category ?? '', count: (cats.get(k.category_id)?.count ?? 0) + 1 });
-      return { title: await helpTitle(db), contactEmail: (inbox?.address as string | undefined) ?? null, categories: [...cats.values()] };
+      return { title: await helpTitle(db), contactEmail: (inbox?.address as string | undefined) ?? null, region: regionInfo(), categories: [...cats.values()] };
     },
     { public: true },
   );

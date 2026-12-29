@@ -7,6 +7,7 @@
  */
 import type { Id, IsoDateTime, RecordMeta } from './common';
 import type { Note } from './domain';
+import type { RegionInfo } from './region';
 import { richTextToPlain, RICH_TEXT_MAX } from './rich-text';
 
 export interface KnowledgeEntry extends RecordMeta {
@@ -80,6 +81,8 @@ export interface HelpInfo {
   title: string;
   /** Adresse für Anfragen (erster aktiver Ticket-Eingang), null = keine */
   contactEmail: string | null;
+  /** Land und Zeitzone der Installation (Regel 173) */
+  region: RegionInfo;
   categories: { id: Id; label: string; count: number }[];
 }
 export interface HelpEntrySummary {

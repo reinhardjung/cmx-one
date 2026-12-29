@@ -1,5 +1,5 @@
 import { type Task } from '@cmx/contracts';
-import { Button, ChevronLeft, ChevronRight, ErrorState, IconButton, LoadingState, PageHeader, cx } from '@cmx/core';
+import { Button, ChevronLeft, ChevronRight, ErrorState, IconButton, LoadingState, PageHeader, cx, todayIso } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
@@ -18,6 +18,8 @@ type CalView = 'day' | 'week' | 'month' | 'quarter' | 'year';
 const WD = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** heute in der Zeitzone der Installation; der Kalender rechnet nur mit ganzen Tagen */
+const todayDate = () => new Date(`${todayIso()}T12:00:00`);
 const startOfWeek = (d: Date) => {
   const x = new Date(d);
   x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
@@ -41,7 +43,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   const mod = route.params.get('module') ?? 'projects';
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [view, setView] = useState<CalView>('month');
-  const [cursor, setCursor] = useState(() => new Date());
+  const [cursor, setCursor] = useState(todayDate);
   const openTask = (t: Task) => navigate(href(`tasks/${t.id}`, mod, { return: 'calendar' }));
   // G25: „+“ und Doppelklick auf einen Tag legen einen Termin an
   const newAppointment = (date?: string) => navigate(href('appointments/new', mod, { return: 'calendar', ...(date ? { date } : {}) }));
@@ -50,7 +52,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   const [toSheet, setToSheet] = useState(0);
   useTileOpened((tile) => {
     setView(tile === 'day' || tile === 'week' ? tile : 'month');
-    setCursor(new Date());
+    setCursor(todayDate());
     setFilters(EMPTY_FILTERS);
     setToSheet((n) => n + 1);
   });
@@ -61,7 +63,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
   const { api } = useApp();
   const { value: appts } = useLoad(() => listAll(api.appointments, {}), [api]);
   const overview = useModuleOverview('calendar', calendarOverview(mod, 0), { compact: true });
-  const today = iso(new Date());
+  const today = todayIso();
 
   const events = useMemo<CalEvent[]>(() => {
     if (!value) return [];
@@ -113,6 +115,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
             <li key={e.id}>
               <button
                 type="button"
+                data-entry=""
                 onClick={e.onOpen}
                 onDoubleClick={(x) => x.stopPropagation()}
                 className={cx('w-full text-left rounded-md px-1.5 py-1 text-[11px] leading-tight truncate', e.kind === 'Termin' ? 'bg-[var(--accent)] text-white' : 'bg-[var(--accent-soft)] text-[var(--accent-soft-foreground)]')}
@@ -162,7 +165,7 @@ export function CalendarPage({ hideHeaderStats }: { hideHeaderStats?: boolean })
             {title}
           </span>
           <IconButton icon={ChevronRight} label="Weiter" onPress={() => shift(1)} size="sm" />
-          <Button size="sm" onPress={() => setCursor(new Date())}>
+          <Button size="sm" onPress={() => setCursor(todayDate())}>
             Heute
           </Button>
         </div>

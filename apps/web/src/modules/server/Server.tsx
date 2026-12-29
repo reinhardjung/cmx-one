@@ -1,4 +1,5 @@
 import { INSTANCE_HOSTED_TEXT, isApiError, isWordPress, capabilityOf, type WpOverview, WEBSITE_APPLICATION, MONITORING_ERROR_TEXT, snippetExecutable, type MonitoringStatus, type HealthStatus, type Instance, type InstanceInput, type Server, type ServerInput, type Snippet, type SshPublicKey, SSH_KEY_TYPES } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import {
   ActionMenu,
   Activity,
@@ -144,7 +145,7 @@ export function ServersList() {
       columns={columns}
       rowLabel={(s) => s.name}
       defaultSort={{ field: 'name', direction: 'asc' }}
-      onOpen={(s) => navigate(href(`servers/${s.id}`, mod))}
+      rowHref={(s) => href(`servers/${s.id}`, mod)}
       onNew={() => navigate(href('servers/new', mod))}
       overview={(defaults) => [...defaults, usageTile]}
     />
@@ -365,7 +366,7 @@ export function InstancesList() {
         columns={columns}
         rowLabel={(s) => s.name}
         defaultSort={{ field: 'name', direction: 'asc' }}
-        onOpen={(s) => navigate(href(`instances/${s.id}`, mod))}
+        rowHref={(s) => href(`instances/${s.id}`, mod)}
         onNew={() => navigate(href('instances/new', mod))}
         addActions={
           session.user.role === 'admin'
@@ -456,7 +457,8 @@ export function InstanceEditor({ id }: { id: string }) {
   const [creatingSite, setCreatingSite] = useState(false);
   const back = () => navigate(href('instances', mod));
   // Fehler der Website-Anlage am Feld (Name, Domain), damit klar ist, was fehlt (17.12.2026)
-  const [siteErrors, setSiteErrors] = useState<Record<string, string>>({});
+  const [siteSaveErrors, setSiteErrors] = useState<Record<string, string>>({});
+  const siteErrors = useLiveErrors(siteSaveErrors, ed.draft);
   const createWebsite = async () => {
     const x = ed.draft;
     setCreatingSite(true);
@@ -693,7 +695,7 @@ export function SnippetsList() {
       service={api.snippets}
       columns={columns}
       rowLabel={(s) => s.name}
-      onOpen={(s) => navigate(href(`snippets/${s.id}`, mod))}
+      rowHref={(s) => href(`snippets/${s.id}`, mod)}
       onNew={() => navigate(href('snippets/new', mod))}
       extraRowActions={(s) => [{ key: 'copy', label: 'Befehl kopieren', icon: Copy, onAction: () => void navigator.clipboard?.writeText(s.content).then(() => notify.success('In die Zwischenablage kopiert')) }]}
     />
@@ -707,7 +709,7 @@ export function SshKeysPage() {
   const [k, setK] = useState(0);
   const [view, setView] = useState<SshPublicKey | null>(null);
   const { upload, err } = useSshKeyUpload(() => setK((x) => x + 1));
-  const open = (s: SshPublicKey) => navigate(href(`keys/${s.id}`, 'server'));
+  const pageOf = (s: SshPublicKey) => href(`keys/${s.id}`, 'server');
   const columns: ColumnDef<SshPublicKey>[] = [
     { key: 'name', label: 'Name', width: 200, primary: true, render: (s) => s.name },
     { key: 'keyType', label: 'Typ', width: 140, filter: 'suggest', filterOptions: labelOptions(SSH_KEY_TYPES), render: (s) => s.keyType },
@@ -715,7 +717,7 @@ export function SshKeysPage() {
     { key: 'fileName', label: 'Dateiname', width: 180, render: (s) => s.fileName },
   ];
   // G32: Schlüssel nicht doppelt – die Liste darunter zeigt sie; Übersicht nur mit dem Bestand
-  const keysOverview = useModuleOverview('sshkeys', defaultOverviewTiles({ service: api.sshKeys, label: (k) => k.name, onOpen: open }).filter((t) => t.key === 'count'));
+  const keysOverview = useModuleOverview('sshkeys', defaultOverviewTiles({ service: api.sshKeys, label: (k) => k.name, onOpen: (k) => navigate(pageOf(k)), rowHref: pageOf }).filter((t) => t.key === 'count'));
   // Entscheid 14.12.2026: keine eigene Ablagefläche – die ganze Seite nimmt .pub-Dateien per Drag & Drop an, „+“ öffnet die Auswahl.
   // „Verbundene Dienste“ gehört nicht hierher (Zustand der Dienste steht im Monitoring).
   const pickRef = useRef<HTMLInputElement>(null);
@@ -747,7 +749,7 @@ export function SshKeysPage() {
         />
         {keysOverview.view}
         {err ? <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
-        <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} onOpen={open} reloadKey={k} extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
+        <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} rowHref={pageOf} reloadKey={k} extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
         <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg" evenPadding>
           <CopyField value={view?.publicKey ?? ''} label="Kopieren" className="py-3 pl-3" testId="sshkey-public" />
         </Dialog>

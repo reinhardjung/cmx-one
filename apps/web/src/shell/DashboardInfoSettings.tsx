@@ -1,4 +1,5 @@
 import { ApiError, type MailboxSettings, type WeatherPlace, type WeatherSettings } from '@cmx/contracts';
+import { useLiveErrors } from '../app/live-errors';
 import { Button, Checkbox, CloudSun, FormGrid, Inbox, MapPin, notify, Search, SelectField, SwitchField, TextField } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../app/context';
@@ -108,7 +109,8 @@ export function MailboxPanel() {
   const [clear, setClear] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, draft);
   useEffect(() => {
     api.mailbox.settings().then(
       (s) => (setSaved(s), setDraft(s)),

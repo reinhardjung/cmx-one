@@ -1,4 +1,5 @@
 import { ApiError, isSesHost, type SenderChoice, type SenderOverview } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Button, FormGrid, Mail, notify, Plus, SelectField, StatusChip } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -19,7 +20,8 @@ export function SendersPanel({ onLeave }: { onLeave: () => void }) {
   const [o, setO] = useState<SenderOverview | null>(null);
   const [draft, setDraft] = useState<SenderChoice | null>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, draft);
   const take = (v: SenderOverview) => (setO(v), setDraft(v.choice));
   useEffect(() => void api.senders.overview().then(take, (e) => notify.error('E-Mail-Absender nicht geladen', errorMessage(e))), [api]);
   if (!o || !draft) return null;
@@ -104,7 +106,7 @@ export function SendersPanel({ onLeave }: { onLeave: () => void }) {
             {o.accounts.map((a) => (
               <li key={a.id} className="rounded-xl border border-[var(--border)] p-3" data-testid="sender-item">
                 <div className="font-medium flex items-center gap-2">
-                  <button type="button" className="truncate text-left hover:underline" onClick={() => open(a.id)}>
+                  <button type="button" data-entry="" className="truncate text-left hover:underline" onClick={() => open(a.id)}>
                     {a.label}
                   </button>
                   {o.choice.standard === a.id ? <StatusChip tone="success">Standard</StatusChip> : null}

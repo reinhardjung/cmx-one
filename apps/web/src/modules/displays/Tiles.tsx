@@ -24,6 +24,7 @@ import {
   type TilePeriod,
   type TileView, TILE_SOURCES, TILE_TYPES,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import {
   BarChart3,
   CreatableSelect,
@@ -134,7 +135,7 @@ function TilesList() {
       service={service}
       columns={columns}
       rowLabel={(t) => t.name}
-      onOpen={(t) => navigate(href(`display-tiles/${t.id}`, 'display'))}
+      rowHref={(t) => href(`display-tiles/${t.id}`, 'display')}
       onNew={() => navigate(href('display-tiles/new', 'display'))}
       defaultSort={{ field: 'name', direction: 'asc' }}
       defaultView="grid"
@@ -166,7 +167,8 @@ export function TileEditor({ id, embedded }: { id: string; embedded?: { onDone: 
   const [base, setBase] = useState(() => JSON.stringify(EMPTY_TILE));
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(isNew ? 'ready' : 'loading');
   const [loadError, setLoadError] = useState('');
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, d);
   const [saving, setSaving] = useState(false);
   const [design, setDesign] = useState<TemplateDesign>('light');
   const sources = useLoad<AvailableTileSource[]>(() => (admin ? api.displayTiles.sources() : Promise.resolve([])), [api, admin]);

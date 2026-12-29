@@ -199,6 +199,7 @@ export function VaultPage() {
         service={service}
         columns={columns}
         rowLabel={(r) => r.label}
+        rowHref={(r) => (r.kind === 'note' ? href(`vault/${r.id}`, mod, keep) : undefined)}
         onOpen={(r) => (r.kind === 'note' ? navigate(href(`vault/${r.id}`, mod, keep)) : void download(r))}
         onNew={writable ? () => navigate(href('vault/new', mod, keep)) : undefined}
         headerBadge={<Lock size={16} aria-hidden />}

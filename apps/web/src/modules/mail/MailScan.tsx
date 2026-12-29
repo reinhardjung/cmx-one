@@ -1,4 +1,5 @@
 import { ApiError, spamCanMove, spamSenderValue, type SpamCandidates, type SpamMailbox, type SpamMailboxDetail, type SpamMailboxInput, type SpamMode, type SpamOverview } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Button, Checkbox, ConfirmDialog, Dialog, EmptyState, ErrorState, FormGrid, LoadingState, Mail, notify, PageHeader, Pencil, SectionCard, SelectField, ShieldCheck, StatusChip, TextField, Trash2, useFormat, type Tone } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
@@ -230,7 +231,8 @@ function MailboxDialog({ box, onClose, onSaved }: { box?: SpamMailbox; onClose: 
   const [d, setD] = useState<SpamMailboxInput>(box ? { contactId: box.contactId, imapHost: box.imapHost, imapPort: box.imapPort, imapTls: box.imapTls, username: box.username, folder: box.folder, active: box.active } : EMPTY);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { ...d, password });
   const set = (p: Partial<SpamMailboxInput>) => setD((x) => ({ ...x, ...p }));
   // Vorschläge nur beim Hinzufügen; ohne sie lässt sich die Adresse einfach eintippen
   const { value: found } = useLoad<SpamCandidates | null>(() => (box ? Promise.resolve(null) : api.spam.candidates()), [api, !box]);

@@ -97,6 +97,42 @@ export function perTimeZone<T>(make: (timeZone: string) => T): () => T {
     return cached.value;
   };
 }
+
+/* Ortszeit der Installation (Regel 173): einzige Stelle für „heute“, „jetzt“ und Zeitangaben in Dateinamen. Nie toISOString()
+ * (UTC) und nie die Uhr des Geräts (getHours, getDate …) dafür nehmen. Gespeichert wird weiterhin in UTC. */
+export interface ZoneParts {
+  year: number;
+  /** 1 bis 12 */
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  /** 0 = Sonntag, wie Date.getDay() */
+  weekday: number;
+}
+type Instant = Date | string | number;
+const partsFmt = perTimeZone((timeZone) => new Intl.DateTimeFormat('en-GB', { timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+/** Zeitpunkt (Vorgabe: jetzt) in der Ortszeit der Installation */
+export function zoneParts(at: Instant = new Date()): ZoneParts {
+  const p = Object.fromEntries(partsFmt().formatToParts(new Date(at)).map((x) => [x.type, Number(x.value)])) as Record<string, number>;
+  const [year, month, day] = [p.year!, p.month!, p.day!];
+  return { year, month, day, hour: p.hour!, minute: p.minute!, second: p.second!, weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
+}
+const two = (n: number) => String(n).padStart(2, '0');
+/** Kalendertag in der Ortszeit: „2026-12-29“ */
+export const zoneDay = (at?: Instant): string => {
+  const p = zoneParts(at);
+  return `${p.year}-${two(p.month)}-${two(p.day)}`;
+};
+/** Uhrzeit in der Ortszeit: „21:51“ */
+export const zoneTime = (at?: Instant): string => {
+  const p = zoneParts(at);
+  return `${two(p.hour)}:${two(p.minute)}`;
+};
+/** Zeitangabe für Dateinamen: „2026-12-29-21-51“ */
+export const zoneFileStamp = (at: Instant = new Date()): string => `${zoneDay(at)}-${zoneTime(at).replace(':', '-')}`;
+
 export const regionCurrency = (): string => countryCurrency(current.country) || 'CHF';
 export const regionSeparators = (): Separators => ({ group: current.group, decimal: current.decimal });
 
@@ -116,14 +152,14 @@ export const currencySymbol = (currency: string): string =>
   new Intl.NumberFormat('de', { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).formatToParts(1).find((p) => p.type === 'currency')?.value ?? currency;
 
 /** Was aus einem Land folgt, in einer Zeile: „CHF · Schweizer Franken · 1’234.50 · Europe/Zurich“ */
-export function countryDetails(code: string): string {
+export function countryDetails(code: string, timeZone = countryTimeZone(code)): string {
   const currency = countryCurrency(code);
   const symbol = currency ? currencySymbol(currency) : '';
   return [
     currency ? (symbol === currency ? currency : `${currency} (${symbol})`) : 'ohne Währung',
     CURRENCY_NAMES[currency] ?? '',
     formatWith(separatorsOf(code), 1234.5, { minimumFractionDigits: 2 }),
-    countryTimeZone(code),
+    timeZone,
   ].filter(Boolean).join(' · ');
 }
 

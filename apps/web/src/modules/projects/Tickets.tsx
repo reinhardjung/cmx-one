@@ -74,7 +74,7 @@ export function TicketsList() {
       reloadKey={k}
       columns={columns}
       rowLabel={(t) => t.subject}
-      onOpen={(t) => navigate(href(`tickets/${t.id}`, mod))}
+      rowHref={(t) => href(`tickets/${t.id}`, mod)}
       onNew={() => navigate(href('tickets/new', mod))}
       stockLabel="Bestand"
       renderCard={(t) => (

@@ -1,4 +1,4 @@
-import { parseNumberInput } from './format';
+import { parseNumberInput, nowTime } from './format';
 import {
   Button as HButton,
   Checkbox as HCheckbox,
@@ -194,7 +194,6 @@ export interface TextFieldProps extends NativeInputProps {
 }
 
 /** Text-, E-Mail-, Datums-, Zeit- und Zahlenfeld (native Eingabe für robuste Tastatur-/Mobilbedienung). */
-const nowHm = (d = new Date()) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 
 export function TextField({ label, value, onChange, error, hint, required, type = 'text', labelAction, onLabelClick, labelTitle, className, fieldClassName, endContent, ...rest }: TextFieldProps) {
   // Kennwortfelder: Auge im Feld schaltet die Eingabe sichtbar/verdeckt (20.12.2026, Regel 89)
@@ -221,7 +220,7 @@ export function TextField({ label, value, onChange, error, hint, required, type 
       labelAction={labelAction}
       className={className}
       // Uhrzeitfelder: Klick auf das Label trägt die aktuelle Uhrzeit ein (17.12.2026, Regel 66)
-      onLabelClick={type === 'time' && !rest.disabled && !rest.readOnly ? () => onChange(nowHm()) : onLabelClick}
+      onLabelClick={type === 'time' && !rest.disabled && !rest.readOnly ? () => onChange(nowTime()) : onLabelClick}
       labelTitle={type === 'time' && !rest.disabled && !rest.readOnly ? 'Jetzt eintragen' : labelTitle}
     >
       {({ inputId, describedBy, invalid }) => (
