@@ -148,9 +148,9 @@ function facts(st: DbState, source: string, d: Deps, cameras: string[]): TileFac
       return {
         subjects: [],
         incidents: [
-          { summary: 'VPN Filiale nicht erreichbar', source: 'Uptime Kuma', severity: 'critical', open: true, createdAt: daysAgo(0.02) },
+          { summary: 'VPN Filiale nicht erreichbar', source: 'Uptimes', severity: 'critical', open: true, createdAt: daysAgo(0.02) },
           { summary: 'Platte über 80 %', source: 'Beszel', severity: 'warning', open: true, createdAt: daysAgo(1.2) },
-          ...Array.from({ length: 16 }, (_, i) => ({ summary: `Kurzer Ausfall ${i + 1}`, source: i % 3 ? 'Uptime Kuma' : 'Beszel', severity: 'warning', open: false, createdAt: daysAgo(i * 1.4 + 0.5) })),
+          ...Array.from({ length: 16 }, (_, i) => ({ summary: `Kurzer Ausfall ${i + 1}`, source: i % 3 ? 'Uptimes' : 'Beszel', severity: 'warning', open: false, createdAt: daysAgo(i * 1.4 + 0.5) })),
         ],
       };
     case 'backups':

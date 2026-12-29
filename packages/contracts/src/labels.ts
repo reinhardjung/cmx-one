@@ -57,7 +57,7 @@ export const ENTITY_LABEL: Record<string, string> = {
  * (CMX_*_HOST) mit Adresse und Erreichbarkeit; Reihenfolge = Reihenfolge im Footer.
  */
 export const INTEGRATION_SERVICES = [
-  { key: 'uptime', label: 'Verfügbarkeit', integration: 'Uptime Kuma' },
+  { key: 'uptime', label: 'Verfügbarkeit', integration: 'Uptimes' },
   { key: 'servers', label: 'Serverüberwachung', integration: 'Beszel' },
   { key: 'patch', label: 'Updates', integration: 'PatchMon' },
   { key: 'security', label: 'Sicherheit', integration: 'Wazuh' },

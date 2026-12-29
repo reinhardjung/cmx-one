@@ -10,7 +10,7 @@ Schwellen in Wazuh und PatchMon sowie Ticket-Priorität und Kanäle im Alarm-Ein
 |---|---|---|
 | Wazuh 5 | `deploy/services/wazuh/alarms.py` liest nur lesend Meldungen (Stufen kritisch, hoch), Dateiüberwachung, neue Benutzer, Schwachstellen und den Agentenstatus (Wazuh-API) und meldet kanonische Ereignisse an `POST /api/v1/monitoring/wazuh` (Wazuh 5 hat keine Integrationen mehr) | jede Minute (`cmx-wazuh-alarms.timer`), Sicherheitslücken alle 10 Minuten |
 | PatchMon | `deploy/services/patchmon/alarms.py` fragt die Hosts ab und meldet Zustandswechsel (firing/resolved) an `POST /api/v1/monitoring/patchmon` | stündlich (`cmx-patchmon-alarms.timer`) |
-| Uptime Kuma, Beszel | wie bisher (Webhook) | sofort |
+| Uptimes, Beszel | wie bisher (Webhook) | sofort |
 
 CMX macht daraus ein Ticket „[System] …“ je Vorfall (Wazuh: je Regel und Server, Sicherheitslücken je Server; Texte nach Regel 163),
 Wiederholungen werden Kommentare. E-Mail und SMS gehen an die Empfänger aus Einstellungen → SMS und Alarmierung;

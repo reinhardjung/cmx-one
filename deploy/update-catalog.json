@@ -6,7 +6,7 @@
     { "key": "webmail", "label": "Bulwark (Webmail)", "images": [{ "service": "webmail", "env": "CMX_WEBMAIL_IMAGE" }], "data": ["webmail"] },
     { "key": "listmonk", "label": "Listmonk (Newsletter)", "images": [{ "service": "listmonk", "env": "CMX_LISTMONK_IMAGE" }], "data": ["listmonk", "listmonk-db"] },
     { "key": "umami", "label": "Umami (Besucherstatistik)", "images": [{ "service": "umami", "env": "CMX_UMAMI_IMAGE" }], "data": ["umami", "umami-db"] },
-    { "key": "uptime", "label": "Uptime Kuma", "images": [{ "service": "uptime-kuma", "env": "CMX_UPTIME_IMAGE" }], "data": ["uptime-kuma"] },
+    { "key": "uptime", "label": "Uptimes", "images": [{ "service": "uptime-kuma", "env": "CMX_UPTIME_IMAGE" }], "data": ["uptime-kuma"] },
     { "key": "beszel", "label": "Beszel", "images": [{ "service": "beszel", "env": "CMX_BESZEL_IMAGE" }, { "service": "beszel-agent", "env": "CMX_BESZEL_AGENT_IMAGE" }], "data": ["beszel", "beszel-agent"], "skip": ["beszel_socket"] },
     { "key": "patchmon", "label": "PatchMon", "images": [{ "service": "patchmon", "env": "CMX_PATCHMON_IMAGE" }], "data": ["patchmon", "patchmon-db"] },
     { "key": "wazuh", "label": "Wazuh", "newest": "patch", "images": [{ "service": "wazuh-manager", "env": "CMX_WAZUH_MANAGER_IMAGE" }, { "service": "wazuh-indexer", "env": "CMX_WAZUH_INDEXER_IMAGE" }, { "service": "wazuh-dashboard", "env": "CMX_WAZUH_DASHBOARD_IMAGE" }], "data": ["wazuh-manager", "wazuh-indexer", "wazuh-dashboard"], "skip": ["wazuh5_indexer_data", "wazuh5_logs", "wazuh5_data"] },

@@ -530,7 +530,7 @@ export function InstanceEditor({ id }: { id: string }) {
               <>
                 {ed.record?.serverId ? <SshButton kind="instance" id={ed.record.id} name={ed.record.name} iconOnly isDisabled={ed.dirty} onExecuted={() => setRuns((n) => n + 1)} /> : null}
                 <IconButton icon={ExternalLink} label="Website öffnen" isDisabled={!siteUrl} onPress={() => window.open(siteUrl!, '_blank', 'noopener,noreferrer')} data-testid="instance-open-site" />
-                {isAdmin ? <IconButton icon={Activity} label="Im Monitor öffnen (Uptime Kuma)" isDisabled={!ed.record} onPress={() => navigate(href('monitoring/uptime-kuma', 'monitoring'))} data-testid="instance-monitor" /> : null}
+                {isAdmin ? <IconButton icon={Activity} label="Im Monitor öffnen (Uptimes)" isDisabled={!ed.record} onPress={() => navigate(href('monitoring/uptime-kuma', 'monitoring'))} data-testid="instance-monitor" /> : null}
                 {isAdmin && wp ? (
                   <>
                     <IconButton icon={LogIn} label="Im WordPress anmelden" isDisabled={ed.dirty || !!wpBusy} onPress={() => (setWpBusy('login'), void openWordPressLogin(api, ed.record!.id).finally(() => setWpBusy('')))} data-testid="instance-wp-login" />

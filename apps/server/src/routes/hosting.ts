@@ -481,13 +481,13 @@ async function kumaSync(db: Db, actor: Actor, inst: InstanceRow, kumaUrl: string
   try {
     if (op === 'ensure') {
       const r = await kumaEnsureWebsite(kumaUrl, inst.domain);
-      if (r.created) await audit(db, actor, 'instance', inst.id, 'update', `Uptime Kuma: Monitor für https://${inst.domain}/ angelegt`);
+      if (r.created) await audit(db, actor, 'instance', inst.id, 'update', `Uptimes: Monitor für https://${inst.domain}/ angelegt`);
     } else {
       const r = await kumaRemoveWebsite(kumaUrl, inst.domain);
-      if (r.removed) await audit(db, actor, 'instance', inst.id, 'update', `Uptime Kuma: Monitor für ${inst.domain} entfernt`);
+      if (r.removed) await audit(db, actor, 'instance', inst.id, 'update', `Uptimes: Monitor für ${inst.domain} entfernt`);
     }
   } catch (e) {
-    await audit(db, actor, 'instance', inst.id, 'update', `Uptime Kuma: ${(e as Error).message}`.slice(0, 300)).catch(() => undefined);
+    await audit(db, actor, 'instance', inst.id, 'update', `Uptimes: ${(e as Error).message}`.slice(0, 300)).catch(() => undefined);
   }
 }
 

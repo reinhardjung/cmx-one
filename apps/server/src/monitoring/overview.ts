@@ -115,7 +115,7 @@ function appHome(url: string): string | null {
 async function uptime(cfg: Cfg): Promise<Built> {
   const t = base('uptime-kuma', cfg);
   const c = cfg.monitoring.uptimeKuma;
-  if (!c) return off(t, 'Uptime Kuma ist nicht angebunden (CMX_UPTIME_KUMA_URL).');
+  if (!c) return off(t, 'Uptimes ist nicht angebunden (CMX_UPTIME_KUMA_URL).');
   let mons: KumaMonitor[];
   try {
     mons = await fetchKuma(c);
@@ -147,7 +147,7 @@ async function uptime(cfg: Cfg): Promise<Built> {
       },
     }));
   return {
-    tile: { ...t, health, headline: mons.length ? `${up.length} / ${mons.length} online` : 'Keine Monitore', figure: `${up.length} / ${mons.length}`, caption: `online · ${down.length} Ausfall`, facts, detail: true, note: mons.length ? null : 'Uptime Kuma meldet keine Monitore.' },
+    tile: { ...t, health, headline: mons.length ? `${up.length} / ${mons.length} online` : 'Keine Monitore', figure: `${up.length} / ${mons.length}`, caption: `online · ${down.length} Ausfall`, facts, detail: true, note: mons.length ? null : 'Uptimes meldet keine Monitore.' },
     facts: [...facts, { label: 'Monitore', value: String(mons.length) }, { label: 'Langsam (> 2 s)', value: String(slow), health: slow ? 'warning' : undefined }],
     tables: [
       {

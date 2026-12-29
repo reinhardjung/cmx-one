@@ -70,12 +70,12 @@ async function withKuma<T>(baseUrl: string, work: (s: Session) => Promise<T>, ti
   let closed = false;
   const ready = new Promise<void>((resolve, reject) => {
     const check = () => loggedIn && gotList && resolve();
-    sock.onclose = () => ((closed = true), reject(new Error('Uptime Kuma hat die Verbindung geschlossen.')));
+    sock.onclose = () => ((closed = true), reject(new Error('Uptimes hat die Verbindung geschlossen.')));
     sock.onmessage = (raw) => {
       const p = parsePacket(raw);
       if (p.kind === 'open') sock.send('40');
       else if (p.kind === 'ping') sock.send('3');
-      else if (p.kind === 'error') reject(new Error('Uptime Kuma lehnt die Verbindung ab.'));
+      else if (p.kind === 'error') reject(new Error('Uptimes lehnt die Verbindung ab.'));
       else if (p.kind === 'ack' && p.id !== undefined) acks.get(p.id)?.(p.data?.[0]), acks.delete(p.id);
       else if (p.kind === 'event' && p.data) {
         const [name, arg] = p.data as [string, unknown];
@@ -88,9 +88,9 @@ async function withKuma<T>(baseUrl: string, work: (s: Session) => Promise<T>, ti
   });
   state.emit = <R,>(name: string, ...args: unknown[]) =>
     new Promise<R>((resolve, reject) => {
-      if (closed) return reject(new Error('Uptime Kuma nicht verbunden.'));
+      if (closed) return reject(new Error('Uptimes nicht verbunden.'));
       const id = seq++;
-      const t = setTimeout(() => (acks.delete(id), reject(new Error(`Uptime Kuma antwortet nicht (${name}).`))), 15_000);
+      const t = setTimeout(() => (acks.delete(id), reject(new Error(`Uptimes antwortet nicht (${name}).`))), 15_000);
       acks.set(id, (v) => (clearTimeout(t), resolve(v as R)));
       sock.send(eventPacket(id, name, ...args));
     });
@@ -99,7 +99,7 @@ async function withKuma<T>(baseUrl: string, work: (s: Session) => Promise<T>, ti
     await Promise.race([
       ready,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Uptime Kuma: keine automatische Anmeldung (eigene Anmeldung von Kuma muss abgeschaltet sein).')), timeoutMs);
+        timer = setTimeout(() => reject(new Error('Uptimes: keine automatische Anmeldung (eigene Anmeldung von Kuma muss abgeschaltet sein).')), timeoutMs);
       }),
     ]);
     // Liste der Benachrichtigungen kommt kurz nach der Anmeldung
@@ -154,14 +154,14 @@ export async function kumaEnsureWebsite(baseUrl: string, domain: string): Promis
     let gid = mons.find((m) => m.type === 'group' && m.name === WEBSITES_GROUP)?.id as number | undefined;
     if (!gid) {
       const g = await k.emit<{ ok: boolean; msg?: string; monitorID?: number }>('add', { ...httpMonitor(WEBSITES_GROUP, ''), type: 'group', url: null });
-      if (!g.ok) throw new Error(`Uptime Kuma: Gruppe nicht angelegt (${g.msg ?? ''}).`);
+      if (!g.ok) throw new Error(`Uptimes: Gruppe nicht angelegt (${g.msg ?? ''}).`);
       gid = g.monitorID;
     }
     const m = httpMonitor(d, `https://${d}/`);
     const hook = k.notifications.find((n) => n.name === 'CMX One Alarme');
     if (hook) m.notificationIDList[String(hook.id)] = true;
     const a = await k.emit<{ ok: boolean; msg?: string }>('add', { ...m, parent: gid ?? null });
-    if (!a.ok) throw new Error(`Uptime Kuma: Monitor nicht angelegt (${a.msg ?? ''}).`);
+    if (!a.ok) throw new Error(`Uptimes: Monitor nicht angelegt (${a.msg ?? ''}).`);
     return { created: true };
   });
 }

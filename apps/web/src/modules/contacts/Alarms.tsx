@@ -68,7 +68,7 @@ export function AlarmSettingsPanel() {
           <Siren size={18} className="text-[var(--accent)]" aria-hidden /> Alarmierung
         </h3>
         <p className="text-sm text-[var(--muted)]">
-          Systemalarme (Uptime Kuma, Beszel, Wazuh, CrowdSec, Kopia …) werden zu Tickets „[System]“ – ein Ticket je aktivem Vorfall, Entstörungen als interner Kommentar. Die Alarmempfänger erhalten bei jedem neuen Vorfall und jeder Entstörung eine E-Mail bzw. SMS. SMS gehen über SMSly{saved.mailSenderName ? <>, E-Mails über „{saved.mailSenderName}“ (<SendersLink>E-Mail-Absender ändern</SendersLink>)</> : null}.
+          Systemalarme (Uptimes, Beszel, Wazuh, CrowdSec, Kopia …) werden zu Tickets „[System]“ – ein Ticket je aktivem Vorfall, Entstörungen als interner Kommentar. Die Alarmempfänger erhalten bei jedem neuen Vorfall und jeder Entstörung eine E-Mail bzw. SMS. SMS gehen über SMSly{saved.mailSenderName ? <>, E-Mails über „{saved.mailSenderName}“ (<SendersLink>E-Mail-Absender ändern</SendersLink>)</> : null}.
         </p>
         {saved.mailSenderName ? null : <SenderSetupHint what="Berichte und Alarme" />}
         <FormGrid cols={2}>
@@ -92,7 +92,7 @@ export function AlarmSettingsPanel() {
         <h3 className="font-semibold">Alarm-Schlüssel</h3>
         <p className="text-sm text-[var(--muted)]">Jede Quelle meldet mit eigenem Schlüssel (Bearer) an ihre Adresse. Der Schlüssel wird nur einmal angezeigt.</p>
         <div className="flex flex-wrap items-end gap-2">
-          <TextField label="Bezeichnung" value={label} onChange={setLabel} placeholder="z. B. Uptime Kuma Zürich" maxLength={80} className="flex-1 min-w-[14rem]" data-testid="alarm-key-label" />
+          <TextField label="Bezeichnung" value={label} onChange={setLabel} placeholder="z. B. Uptimes Zürich" maxLength={80} className="flex-1 min-w-[14rem]" data-testid="alarm-key-label" />
           <SelectField label="Quelle" value={source} onChange={(v) => v && setSource(v as AlarmSource)} options={Object.entries(ALARM_SOURCES).map(([value, l]) => ({ value, label: l }))} data-testid="alarm-key-source" />
           <Button
             variant="primary"
@@ -118,7 +118,7 @@ export function AlarmSettingsPanel() {
             <CopyRow label="Alarm-Schlüssel (Authorization: Bearer …)" value={created.key} testId="alarm-key-value" />
             <p className="text-xs text-[var(--muted)]">
               {created.source === 'uptime-kuma'
-                ? 'Uptime Kuma: Benachrichtigung „Webhook“, Anfragetext „Vorgegeben – application/json“, zusätzlicher Header {"Authorization": "Bearer <Schlüssel>"}.'
+                ? 'Uptimes: Benachrichtigung „Webhook“, Anfragetext „Vorgegeben – application/json“, zusätzlicher Header {"Authorization": "Bearer <Schlüssel>"}.'
                 : 'Ereignisse als JSON senden (kanonisch: schema 1, event_id, incident_key, summary, message, state firing|resolved, occurred_at, severity).'}{' '}
               Dieser Schlüssel wird nur einmal angezeigt.
             </p>

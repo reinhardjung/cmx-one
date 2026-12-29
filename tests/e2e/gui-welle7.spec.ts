@@ -40,7 +40,7 @@ test('G32 Instanz-Editor mit Erreichbarkeit; Ticket nennt den Server; SSH-Schlü
   await page.getByTestId('row').filter({ hasText: 'Website Staging' }).getByRole('link').first().click();
   const reach = page.getByTestId('instance-reachability');
   await expect(reach.getByTestId('reach-state')).toHaveText('Nicht erreichbar');
-  await expect(reach).toContainText('Quelle: Uptime Kuma');
+  await expect(reach).toContainText('Quelle: Uptimes');
   await expect(page.getByTestId('linked-credentials')).toBeVisible();
   // Ticket: Feld „Server“
   await page.goto('/#/tickets?module=tickets');

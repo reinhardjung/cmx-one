@@ -80,7 +80,7 @@ CMX-Schlüssel eingetragen ist. Läuft auf dem VPS noch ein Lauf, startet kein z
   (meldet sich mit dem Auto-Enrollment-Token an); die Werte stellt CMX selbst bereit (siehe 6). Fehlt etwas, wird der
   Schritt „Überwachung“ gelb, der Lauf geht weiter. Termix-Verbindung legt CMX
   im Ordner der Domain an (Name „Domain · Typ“).
-- **Backup**: `cmx-backup --all` täglich 03:17 nach `/srv/cmx/backups/<domain>/`, 14 Stände je Instanz. Jeder Lauf hält sein Ergebnis in `.last` fest; CMX liest stündlich `cmx-backup --status` (Monitor → Website-Sicherungen, Karte im Server-Editor, Ticket nach Regel S3).
+- **Backup**: `cmx-backup --all` täglich 03:17 nach `/srv/cmx/backups/<domain>/`, 14 Stände je Instanz. Jeder Lauf hält sein Ergebnis in `.last` fest; CMX liest stündlich `cmx-backup --status` (Monitor → Sites-Backup, Karte im Server-Editor, Ticket nach Regel S3).
 
 ## 4. Befehle auf dem Server
 

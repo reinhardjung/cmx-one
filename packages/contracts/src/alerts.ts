@@ -11,7 +11,7 @@ import { defaultChannels, type AlarmChannel, type TicketPriority } from './alert
 export type AlarmSource = 'system' | 'uptime-kuma' | 'beszel' | 'wazuh' | 'crowdsec' | 'kopia' | 'cmx-guard' | 'patchmon';
 export const ALARM_SOURCES: Record<AlarmSource, string> = {
   system: 'System (eigene Prüfungen)',
-  'uptime-kuma': 'Uptime Kuma',
+  'uptime-kuma': 'Uptimes',
   beszel: 'Beszel',
   wazuh: 'Wazuh',
   crowdsec: 'CrowdSec',
@@ -172,7 +172,7 @@ export function normalizeAlarm(source: AlarmSource, p: unknown, now: number): Al
     const m = o.monitor as Record<string, unknown>;
     const hb = (o.heartbeat && typeof o.heartbeat === 'object' ? o.heartbeat : {}) as Record<string, unknown>;
     const id = String(m.id ?? '').slice(0, 50);
-    if (!id) throw new AlarmPayloadError('Uptime Kuma: Monitor-ID fehlt.');
+    if (!id) throw new AlarmPayloadError('Uptimes: Monitor-ID fehlt.');
     const name = str(m.name, 150) || `Monitor ${id}`;
     const up = hb.status === 1;
     const time = typeof hb.time === 'string' ? Math.floor(Date.parse(`${hb.time.replace(' ', 'T')}Z`) / 1000) : NaN;
