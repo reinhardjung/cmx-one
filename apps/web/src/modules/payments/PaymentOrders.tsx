@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadBlob, errorMessage, useLoad } from '../../app/hooks';
 import { href } from '../../app/router';
-import { listAll } from '../shared/DataBackup';
+import { listAll } from '../shared/backup';
 import { OverviewCard } from '../shared/ModuleOverview';
 
 const sums = (items: { amount: number; currency: string }[]) => {
