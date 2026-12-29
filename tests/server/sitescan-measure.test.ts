@@ -73,10 +73,10 @@ describe.skipIf(!chromiumPath())('Messung', () => {
   it('liest Startseite und Unterseiten, misst und lässt nichts am Filter vorbei', async () => {
     const steps: string[] = [];
     const denied: string[] = [];
-    const r = await measureSite('baeckerei-beispiel.example', (s) => steps.push(s), AbortSignal.timeout(150_000), {
-      target: (host, p) => (host === 'baeckerei-beispiel.example' && p === 80 ? { host: '127.0.0.1', port } : (denied.push(`${host}:${p}`), null)),
+    const r = await measureSite('baeckerei-beispiel.ch', (s) => steps.push(s), AbortSignal.timeout(150_000), {
+      target: (host, p) => (host === 'baeckerei-beispiel.ch' && p === 80 ? { host: '127.0.0.1', port } : (denied.push(`${host}:${p}`), null)),
     });
-    expect(r.url).toBe('http://baeckerei-beispiel.example/');
+    expect(r.url).toBe('http://baeckerei-beispiel.ch/');
     expect(r.reading.firstScreen).toContain('Frisches Brot aus Musterdorf');
     expect(r.reading.firstScreen).not.toMatch(/Newsletter|Cookies/);
     expect(r.reading.pages.map((p) => p.path)).toEqual(['/', '/kontakt', '/preise']);

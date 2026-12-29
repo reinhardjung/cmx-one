@@ -68,6 +68,8 @@ export async function measureSite(address: string, onStep: (s: string) => void, 
         // an keinem Weg am Filter vorbei: weder QUIC noch WebRTC, Namen löst nur der Filter auf
         '--disable-quic', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--webrtc-ip-handling-policy=disable_non_proxied_udp',
         '--dns-prefetch-disable', '--lang=de-CH',
+        // seit Chrome 154 sperrt Chromium Websites ohne https mit einer Warnseite; die sollen wir aber gerade prüfen und melden
+        '--disable-features=HttpsFirstBalancedMode,HttpsFirstBalancedModeAutoEnable',
       ],
     });
     signal.addEventListener('abort', stop);
