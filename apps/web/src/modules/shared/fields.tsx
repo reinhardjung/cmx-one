@@ -1,5 +1,5 @@
 import { contactListName, lightPreview, isApiError, normalizeLookupLabel, type Article, type Contact, type CustomFieldDefinition, type CustomFieldValue, type LookupType, type Permission, type Project, countryName, currenciesFor, currencyLabel, selectedCountries, type CountryModule, SECRET_FIELD_PERMISSION, moduleDefaultCurrency } from '@cmx/contracts';
-import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, StickyNote, type PendingValue } from '@cmx/core';
+import { ArrowUpRight, notify, SearchSelect, DateField, Checkbox, CreatableSelect, Users, FormGrid, NumberField, SectionCard, TextField, todayIso, StickyNote, newId, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan, useLookups } from '../../app/context';
 import { href, useRoute } from '../../app/router';
@@ -319,9 +319,15 @@ let contactCache: { at: number; items: Contact[] } | null = null;
 export const invalidateContactCache = () => {
   contactCache = null;
 };
+/** offene Auswahlen: erhalten nach dem Anlegen eines Kontakts sofort die neue Liste */
+const contactLists = new Set<(items: Contact[]) => void>();
 export function useContactOptions(filter?: (c: Contact) => boolean) {
   const { api } = useApp();
   const [items, setItems] = useState<Contact[]>(contactCache?.items ?? []);
+  useEffect(() => {
+    contactLists.add(setItems);
+    return () => void contactLists.delete(setItems);
+  }, []);
   useEffect(() => {
     if (contactCache && Date.now() - contactCache.at < 5000) return setItems(contactCache.items);
     api.contacts.list({ page: 1, pageSize: 1000 }).then(
@@ -347,8 +353,60 @@ export function ContactListLabel({ label = 'Kontakt', cat }: { label?: string; c
   );
 }
 
-export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId, error }: { label?: ReactNode; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string; error?: string | null }) {
+const CONTACT_CREATED = 'cmx:contact-created';
+/** Der Kontakt-Editor meldet einen neuen Kontakt an das Feld, aus dem heraus er in einem neuen Tab angelegt wurde */
+export function announceContact(pick: string, id: string) {
+  const channel = new BroadcastChannel(CONTACT_CREATED);
+  channel.postMessage({ pick, id });
+  channel.close();
+}
+
+/**
+ * Zeile „Kontakt hinzufügen“ am Ende jeder Kontaktauswahl (29.12.2026, Regel 170): öffnet den Kontakt-Editor in einem neuen Tab
+ * mit dem eingetippten Namen. Nach dem Speichern ist der neue Kontakt im Feld gewählt, das offene Formular bleibt unberührt.
+ */
+export function useAddContact(options: { value: string }[], onChange: (id: string) => void, kind: Contact['kind'] = 'organization') {
+  const { api } = useApp();
+  const allowed = useCan()('contacts.write');
+  const [created, setCreated] = useState<string | null>(null);
+  const channel = useRef<BroadcastChannel | null>(null);
+  const change = useRef(onChange);
+  change.current = onChange;
+  useEffect(() => () => channel.current?.close(), []);
+  const listed = !!created && options.some((o) => o.value === created);
+  useEffect(() => {
+    if (!listed) return;
+    setCreated(null);
+    change.current(created!);
+  }, [listed, created]);
+  if (!allowed) return undefined;
+  return {
+    label: 'Kontakt hinzufügen',
+    onAction: (query: string) => {
+      const pick = newId();
+      channel.current?.close();
+      const c = (channel.current = new BroadcastChannel(CONTACT_CREATED));
+      c.onmessage = (e: MessageEvent<{ pick: string; id: string }>) => {
+        if (e.data.pick !== pick) return;
+        c.close();
+        api.contacts.list({ page: 1, pageSize: 1000 }).then(
+          (r) => {
+            contactCache = { at: Date.now(), items: r.items };
+            for (const set of contactLists) set(r.items);
+            setCreated(e.data.id);
+          },
+          (err) => notify.error('Kontakte nicht geladen', errorMessage(err)),
+        );
+      };
+      window.open(href('contacts/new', 'start', { kind, ...(query ? { name: query } : {}), pick }), '_blank', 'noopener');
+    },
+  };
+}
+
+/** `addKind` = Kontaktart beim Hinzufügen; `noAdd` = nur bestehende Kontakte (z. B. beim Zusammenführen) */
+export function ContactField({ label = 'Kontakt', value, onChange, filter, disabled, testId, error, addKind, noAdd }: { label?: ReactNode; value: string | null; onChange: (v: string | null) => void; filter?: (c: Contact) => boolean; disabled?: boolean; testId?: string; error?: string | null; addKind?: Contact['kind']; noAdd?: boolean }) {
   const opts = useContactOptions((c) => activeContactOption(c, value) && (!filter || filter(c)));
+  const add = useAddContact(opts, onChange, addKind);
   return (
     <SearchSelect
       label={typeof label === 'string' ? <ContactListLabel label={label} /> : label}
@@ -356,6 +414,7 @@ export function ContactField({ label = 'Kontakt', value, onChange, filter, disab
       value={value}
       onChange={onChange}
       options={opts}
+      action={noAdd || disabled ? undefined : add}
       isDisabled={disabled}
       error={error}
       data-testid={testId}

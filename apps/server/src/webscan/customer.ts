@@ -14,12 +14,19 @@ type Config = Pick<ServerConfig, 'publicOrigin' | 'smslyUrl'>;
 export const webscanLog = (q: Queryable, id: string, text: string) => q.query('INSERT INTO web_scan_event (id, scan_id, text) VALUES ($1, $2, $3)', [randomUUID(), id, text.slice(0, 1000)]);
 
 /** fertiger Scan mit Kunde und Bericht */
-async function finished(tx: Tx, id: string): Promise<{ contact_id: string; receipt_id: string | null }> {
+interface Finished {
+  contact_id: string;
+  article_id: string | null;
+  variant_id: string | null;
+  receipt_id: string | null;
+  responsible_user_id: string | null;
+}
+async function finished(tx: Tx, id: string): Promise<Finished> {
   const r = UUID_RE.test(id)
-    ? (await tx.query(`SELECT w.contact_id::text, w.receipt_id::text, w.state, f.id AS file FROM web_scan w LEFT JOIN file f ON f.id = w.report_file_id AND f.deleted_at IS NULL WHERE w.id = $1 FOR UPDATE OF w`, [id])).rows[0]
+    ? (await tx.query(`SELECT w.contact_id::text, w.article_id::text, w.variant_id::text, w.receipt_id::text, w.responsible_user_id::text, w.state, f.id AS file FROM web_scan w LEFT JOIN file f ON f.id = w.report_file_id AND f.deleted_at IS NULL WHERE w.id = $1 AND w.deleted_at IS NULL FOR UPDATE OF w`, [id])).rows[0]
     : null;
   if (!r) throw new ApiError('not_found', 'WebScan nicht gefunden.');
-  if (r.state !== 'succeeded' || !r.file) throw new ApiError('validation', 'Zu diesem WebScan gibt es keinen Bericht.');
+  if (r.state !== 'done' || !r.file) throw new ApiError('validation', 'Zu diesem WebScan gibt es keinen Bericht.');
   if (!r.contact_id) throw new ApiError('validation', 'Dieser WebScan gehört zu keinem Kunden.');
   return r;
 }
@@ -28,23 +35,20 @@ export async function sendWebscan(db: Db, keys: KeyRing, config: Config, actor: 
   const { contact_id } = await withTx(db, (tx) => finished(tx, id));
   await sendToContact(db, keys, config, actor, contact_id, via, to, async () => {
     const link = await withTx(db, (tx) => resultLink(tx, config, 'web_scan', id));
-    if (link.expired) throw new ApiError('conflict', `Der Link zum Bericht galt bis ${swissDate(link.until)} und wird nicht verlängert. Für einen neuen Link bitte neu scannen.`);
+    if (link.expired) throw new ApiError('conflict', `Der Link zum Bericht galt bis ${swissDate(link.until)} und wird nicht verlängert. Für einen neuen Link bitte duplizieren und neu scannen.`);
     return { mail: (from) => webscanResultMail(link.url, swissDate(link.until), from), sms: webscanResultSmsText(link.url, swissDate(link.until)) };
   });
   const what = `Bericht per ${via === 'email' ? 'E-Mail' : 'SMS'} an ${to} verschickt`;
   await webscanLog(db, id, what);
-  await audit(db, actor, 'web_scan', id, 'update', what);
+  await audit(db, actor, 'webscan', id, 'update', what);
 }
 
-export async function invoiceWebscan(db: Db, config: Config, actor: Actor, id: string, articleId: string, variantId: string): Promise<{ id: string; number: string }> {
+export async function invoiceWebscan(db: Db, config: Config, actor: Actor, id: string): Promise<{ id: string; number: string }> {
   return withTx(db, async (tx) => {
     const r = await finished(tx, id);
-    if (!(await tx.query('SELECT 1 FROM article_variant v JOIN article a ON a.id = v.article_id WHERE a.id = $1 AND v.id = $2 AND a.deleted_at IS NULL', [articleId, variantId])).rowCount)
-      throw new ApiError('validation', 'Bitte einen Artikel aus der Liste wählen.', [{ field: 'articleId', message: 'Bitte einen Artikel aus der Liste wählen.' }]);
-    const { receipt } = await resultInvoice(tx, config, actor, { table: 'web_scan', id, contactId: r.contact_id, articleId, variantId, receiptId: r.receipt_id, responsibleUserId: null, label: 'Ergebnis des Sicherheits-Scans', scan: 'WebScan', status: 'draft' });
-    await tx.query('UPDATE web_scan SET article_id = $2, variant_id = $3 WHERE id = $1', [id, articleId, variantId]);
+    const { receipt } = await resultInvoice(tx, config, actor, { table: 'web_scan', id, contactId: r.contact_id, articleId: r.article_id, variantId: r.variant_id, receiptId: r.receipt_id, responsibleUserId: r.responsible_user_id, label: 'Ergebnis des Sicherheits-Scans', scan: 'WebScan', status: 'draft' });
     await webscanLog(tx, id, `Rechnung ${receipt.number} als Entwurf erstellt`);
-    await audit(tx, actor, 'web_scan', id, 'update', `Rechnung ${receipt.number} erstellt`);
+    await audit(tx, actor, 'webscan', id, 'update', `Rechnung ${receipt.number} erstellt`);
     return { id: receipt.id, number: receipt.number! };
   });
 }
@@ -55,7 +59,7 @@ export async function webscanResult(db: Db, token: string, seen: string | null):
     ? (
         await db.query(
           `SELECT w.id, ((w.result_expires_at AT TIME ZONE $2)::date - 1)::text AS until, f.storage_key, f.name FROM web_scan w JOIN file f ON f.id = w.report_file_id AND f.deleted_at IS NULL
-            WHERE w.result_token = $1 AND w.result_expires_at > now()`,
+            WHERE w.result_token = $1 AND w.deleted_at IS NULL AND w.result_expires_at > now()`,
           [token, regionTimeZone()],
         )
       ).rows[0]

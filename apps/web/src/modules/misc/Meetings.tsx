@@ -318,7 +318,7 @@ export function ParticipantsCard({ ids, onChange, disabled, locked = [] }: { ids
         })}
       </ul>
       {!disabled && locked.length ? <p className="mb-2 text-xs text-[var(--muted)]">Nachgetragene Teilnehmende erhalten die Tätigkeit beim Speichern.</p> : null}
-      {!disabled ? <ContactField label="Kontakt hinzufügen" value={null} onChange={(v) => v && !ids.includes(v) && onChange([...ids, v])} filter={(c) => !ids.includes(c.id)} testId="meeting-add-contact" /> : null}
+      {!disabled ? <ContactField label="Kontakt hinzufügen" value={null} onChange={(v) => v && !ids.includes(v) && onChange([...ids, v])} filter={(c) => !ids.includes(c.id)} addKind="person" testId="meeting-add-contact" /> : null}
     </SectionCard>
   );
 }

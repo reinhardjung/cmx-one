@@ -1,7 +1,7 @@
 import { IconButton, SelectField, X } from '@cmx/core';
 
 /** Mehrfachauswahl als Chips mit „hinzufügen“-Auswahl */
-export function PeoplePicker({ label, values, options, onChange, disabled, testId, empty = 'Noch niemand.', error }: { label: string; empty?: string; error?: string; values: string[]; options: { value: string; label: string }[]; onChange: (v: string[]) => void; disabled?: boolean; testId: string }) {
+export function PeoplePicker({ label, values, options, onChange, disabled, testId, empty = 'Noch niemand.', error, action }: { label: string; empty?: string; error?: string; values: string[]; options: { value: string; label: string }[]; onChange: (v: string[]) => void; disabled?: boolean; testId: string; action?: { label: string; onAction: (query: string) => void } }) {
   const name = (id: string) => options.find((o) => o.value === id)?.label ?? 'Nicht verfügbar';
   return (
     <div data-testid={testId}>
@@ -18,7 +18,7 @@ export function PeoplePicker({ label, values, options, onChange, disabled, testI
       ) : (
         <p className="text-sm text-[var(--muted)] mb-2">{empty}</p>
       )}
-      {!disabled ? <SelectField aria-label={`${label} hinzufügen`} placeholder="Hinzufügen …" value={null} onChange={(v) => v && onChange([...values, v])} options={options.filter((o) => !values.includes(o.value))} error={error} data-testid={`${testId}-add`} /> : null}
+      {!disabled ? <SelectField aria-label={`${label} hinzufügen`} placeholder="Hinzufügen …" value={null} onChange={(v) => v && onChange([...values, v])} options={options.filter((o) => !values.includes(o.value))} error={error} action={action} data-testid={`${testId}-add`} /> : null}
       {disabled && error ? <p className="mt-1 text-xs text-[var(--danger)]" role="alert">{error}</p> : null}
     </div>
   );

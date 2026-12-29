@@ -94,6 +94,10 @@ import {
   type NetscanStatus,
   type NetscanTarget,
   type NetscanTargets,
+  WEBSCAN_STATE_TEXT,
+  webscanEntries,
+  type Webscan,
+  type WebscanInput,
   sitescanAddress,
   sitescanScore,
   SITESCAN_POINTS,
@@ -1093,8 +1097,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
 
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
-  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans', 'sitescans']);
-  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans', 'sitescans']);
+  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans', 'webscans', 'sitescans']);
+  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans', 'webscans', 'sitescans']);
 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): MockService<T, I> {
     const hasNotes = NOTE_COLLS.has(o.coll);
@@ -1828,17 +1832,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
 
   // Netzscans (28.12.2026, Regel 150): Versand und Verlauf wie das Backend; Scan und Bericht gibt es nur mit dem echten Server
+  const articleLabel = (st: DbState, n: Pick<Netscan, 'articleId' | 'variantId'>) => {
+    const a = st.collections.articles.find((x) => x.id === n.articleId);
+    const v = a?.variants.find((x) => x.id === n.variantId);
+    return a ? [(v?.number ?? a.number).trim(), articleVariantTitle(a, v)].filter(Boolean).join(' · ') : '';
+  };
   const netscansBase = resource<MockNetscan, NetscanInput>({
     entity: 'netscan',
     coll: 'netscans',
     module: 'files',
     title: (n, st) => `Netzscan ${contactName(st, n.contactId)}`.trim(),
     href: (n) => `#/netscan/${n.id}?module=system`,
-    searchKeys: ['customer'],
+    searchKeys: ['customer', 'article'],
     text: (n, k, st) =>
-      k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${NETSCAN_STATE_TEXT[n.state]} ${n.state}`) : k === 'article' ? norm(st.collections.articles.find((a) => a.id === n.articleId)?.title) : norm((n as unknown as AnyRecord)[k]),
+      k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${NETSCAN_STATE_TEXT[n.state]} ${n.state}`) : k === 'article' ? norm(articleLabel(st, n)) : norm((n as unknown as AnyRecord)[k]),
     access: () => (user().role === 'admin' ? 'manage' : null),
-    decorate: ({ linkToken: _t, log: _l, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId) }) as MockNetscan,
+    decorate: ({ linkToken: _t, log: _l, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId), article: articleLabel(st, n) }) as MockNetscan,
     validate: (n, existing) => {
       if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
       if (!n.contactId) return [{ field: 'contactId', message: 'Bitte einen Kontakt wählen.' }];
@@ -1905,6 +1914,52 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       await gate('receipts.write', 'write');
       throw new ApiError('validation', 'Es gibt noch kein Ergebnis.');
     },
+  };
+
+  // WebScan (Regeln 123 und 169): Datensatz wie das Backend; Adressen prüfen, Unterschrift und Scan gibt es nur mit dem echten Server
+  const webscansBase = resource<Webscan, WebscanInput>({
+    entity: 'webscan',
+    coll: 'webscans',
+    module: 'files',
+    title: (n, st) => `WebScan ${contactName(st, n.contactId)}`.trim(),
+    href: (n) => `#/webscan/${n.id}?module=system`,
+    searchKeys: ['customer', 'targets', 'article'],
+    text: (n, k, st) =>
+      k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${WEBSCAN_STATE_TEXT[n.state]} ${n.state}`) : k === 'article' ? norm(articleLabel(st, n)) : k === 'targets' ? norm(`${n.targets} ${n.domains}`) : norm((n as unknown as AnyRecord)[k]),
+    access: () => (user().role === 'admin' ? 'manage' : null),
+    decorate: (n, st) => ({ ...n, customer: contactName(st, n.contactId), article: articleLabel(st, n) }),
+    validate: (n) => {
+      if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+      const e = [];
+      if (!n.contactId) e.push({ field: 'contactId', message: 'Bitte einen Kontakt wählen.' });
+      if (!n.targets.trim() && !n.domains.trim()) e.push({ field: 'targets', message: 'Bitte eine IP-Adresse oder eine Domain angeben.' });
+      return e;
+    },
+    prepare: (n) => ({ targets: webscanEntries(n.targets).join(', '), domains: webscanEntries(n.domains).join(', '), state: 'new' as const, finishedAt: null }),
+  });
+  const webscanOnlyReal = async (): Promise<never> => {
+    await gate('servers.write', 'write');
+    throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+  };
+  const webscans: CmxApi['webscans'] = {
+    ...(webscansBase as unknown as ResourceService<Webscan, WebscanInput>),
+    async status(id) {
+      await gate('servers.read', 'read');
+      const n = db.state.collections.webscans.find((x) => x.id === id && !x.deletedAt);
+      if (!n || user().role !== 'admin') throw new ApiError('not_found', 'WebScan nicht gefunden.');
+      return { state: n.state, step: '', error: '', scanner: '', checked: null, consentNeeded: true, consent: null, report: null, data: null, receipt: null, ports: 0, findings: 0, urgent: 0, blocked: false, log: [] };
+    },
+    async setup() {
+      await gate('servers.read', 'read');
+      if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+      return { scanner: null, publicKey: '' };
+    },
+    check: webscanOnlyReal,
+    sendConsent: webscanOnlyReal,
+    start: webscanOnlyReal,
+    send: webscanOnlyReal,
+    createReceipt: webscanOnlyReal,
+    addScanner: webscanOnlyReal,
   };
 
   // SiteScan (Regel 160): fester Musterscan, damit sich die Seite ohne Server bedienen lässt; das PDF entsteht nur mit dem echten Server
@@ -3607,50 +3662,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     netscans,
+    webscans,
     sitescans,
     scanConsents: {
       async revoke() {
         await gate('files.write', 'write');
         throw new ApiError('not_found', 'Einverständnis nicht gefunden.');
-      },
-    },
-    webscan: {
-      async overview() {
-        await gate('servers.read', 'read');
-        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
-        const candidates = db.state.collections.servers
-          .filter((s) => !s.deletedAt && !s.archived)
-          .map((s) => ({ id: s.id, name: s.name, external: !!s.external, self: false, contactId: s.contactId, target: s.ipAddress || s.hostname, domains: s.external && s.hostname ? [s.hostname] : [] }))
-          .sort((a, b) => Number(a.external) - Number(b.external) || a.name.localeCompare(b.name, 'de-CH'));
-        return { runs: [], consents: [], servers: [], pending: [], publicKey: '', candidates };
-      },
-      async createConsent() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async sendConsent() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async send() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async createReceipt() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async check() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async start() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async addScanner() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
       },
     },
     /* 8.5 SMS (simuliert): SMSly wird nie angesprochen; Regeln wie Backend (Versandkennung, Tätigkeit beim Kontakt) */

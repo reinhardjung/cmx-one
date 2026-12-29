@@ -28,6 +28,7 @@ import { SitescanPage } from './modules/server/Sitescan';
 import { SitescanEditor } from './modules/server/SitescanEditor';
 import { NetscanEditor } from './modules/server/NetscanEditor';
 import { WebscanPage } from './modules/server/Webscan';
+import { WebscanEditor } from './modules/server/WebscanEditor';
 import { MailScanBoxPage, MailScanPage } from './modules/mail/MailScan';
 import { SystemPackagesPage } from './modules/system/SystemPackages';
 import { SystemUpdatesPage } from './modules/system/SystemUpdates';
@@ -120,7 +121,7 @@ const ROUTES: Record<string, RouteDef> = {
   keys: { perm: 'sshkeys', render: (id) => (id ? <SshKeyEditor id={id} key={id} /> : <SshKeysPage />) },
   netscan: { perm: 'files', adminOnly: true, render: (id) => (id ? <NetscanEditor id={id} key={id} /> : <NetscanPage />) },
   sitescan: { perm: 'files', adminOnly: true, render: (id) => (id ? <SitescanEditor id={id} key={id} /> : <SitescanPage />) },
-  webscan: { perm: 'servers', adminOnly: true, render: () => <WebscanPage /> },
+  webscan: { perm: 'files', adminOnly: true, render: (id) => (id ? <WebscanEditor id={id} key={id} /> : <WebscanPage />) },
   credentials: { perm: 'credentials', render: (id) => (id ? <CredentialEditor id={id} key={id} /> : <CredentialsPage />) },
   // aus den Einstellungen geöffnet (Regel 111)
   'address-books': { perm: 'contacts', render: (id) => <AddressBookEditor id={id ?? 'new'} key={id} /> },

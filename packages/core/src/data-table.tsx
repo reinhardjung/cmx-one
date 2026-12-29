@@ -24,6 +24,8 @@ export interface ColumnDef<T> {
   /** Standardbreite in px. */
   width?: number;
   render: (row: T) => ReactNode;
+  /** Echter Link auf einen verknüpften Datensatz (CMD-/Ctrl-Klick = neuer Tab); der Rest der Zeile öffnet weiterhin die Zeile */
+  href?: (row: T) => string | undefined;
   /** Filtertyp im Spaltenkopf; 'none' = kein Filter; 'select' = Auswahl (filterOptions, „Alle“ = leer);
    *  'suggest' = Textfeld mit Vorschlagsliste aus filterOptions (Tippen grenzt ein, Pfeiltasten + Enter wählen). */
   filter?: 'text' | 'date' | 'select' | 'suggest' | 'none';
@@ -496,7 +498,11 @@ export function DataTable<T>({
                           key={def.key}
                           className={cx(def.primary && 'cmx-primary-cell', def.amount && 'cmx-amount', def.iconOnly && 'cmx-icon-col', sizeClass(def, width, true))}
                         >
-                          {def.primary && onOpen ? (
+                          {def.href?.(r) ? (
+                            <a href={def.href(r)} className="hover:text-[var(--accent)] hover:underline focus-visible:text-[var(--accent)]" onClick={(e) => e.stopPropagation()} data-testid={`link-${def.key}`}>
+                              {cellOf(def.render(r))}
+                            </a>
+                          ) : def.primary && onOpen ? (
                             <a
                               href="#"
                               className="hover:text-[var(--accent)] focus-visible:text-[var(--accent)]"

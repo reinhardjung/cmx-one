@@ -7,7 +7,7 @@ import { startWebsiteStatsWorker } from './websites/stats';
 import { startMeetingTranscriptWorker } from './meetings/transcript';
 import { startWebsiteDeployWorker } from './websites/deploy';
 import { closeGenerationsAtStart } from './websites/generate';
-import { closeWebscansAtStart } from './webscan/run';
+import { resumeWebscans } from './webscan/run';
 import { closeSitescansAtStart } from './sitescan/scan';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -110,7 +110,7 @@ async function main(): Promise<void> {
   const stopTranscript = config.env === 'test' || !config.meetRecDir || !config.whisperUrl ? () => undefined : startMeetingTranscriptWorker(db, config, (m) => console.log(m));
   // Website mit Claude generieren: Läufe des vorigen Prozesses gelten als unterbrochen
   await closeGenerationsAtStart(db);
-  await closeWebscansAtStart(db);
+  await resumeWebscans(db, ring, config);
   await closeSitescansAtStart(db);
   // Modul „Websites“: Auslieferungen über den CMX-Zugang
   // Server ohne Klick in Termix eintragen (beim Start, dann stündlich)

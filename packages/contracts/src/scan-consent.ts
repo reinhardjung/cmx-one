@@ -23,19 +23,16 @@ export interface WebscanConsent extends ScanConsent {
   id: Id;
   /** gilt schon und wurde schon einmal benutzt: Vor dem nächsten Scan wird der Kunde an diese Adresse informiert; '' = keine E-Mail */
   notify: string | null;
-  contactId: Id | null;
-  customer: string;
-  /** Angaben des Auftrags, damit sich das Formular wieder ausfüllen lässt */
-  name: string;
-  targetServerId: Id | null;
-  targets: string[];
-  domains: string[];
   /** Link für den Kunden; null = unterschrieben oder abgelaufen */
   url: string | null;
+  /** öffentliche IP, von der aus der Kunde den Link geöffnet hat, sofern sie nicht schon zum Auftrag gehört: nur ein Vorschlag */
+  seenIp: string | null;
 }
 
 /** So lange kann der Kunde über den Link eines WebScans unterschreiben */
 export const CONSENT_LINK_DAYS = 7;
+/** So lange merkt sich CMX One, von welcher Adresse der Kunde den Link geöffnet hat */
+export const CONSENT_IP_DAYS = 7;
 /** So lange gilt «Nur für diesen Scan» beim WebScan, falls er nicht gleich startet oder unvollständig bleibt */
 export const CONSENT_DAYS = 30;
 export const SIGNATURE_WIDTH = 600;

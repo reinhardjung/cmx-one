@@ -87,6 +87,7 @@ export function ContactPeopleCard({ orgId, mod, ro }: { orgId: string; mod: stri
               onChange={(v) => v && void apply([...ids, v], 'Person verknüpft')}
               filter={(c) => c.kind === 'person' && !ids.includes(c.id)}
               disabled={busy}
+              noAdd
               testId="org-person-link"
             />
           </div>

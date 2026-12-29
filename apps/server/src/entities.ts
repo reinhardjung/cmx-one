@@ -1,6 +1,7 @@
 /**
  * Relationale Abbildung aller Ressourcen des Vertrags `CmxApi` inkl. Fachregeln (identisch zum Mock-Adapter).
  */
+import { webscanIssues, webscanTexts } from './webscan/input';
 import { loadModuleCountries } from './engine/countries';
 import {
   regionTimeZone,
@@ -100,7 +101,7 @@ import {
   type Appointment,
   type AppointmentInput,
   type TimeEntry,
-  SITESCAN_STATE_TEXT, sitescanAddress, type Sitescan, type SitescanInput, type TimeEntryInput, customerNumberFor, receiptLinks, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, NETSCAN_STATE_TEXT, type Netscan, type NetscanInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+  WEBSCAN_STATE_TEXT, type Webscan, type WebscanInput, SITESCAN_STATE_TEXT, sitescanAddress, type Sitescan, type SitescanInput, type TimeEntryInput, customerNumberFor, receiptLinks, retypeReceiptNumber, repeatsReceiptNumber, RECEIPT_RENUMBER_STATUS, normalizeArticleBilling, agreementIssues, agreementState, agreementPeriodAmount, AGREEMENT_STATE_TEXT, budgetIssues, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, type BudgetItem, type BudgetItemInput, NETSCAN_STATE_TEXT, type Netscan, type NetscanInput, AGREEMENT_INTERVAL_TEXT, type Agreement, type AgreementInput, type AgreementPosition, type ArticleBilling, agreementArticleIssues, knowledgeIssues, projectBillingIssues, withoutSource, workItemIssues, type KnowledgeEntry, type KnowledgeEntryInput, type ReceiptPosition, type WorkItem, type WorkItemInput } from '@cmx/contracts';
 import { articleInputIssues, checkPartsOnTouch, completeArticleInput, completeReceiptPositions, decorateNumberLock, refreshPartOwners, registerNumbers } from './article-parts';
 import { syncServiceClaims } from './service-claims';
 import { decorateFiling, fileReceiptDocuments, keepSentFiles, reviewReceiptDocuments } from './receipt-filing';
@@ -169,7 +170,7 @@ export const noteChild = (ownerType: NoteOwnerType, max?: number): ChildDef => (
     { f: 'createdAt', c: 'created_at', t: 'date', nullable: true, readOnly: true },
   ],
 });
-type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template' | 'netscan' | 'sitescan';
+type NoteOwnerType = 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template' | 'netscan' | 'sitescan' | 'webscan';
 /** Kopien von Aufgaben, Tickets und Projekten beginnen ohne die Notizen des Originals (wie bisher ohne Kommentare) */
 const withoutNotes = (d: Record<string, unknown>) => {
   d.notes = [];
@@ -1605,6 +1606,22 @@ export const budgetItems: EntityDef<BudgetItem, BudgetItemInput> = {
 };
 
 /* ================================================================== Netzscans (28.12.2026, Regel 150) */
+/** „Nummer · Name · Variante“ wie in der Artikelauswahl (`articleVariantTitle`) */
+const articleLabelOf = (article: string, variant: string) => `(SELECT concat_ws(' · ', nullif(trim(coalesce(v.number, a.number)), ''), a.title,
+    CASE WHEN (SELECT count(*) FROM article_variant x WHERE x.article_id = a.id) > 1 THEN coalesce(nullif(trim(v.name), ''), nullif(concat_ws(' · ', nullif(trim(v.size), ''), nullif(trim(v.color), '')), ''), nullif(trim(v.number), '')) END)
+  FROM article a LEFT JOIN article_variant v ON v.id = ${variant} AND v.article_id = a.id WHERE a.id = ${article})`;
+type ScanBilling = { articleId: string | null; variantId: string | null };
+/** «Wird verrechnet mit» ist bei allen Scans gleich */
+async function scanArticleIssues(tx: Queryable, n: ScanBilling, existing: ScanBilling | null | undefined): Promise<FieldError[]> {
+  if ((!n.articleId && !n.variantId) || (existing?.articleId === n.articleId && existing?.variantId === n.variantId)) return [];
+  const known = (await tx.query('SELECT 1 FROM article_variant v JOIN article a ON a.id = v.article_id WHERE a.id = $1 AND v.id = $2 AND a.deleted_at IS NULL', [n.articleId, n.variantId])).rowCount;
+  return known ? [] : [{ field: 'articleId', message: 'Bitte einen Artikel aus der Liste wählen.' }];
+}
+/** Kontakt und Artikel zu Scans, für Liste und Editor */
+async function scanLabels(tx: Queryable, table: 'net_scan_request' | 'web_scan', recs: { id: string }[]): Promise<Map<string, { customer: string; article: string }>> {
+  const rows = (await tx.query(`SELECT t.id::text, coalesce(${contactNameOf('t.contact_id')}, '') AS customer, coalesce(${articleLabelOf('t.article_id', 't.variant_id')}, '') AS article FROM ${table} t WHERE t.id = ANY($1::uuid[])`, [recs.map((r) => r.id)])).rows;
+  return new Map(rows.map((r) => [r.id as string, { customer: r.customer as string, article: r.article as string }]));
+}
 export const netscans: EntityDef<Netscan, NetscanInput> = {
   resource: 'netscans',
   entity: 'netscan',
@@ -1623,11 +1640,11 @@ export const netscans: EntityDef<Netscan, NetscanInput> = {
   listExpr: {
     customer: contactNameOf('t.contact_id'),
     state: labelExpr('t.state', NETSCAN_STATE_TEXT),
-    article: `(SELECT a.title FROM article a WHERE a.id = t.article_id)`,
+    article: articleLabelOf('t.article_id', 't.variant_id'),
     createdAt: `to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
     finishedAt: `to_char(t.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
   },
-  searchKeys: ['customer'],
+  searchKeys: ['customer', 'article'],
   titleExpr: `trim('Netzscan ' || coalesce(${contactNameOf('t.contact_id')}, ''))`,
   title: (n) => `Netzscan ${n.customer}`.trim(),
   href: (id) => `#/netscan/${id}?module=system`,
@@ -1639,11 +1656,8 @@ export const netscans: EntityDef<Netscan, NetscanInput> = {
     d.autoInvoice = false;
   },
   async decorate(recs, { tx }) {
-    const names = new Map((await tx.query(`SELECT c.id::text, ${contactNameSql('c')} AS name FROM contact c WHERE c.id = ANY($1::uuid[])`, [recs.map((r) => r.contactId).filter(Boolean)])).rows.map((r) => [r.id as string, r.name as string]));
-    for (const r of recs) {
-      r.customer = names.get(r.contactId ?? '') ?? '';
-      r.finishedAt = r.finishedAt ? new Date(r.finishedAt).toISOString() : null;
-    }
+    const labels = await scanLabels(tx, 'net_scan_request', recs);
+    for (const r of recs) Object.assign(r, labels.get(r.id), { finishedAt: r.finishedAt ? new Date(r.finishedAt).toISOString() : null });
   },
   async validate(n, existing, { tx, actor }) {
     if (actor.user.role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
@@ -1653,14 +1667,79 @@ export const netscans: EntityDef<Netscan, NetscanInput> = {
       if (existing && existing.state !== 'new') e.push({ field: 'contactId', message: 'Der Link ist schon verschickt. Für einen anderen Kunden bitte einen neuen Netzscan anlegen.' });
       else if (!(await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL', [n.contactId])).rowCount) e.push({ field: 'contactId', message: 'Kontakt nicht gefunden.' });
     }
-    if (n.articleId || n.variantId) {
-      const known = existing?.articleId === n.articleId && existing?.variantId === n.variantId;
-      if (!known && !(await tx.query('SELECT 1 FROM article_variant v JOIN article a ON a.id = v.article_id WHERE a.id = $1 AND v.id = $2 AND a.deleted_at IS NULL', [n.articleId, n.variantId])).rowCount)
-        e.push({ field: 'articleId', message: 'Bitte einen Artikel aus der Liste wählen.' });
-    } else if (n.autoInvoice) e.push({ field: 'autoInvoice', message: 'Ohne Artikel entsteht keine Rechnung.' });
+    e.push(...(await scanArticleIssues(tx, n, existing)));
+    if (!n.articleId && !n.variantId && n.autoInvoice) e.push({ field: 'autoInvoice', message: 'Ohne Artikel entsteht keine Rechnung.' });
     return e;
   },
   prepare: (_n, existing): Record<string, unknown> => (existing ? {} : { link_token: randomUUID() }),
+};
+
+/* ================================================================== WebScan (29.12.2026, Regeln 123 und 169) */
+const WEBSCAN_CUSTOMER = `coalesce(${contactNameOf('t.contact_id')}, t.name)`;
+export const webscans: EntityDef<Webscan, WebscanInput> = {
+  resource: 'webscans',
+  entity: 'webscan',
+  module: 'files',
+  table: 'web_scan',
+  cols: [
+    ref('contactId', 'contact_id'),
+    ref('targetServerId', 'target_server_id'),
+    text('targets', 'targets'),
+    text('domains', 'domains'),
+    ref('articleId', 'article_id'),
+    ref('variantId', 'variant_id'),
+    ref('responsibleUserId', 'responsible_user_id'),
+    { f: 'state', c: 'state', t: 'text', readOnly: true },
+    { f: 'finishedAt', c: 'finished_at', t: 'text', readOnly: true },
+    { f: 'customer', c: 'name', t: 'text', readOnly: true },
+  ],
+  children: [noteChild('webscan')],
+  listExpr: {
+    customer: WEBSCAN_CUSTOMER,
+    state: labelExpr('t.state', WEBSCAN_STATE_TEXT),
+    article: articleLabelOf('t.article_id', 't.variant_id'),
+    targets: `concat_ws(', ', nullif(t.targets, ''), nullif(t.domains, ''))`,
+    createdAt: `to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+    finishedAt: `to_char(t.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
+  },
+  searchKeys: ['customer', 'targets', 'article'],
+  titleExpr: `trim('WebScan ' || ${WEBSCAN_CUSTOMER})`,
+  title: (n) => `WebScan ${n.customer}`.trim(),
+  href: (id) => `#/webscan/${id}?module=system`,
+  // nur Administration, wie die ganze Seite WebScan
+  rowAccess: (actor) => (actor.user.role === 'admin' ? null : '$UID IS NULL'),
+  /** Kontakt, Adressen und Artikel; so entsteht auch der nächste Scan desselben Kunden */
+  duplicate: (d) => withoutNotes(d),
+  async decorate(recs, { tx }) {
+    const labels = await scanLabels(tx, 'web_scan', recs);
+    for (const r of recs) {
+      const l = labels.get(r.id);
+      // Scan ohne Kunde (bis 1.0.80) oder Kontakt gelöscht: der damalige Name
+      Object.assign(r, { customer: l?.customer || r.customer, article: l?.article ?? '', finishedAt: r.finishedAt ? new Date(r.finishedAt).toISOString() : null });
+    }
+  },
+  normalize: (n) => {
+    if (typeof n.targets === 'string' && typeof n.domains === 'string') Object.assign(n, webscanTexts(n));
+  },
+  async validate(n, existing, { tx, actor }) {
+    if (actor.user.role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+    const e: FieldError[] = [];
+    const fixed = !!existing && existing.state !== 'new' && existing.state !== 'failed';
+    const other = 'Der Scan ist schon gestartet. Für andere Angaben bitte duplizieren.';
+    if (!n.contactId) {
+      // Scans ohne Kunde gab es bis 1.0.80
+      if (!fixed || existing.contactId) e.push({ field: 'contactId', message: 'Bitte einen Kontakt wählen.' });
+    } else if (n.contactId !== existing?.contactId) {
+      if (fixed && existing.contactId) e.push({ field: 'contactId', message: other });
+      else if (!(await tx.query('SELECT 1 FROM contact WHERE id = $1 AND deleted_at IS NULL', [n.contactId])).rowCount) e.push({ field: 'contactId', message: 'Kontakt nicht gefunden.' });
+    }
+    if (!fixed) e.push(...webscanIssues(n));
+    else for (const f of ['targets', 'domains'] as const) if (n[f] !== existing[f]) e.push({ field: f, message: other });
+    e.push(...(await scanArticleIssues(tx, n, existing)));
+    return e;
+  },
+  /** Geänderte Angaben sind nicht mehr geprüft; ohne neue Prüfung startet kein Scan */
+  prepare: (n, existing): Record<string, unknown> => (existing && existing.contactId === n.contactId && existing.targets === n.targets && existing.domains === n.domains ? {} : existing && existing.state !== 'new' && existing.state !== 'failed' ? {} : { checked_at: null, ips: [] }),
 };
 
 /* ================================================================== SiteScan (28.12.2026, Regel 160) */
@@ -1714,11 +1793,7 @@ export const sitescans: EntityDef<Sitescan, SitescanInput> = {
     }
     if (!sitescanAddress(n.address)) e.push({ field: 'address', message: 'Bitte eine Webadresse angeben, z. B. muster.ch.' });
     else if (existing && n.address !== existing.address && existing.state !== 'new' && existing.state !== 'failed') e.push({ field: 'address', message: 'Diese Website ist schon gescannt. Für eine andere bitte einen neuen SiteScan anlegen.' });
-    if (n.articleId || n.variantId) {
-      const known = existing?.articleId === n.articleId && existing?.variantId === n.variantId;
-      if (!known && !(await tx.query('SELECT 1 FROM article_variant v JOIN article a ON a.id = v.article_id WHERE a.id = $1 AND v.id = $2 AND a.deleted_at IS NULL', [n.articleId, n.variantId])).rowCount)
-        e.push({ field: 'articleId', message: 'Bitte einen Artikel aus der Liste wählen.' });
-    }
+    e.push(...(await scanArticleIssues(tx, n, existing)));
     return e;
   },
 };
@@ -1941,6 +2016,6 @@ export const credentials: EntityDef<Credential, CredentialInput> = {
   },
 };
 
-export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials, netscans, sitescans] as unknown as EntityDef[];
+export const ENTITIES = [contacts, articles, receipts, agreements, budgetItems, bankAccounts, transactions, inventory, devices, handovers, files, projects, tasks, tickets, knowledge, appointments, timeEntries, workItems, servers, instances, snippets, sshKeys, credentials, netscans, webscans, sitescans] as unknown as EntityDef[];
 export const byResource = new Map(ENTITIES.map((e) => [e.resource, e]));
 export const byEntity = new Map(ENTITIES.map((e) => [e.entity, e]));

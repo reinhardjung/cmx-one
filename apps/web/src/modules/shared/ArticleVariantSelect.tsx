@@ -4,8 +4,9 @@ import { useMemo } from 'react';
 
 /**
  * Artikelauswahl „Artikelnummer“ in Belegpositionen und bei erfassten Leistungen: alle Varianten der übergebenen
- * Artikel, auch ohne Nummer. Eintrag „Nummer · Titel · Variante“; im Feld steht danach die Nummer, ohne Nummer der Titel.
+ * Artikel, auch ohne Nummer. Eintrag „Nummer · Titel · Variante“; im Feld steht danach dasselbe (29.12.2026, Reiny).
  * Die Hauptnummer findet alle Varianten; Varianten mit eigener Stückliste tragen ein Symbol.
+ * `shownNumber`: Belegposition, dort steht die Bezeichnung im eigenen Feld daneben, darum nur die Nummer.
  * `inTable`: in einer Tabelle mit eigenem Spaltenkopf, ohne Beschriftung; im Feld steht der Titel.
  */
 export function ArticleVariantSelect({ label = 'Artikelnummer', articles, value, onChange, error, disabled, className, testId, action, inTable, hideDiscontinued, shownNumber, 'aria-label': ariaLabel }: { label?: string; articles: Article[]; value: string | null; onChange: (articleId: string | null, variantId: string | null) => void; error?: string; disabled?: boolean; className?: string; testId?: string; action?: { label: string; onAction: (query: string) => void }; inTable?: boolean; /** «Ausgelaufene» nur, wenn bereits gewählt */ hideDiscontinued?: boolean; /** im Beleg festgehaltene Nummer, falls der Artikel heute eine andere trägt */ shownNumber?: string | null; 'aria-label'?: string }) {
@@ -31,7 +32,7 @@ export function ArticleVariantSelect({ label = 'Artikelnummer', articles, value,
       value={value}
       onChange={(id) => onChange(options.find((o) => o.value === id)?.articleId ?? null, id)}
       options={options}
-      displayLabel={(l) => (inTable ? selected?.name : shownNumber || selected?.short) ?? l}
+      displayLabel={(l) => (inTable ? selected?.name : shownNumber === undefined ? undefined : shownNumber || selected?.short) ?? l}
       error={error}
       isDisabled={disabled}
       action={action}

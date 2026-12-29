@@ -117,7 +117,7 @@
 	}
 	@netscanSenden {
 		method POST
-		path_regexp netscanSenden ^/netscan/([0-9a-f-]{36})(/start|/ergebnis|/unterschrift)$
+		path_regexp netscanSenden ^/netscan/([0-9a-f-]{36})(/start|/ergebnis|/unterschrift|/offen)$
 	}
 	handle @netscanSenden {
 		request_body {

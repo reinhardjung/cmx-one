@@ -990,13 +990,16 @@ export function validateWebscanRun(p, keys = []) {
   return p;
 }
 export function validateWebscan(p) {
-  validateWebscanRun(p, ['name', 'targets', 'domains', 'script']);
+  validateWebscanRun(p, ['name', 'targets', 'domains', 'script', 'keep']);
   if (typeof p.name !== 'string' || !p.name || p.name.length > 200 || /[\x00-\x1f\x7f]/.test(p.name)) throw hbad();
+  if (p.keep !== undefined && !strings(p.keep, RUN_ID)) throw hbad();
   if (!strings(p.targets, SCAN_TARGET) || !strings(p.domains, DOMAIN) || !(p.targets.length + p.domains.length)) throw hbad();
   if (typeof p.script !== 'string' || !p.script.startsWith('#!/usr/bin/env python3\n') || p.script.length > 200_000) throw hbad();
   return p;
 }
-const webscanJob = (p) => 'webscan-' + p.run;
+/** je CMX One eigene Aufträge: Mehrere Installationen dürfen denselben Scanner benutzen, auch gleichzeitig (29.12.2026) */
+const webscanOwner = (p) => 'webscan-' + createHash('sha256').update(p.installation).digest('hex').slice(0, 12) + '-';
+const webscanJob = (p) => webscanOwner(p) + p.run;
 /** root braucht kein sudo (kleine Abbilder haben keines) */
 const asRoot = (inner) => `S="sudo -n"; [ "$(id -u)" = 0 ] && S=; $S bash -c ${shQuote(inner)}`;
 /** Läufe samt nmap beenden und ihre Dateien entfernen: Kundendaten bleiben nicht auf dem Scanner */
@@ -1012,19 +1015,36 @@ export function webscanScript(p) {
   const w = `/var/tmp/cmx-${job}`;
   const args = [`--name=${p.name}`, ...p.targets.map((t) => `--ziel=${t}`), ...p.domains.map((d) => `--domain=${d}`)].map(shQuote).join(' ');
   const body = [
-    'if ! { command -v python3 && command -v nmap && command -v dig && command -v openssl; } >/dev/null; then',
+    'ready() { command -v python3 && command -v nmap && command -v dig && command -v openssl; } >/dev/null',
+    // starten mehrere Scans auf einem neuen Scanner, installiert nur einer, die anderen warten
+    'if ! ready; then',
+    `  exec 9>${JOB_DIR}/webscan.lock; flock -w 900 9`,
+    'fi',
+    'if ! ready; then',
     '  echo "Werkzeuge werden auf dem Scanner installiert …"',
     '  command -v apt-get >/dev/null || { echo "Abbruch: Der Scanner braucht Debian oder Ubuntu."; exit 3; }',
     '  export DEBIAN_FRONTEND=noninteractive',
     '  { apt-get -o DPkg::Lock::Timeout=300 update && apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends python3 nmap bind9-dnsutils openssl ca-certificates; } >/dev/null 2>&1 || { echo "Abbruch: Die Werkzeuge liessen sich auf dem Scanner nicht installieren."; exit 3; }',
     'fi',
+    'exec 9>&-',
     `umask 077; mkdir -p ${w}`,
     `python3 -I ${JOB_DIR}/${job}.in --ja --ausgabe=${w} ${args}; rc=$?`,
     `for z in ${w}/*.zip; do [ -f "$z" ] && { printf "CMX_WEBSCAN_ZIP:"; base64 -w0 "$z"; echo; }; done`,
     `rm -rf ${w}; exit $rc`,
   ].join('\n');
-  // höchstens ein Lauf je Scanner: Reste eines unterbrochenen Laufs zuerst beenden
-  return asRoot([webscanClean('webscan-*'), detachedInner(job, body, true)].join('\n'));
+  // Reste unterbrochener Läufe dieses CMX One zuerst beenden, ausser den laufenden (keep). Läufe anderer CMX One bleiben
+  // unberührt, nur was über einen Tag alt ist, verschwindet immer (ein Scan dauert höchstens 3 Stunden)
+  const own = webscanOwner(p);
+  const keep = [p.run, ...(p.keep ?? [])].map((r) => own + r).join('|');
+  const stale = [
+    `for j in $(ls -d ${JOB_DIR}/${own}*.* /var/tmp/cmx-${own}* 2>/dev/null | sed -E 's#.*/(cmx-)?##; s#\\.[a-z]+$##' | sort -u); do`,
+    `  case "$j" in ${keep}) continue;; esac`,
+    `  f=${JOB_DIR}/$j; [ -s "$f.pid" ] && kill -KILL -- "-$(cat "$f.pid")" 2>/dev/null`,
+    '  rm -f "$f.pid" "$f.in" "$f.log" "$f.rc"; rm -rf "/var/tmp/cmx-$j"',
+    'done',
+  ].join('\n');
+  const old = `find ${JOB_DIR} /var/tmp -maxdepth 1 \\( -name 'webscan-*' -o -name 'cmx-webscan-*' \\) -mmin +1440 -exec rm -rf {} + 2>/dev/null`;
+  return asRoot([stale, old, detachedInner(job, body, true)].join('\n'));
 }
 
 // WordPress-Wartung (20.12.2026, Ersatz für WP Remote): /srv/cmx/bin/cmx-wp mit festen Befehlen und geprüften Werten.

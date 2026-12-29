@@ -2,6 +2,7 @@ import { duplicateVariant, hasParts, newArticleVariant, NUMBER_LOCKED_TEXT, part
 import { Button, Checkbox, ConfirmDialog, Copy, FormGrid, IconButton, Layers, newId, NumberField, Package, Plus, RadioGroup, SectionCard, SelectField, SubCard, TextField } from '@cmx/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
+import { useRoute } from '../../app/router';
 import { LookupField, LookupLabelField } from '../shared/fields';
 import { LightTextField } from '../shared/RichTextField';
 import { ArticleParts, type PartArticles } from './ArticleParts';
@@ -44,6 +45,16 @@ export function ArticleStructureCards(p: Props) {
   const [ask, setAsk] = useState(false);
   const focus = useRef<Id | null>(null);
   const variants = d.variants;
+  // Link auf eine bestimmte Variante (`?variant=`, z. B. aus der Liste der Netzscans)
+  const linked = useRoute().params.get('variant');
+  useEffect(() => {
+    const card = linked && variants.length > 1 ? document.querySelector<HTMLElement>(`[data-variant-id="${CSS.escape(linked)}"]`) : null;
+    if (!card) return;
+    card.style.scrollMarginTop = `${document.querySelector('[data-testid="editor-title"]')?.closest<HTMLElement>('.sticky')?.offsetHeight ?? 0}px`;
+    card.scrollIntoView({ block: 'start' });
+    // nur beim Öffnen, nicht bei jeder Änderung
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linked]);
   const structure = d.structure ?? 'variants';
   useEffect(() => {
     if (!focus.current) return;

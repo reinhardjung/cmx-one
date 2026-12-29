@@ -17,7 +17,7 @@ import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, useArticles, UserField } from '../shared/fields';
 import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
-import { FileLink } from './NetscanEditor';
+import { FileLink } from './scan-ui';
 import { SendIcons, useScanTargets } from './ScanConsent';
 import { SitescanStateChip } from './Sitescan';
 

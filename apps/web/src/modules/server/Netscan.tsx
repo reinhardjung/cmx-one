@@ -7,6 +7,7 @@ import { href, navigate } from '../../app/router';
 import { saveBlob } from '../files/FileContent';
 import { useRegisterNew } from '../inventory/inventoryCommon';
 import { ResourceListPage } from '../shared/ResourceListPage';
+import { useScanColumns } from './scan-ui';
 
 const STATE_TONE: Record<NetscanState, Tone> = { new: 'neutral', running: 'accent', done: 'success', failed: 'danger', expired: 'warning' };
 const STATE_OPTIONS = (Object.keys(NETSCAN_STATE_TEXT) as NetscanState[]).map((value) => ({ value, label: NETSCAN_STATE_TEXT[value] }));
@@ -22,6 +23,7 @@ export const NetscanStateChip = ({ state }: { state: NetscanState }) => (
 export function NetscanPage() {
   const { api } = useApp();
   const fmt = useFormat();
+  const [contact, article] = useScanColumns(api.netscans);
   const { addFn, registerNew } = useRegisterNew();
   const { value, status, error, reload } = useLoad<NetscanOverview>(() => api.netscan.overview(), [api]);
   const download = async (f: { id: string; name: string }) => {
@@ -32,7 +34,8 @@ export function NetscanPage() {
     }
   };
   const columns: ColumnDef<Netscan>[] = [
-    { key: 'customer', label: 'Kunde', width: 260, primary: true, render: (n) => n.customer || '–' },
+    contact!,
+    article!,
     { key: 'state', label: 'Status', width: 150, filter: 'select', filterOptions: STATE_OPTIONS, render: (n) => <NetscanStateChip state={n.state} /> },
     { key: 'createdAt', label: 'Erstellt', width: 170, filter: 'date', render: (n) => fmt.dateTime(n.createdAt) },
     { key: 'finishedAt', label: 'Beendet', width: 170, filter: 'date', render: (n) => (n.finishedAt ? fmt.dateTime(n.finishedAt) : '–') },

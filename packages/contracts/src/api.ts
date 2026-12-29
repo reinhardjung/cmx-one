@@ -4,10 +4,9 @@ import type { PortableImportResult, PortableOrigin } from './portability/import'
 import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
-import type { WebscanConsent } from './scan-consent';
 import type { Sitescan, SitescanConfirm, SitescanInput, SitescanStatus } from './sitescan';
 import type { Netscan, NetscanDocResult, NetscanInput, NetscanOverview, NetscanStatus, NetscanTargets, NetscanVia } from './netscan';
-import type { WebscanCheck, WebscanInput, WebscanOverview, WebscanRun, WebscanScannerInput, WebscanScannerResult } from './webscan';
+import type { Webscan, WebscanInput, WebscanScannerInput, WebscanScannerResult, WebscanSetup, WebscanStatus } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
 import type { VaultE2ESetup } from './vault-e2e';
 import type { RemoteSupportInfo } from './remote-support';
@@ -225,25 +224,23 @@ export interface CmxApi {
     /** Rechnung als Entwurf */
     createReceipt(id: Id): Promise<{ id: Id; number: string }>;
   };
-  /** WebScan (24.12.2026): Internetanschluss und Domains eines Kunden von aussen prüfen; nur Administration, nur mit dem echten Server */
   /** Dauer-Einverständnis eines Kunden widerrufen (NetScan und WebScan); nur Administration */
   scanConsents: { revoke(id: Id): Promise<void> };
-  webscan: {
-    /** mit `serverId` nur die Scans dieses Servers */
-    overview(serverId?: Id): Promise<WebscanOverview>;
-    /** Adressen auflösen und zeigen, wem sie gehören – noch kein Scan */
-    check(input: WebscanInput): Promise<WebscanCheck>;
-    /** `confirmed` = bestätigte Adressen aus `check`; weicht die Auflösung inzwischen ab, wird nicht gescannt */
-    start(input: WebscanInput & { confirmed: string[] }): Promise<WebscanRun>;
-    /** Link, über den der Kunde genau diese Adressen und Domains mit Unterschrift freigibt */
-    createConsent(input: WebscanInput & { confirmed: string[] }): Promise<WebscanConsent>;
-    /** diesen Link an eine Adresse des Kontakts schicken */
-    sendConsent(id: Id, via: 'email' | 'sms', to: string): Promise<void>;
-    /** Bericht als Link schicken, 14 Tage abrufbar (wie beim Netzscan) */
-    send(id: Id, via: 'email' | 'sms', to: string): Promise<WebscanRun>;
+  /** WebScan (24.12.2026): Internetanschluss und Domains eines Kunden von aussen prüfen; nur Administration, der Scan nur mit dem echten Server */
+  webscans: ResourceService<Webscan, WebscanInput> & {
+    status(id: Id): Promise<WebscanStatus>;
+    /** Adressen auflösen und zeigen, wem sie gehören; für einen Kunden entsteht dabei der Link für die Unterschrift */
+    check(id: Id): Promise<WebscanStatus>;
+    /** Link für die Unterschrift an eine Adresse des Kontakts schicken */
+    sendConsent(id: Id, via: 'email' | 'sms', to: string): Promise<WebscanStatus>;
+    /** Laufen schon drei Scans oder einer derselben Adresse, wartet er und startet von selbst */
+    start(id: Id): Promise<WebscanStatus>;
+    /** Link zum Bericht schicken, 14 Tage gültig; `to` muss zum Kontakt gehören */
+    send(id: Id, via: 'email' | 'sms', to: string): Promise<WebscanStatus>;
     /** Rechnung als Entwurf, mit dem Link zum Bericht */
-    createReceipt(id: Id, input: { articleId: Id; variantId: Id }): Promise<{ id: Id; number: string }>;
-    /** Scanner-Server anlegen und einbinden; zuerst `confirm` mit dem Fingerabdruck, mit bestätigtem Wert dann `ready` */
+    createReceipt(id: Id): Promise<{ id: Id; number: string }>;
+    setup(): Promise<WebscanSetup>;
+    /** Scanner anlegen und einbinden; zuerst `confirm` mit dem Fingerabdruck, mit bestätigtem Wert dann `ready` */
     addScanner(input: WebscanScannerInput): Promise<WebscanScannerResult>;
   };
   /** 7.3 CMX-Zugang des Servers (öffentlicher CMX-Schlüssel, bestätigter Host-Schlüssel) */

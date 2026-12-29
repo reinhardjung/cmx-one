@@ -2,11 +2,12 @@
  * Einverständnis des Kunden vor einem Scan (28.12.2026, Reiny, Regeln 123 und 150), gleich für NetScan und WebScan: Link öffnen,
  * wählen, ob es nur für diesen Scan oder auch für künftige gilt, mit dem Finger unterschreiben, bestätigen. Beim NetScan gibt
  * erst das den Link zum Skript frei, beim WebScan lässt sich der Scan erst danach starten. Der Nachweis entsteht als PDF
- * und steht beim Scan, nicht am Kontakt. IP-Adressen des Kunden werden nicht gespeichert.
+ * und steht beim Scan, nicht am Kontakt. Nur beim WebScan merkt sich CMX für 7 Tage, von welcher öffentlichen IP der Link
+ * geöffnet wurde (29.12.2026, Regel 169): ein Vorschlag für den nächsten Scan, nie Teil des Einverständnisses.
  */
 import {
-  ApiError, CONSENT_DAYS, CONSENT_LINK_DAYS, consentMail, consentNoticeMail, consentProofHtml, CONSENT_SCOPE_TEXT, consentSmsText, consentText, NO_SYSTEM_MAILBOX, regionTimeZone, validSignature,
-  type ConsentScope, type NetscanConsent, type ScanConsent, type WebscanConsent, type WebscanInput,
+  ApiError, CONSENT_DAYS, CONSENT_IP_DAYS, CONSENT_LINK_DAYS, consentMail, consentNoticeMail, consentProofHtml, CONSENT_SCOPE_TEXT, consentSmsText, consentText, isIpv4, NO_SYSTEM_MAILBOX, regionTimeZone, validSignature,
+  type ConsentScope, type NetscanConsent, type ScanConsent, type WebscanConsent,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { agreementActor } from './agreements';
@@ -22,6 +23,8 @@ import { sendMail } from './mail/smtp';
 import { druckePdf, legeAb, NETSCAN_FOLDER } from './netscan/create';
 import { netscanTargets } from './netscan/requests';
 import { sendSms } from './routes/sms';
+import { webscanLog } from './webscan/customer';
+import type { WebscanOrder } from './webscan/input';
 
 type Config = Pick<ServerConfig, 'storageDir' | 'publicOrigin'>;
 type Row = Record<string, unknown>;
@@ -94,11 +97,11 @@ export async function netMismatch(q: Queryable, requestId: string, contactId: st
 /* ------------------------------------------------------------------------------- WebScan */
 
 const WEB = `SELECT ${CONSENT_COLS}, k.*, k.id::text, coalesce((SELECT ${contactNameSql('c')} FROM contact c WHERE c.id = k.contact_id), '') AS customer,
-    EXISTS (SELECT 1 FROM web_scan w WHERE w.consent_id = k.id AND w.state = 'succeeded') AS used
+    EXISTS (SELECT 1 FROM web_scan w WHERE w.consent_id = k.id AND w.state = 'done') AS used
   FROM scan_consent k ${CONSENT_FILE}`;
-/** gilt für einen weiteren Scan: dauerhaft, oder für einen einzigen, der noch keinen vollständigen Bericht hat */
+/** gilt für einen weiteren Scan: dauerhaft, oder für einen einzigen, der weder läuft noch einen vollständigen Bericht hat */
 const USABLE = `k.kind = 'web' AND k.signed_at IS NOT NULL AND k.revoked_at IS NULL AND (k.scope = 'always'
-    OR (k.signed_at > now() - interval '${CONSENT_DAYS} days' AND NOT EXISTS (SELECT 1 FROM web_scan w WHERE w.consent_id = k.id AND w.state = 'succeeded' AND NOT w.blocked)))`;
+    OR (k.signed_at > now() - interval '${CONSENT_DAYS} days' AND NOT EXISTS (SELECT 1 FROM web_scan w WHERE w.consent_id = k.id AND (w.state IN ('waiting', 'running') OR (w.state = 'done' AND NOT w.blocked)))))`;
 const OPEN = "k.kind = 'web' AND k.signed_at IS NULL AND k.token_expires_at > now()";
 const linkOf = (config: Pick<ServerConfig, 'publicOrigin'>, token: unknown) => `${config.publicOrigin}/netscan/${token as string}`;
 
@@ -108,17 +111,12 @@ async function webDto(q: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, 
     ...consentDto(r),
     id: r.id as string,
     notify: emails && (emails.includes(r.sent_to as string) ? (r.sent_to as string) : (emails[0] ?? '')),
-    contactId: r.contact_id as string | null,
-    customer: r.customer as string,
-    name: r.name as string,
-    targetServerId: r.target_server_id as string | null,
-    targets: r.targets as string[],
-    domains: r.domains as string[],
     url: r.signed_at ? null : linkOf(config, r.token),
+    seenIp: r.seen_ip && !(r.ips as string[]).includes(r.seen_ip as string) ? (r.seen_ip as string) : null,
   };
 }
 
-export type ConsentScopeOf = Pick<WebscanInput, 'contactId' | 'domains'> & { ips: string[] };
+export type ConsentScopeOf = Pick<WebscanOrder, 'contactId' | 'domains'> & { ips: string[] };
 /** unterschrieben und gültig; mit `open` ersatzweise ein offener Link für genau denselben Auftrag */
 export async function webConsent(q: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, x: ConsentScopeOf, open = false): Promise<WebscanConsent | null> {
   const same = 'k.contact_id = $1 AND k.ips @> $2 AND k.domains @> $3';
@@ -127,27 +125,23 @@ export async function webConsent(q: Queryable, config: Pick<ServerConfig, 'publi
   if (!r && open) r = (await q.query(`${WEB} WHERE ${OPEN} AND ${same} AND k.ips <@ $2 AND k.domains <@ $3 ORDER BY k.created_at DESC LIMIT 1`, args)).rows[0];
   return r ? webDto(q, config, r) : null;
 }
-export async function webConsents(q: Queryable, config: Pick<ServerConfig, 'publicOrigin'>): Promise<WebscanConsent[]> {
-  const rows = (await q.query(`${WEB} WHERE (${USABLE}) OR (${OPEN}) ORDER BY coalesce(k.signed_at, k.created_at) DESC LIMIT 500`)).rows;
-  const out: WebscanConsent[] = [];
-  for (const r of rows) out.push(await webDto(q, config, r));
-  return out;
+/** Einverständnis, mit dem ein Scan gestartet wurde */
+export async function webConsentById(q: Queryable, config: Pick<ServerConfig, 'publicOrigin'>, id: string): Promise<WebscanConsent | null> {
+  const r = (await q.query(`${WEB} WHERE k.id = $1`, [id])).rows[0];
+  return r ? webDto(q, config, r) : null;
 }
 
-export async function createWebConsent(db: Db, config: Pick<ServerConfig, 'publicOrigin'>, actor: Actor, x: WebscanInput & { ips: string[] }): Promise<WebscanConsent> {
-  if (!x.contactId) throw new ApiError('validation', 'Bitte zuerst den Kunden wählen.', [{ field: 'contactId', message: 'Bitte zuerst den Kunden wählen.' }]);
-  return withTx(db, async (tx) => {
+/** Link für genau diese Adressen und Domains; gibt es dafür schon ein Einverständnis oder einen offenen Link, gilt der */
+export async function createWebConsent(db: Db, config: Pick<ServerConfig, 'publicOrigin'>, actor: Actor, scanId: string, x: WebscanOrder & { ips: string[] }): Promise<void> {
+  await withTx(db, async (tx) => {
     await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`scan_consent:${x.contactId}`]);
-    const known = await webConsent(tx, config, x, true);
-    if (known) return known;
-    const id = randomUUID();
+    if (await webConsent(tx, config, x, true)) return;
     await tx.query(
-      `INSERT INTO scan_consent (id, kind, contact_id, name, target_server_id, targets, ips, domains, token, token_expires_at, created_by)
-       VALUES ($1, 'web', $2, $3, $4, $5, $6, $7, $8, now() + make_interval(days => ${CONSENT_LINK_DAYS}), $9)`,
-      [id, x.contactId, x.name, x.targetServerId, x.targets, x.ips, x.domains, randomUUID(), actor.user.id],
+      `INSERT INTO scan_consent (id, kind, contact_id, web_scan_id, target_server_id, targets, ips, domains, token, token_expires_at, created_by)
+       SELECT $1, 'web', $2, w.id, w.target_server_id, $4, $5, $6, $7, now() + make_interval(days => ${CONSENT_LINK_DAYS}), $8 FROM web_scan w WHERE w.id = $3`,
+      [randomUUID(), x.contactId, scanId, x.targets, x.ips, x.domains, randomUUID(), actor.user.id],
     );
-    await audit(tx, actor, 'web_scan', id, 'create', `Einverständnis angefragt: ${[...x.ips, ...x.domains].join(', ')}`);
-    return webDto(tx, config, (await tx.query(`${WEB} WHERE k.id = $1`, [id])).rows[0]);
+    await audit(tx, actor, 'webscan', scanId, 'update', `Einverständnis angefragt: ${[...x.ips, ...x.domains].join(', ')}`);
   });
 }
 
@@ -170,21 +164,24 @@ export async function sendToContact(db: Db, keys: KeyRing, config: SmsConfig, ac
   }
 }
 
-export async function sendWebConsent(db: Db, keys: KeyRing, config: SmsConfig, actor: Actor, id: string, via: 'email' | 'sms', to: string): Promise<void> {
+/** `id` = Einverständnis mit offenem Link, `scanId` = WebScan, in dessen Verlauf der Versand steht */
+export async function sendWebConsent(db: Db, keys: KeyRing, config: SmsConfig, actor: Actor, scanId: string, id: string, via: 'email' | 'sms', to: string): Promise<void> {
   const r = UUID_RE.test(id) ? (await db.query(`SELECT k.contact_id::text, k.token FROM scan_consent k WHERE k.id = $1 AND ${OPEN}`, [id])).rows[0] : null;
-  if (!r?.contact_id) throw new ApiError('not_found', 'Dieser Link gilt nicht mehr. Bitte neu erstellen.');
+  if (!r?.contact_id) throw new ApiError('not_found', 'Dieser Link gilt nicht mehr. Bitte die Adressen erneut prüfen.');
   const url = linkOf(config, r.token);
   await sendToContact(db, keys, config, actor, r.contact_id, via, to, async () => ({ mail: (from) => consentMail(url, from), sms: consentSmsText(url) }));
   if (via === 'email') await db.query('UPDATE scan_consent SET sent_to = $2 WHERE id = $1', [id, to]);
-  await audit(db, actor, 'web_scan', id, 'update', `Link zum Einverständnis per ${via === 'email' ? 'E-Mail' : 'SMS'} an ${to} verschickt`);
+  const what = `Link für die Unterschrift per ${via === 'email' ? 'E-Mail' : 'SMS'} an ${to} verschickt`;
+  await webscanLog(db, scanId, what);
+  await audit(db, actor, 'webscan', scanId, 'update', what);
 }
 
 /** Hinweis vor einem weiteren Scan mit Dauer-Einverständnis. Klappt er nicht, läuft der Scan trotzdem und der Verlauf sagt es. */
-export async function notifyWebScan(db: Db, keys: KeyRing, config: SmsConfig, actor: Actor, c: WebscanConsent, items: string[]): Promise<string> {
+export async function notifyWebScan(db: Db, keys: KeyRing, config: SmsConfig, actor: Actor, contactId: string, c: WebscanConsent, items: string[]): Promise<string> {
   if (c.notify === null) return '';
   if (!c.notify) return 'Kunde nicht per E-Mail informiert: Beim Kontakt steht keine Adresse';
   try {
-    await sendToContact(db, keys, config, actor, c.contactId!, 'email', c.notify, async () => ({ mail: (from) => consentNoticeMail(items, dateText(c.signedAt), from), sms: '' }));
+    await sendToContact(db, keys, config, actor, contactId, 'email', c.notify, async () => ({ mail: (from) => consentNoticeMail(items, dateText(c.signedAt), from), sms: '' }));
     return `Kunde per E-Mail an ${c.notify} über den Scan informiert`;
   } catch (e) {
     return `Kunde nicht per E-Mail informiert: ${(e as Error).message}`;
@@ -193,9 +190,10 @@ export async function notifyWebScan(db: Db, keys: KeyRing, config: SmsConfig, ac
 
 export async function revokeConsent(db: Db, actor: Actor, id: string): Promise<void> {
   await withTx(db, async (tx) => {
-    const r = UUID_RE.test(id) ? (await tx.query('UPDATE scan_consent SET revoked_at = now() WHERE id = $1 AND signed_at IS NOT NULL AND revoked_at IS NULL RETURNING kind, signer', [id])).rows[0] : null;
+    const r = UUID_RE.test(id) ? (await tx.query('UPDATE scan_consent SET revoked_at = now() WHERE id = $1 AND signed_at IS NOT NULL AND revoked_at IS NULL RETURNING kind, signer, web_scan_id::text AS scan', [id])).rows[0] : null;
     if (!r) throw new ApiError('not_found', 'Einverständnis nicht gefunden oder schon widerrufen.');
-    await audit(tx, actor, r.kind === 'net' ? 'netscan' : 'web_scan', id, 'update', `Einverständnis von ${r.signer} widerrufen`);
+    if (r.scan) await webscanLog(tx, r.scan, `Einverständnis von ${r.signer} widerrufen`);
+    await audit(tx, actor, r.kind === 'net' ? 'netscan' : 'webscan', r.scan ?? id, 'update', `Einverständnis von ${r.signer} widerrufen`);
   });
 }
 
@@ -217,6 +215,14 @@ export async function webConsentPage(q: Queryable, token: string, company: strin
   const r = UUID_RE.test(token) ? (await q.query(`SELECT k.* FROM scan_consent k WHERE k.token = $1 AND k.revoked_at IS NULL AND k.token_expires_at > now()`, [token])).rows[0] : null;
   if (!r) return null;
   return r.signed_at ? { state: 'signed', signer: r.signer, at: timeText(r.signed_at) } : { state: 'open', text: consentText('web', company, items(r)) };
+}
+
+/** private und VPN-Adressen (100.64/10) sind von aussen nicht erreichbar */
+const PRIVATE = /^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./;
+/** Der Kunde hat den Link eines WebScans geöffnet: seine öffentliche IP merken, solange er nicht unterschrieben hat */
+export async function noteConsentIp(db: Db, token: string, ip: string | null): Promise<void> {
+  if (!ip || !isIpv4(ip) || PRIVATE.test(ip) || !UUID_RE.test(token)) return;
+  await db.query(`UPDATE scan_consent k SET seen_ip = $2, seen_at = now() WHERE k.token = $1 AND ${OPEN}`, [token, ip]);
 }
 
 /** Unterschrift zu einem Link annehmen; false = der Link gilt nicht mehr oder es ist schon unterschrieben */
@@ -244,7 +250,8 @@ export async function signConsent(db: Db, token: string, body: unknown): Promise
     const web = (await tx.query(`SELECT k.* FROM scan_consent k WHERE k.token = $1 AND ${OPEN} FOR UPDATE`, [token])).rows[0];
     if (!web) return false;
     await tx.query('UPDATE scan_consent SET content = $2, signer = $3, signature = $4, scope = $5, signed_at = now() WHERE id = $1', [web.id, [...consentText('web', company, items(web)), CONSENT_SCOPE_TEXT.web[scope]].join('\n'), signer, signature, scope]);
-    await audit(tx, null, 'web_scan', web.id, 'update', `Einverständnis unterschrieben von ${signer}`);
+    if (web.web_scan_id) await webscanLog(tx, web.web_scan_id, `Einverständnis unterschrieben von ${signer}${scope === 'always' ? ', auch für künftige Scans' : ''}`);
+    await audit(tx, null, 'webscan', web.web_scan_id ?? web.id, 'update', `Einverständnis unterschrieben von ${signer}`);
     return true;
   });
   return done;
@@ -254,10 +261,11 @@ export async function signConsent(db: Db, token: string, body: unknown): Promise
 
 /** Unterschriebene Einverständnisse ohne PDF drucken und beim jeweiligen Scan ablegen (läuft mit dem Worker der Netzscans) */
 export async function runConsentTick(db: Db, config: Config): Promise<void> {
+  await db.query(`UPDATE scan_consent SET seen_ip = NULL, seen_at = NULL WHERE seen_at < now() - interval '${CONSENT_IP_DAYS} days'`);
   const rows = (
     await db.query(
       `UPDATE scan_consent k SET attempts = attempts + 1 WHERE k.signed_at IS NOT NULL AND k.file_id IS NULL AND k.attempts < 5
-       RETURNING k.*, k.id::text, coalesce((SELECT ${contactNameSql('c')} FROM contact c WHERE c.id = k.contact_id), '') AS customer, (SELECT r.responsible_user_id::text FROM net_scan_request r WHERE r.id = k.net_scan_request_id) AS responsible`,
+       RETURNING k.*, k.id::text, coalesce((SELECT ${contactNameSql('c')} FROM contact c WHERE c.id = k.contact_id), '') AS customer, coalesce((SELECT r.responsible_user_id::text FROM net_scan_request r WHERE r.id = k.net_scan_request_id), (SELECT w.responsible_user_id::text FROM web_scan w WHERE w.id = k.web_scan_id)) AS responsible`,
     )
   ).rows;
   for (const r of rows) {

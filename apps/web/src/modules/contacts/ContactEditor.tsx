@@ -37,6 +37,7 @@ import { DateField,
   Mail,
   MapPin,
   namePaste,
+  splitName,
   newId,
   notify,
   NumberField,
@@ -66,12 +67,12 @@ import { DateField,
   FileText,
 } from '@cmx/core';
 import { openMailCompose, pageInstalled } from '../../app/nav';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { ActivityArticleSelect, useArticles, ContactField, CustomFieldsCard, DateWithToday, LookupField, LookupLabelField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions } from '../shared/fields';
+import { ActivityArticleSelect, useArticles, ContactField, CustomFieldsCard, DateWithToday, LookupField, LookupLabelField, TimeWithNow, UserField, useProjects, invalidateContactCache, useCountryOptions, announceContact } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { saveBlob } from '../files/FileContent';
 import { EditorActions } from '../shared/EditorActions';
@@ -170,6 +171,15 @@ const ADD_CHANNEL: { type: ChannelType; label: string; icon: typeof Mail }[] = [
 const HEAD_ROW = 'grid gap-3 grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-4';
 const ADDRESS_KINDS = (Object.keys(ADDRESS_KIND_LABEL) as AddressKind[]).map((value) => ({ value, label: ADDRESS_KIND_LABEL[value] }));
 
+/** Name aus der Auswahl in die Felder der gewählten Kontaktart */
+const typedName = (name: string, kind: ContactInput['kind']): Partial<ContactInput> => {
+  if (!name) return {};
+  if (kind === 'organization') return { companyName: name };
+  const parts = splitName(name);
+  return { firstName: parts?.first ?? name, lastName: parts?.last ?? '' };
+};
+const changedName = (d: ContactInput, name: string) => Object.entries(typedName(name, d.kind)).some(([k, v]) => d[k as keyof ContactInput] !== v);
+
 export function ContactEditor({ id }: { id: string }) {
   const { api, session, lookups, settings } = useApp();
   const can = useCan();
@@ -193,7 +203,21 @@ export function ContactEditor({ id }: { id: string }) {
     const firstName = names.join(' ');
     return { isMe: true, firstName, lastName, persons: [{ ...newPerson(true), firstName, lastName, channels: session.user.email ? [{ ...newChannel('email', []), value: session.user.email }] : [] }] };
   };
-  const ed = useEditor(api.contacts, id, () => ({ ...emptyContact(session.user.id, kindParam), ...(route.params.get('me') ? me() : {}), organizationId: kindParam === 'person' && orgParam ? orgParam : null, ...(catId ? { categoryIds: [catId] } : {}), customerNumber: customerNumberFor() }));
+  // „Kontakt hinzufügen“ aus einer Auswahl (Regel 170): eingetippter Name; `pick` meldet den neuen Kontakt an das Feld zurück
+  const nameParam = id === 'new' ? (route.params.get('name')?.trim() ?? '') : '';
+  const pick = id === 'new' ? route.params.get('pick') : null;
+  const service = useMemo(
+    () => ({
+      get: api.contacts.get.bind(api.contacts),
+      save: async (input: Parameters<typeof api.contacts.save>[0]) => {
+        const saved = await api.contacts.save(input);
+        if (pick && !input.id) announceContact(pick, saved.id);
+        return saved;
+      },
+    }),
+    [api, pick],
+  );
+  const ed = useEditor(service, id, () => ({ ...emptyContact(session.user.id, kindParam), ...typedName(nameParam, kindParam), ...(route.params.get('me') ? me() : {}), organizationId: kindParam === 'person' && orgParam ? orgParam : null, ...(catId ? { categoryIds: [catId] } : {}), customerNumber: customerNumberFor() }));
   const projects = useProjects();
   const { books } = useAddressBooks();
   const [mergeOpen, setMergeOpen] = useState(false);
@@ -469,7 +493,7 @@ export function ContactEditor({ id }: { id: string }) {
                 required
                 value={d.kind}
                 isDisabled={ro}
-                onChange={(v) => v && set({ kind: v, isMe: v === 'person' ? d.isMe : false, isOwnCompany: v === 'organization' ? d.isOwnCompany : false })}
+                onChange={(v) => v && set({ kind: v, ...(ed.isNew && nameParam && !changedName(d, nameParam) ? { companyName: '', firstName: '', lastName: '', ...typedName(nameParam, v) } : {}), isMe: v === 'person' ? d.isMe : false, isOwnCompany: v === 'organization' ? d.isOwnCompany : false })}
                 options={[
                   { value: 'person', label: 'Person' },
                   { value: 'organization', label: 'Organisation' },

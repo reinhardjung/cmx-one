@@ -93,7 +93,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { activeContactOption, ContactListLabel, LookupLabel, LookupLabelField, lookupNumberKey, useContactOptions, useCurrencyOptions, useNumberLookup, UserField, ProjectField, useCurrencyFilterOptions } from '../shared/fields';
+import { activeContactOption, ContactListLabel, LookupLabel, LookupLabelField, lookupNumberKey, useAddContact, useContactOptions, useCurrencyOptions, useNumberLookup, UserField, ProjectField, useCurrencyFilterOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -327,6 +327,8 @@ export function ReceiptEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const contacts = useContactOptions();
+  const pickContact = useRef<(id: string) => void>(() => undefined);
+  const addContact = useAddContact(contacts, (cid) => pickContact.current(cid));
   // Altversion „PDF-Signatur“: mit eigenem Zertifikat signieren, wenn eingeschaltet
   const signing = useSigningStatus();
   const deliverPdf = (bytes: Uint8Array, fileName: string) => {
@@ -479,6 +481,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     if (!c) return set({ contactId: cid, billingAddressId: null, postalAddress: '' });
     set({ contactId: cid, ...receiptRecipient(d, c, contacts.map((x) => x.contact), lookupLabel) });
   };
+  pickContact.current = applyContact;
   /** Belegtyp oder Geschäftsbereich wechseln: Lieferschein und Rechnung brauchen je ihre eigene Adresse */
   const setKind = (patch: Partial<ReceiptInput>) => {
     const next = contact ? recipientForNewKind(d, { ...d, ...patch }, contact, contacts.map((x) => x.contact), lookupLabel) : null;
@@ -692,6 +695,7 @@ export function ReceiptEditor({ id }: { id: string }) {
                   value={d.contactId}
                   onChange={applyContact}
                   options={contacts.filter((c) => activeContactOption(c.contact, d.contactId)).map((c) => ({ value: c.value, label: c.label }))}
+                  action={ro ? undefined : addContact}
                   error={ed.fieldErrors.contactId}
                   isDisabled={ro}
                   data-testid="field-receipt-contact"
