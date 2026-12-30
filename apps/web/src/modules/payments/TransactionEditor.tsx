@@ -6,6 +6,7 @@ import { href, navigate } from '../../app/router';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
+import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
 import { useUnsavedGuard } from '../../app/hooks';
 import { billSuggestions, useSupplierNames } from './Bookkeeping';
@@ -139,6 +140,7 @@ export function TransactionEditor({ id }: { id: string }) {
               />
             </SectionCard>
           ) : null}
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} contactId={d.contactId} errors={ed.fieldErrors} origin={`Transaktion „${d.counterparty || d.reference}“`} />
         </div>
         <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>

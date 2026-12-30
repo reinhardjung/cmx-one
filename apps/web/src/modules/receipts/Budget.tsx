@@ -4,13 +4,10 @@
  */
 import { BUDGET_CATEGORIES, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, emptyBudgetItem, type BudgetInterval, type BudgetItem, type BudgetItemInput, type BudgetKind, type BudgetSource } from '@cmx/contracts';
 import {
-  EditorHeader, ErrorState, ForbiddenState, formatMoney, FormGrid, LoadingState, notify, NumberField, PageHeader, Receipt as ReceiptIcon, SearchSelect, SectionCard, SelectField, Target, TextField, todayIso, useFormat, User, type ColumnDef,
+  EditorHeader, ErrorState, ForbiddenState, formatMoney, FormGrid, LoadingState, notify, NumberField, Receipt as ReceiptIcon, SearchSelect, SectionCard, SelectField, Target, TextField, todayIso, useFormat, User, type ColumnDef,
 } from '@cmx/core';
 import { useApp, useCan } from '../../app/context';
-import { OverviewLockButton } from '../../app/dashboard-config';
-import { PAGE_TEXT } from '../../app/nav';
 import { href, navigate } from '../../app/router';
-import { useRegisterNew } from '../inventory/inventoryCommon';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { DateWithToday, UserField, useAddContact, useContactOptions } from '../shared/fields';
@@ -34,7 +31,6 @@ const back = () => navigate(href('budget', 'business'));
 export function BudgetPage() {
   const { api, settings } = useApp();
   const fmt = useFormat();
-  const { addFn, registerNew } = useRegisterNew();
   const columns: ColumnDef<BudgetItem>[] = [
     { key: 'title', label: 'Budgetposten', width: 240, primary: true, render: (b) => b.title },
     { key: 'kind', label: 'Art', width: 120, filter: 'select', filterOptions: KIND_OPTIONS, render: (b) => BUDGET_KIND_TEXT[b.kind] },
@@ -46,9 +42,7 @@ export function BudgetPage() {
   ];
   return (
     <div>
-      <PageHeader title={PAGE_TEXT.budget!.title} subtitle={PAGE_TEXT.budget!.subtitle} icon={Target} actions={<OverviewLockButton />} onAdd={addFn ?? undefined} addLabel="Budgetposten: neu anlegen" />
       <ResourceListPage<BudgetItem>
-        hideHeader
         backup="budgetItems"
         listKey="budget"
         pageKey="budget"
@@ -60,7 +54,6 @@ export function BudgetPage() {
         defaultSort={{ field: 'title', direction: 'asc' }}
         rowHref={(b) => href(`budget/${b.id}`, 'business')}
         onNew={() => navigate(href('budget/new', 'business'))}
-        registerNew={registerNew}
         emptyTitle="Noch keine Budgetposten."
       />
     </div>

@@ -748,6 +748,8 @@ export interface CmxApi {
   /** Altversion „E-Mail-Eingänge“ (5.7): Postfächer (Administration), Eingangsprotokoll, Konversation je Ticket. */
   ticketMail: {
     inboxes(): Promise<TicketInbox[]>;
+    /** Entfernt den Eingang; Tickets und ihr Mailverlauf bleiben */
+    removeInbox(id: Id): Promise<void>;
     saveInbox(id: Id | null, input: TicketInboxInput): Promise<TicketInbox>;
     /** Anmeldung an IMAP und SMTP prüfen, ohne etwas zu verändern */
     testInbox(id: Id): Promise<{ ok: boolean; message: string }>;

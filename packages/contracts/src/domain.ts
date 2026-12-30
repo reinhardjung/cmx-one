@@ -544,6 +544,10 @@ export type ReceiptInput = Omit<Receipt, keyof RecordMeta>;
  * ======================================================================================= */
 
 export interface BankAccount extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
+  /** Zuständige Person (Regel 176) */
+  responsibleUserId?: Id | null;
   label: string;
   bankName: string;
   iban: string;
@@ -576,6 +580,8 @@ export interface AssignedPayment {
 }
 
 export interface PaymentTransaction extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   bankAccountId: Id | null;
   bookingDate: IsoDate;
   amount: number;
@@ -721,6 +727,8 @@ export interface InventoryDevice extends RecordMeta {
   name: string;
   description: string;
   componentIds: Id[];
+  /** Zuständige Person (Regel 176) */
+  responsibleUserId?: Id | null;
 }
 export type InventoryDeviceInput = Omit<InventoryDevice, keyof RecordMeta | 'setNumber'>;
 
@@ -1171,6 +1179,8 @@ export const INSTANCE_HOSTED_TEXT = 'Die Website läuft auf ihrem Server und zie
 export type SnippetScope = 'general' | 'server' | 'instance';
 
 export interface Snippet extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   name: string;
   scope: SnippetScope;
   content: string;

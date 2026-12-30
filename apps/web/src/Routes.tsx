@@ -61,6 +61,7 @@ import { BudgetEditor, BudgetPage } from './modules/receipts/Budget';
 import { KnowledgeEditor, KnowledgeList } from './modules/projects/Knowledge';
 import { SnippetEditor } from './modules/server/SnippetEditor';
 import { TransactionEditor } from './modules/payments/TransactionEditor';
+import { BankAccountEditor } from './modules/payments/BankAccountEditor';
 import { TimeEntryEditor } from './modules/projects/TimeEntryEditor';
 import { VaultNoteEditor } from './modules/files/VaultNoteEditor';
 import { AddressBookEditor } from './modules/contacts/AddressBookEditor';
@@ -85,6 +86,8 @@ const ROUTES: Record<string, RouteDef> = {
   // Wissen (20.12.2026)
   knowledge: { perm: 'tickets', render: (id) => (id ? <KnowledgeEditor id={id} key={id} /> : <KnowledgeList />) },
   payments: { perm: 'payments', render: (id) => (id ? <TransactionEditor id={id} key={id} /> : <Payments />) },
+  // Liste = Zahlungen → Bankkonten
+  'bank-accounts': { perm: 'payments', render: (id) => (id ? <BankAccountEditor id={id} key={id} /> : <Payments tab="accounts" />) },
   inventory: { perm: 'inventory', render: (id) => (id ? <InventoryEditor id={id} key={id} /> : <InventoryPage />) },
   // Bereich Inventar (17.12.2026)
   'inventory-sets': { perm: 'inventory', render: (id) => (id ? <InventorySetEditor id={id} key={id} /> : <InventorySetsPage />) },

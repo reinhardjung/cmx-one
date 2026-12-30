@@ -42,7 +42,7 @@ export function InventoryItemsPage() {
         subtitle="Jedes Gerät einzeln – mit Status, Zuordnung und QR-Etikett."
         iconSlot={overview.menu}
         // Nachschlagetabellen nur über das Symbol in der Kopfzeile, kein eigener Knopf (wie alle Bereiche)
-        actions={<OverviewLockButton />}
+        actions={<OverviewLockButton always />}
         onAdd={addFn ?? undefined}
         addLabel="Gerät: neu anlegen"
       />

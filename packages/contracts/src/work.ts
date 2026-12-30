@@ -112,6 +112,8 @@ export type TimeTarget = { taskId: Id } | { ticketId: Id } | { projectId: Id };
  * einen Beleg übernommen und ist danach verrechnet (receiptId).
  */
 export interface TimeEntry extends RecordMeta {
+  /** Kachel „Interne Notizen“ (Regel 106); nur fürs Team, nie für Kunden */
+  notes?: Note[];
   userId: Id | null;
   date: IsoDate;
   /** Dauer in Minuten; 0 solange der Timer läuft */
@@ -134,7 +136,7 @@ export interface TimeEntry extends RecordMeta {
   /** Nur lesend: gehört zu einem Projekt zum Festpreis – nur zur Kontrolle, wird nicht verrechnet */
   covered?: boolean;
 }
-export type TimeEntryInput = Pick<TimeEntry, 'userId' | 'date' | 'minutes' | 'description' | 'billable' | 'rate' | 'taskId' | 'ticketId' | 'projectId'>;
+export type TimeEntryInput = Pick<TimeEntry, 'userId' | 'date' | 'minutes' | 'description' | 'billable' | 'rate' | 'taskId' | 'ticketId' | 'projectId' | 'notes'>;
 
 export const TIME_ENTRY_MAX_MINUTES = 1440;
 export const TIME_DESCRIPTION_MAX = 2000;

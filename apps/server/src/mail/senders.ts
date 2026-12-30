@@ -46,6 +46,7 @@ interface Row {
   smtp_user: string;
   smtp_password: Buffer | null;
   version: number;
+  responsible_user_id: string | null;
 }
 interface ChoiceRow {
   standard_id: string | null;
@@ -69,6 +70,7 @@ const dto = (r: Row): SenderAccount => ({
   smtpTls: r.smtp_tls,
   smtpUser: r.smtp_user,
   passwordConfigured: !!r.smtp_password,
+  responsibleUserId: r.responsible_user_id,
 });
 const accountRow = async (q: Queryable, id: string) => (await q.query('SELECT * FROM sender_account WHERE id = $1', [id])).rows[0] as Row | undefined;
 const choiceRow = async (q: Queryable, lock = false) => (await q.query(`SELECT * FROM sender_choice WHERE id = 1${lock ? ' FOR UPDATE' : ''}`)).rows[0] as ChoiceRow;
@@ -152,6 +154,7 @@ function readInput(b: unknown): SenderAccountInput {
     smtpUser: s('smtpUser'),
     password: typeof b.password === 'string' && b.password !== '' ? b.password : undefined,
     expectedVersion: Number(b.expectedVersion ?? 0),
+    responsibleUserId: b.responsibleUserId == null || b.responsibleUserId === '' ? null : String(b.responsibleUserId),
   };
 }
 
@@ -219,13 +222,15 @@ export function registerSenderRoutes(r: Router, { db, config }: AppDeps): void {
       const aid = id ?? randomUUID();
       if ((await tx.query('SELECT 1 FROM sender_account WHERE lower(label) = lower($1) AND id <> $2', [input.label, aid])).rowCount)
         throw new ApiError('conflict', 'Ein Konto mit dieser Bezeichnung gibt es schon.', [{ field: 'label', message: 'Schon vergeben.' }]);
+      if (input.responsibleUserId && !(UUID_RE.test(input.responsibleUserId) && (await tx.query('SELECT 1 FROM app_user WHERE id = $1 AND (active OR id = (SELECT responsible_user_id FROM sender_account WHERE id = $2))', [input.responsibleUserId, aid])).rowCount))
+        throw new ApiError('validation', 'Zuständige Person nicht gefunden.', [{ field: 'responsibleUserId', message: 'Unbekannt.' }]);
       const news = c.newsletter_id === aid;
       if (news && !isSesHost(input.smtpHost)) throw new ApiError('validation', NEWSLETTER_NEEDS_SES, [{ field: 'smtpHost', message: 'Der Newsletter braucht ein Konto bei Amazon SES.' }]);
-      const vals = [aid, input.label, input.fromAddress, input.fromName, input.smtpHost, input.smtpPort, input.smtpTls, input.smtpUser, box.cfg.password ? encField(key, ...PWD(aid), box.cfg.password) : null];
+      const vals = [aid, input.label, input.fromAddress, input.fromName, input.smtpHost, input.smtpPort, input.smtpTls, input.smtpUser, box.cfg.password ? encField(key, ...PWD(aid), box.cfg.password) : null, input.responsibleUserId];
       await tx.query(
         cur
-          ? `UPDATE sender_account SET label = $2, from_address = $3, from_name = $4, smtp_host = $5, smtp_port = $6, smtp_tls = $7, smtp_user = $8, smtp_password = $9, version = version + 1, updated_at = now() WHERE id = $1`
-          : 'INSERT INTO sender_account (id, label, from_address, from_name, smtp_host, smtp_port, smtp_tls, smtp_user, smtp_password) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+          ? `UPDATE sender_account SET label = $2, from_address = $3, from_name = $4, smtp_host = $5, smtp_port = $6, smtp_tls = $7, smtp_user = $8, smtp_password = $9, responsible_user_id = $10, version = version + 1, updated_at = now() WHERE id = $1`
+          : 'INSERT INTO sender_account (id, label, from_address, from_name, smtp_host, smtp_port, smtp_tls, smtp_user, smtp_password, responsible_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
         vals,
       );
       // Das erste Konto ist der Standard, ausser es gibt schon einen (persönliches Postfach der Administration)

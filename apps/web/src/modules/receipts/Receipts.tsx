@@ -786,7 +786,7 @@ export function ReceiptEditor({ id }: { id: string }) {
               />
               <SelectField label="Währung" required value={d.currency} onChange={(v) => v && set({ currency: v })} options={currencyOptions} error={ed.fieldErrors.currency} isDisabled={ro} data-testid="field-currency" />
               <div>
-                <SelectField label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} error={ed.fieldErrors.bankAccountId} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} data-testid="field-bank" />
+                <SelectField label={<RecordLabel kind="bankAccount" id={d.bankAccountId}>Bankverbindung</RecordLabel>} aria-label="Bankverbindung" value={d.bankAccountId} onChange={(v) => set({ bankAccountId: v })} error={ed.fieldErrors.bankAccountId} options={banks.filter((b) => b.active || b.id === d.bankAccountId).map((b) => ({ value: b.id, label: `${b.label}${b.isDefault ? ' · Standard' : ''}` }))} isDisabled={ro} data-testid="field-bank" />
                 {selectedBank ? (
                   <p className="mt-1 text-xs text-[var(--muted)] break-all">
                     {selectedBank.holder ? <span className="block">{selectedBank.holder}</span> : null}

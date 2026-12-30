@@ -1,9 +1,8 @@
 import { WEBSCAN_STATE_TEXT, type Webscan, type WebscanState } from '@cmx/contracts';
-import { Button, EmptyState, ErrorState, LoadingState, PageHeader, Radar, SectionCard, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
+import { Button, EmptyState, ErrorState, LoadingState, Radar, SectionCard, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
 import { useApp, useCan } from '../../app/context';
 import { useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
-import { useRegisterNew } from '../inventory/inventoryCommon';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useScanColumns } from './scan-ui';
 import { ScannerLine } from './WebscanScanner';
@@ -21,7 +20,6 @@ const addresses = (n: Webscan) => [n.targets, n.domains].filter(Boolean).join(',
 export function WebscanPage() {
   const { api } = useApp();
   const fmt = useFormat();
-  const { addFn, registerNew } = useRegisterNew();
   const setup = useLoad(() => api.webscans.setup(), [api]);
   const [contact, article] = useScanColumns(api.webscans);
   const columns: ColumnDef<Webscan>[] = [
@@ -33,13 +31,11 @@ export function WebscanPage() {
     { key: 'finishedAt', label: 'Beendet', width: 170, filter: 'date', render: (n) => (n.finishedAt ? fmt.dateTime(n.finishedAt) : '–') },
   ];
   return (
-    <div className="space-y-4" data-testid="page-webscan">
-      <PageHeader title="WebScan" icon={Radar} subtitle="Internetanschluss und Domain eines Kunden von aussen prüfen. Das Ergebnis ist ein Bericht als PDF." onAdd={addFn ?? undefined} addLabel="WebScan: neu anlegen" />
-      {setup.value ? <ScannerLine setup={setup.value} onChanged={setup.reload} /> : null}
+    <div className="space-y-4">
       <ResourceListPage<Webscan>
-        hideHeader
         listKey="webscan"
         pageKey="webscan"
+        above={setup.value ? <div className="mb-4"><ScannerLine setup={setup.value} onChanged={setup.reload} /></div> : null}
         perm="files"
         entity="webscan"
         service={api.webscans}
@@ -48,7 +44,6 @@ export function WebscanPage() {
         defaultSort={{ field: 'createdAt', direction: 'desc' }}
         rowHref={(n) => href(`webscan/${n.id}`, 'system')}
         onNew={() => navigate(href('webscan/new', 'system'))}
-        registerNew={registerNew}
         emptyTitle="Noch keine WebScans."
       />
     </div>

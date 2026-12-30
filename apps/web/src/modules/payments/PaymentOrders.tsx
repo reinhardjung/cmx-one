@@ -7,6 +7,7 @@ import { downloadBlob, errorMessage, useLoad } from '../../app/hooks';
 import { href } from '../../app/router';
 import { listAll } from '../shared/backup';
 import { OverviewCard } from '../shared/ModuleOverview';
+import { RecordLabel } from '../shared/RecordLabel';
 
 const sums = (items: { amount: number; currency: string }[]) => {
   const by = new Map<string, number>();
@@ -201,7 +202,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
             </p>
           )}
           <FormGrid cols={2}>
-            <SelectField label="Belastetes Konto" value={account?.id ?? null} onChange={setAccountId} options={value.accounts.map((a) => ({ value: a.id, label: `${a.label} · ${groupIban(a.iban)}` }))} allowEmpty={false} data-testid="pay-file-account" />
+            <SelectField label={<RecordLabel kind="bankAccount" id={account?.id}>Belastetes Konto</RecordLabel>} aria-label="Belastetes Konto" value={account?.id ?? null} onChange={setAccountId} options={value.accounts.map((a) => ({ value: a.id, label: `${a.label} · ${groupIban(a.iban)}` }))} allowEmpty={false} data-testid="pay-file-account" />
             <DateField label="Ausführen am" value={date} onChange={(v) => setDate(v ?? '')} error={dateIssue} required data-testid="pay-file-date" />
           </FormGrid>
           <ul className="divide-y divide-[var(--separator)] border-y border-[var(--separator)] text-[var(--foreground)]">

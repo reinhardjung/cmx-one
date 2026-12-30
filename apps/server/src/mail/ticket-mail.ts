@@ -40,7 +40,7 @@ const validId = (id: string | undefined, what = 'Datensatz') => {
 const PWD = (id: string) => ['ticket_inbox', 'password', id] as const;
 
 async function inboxDtos(q: Queryable, where = 'true', args: unknown[] = []): Promise<TicketInbox[]> {
-  const rows = (await q.query(`SELECT * FROM ticket_inbox WHERE ${where} ORDER BY label, address`, args)).rows;
+  const rows = (await q.query(`SELECT * FROM ticket_inbox WHERE deleted_at IS NULL AND ${where} ORDER BY label, address`, args)).rows;
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const senders = (await q.query('SELECT inbox_id, pattern::text AS p FROM ticket_inbox_sender WHERE inbox_id = ANY($1::uuid[]) ORDER BY pattern', [ids])).rows;
@@ -149,12 +149,12 @@ export function registerTicketMailRoutes(r: Router, { db, config }: AppDeps): vo
     if (issues.length) throw new ApiError('validation', issues[0]!.message, issues);
     const ring = keysOf(actor);
     return withTx(db, async (tx) => {
-      const cur = id ? (await tx.query('SELECT * FROM ticket_inbox WHERE id = $1 FOR UPDATE', [id])).rows[0] : null;
+      const cur = id ? (await tx.query('SELECT * FROM ticket_inbox WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id])).rows[0] : null;
       if (id && !cur) throw new ApiError('not_found', 'Eingang nicht gefunden.');
       if ((cur?.version ?? 0) !== input.expectedVersion) throw new ApiError('conflict', 'Der Eingang wurde inzwischen geändert. Bitte neu laden.');
       if (cur && cur.address !== input.address && (await tx.query('SELECT 1 FROM inbound_mail WHERE inbox_id = $1 LIMIT 1', [id])).rowCount)
         throw new ApiError('conflict', 'Die Adresse eines bereits verwendeten Eingangs bleibt fest. Eingang deaktivieren und für die neue Adresse neu anlegen.', [{ field: 'address', message: 'Adresse ist bereits in Gebrauch.' }]);
-      if ((await tx.query('SELECT 1 FROM ticket_inbox WHERE address = $1 AND id <> $2', [input.address, id ?? randomUUID()])).rowCount)
+      if ((await tx.query('SELECT 1 FROM ticket_inbox WHERE address = $1 AND id <> $2 AND deleted_at IS NULL', [input.address, id ?? randomUUID()])).rowCount)
         throw new ApiError('conflict', 'Diese Adresse ist bereits einem Eingang zugeordnet.', [{ field: 'address', message: 'Bereits vergeben.' }]);
       if (input.responsibleUserId && !(await tx.query('SELECT 1 FROM app_user WHERE id = $1 AND active', [input.responsibleUserId])).rowCount)
         throw new ApiError('validation', 'Zuständige Person nicht gefunden.', [{ field: 'responsibleUserId', message: 'Unbekannt.' }]);
@@ -189,9 +189,21 @@ export function registerTicketMailRoutes(r: Router, { db, config }: AppDeps): vo
   };
   r.post('/api/v1/ticket-inboxes', (req) => save(req, null));
   r.put('/api/v1/ticket-inboxes/:id', (req) => save(req, validId(req.params.id, 'Eingang')));
+  // Entfernen: Abruf und Versand enden sofort, das Passwort wird gelöscht; der Mailverlauf der Tickets bleibt
+  r.delete('/api/v1/ticket-inboxes/:id', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    const id = validId(req.params.id, 'Eingang');
+    await withTx(db, async (tx) => {
+      const gone = (await tx.query('UPDATE ticket_inbox SET deleted_at = now(), enabled = false, password = NULL, version = version + 1, updated_at = now() WHERE id = $1 AND deleted_at IS NULL RETURNING label, address::text AS address', [id])).rows[0];
+      if (!gone) throw new ApiError('not_found', 'Eingang nicht gefunden.');
+      await audit(tx, actor, 'settings', id, 'delete', `E-Mail-Eingang ${gone.label} <${gone.address}> entfernt`);
+    });
+    return { ok: true };
+  });
 
   const inboxRow = async (id: string) => {
-    const row = (await db.query('SELECT * FROM ticket_inbox WHERE id = $1', [id])).rows[0] as InboxRow | undefined;
+    const row = (await db.query('SELECT * FROM ticket_inbox WHERE id = $1 AND deleted_at IS NULL', [id])).rows[0] as InboxRow | undefined;
     if (!row) throw new ApiError('not_found', 'Eingang nicht gefunden.');
     return row;
   };

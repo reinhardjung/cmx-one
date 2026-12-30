@@ -5,6 +5,7 @@ import { href, navigate, useRoute } from '../../app/router';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
+import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
 
 export const SNIPPET_SCOPES: { value: SnippetScope; label: string }[] = [
@@ -70,6 +71,7 @@ export function SnippetEditor({ id }: { id: string }) {
             </FormGrid>
             <TextArea label="Inhalt" required className="mt-3 font-mono" rows={10} value={d.content} onChange={(v) => set({ content: v })} error={ed.fieldErrors.content} disabled={ro} data-testid="snippet-content" />
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Snippet „${d.name}“`} />
         </div>
         <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>

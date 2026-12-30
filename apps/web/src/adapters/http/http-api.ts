@@ -492,6 +492,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     ticketMail: {
       inboxes: () => call('GET', '/ticket-inboxes'),
       saveInbox: (id, input) => (id ? call('PUT', `/ticket-inboxes/${encodeURIComponent(id)}`, input) : call('POST', '/ticket-inboxes', input)),
+      removeInbox: async (id) => void (await call('DELETE', `/ticket-inboxes/${encodeURIComponent(id)}`)),
       testInbox: (id) => call('POST', `/ticket-inboxes/${encodeURIComponent(id)}/test`, {}),
       poll: (id) => call('POST', `/ticket-inboxes/${encodeURIComponent(id)}/poll`, {}),
       inbound: (state) => call('GET', `/inbound-mails${state ? `?state=${state}` : ''}`),
