@@ -318,6 +318,8 @@ import {
   type CredentialInput,
   qrStandardOptions,
   isValidBic,
+  isQrIban,
+  isSepaIban,
   LETTER_PROFILES,
   RECEIPT_TYPE_ORDER,
   isValidPayrexxTerminalId,
@@ -1107,8 +1109,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
 
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
-  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans', 'webscans', 'sitescans', 'mailscans']);
-  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans', 'webscans', 'sitescans']);
+  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'bankAccounts', 'transactions', 'timeEntries', 'snippets', 'netscans', 'webscans', 'sitescans', 'mailscans']);
+  const NOTES_NOT_COPIED = new Set<keyof Collections>(['transactions', 'projects', 'tasks', 'tickets', 'netscans', 'webscans', 'sitescans']);
 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): MockService<T, I> {
     const hasNotes = NOTE_COLLS.has(o.coll);
@@ -2133,6 +2135,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (h) => `${HANDOVER_KIND_TEXT[h.kind]} ${h.actualDate ?? h.plannedDate ?? ''}`,
     href: () => `#/inventory-handovers?module=inventory`,
     searchKeys: ['accessories', 'note'],
+    text: (h, k, st) => {
+      const person = (id: Id | null) => users.find((u) => u.id === id)?.displayName ?? '';
+      if (k === 'contact') return norm([h.contactId ? contactName(st, h.contactId) : '', person(h.userId)].filter(Boolean).join(' · '));
+      if (k === 'performer') return norm(person(h.performedByUserId));
+      if (k === 'kind') return norm(`${HANDOVER_KIND_TEXT[h.kind]} ${h.kind}`);
+      return norm((h as unknown as AnyRecord)[k]);
+    },
     validate: (h) => {
       const e: FieldError[] = h.itemIds.length || h.deviceId ? [] : [{ field: 'itemIds', message: 'Mindestens ein Gerät oder ein Set auswählen.' }];
       if (h.kind === 'sale' && !h.contactId) e.push({ field: 'contactId', message: 'Für einen Verkauf einen Kunden wählen.' });
@@ -2888,8 +2897,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     coll: 'bankAccounts',
     module: 'payments',
     title: (b) => b.label,
-    href: () => `#/payments?module=business&tab=accounts`,
+    href: (b) => `#/bank-accounts/${b.id}?module=business`,
     searchKeys: ['label', 'iban'],
+    text: (b, k) =>
+      norm(
+        k === 'active' ? (b.active ? 'ja true' : 'nein false') : k === 'kind' ? (isQrIban(b.iban) ? 'QR-IBAN qr' : b.sepaEnabled !== false && isSepaIban(b.iban) ? 'IBAN · SEPA sepa' : 'IBAN iban') : (b as unknown as AnyRecord)[k],
+      ),
     validate: (b) => [
       ...(b.label.trim() && b.iban.trim() ? [] : [{ field: 'iban', message: 'Bezeichnung und IBAN sind erforderlich.' }]),
       ...(b.isDefault && !b.active ? [{ field: 'isDefault', message: 'Eine inaktive Bank kann nicht Standard sein.' }] : []),
@@ -2909,6 +2922,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     t.receiptId = t.allocations[0]?.receiptId ?? null;
   };
   let touchedReceipts: Id[] = [];
+  const transactionText = (t: PaymentTransaction, k: string) => (k === 'state' ? norm(TRANSACTION_STATE_TEXT[transactionState(t)]) : k === 'remaining' ? norm(allocationSummary(t).remaining) : norm((t as unknown as AnyRecord)[k]));
   const transactions = resource<PaymentTransaction, PaymentTransactionInput>({
     entity: 'transaction',
     coll: 'transactions',
@@ -2916,7 +2930,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     title: (t) => `${t.bookingDate} ${t.counterparty}`,
     href: (t) => `#/payments/${t.id}?module=business`,
     searchKeys: ['counterparty', 'reference', 'purpose'],
-    text: (t, k) => (k === 'state' ? norm(TRANSACTION_STATE_TEXT[transactionState(t)]) : k === 'remaining' ? norm(allocationSummary(t).remaining) : norm((t as unknown as AnyRecord)[k])),
+    text: (t, k, st) => {
+      if (k === 'bankAccount') return norm(st.collections.bankAccounts.find((b) => b.id === t.bankAccountId)?.label);
+      if (k !== 'receipt') return transactionText(t, k);
+      const r = st.collections.receipts.find((x) => x.id === t.receiptId);
+      return norm(r ? [r.number, r.subject].filter(Boolean).join(' · ') : '');
+    },
     validate: (t, existing, st) => {
       normalizeAllocations(t);
       const e: FieldError[] = allocationIssues(t, st.collections.receipts.filter((r) => !r.deletedAt));
@@ -5126,6 +5145,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           audit('settings', next.id, cur ? 'update' : 'create', `E-Mail-Eingang ${next.label} <${next.address}> ${cur ? 'geändert' : 'angelegt'}`);
         });
         return structuredClone(next);
+      },
+      async removeInbox(id) {
+        await gate('settings.manage', 'write');
+        const cur = tm().inboxes.find((b) => b.id === id);
+        if (!cur) throw new ApiError('not_found', 'Eingang nicht gefunden.');
+        db.transaction(() => {
+          tm().inboxes = tm().inboxes.filter((b) => b.id !== id);
+          audit('settings', id, 'delete', `E-Mail-Eingang ${cur.label} <${cur.address}> entfernt`);
+        });
       },
       async testInbox(id) {
         await gate('settings.manage', 'read');

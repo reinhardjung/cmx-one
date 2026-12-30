@@ -27,7 +27,6 @@ import {
   FormGrid,
   LoadingState,
   notify,
-  PageHeader,
   Printer,
   RadioGroup,
   SectionCard,
@@ -40,7 +39,6 @@ import {
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan, useLookupLabel, useUserName } from '../../app/context';
-import { OverviewLockButton } from '../../app/dashboard-config';
 import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from '../projects/boards';
 import { ContactField, useContactOptions, UserField } from '../shared/fields';
@@ -48,7 +46,7 @@ import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
-import { PART_STATUS, KIND_TONE, useRegisterNew, SCAN_BASKET_KEY } from './inventoryCommon';
+import { PART_STATUS, KIND_TONE, SCAN_BASKET_KEY } from './inventoryCommon';
 import { NotesCard } from '../shared/NotesCard';
 import { LightText, LightTextField } from '../shared/RichTextField';
 import { RecordLabel } from '../shared/RecordLabel';
@@ -60,25 +58,22 @@ export function InventoryHandoversPage() {
   const fmt = useFormat();
   const userName = useUserName();
   const contacts = useContactOptions();
-  const { addFn, registerNew } = useRegisterNew();
   const [pdf, setPdf] = useState<InventoryHandover | null>(null);
   const recipient = (h: InventoryHandover) => [contacts.find((c) => c.value === h.contactId)?.label ?? '', h.userId ? userName(h.userId) : ''].filter(Boolean).join(' · ');
   const columns: ColumnDef<InventoryHandover>[] = [
     { key: 'kind', label: 'Art', width: 120, primary: true, filter: 'select', filterOptions: Object.values(HANDOVER_KIND_TEXT).map((x) => ({ value: x, label: x })), render: (h) => <StatusChip tone={KIND_TONE[h.kind]}>{HANDOVER_KIND_TEXT[h.kind]}</StatusChip> },
-    { key: 'contact', label: 'Kunde / Mitarbeiter', width: 220, filter: 'none', render: recipient },
-    { key: 'plannedDate', label: 'Geplant', width: 130, filter: 'none', render: (h) => fmt.date(h.plannedDate) },
-    { key: 'actualDate', label: 'Tatsächlich', width: 130, filter: 'none', render: (h) => fmt.date(h.actualDate) },
-    { key: 'performer', label: 'Ausgeführt von', width: 160, filter: 'none', render: (h) => userName(h.performedByUserId) },
+    { key: 'contact', label: 'Kunde / Mitarbeiter', width: 220, render: recipient },
+    { key: 'plannedDate', label: 'Geplant', width: 130, filter: 'date', render: (h) => fmt.date(h.plannedDate) },
+    { key: 'actualDate', label: 'Tatsächlich', width: 130, filter: 'date', render: (h) => fmt.date(h.actualDate) },
+    { key: 'performer', label: 'Ausgeführt von', width: 160, render: (h) => userName(h.performedByUserId) },
     { key: 'items', label: 'Geräte', width: 90, filter: 'none', sortable: false, render: (h) => h.itemIds.length },
     { key: 'accessories', label: 'Zubehör', width: 200, render: (h) => h.accessories },
   ];
   return (
     <div>
-      <PageHeader title="Übergaben" subtitle="Ausgaben, Verkäufe und Rückgaben mit Übergabeprotokoll." icon={ArrowLeftRight} actions={<OverviewLockButton />} onAdd={addFn ?? undefined} addLabel="Übergabe erfassen" />
       <ResourceListPage<InventoryHandover>
         backup="handovers"
         listKey="handovers"
-        hideHeader
         pageKey="inventory-handovers"
         perm="inventory"
         entity="handover"
@@ -87,7 +82,6 @@ export function InventoryHandoversPage() {
         rowLabel={(h) => `${HANDOVER_KIND_TEXT[h.kind]} ${h.actualDate ?? h.plannedDate ?? ''}`}
         rowHref={(h) => href(`inventory-handovers/${h.id}`, 'inventory')}
         onNew={() => navigate(href('inventory-handovers/new', 'inventory'))}
-        registerNew={registerNew}
         extraRowActions={(h) => [{ key: 'pdf', label: 'Übergabeprotokoll (PDF)', icon: FileText, onAction: () => setPdf(h) }]}
       />
       <HandoverPdf handover={pdf} onClose={() => setPdf(null)} />

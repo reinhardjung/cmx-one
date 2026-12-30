@@ -1,8 +1,7 @@
 import { SITESCAN_MAX_SCORE, SITESCAN_STATE_TEXT, type Sitescan, type SitescanState } from '@cmx/contracts';
-import { Gauge, PageHeader, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
+import { StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
 import { useApp } from '../../app/context';
 import { href, navigate } from '../../app/router';
-import { useRegisterNew } from '../inventory/inventoryCommon';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useScanColumns } from './scan-ui';
 
@@ -18,7 +17,6 @@ export const SitescanStateChip = ({ state }: { state: SitescanState }) => (
 export function SitescanPage() {
   const { api } = useApp();
   const fmt = useFormat();
-  const { addFn, registerNew } = useRegisterNew();
   const [customer, article] = useScanColumns(api.sitescans);
   const columns: ColumnDef<Sitescan>[] = [
     customer!,
@@ -30,10 +28,8 @@ export function SitescanPage() {
     { key: 'createdAt', label: 'Erstellt', width: 170, filter: 'date', render: (n) => fmt.dateTime(n.createdAt) },
   ];
   return (
-    <div className="space-y-4" data-testid="page-sitescan">
-      <PageHeader title="SiteScan" icon={Gauge} subtitle="Website eines Kunden prüfen: vier Fragen, Tempo und Google. Das Ergebnis ist ein Bericht als PDF." onAdd={addFn ?? undefined} addLabel="SiteScan: neu anlegen" />
+    <div className="space-y-4">
       <ResourceListPage<Sitescan>
-        hideHeader
         listKey="sitescan"
         pageKey="sitescan"
         perm="files"
@@ -44,7 +40,6 @@ export function SitescanPage() {
         defaultSort={{ field: 'createdAt', direction: 'desc' }}
         rowHref={(n) => href(`sitescan/${n.id}`, 'system')}
         onNew={() => navigate(href('sitescan/new', 'system'))}
-        registerNew={registerNew}
         emptyTitle="Noch keine SiteScans."
       />
     </div>

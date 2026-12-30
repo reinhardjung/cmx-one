@@ -24,6 +24,8 @@ export interface KnowledgeEntry extends RecordMeta {
   public: boolean;
   /** Bilder und Dateien (auf der Hilfeseite nur bei sichtbaren Einträgen) */
   fileIds: Id[];
+  /** Zuständige Person (Regel 176) */
+  responsibleUserId?: Id | null;
 }
 export type KnowledgeEntryInput = Omit<KnowledgeEntry, keyof RecordMeta>;
 

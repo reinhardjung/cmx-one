@@ -8,6 +8,7 @@ import { useBackTo } from '../shared/backTo';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, LookupLabel, NumberLookupField, useNumberLookup, UserField } from '../shared/fields';
+import { NotesCard } from '../shared/NotesCard';
 import { rankOf } from './status';
 import { LightTextField } from '../shared/RichTextField';
 import { useEditor } from '../shared/useEditor';
@@ -167,6 +168,7 @@ export function TimeEntryEditor({ id }: { id: string }) {
               {d.billable ? <RateField value={d.rate} onChange={(v) => set({ rate: v })} error={ed.fieldErrors.rate} hint={d.rate === null ? 'Für die Übernahme in einen Beleg nötig.' : amount !== null ? `Betrag ${formatMoney(amount)}` : undefined} disabled={ro} /> : null}
             </FormGrid>
           </SectionCard>
+          <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Arbeitszeit „${rec?.targetTitle ?? ''}“`} />
         </div>
         <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>

@@ -35,7 +35,6 @@ import {
   newId,
   notify,
   NumberField,
-  PageHeader,
   Receipt as ReceiptIcon,
   ScrollText,
   SectionCard,
@@ -52,7 +51,6 @@ import {
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
 import { ContactField, DateWithToday, UserField, useContactOptions } from '../shared/fields';
@@ -60,7 +58,6 @@ import { EditorActions } from '../shared/EditorActions';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorAside } from '../shared/EditorAside';
-import { useRegisterNew } from '../inventory/inventoryCommon';
 import { NotesCard } from '../shared/NotesCard';
 import { AgreementPositions } from './AgreementPositions';
 import { insertPositions, revealPosition } from './PositionCard';
@@ -78,7 +75,6 @@ export function AgreementsPage() {
   const { api } = useApp();
   const fmt = useFormat();
   const contacts = useContactOptions();
-  const { addFn, registerNew } = useRegisterNew();
   const contactName = (id: string | null) => contacts.find((c) => c.value === id)?.label ?? '';
   const columns: ColumnDef<Agreement>[] = [
     { key: 'number', label: 'Nr.', width: 120, primary: true, render: (a) => a.number },
@@ -93,9 +89,7 @@ export function AgreementsPage() {
   ];
   return (
     <div>
-      <PageHeader title="Verträge" subtitle="Abos und Pakete je Kunde – Rechnungen entstehen automatisch als Entwurf." icon={ScrollText} actions={<OverviewLockButton />} onAdd={addFn ?? undefined} addLabel="Vertrag: neu anlegen" />
       <ResourceListPage<Agreement>
-        hideHeader
         backup="agreements"
         listKey="agreements"
         pageKey="agreements"
@@ -107,7 +101,6 @@ export function AgreementsPage() {
         defaultSort={{ field: 'number', direction: 'desc' }}
         rowHref={(a) => href(`agreements/${a.id}`, 'business')}
         onNew={() => navigate(href('agreements/new', 'business'))}
-        registerNew={registerNew}
         emptyTitle="Noch keine Verträge."
       />
     </div>

@@ -722,7 +722,8 @@ export const inventory: InventoryItem[] = [
 ];
 export const devices: InventoryDevice[] = [{ ...meta(DEVICE_1), setNumber: 'DV-26-0001', name: 'Arbeitsplatz Toni', description: 'Notebook mit Monitor', componentIds: [sid(15, 1), sid(15, 2)] }];
 // Kachel „Interne Notizen“ (Regel 106): leer, wie der Server sie liefert
-for (const x of [...projects, ...tasks, ...tickets, ...devices]) x.notes = [];
+for (const x of [...projects, ...tasks, ...tickets, ...devices, ...snippets, ...bankAccounts]) x.notes = [];
+for (const x of [...devices, ...bankAccounts]) x.responsibleUserId = null;
 export const handovers: InventoryHandover[] = [
   {
     ...meta(sid(17, 1)),

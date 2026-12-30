@@ -166,6 +166,27 @@ describe('E-Mail-Eingang für Tickets (API + Abruf + Ausgang)', () => {
     }
   });
 
+  it('Eingang entfernen (Regel 177): Tickets bleiben, Passwort weg, keine Abrufe mehr, Adresse wieder frei', async () => {
+    const { srv, imap, api, inbox, input, c } = await setup();
+    try {
+      imap.add(mail({}).raw);
+      await api.ticketMail.poll(inbox.id);
+      const before = (await api.tickets.list({ page: 1, pageSize: 1 })).total;
+      await c.login('member');
+      await expect(c.api().ticketMail.removeInbox(inbox.id)).rejects.toMatchObject({ code: 'forbidden' });
+      await c.login();
+      await api.ticketMail.removeInbox(inbox.id);
+      expect(await api.ticketMail.inboxes()).toEqual([]);
+      expect((await srv.db.query('SELECT password, enabled FROM ticket_inbox WHERE id = $1', [inbox.id])).rows[0]).toMatchObject({ password: null, enabled: false });
+      expect((await api.tickets.list({ page: 1, pageSize: 1 })).total).toBe(before);
+      await expect(api.ticketMail.poll(inbox.id)).rejects.toMatchObject({ code: 'not_found' });
+      await expect(api.ticketMail.removeInbox(inbox.id)).rejects.toMatchObject({ code: 'not_found' });
+      expect((await api.ticketMail.saveInbox(null, input)).id).not.toBe(inbox.id);
+    } finally {
+      await imap.close();
+    }
+  });
+
   it('neue Nachricht → Ticket mit Nummer, Text, Anhang, Gesprächspartner; Eingangsbestätigung mit Bezug; Antwort und Kundenantwort', async () => {
     const { srv, imap, api, inbox, sent, out } = await setup();
     try {

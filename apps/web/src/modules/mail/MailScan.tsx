@@ -1,10 +1,9 @@
 import { MAILSCAN_STATE_TEXT, spamCanMove, spamSenderValue, type Mailscan, type MailscanState, type SpamMode, type SpamOverview } from '@cmx/contracts';
-import { Button, Checkbox, ErrorState, LoadingState, notify, PageHeader, SectionCard, SelectField, ShieldCheck, StatusChip, TextField, useFormat, type ColumnDef, type Tone } from '@cmx/core';
+import { Button, Checkbox, ErrorState, LoadingState, notify, SectionCard, SelectField, ShieldCheck, StatusChip, TextField, useFormat, type ColumnDef, type Tone } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
-import { useRegisterNew } from '../inventory/inventoryCommon';
 import { useScanColumns } from '../server/scan-ui';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { SpamSenders } from './SpamResults';
@@ -46,7 +45,6 @@ export function useRun(reload: () => void) {
 export function MailScanPage() {
   const { api } = useApp();
   const fmt = useFormat();
-  const { addFn, registerNew } = useRegisterNew();
   const [contact] = useScanColumns(api.mailscans);
   const { value: s, error, reload } = useLoad<SpamOverview>(() => api.spam.overview(), [api]);
   const { busy, run } = useRun(reload);
@@ -72,10 +70,8 @@ export function MailScanPage() {
     { key: 'checkedAt', label: 'Zuletzt geprüft', width: 170, filter: 'date', render: (m) => (m.checkedAt ? fmt.dateTime(m.checkedAt) : '–') },
   ];
   return (
-    <div className="space-y-4" data-testid="page-mailscan">
-      <PageHeader title="MailScan" icon={ShieldCheck} subtitle="Spam und Phishing in den Postfächern deiner Kunden und in den eigenen erkennen." onAdd={addFn ?? undefined} addLabel="MailScan: neu anlegen" />
+    <div className="space-y-4">
       <ResourceListPage<Mailscan>
-        hideHeader
         listKey="mailscan"
         pageKey="mailscan"
         perm="files"
@@ -86,7 +82,6 @@ export function MailScanPage() {
         defaultSort={{ field: 'customer', direction: 'asc' }}
         rowHref={(m) => href(`mailscan/${m.id}`, 'system')}
         onNew={() => navigate(href('mailscan/new', 'system'))}
-        registerNew={registerNew}
         reloadKey={s?.mode}
         noDuplicate
         emptyTitle="Noch keine Postfächer."

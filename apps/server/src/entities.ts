@@ -5,6 +5,7 @@ import { webscanIssues, webscanTexts } from './webscan/input';
 import { loadModuleCountries } from './engine/countries';
 import {
   regionTimeZone,
+  SEPA_IBAN_COUNTRIES,
   articleLinkIssues,
   partOrderOk,
   cleanLight,
@@ -171,7 +172,7 @@ export const noteChild = (ownerType: NoteOwnerType, max?: number): ChildDef => (
     { f: 'createdAt', c: 'created_at', t: 'date', nullable: true, readOnly: true },
   ],
 });
-type NoteOwnerType = 'mailscan' | 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template' | 'netscan' | 'sitescan' | 'webscan';
+type NoteOwnerType = 'bankAccount' | 'transaction' | 'timeEntry' | 'snippet' | 'mailscan' | 'contact' | 'article' | 'receipt' | 'server' | 'instance' | 'project' | 'task' | 'ticket' | 'knowledge' | 'appointment' | 'inventory' | 'device' | 'handover' | 'agreement' | 'budget' | 'meeting' | 'display' | 'display_tile' | 'display_template' | 'netscan' | 'sitescan' | 'webscan';
 /** Kopien von Aufgaben, Tickets und Projekten beginnen ohne die Notizen des Originals (wie bisher ohne Kommentare) */
 const withoutNotes = (d: Record<string, unknown>) => {
   d.notes = [];
@@ -722,16 +723,24 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
   },
 };
 /* ================================================================== Zahlungen */
+/** Art des Kontos für den Listenfilter, gleich wie in der Oberfläche (isQrIban, isSepaIban) */
+const BANK_IBAN = `upper(regexp_replace(t.iban, '\\s', '', 'g'))`;
+const BANK_KIND = `(CASE WHEN ${BANK_IBAN} ~ '^(CH|LI)[0-9]{2}3[01][0-9]{15}$' THEN 'QR-IBAN qr' WHEN t.sepa_enabled AND left(${BANK_IBAN}, 2) IN (${[...SEPA_IBAN_COUNTRIES].map(sqlLit).join(', ')}) THEN 'IBAN · SEPA sepa' ELSE 'IBAN iban' END)`;
 export const bankAccounts: EntityDef<BankAccount, BankAccountInput> = {
   resource: 'bank-accounts',
   entity: 'bankaccount',
   module: 'payments',
   table: 'bank_account',
-  cols: [text('label', 'label'), text('bankName', 'bank_name'), text('iban', 'iban'), text('currency', 'currency'), text('holder', 'holder'), bool('active', 'active'), bool('isDefault', 'is_default'), bool('sepaEnabled', 'sepa_enabled'), text('bic', 'bic')],
+  cols: [text('label', 'label'), text('bankName', 'bank_name'), text('iban', 'iban'), text('currency', 'currency'), text('holder', 'holder'), bool('active', 'active'), bool('isDefault', 'is_default'), bool('sepaEnabled', 'sepa_enabled'), text('bic', 'bic'), ref('responsibleUserId', 'responsible_user_id')],
+  children: [noteChild('bankAccount')],
+  listExpr: {
+    active: `(CASE WHEN t.active THEN 'ja true' ELSE 'nein false' END)`,
+    kind: BANK_KIND,
+  },
   searchKeys: ['label', 'iban'],
   titleExpr: 't.label',
   title: (b) => b.label,
-  href: () => '#/payments?module=business&tab=accounts',
+  href: (id) => `#/bank-accounts/${id}?module=business`,
   validate: (b) => {
     const e = b.label.trim() && b.iban.trim() ? [] : [{ field: 'iban', message: 'Bezeichnung und IBAN sind erforderlich.' }];
     if (b.iban.trim() && !/^[A-Z]{2}\d{2}[A-Z0-9 ]{10,40}$/.test(b.iban.trim().toUpperCase())) e.push({ field: 'iban', message: 'Ungültige IBAN.' });
@@ -772,8 +781,10 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   module: 'payments',
   table: 'payment_transaction',
   cols: [ref('bankAccountId', 'bank_account_id'), date('bookingDate', 'booking_date', false), num('amount', 'amount', false), text('currency', 'currency'), text('counterparty', 'counterparty'), { f: 'counterpartyIban', c: 'counterparty_iban', t: 'text', readOnly: true }, text('reference', 'reference'), ref('receiptId', 'receipt_id'), { f: 'externalRef', c: 'external_ref', t: 'text', readOnly: true }, { f: 'camtImportId', c: 'camt_import_id', t: 'uuid', nullable: true, readOnly: true }, ref('reversalOfId', 'reversal_of_id'), date('valueDate', 'value_date'), text('purpose', 'purpose'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id')],
-  children: [{ f: 'allocations', table: 'payment_allocation', fk: 'transaction_id', position: 'position', cols: [ID, ref('receiptId', 'receipt_id', { nullable: false }), num('amount', 'amount', false)] }],
+  children: [{ f: 'allocations', table: 'payment_allocation', fk: 'transaction_id', position: 'position', cols: [ID, ref('receiptId', 'receipt_id', { nullable: false }), num('amount', 'amount', false)] }, noteChild('transaction')],
   listExpr: {
+    receipt: `(SELECT concat_ws(' · ', nullif(r.number, ''), nullif(r.subject, '')) FROM receipt r WHERE r.id = t.receipt_id)`,
+    bankAccount: '(SELECT b.label FROM bank_account b WHERE b.id = t.bank_account_id)',
     state: `(CASE WHEN t.reversal_of_id IS NOT NULL THEN 'Rückbuchung' WHEN NOT EXISTS (SELECT 1 FROM payment_allocation a WHERE a.transaction_id = t.id) THEN 'Ungeklärt'
       WHEN t.amount = (SELECT sum(a.amount) FROM payment_allocation a WHERE a.transaction_id = t.id) THEN 'Zugeordnet' ELSE 'Teilzuordnung' END)`,
     remaining: `(t.amount - coalesce((SELECT sum(a.amount) FROM payment_allocation a WHERE a.transaction_id = t.id), 0))::text`,
@@ -808,6 +819,7 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
   duplicate: (d) => {
     d.allocations = [];
     d.receiptId = null;
+    withoutNotes(d);
   },
 };
 
@@ -878,7 +890,7 @@ export const devices: EntityDef<InventoryDevice, InventoryDeviceInput> = {
   entity: 'device',
   module: 'inventory',
   table: 'inventory_device',
-  cols: [{ f: 'setNumber', c: 'set_number', t: 'text', readOnly: true }, text('name', 'name'), light('description', 'description')],
+  cols: [{ f: 'setNumber', c: 'set_number', t: 'text', readOnly: true }, text('name', 'name'), light('description', 'description'), ref('responsibleUserId', 'responsible_user_id')],
   children: [noteChild('device')],
   listExpr: {
     components: `(SELECT count(*)::text FROM inventory_item i WHERE i.device_id = t.id AND i.deleted_at IS NULL)`,
@@ -922,7 +934,7 @@ export const handovers: EntityDef<InventoryHandover, InventoryHandoverInput> = {
   sets: [{ f: 'itemIds', table: 'inventory_handover_item', fk: 'handover_id', vc: 'item_id', t: 'uuid' }],
   listExpr: {
     kind: `(CASE t.kind WHEN 'issue' THEN 'Ausgabe issue' WHEN 'sale' THEN 'Verkauf sale' ELSE 'Rückgabe return' END)`,
-    contact: contactNameOf('t.contact_id'),
+    contact: `concat_ws(' · ', ${contactNameOf('t.contact_id')}, ${userNameOf('t.user_id')})`,
     user: userNameOf('t.user_id'),
     performer: userNameOf('t.performed_by_user_id'),
     items: `(SELECT count(*)::text FROM inventory_handover_item x WHERE x.handover_id = t.id)`,
@@ -1231,7 +1243,7 @@ export const knowledge: EntityDef<KnowledgeEntry, KnowledgeEntryInput> = {
   entity: 'knowledge',
   module: 'tickets',
   table: 'knowledge_entry',
-  cols: [text('title', 'title'), text('body', 'body'), ref('categoryId', 'category_id', { lookup: 'ticket.knowledgeCategory' }), text('keywords', 'keywords'), bool('public', 'public')],
+  cols: [text('title', 'title'), text('body', 'body'), ref('categoryId', 'category_id', { lookup: 'ticket.knowledgeCategory' }), text('keywords', 'keywords'), bool('public', 'public'), ref('responsibleUserId', 'responsible_user_id')],
   children: [noteChild('knowledge')],
   sets: [{ f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'knowledge' }, position: 'position' }],
   listExpr: {
@@ -1381,6 +1393,7 @@ export const timeEntries: EntityDef<TimeEntry, TimeEntryInput> = {
     { f: 'runningSince', c: 'running_since', t: 'date', nullable: true, readOnly: true },
     { f: 'receiptId', c: 'receipt_id', t: 'uuid', nullable: true, readOnly: true },
   ],
+  children: [noteChild('timeEntry')],
   listExpr: {
     target: TE_TARGET,
     effectiveProjectId: `${TE_PROJECT}::text`,
@@ -1944,6 +1957,7 @@ export const snippets: EntityDef<Snippet, SnippetInput> = {
   module: 'snippets',
   table: 'snippet',
   cols: [text('name', 'name'), oneOf('scope', 'scope', ['general', 'server', 'instance']), text('content', 'content'), ref('contactId', 'contact_id'), ref('responsibleUserId', 'responsible_user_id')],
+  children: [noteChild('snippet')],
   listExpr: {
     scope: labelExpr('t.scope', SNIPPET_SCOPE_TEXT),
   },

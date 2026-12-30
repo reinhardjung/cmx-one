@@ -13,7 +13,6 @@ import {
   FormGrid,
   LoadingState,
   notify,
-  PageHeader,
   Printer,
   SectionCard,
   StatusChip,
@@ -21,18 +20,19 @@ import {
   type ColumnDef,
   type Tone,
   exactOptions,
+  Users,
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
-import { OverviewLockButton } from '../../app/dashboard-config';
 import { href, navigate, useRoute } from '../../app/router';
 import { listAll } from '../projects/boards';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
+import { UserField } from '../shared/fields';
 import { EditorAside } from '../shared/EditorAside';
 import { LabelSheet, QrSvg, labelUrl, type InventoryLabel } from './InventoryLabels';
-import { PART_STATUS, useRegisterNew, setLabel, useHolder, handoverHref } from './inventoryCommon';
+import { PART_STATUS, setLabel, useHolder, handoverHref } from './inventoryCommon';
 import { NotesCard } from '../shared/NotesCard';
 import { LightTextField } from '../shared/RichTextField';
 
@@ -49,7 +49,6 @@ export function InventorySetsPage() {
   const { api } = useApp();
   const route = useRoute();
   const holder = useHolder();
-  const { addFn, registerNew } = useRegisterNew();
   const [labels, setLabels] = useState<InventoryLabel[] | null>(null);
   const [items, setItems] = useState<InventoryItem[]>([]);
   useEffect(() => void listAll(api.inventory, {}).then(setItems, () => undefined), [api]);
@@ -69,9 +68,7 @@ export function InventorySetsPage() {
   ];
   return (
     <div>
-      <PageHeader title="Sets" subtitle="Gebündelte Geräte, die zusammen ausgegeben werden – z. B. ein ganzer Arbeitsplatz." icon={Layers} actions={<OverviewLockButton />} onAdd={addFn ?? undefined} addLabel="Set: neu zusammenstellen" />
       <ResourceListPage<InventoryDevice>
-        hideHeader
         backup="devices"
         listKey="devices"
         pageKey="inventory-sets"
@@ -83,7 +80,6 @@ export function InventorySetsPage() {
         defaultSort={{ field: 'setNumber', direction: 'asc' }}
         rowHref={(d) => href(`inventory-sets/${d.id}`, 'inventory')}
         onNew={() => navigate(href('inventory-sets/new', 'inventory'))}
-        registerNew={registerNew}
         extraRowActions={(d) => [{ key: 'label', label: 'QR-Etikett', icon: QrCode, onAction: () => setLabels([setLabel(d)]) }]}
         toolbarStart={({ selected }) =>
           selected.length ? (
@@ -104,10 +100,10 @@ export function InventorySetsPage() {
  * Set), rechts die schmale Spalte mit dem QR-Etikett. Kein Dialog.
  */
 export function InventorySetEditor({ id }: { id: string }) {
-  const { api } = useApp();
+  const { api, session } = useApp();
   const can = useCan();
   const holder = useHolder();
-  const ed = useEditor<InventoryDevice, InventoryDeviceInput & { setNumber?: string }>(api.devices as never, id, () => ({ name: '', description: '', componentIds: [] }));
+  const ed = useEditor<InventoryDevice, InventoryDeviceInput & { setNumber?: string }>(api.devices as never, id, () => ({ name: '', description: '', componentIds: [], responsibleUserId: session.user.id }));
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [q, setQ] = useState('');
   const [labelOpen, setLabelOpen] = useState(false);
@@ -204,7 +200,12 @@ export function InventorySetEditor({ id }: { id: string }) {
           </SectionCard>
           <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Set „${d.name}“`} />
         </div>
-        <EditorAside className="min-w-0">{ed.record ? <SetLabelCard set={ed.record} /> : null}</EditorAside>
+        <EditorAside className="min-w-0">
+          <SectionCard title="Zuständig" icon={Users}>
+            <UserField label="Verantwortlich" value={d.responsibleUserId ?? null} onChange={(v) => ed.update({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
+          {ed.record ? <SetLabelCard set={ed.record} /> : null}
+        </EditorAside>
       </div>
     </div>
   );

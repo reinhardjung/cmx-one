@@ -2,7 +2,7 @@
  * Bankbuchungen im Budget (22.12.2026, Reiny, Regel 115): Kachel „Budget“ in der Transaktion, Spalte in der Liste und
  * Kachel „Bankbuchungen“ am Budgetposten. Nur sichtbar mit den Rechten „budget“ und „payments“.
  */
-import { effectiveBooking, type BudgetBankTransaction, type BudgetBookingInput, type BudgetItem, type Id, type Receipt } from '@cmx/contracts';
+import { effectiveBooking, type BudgetBankTransaction, type BudgetBookingInput, type BudgetItem, type Id, type PaymentTransaction, type PaymentTransactionInput, type Receipt, type ResourceService } from '@cmx/contracts';
 import { ArrowLeftRight, Button, formatMoney, IconButton, notify, NumberField, SectionCard, SelectField, StatusChip, Target, Trash2, useFormat } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -42,6 +42,35 @@ export function budgetText(bank: Bank, id: Id): { text: string; suggested: boole
   const s = t.suggestion;
   if (!s || s.kind === 'receipt') return null;
   return { text: s.kind === 'transfer' ? 'Umbuchung' : titleOf(v.items, s.budgetItemId), suggested: true };
+}
+
+/**
+ * Spaltenfilter „Budget“ der Transaktionen: Zuordnung und Vorschlag kennt nur, wer das Recht „budget“ hat (Regel 115),
+ * darum filtert die Oberfläche und nicht die Schnittstelle der Zahlungen.
+ */
+export function withBudgetFilter(svc: ResourceService<PaymentTransaction, PaymentTransactionInput>, bank: Bank): ResourceService<PaymentTransaction, PaymentTransactionInput> {
+  return {
+    ...svc,
+    async list(q) {
+      const { budget, ...filters } = q.filters ?? {};
+      const needle = budget?.trim().toLocaleLowerCase('de-CH');
+      if (!needle) return svc.list(q);
+      const hit = (t: PaymentTransaction) => {
+        const b = budgetText(bank, t.id);
+        return !!b && `${b.suggested ? 'Vorschlag: ' : ''}${b.text}`.toLocaleLowerCase('de-CH').includes(needle);
+      };
+      const { page, pageSize, orFilters = [], ...rest } = q;
+      const either = orFilters.filter((k) => k !== 'budget');
+      let rows: PaymentTransaction[];
+      if (orFilters.includes('budget') && either.length) {
+        // „Mindestens eine Bedingung“: Treffer der übrigen Filter oder des Budgets
+        const others = new Set((await listAll(svc, { ...rest, filters, orFilters: either })).map((t) => t.id));
+        const fixed = Object.fromEntries(Object.entries(filters).filter(([k]) => !either.includes(k)));
+        rows = (await listAll(svc, { ...rest, filters: fixed })).filter((t) => others.has(t.id) || hit(t));
+      } else rows = (await listAll(svc, { ...rest, filters })).filter(hit);
+      return { items: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, pageSize };
+    },
+  };
 }
 
 /** Zuordnung einer Transaktion als Teil ihres Editors: gespeichert wird mit „Speichern“ */

@@ -744,7 +744,7 @@ export function SshKeysPage() {
           title="SSH-Keys"
           subtitle="Öffentliche Schlüssel (.pub) einfach auf die Liste ziehen oder mit „+“ auswählen – private Schlüssel werden abgewiesen."
           iconSlot={keysOverview.menu}
-          actions={<OverviewLockButton />}
+          actions={<OverviewLockButton always />}
           onAdd={write ? () => pickRef.current?.click() : undefined}
           addLabel="Öffentlichen Schlüssel hinzufügen"
         />

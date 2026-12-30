@@ -266,7 +266,7 @@ export const MODULES: ModuleDef[] = [
  */
 const MODULE_NEED: Record<string, PackageKey[]> = { projects: ['team'], inventory: ['business', 'team', 'guard'], tickets: TICKET_PACKAGES, server: ['web', 'guard'], display: ['display'], shop: ['shop'], monitoring: ['guard'] };
 const PAGE_NEED: Record<string, PackageKey[]> = {
-  articles: ['business'], receipts: ['business'], agreements: ['business'], payments: ['business'], budget: ['business'],
+  articles: ['business'], receipts: ['business'], agreements: ['business'], payments: ['business'], 'bank-accounts': ['business'], budget: ['business'],
   projects: ['team'], tasks: ['team'], time: ['team'], meetings: ['team'], 'remote-support': ['team'],
   tickets: TICKET_PACKAGES, support: TICKET_PACKAGES, knowledge: TICKET_PACKAGES,
   servers: ['web', 'guard'], instances: ['web', 'guard'], keys: ['web', 'guard'], snippets: ['web', 'guard'],
@@ -327,12 +327,17 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   'receipt-inboxes': { title: 'Belegeingang', subtitle: 'Postfächer, aus denen Lieferantenbelege übernommen werden.' },
   articles: { title: 'Artikel', subtitle: 'Dein Artikelstamm, übersichtlich und schnell zur Hand.' },
   receipts: { title: 'Belege', subtitle: 'Entwürfe und Belegreferenzen für Deine tägliche Arbeit.' },
+  netscan: { title: 'NetScan', subtitle: 'Netzwerk eines Kunden von innen prüfen. Das Ergebnis ist ein Bericht als PDF.' },
+  webscan: { title: 'WebScan', subtitle: 'Internetanschluss und Domain eines Kunden von aussen prüfen. Das Ergebnis ist ein Bericht als PDF.' },
+  sitescan: { title: 'SiteScan', subtitle: 'Website eines Kunden prüfen: vier Fragen, Tempo und Google. Das Ergebnis ist ein Bericht als PDF.' },
+  mailscan: { title: 'MailScan', subtitle: 'Spam und Phishing in den Postfächern deiner Kunden und in den eigenen erkennen.' },
+  'bank-accounts': { title: 'Bankkonten', subtitle: 'Deine Bankverbindungen für Rechnungen und Zahlungen.' },
   knowledge: { title: 'Wissen', subtitle: 'Textbausteine für Antworten und Anleitungen für die Hilfeseite.' },
   agreements: { title: 'Verträge', subtitle: 'Abos und Pakete je Kunde – Rechnungen entstehen automatisch als Entwurf.' },
   budget: { title: 'Budget', subtitle: 'Geplante Ausgaben und Einnahmen – das Ist kommt aus Deinen Belegen und Bankbuchungen.' },
   payments: { title: 'Zahlungen', subtitle: 'Offene Posten, Zahlungseingänge und Bankkonten.' },
   inventory: { title: 'Geräte', subtitle: 'Jedes Gerät einzeln – mit Status, Zuordnung und QR-Etikett.' },
-  'inventory-sets': { title: 'Sets', subtitle: 'Gebündelte Geräte, die zusammen ausgegeben werden.' },
+  'inventory-sets': { title: 'Sets', subtitle: 'Gebündelte Geräte, die zusammen ausgegeben werden – z. B. ein ganzer Arbeitsplatz.' },
   'inventory-usage': { title: 'Im Einsatz', subtitle: 'Welcher Kunde und welcher Mitarbeiter welches Gerät hat.' },
   'inventory-handovers': { title: 'Übergaben', subtitle: 'Ausgaben, Verkäufe und Rückgaben mit Übergabeprotokoll.' },
   'inventory-scan': { title: 'Scanner', subtitle: 'QR-Etiketten scannen und gesammelt ausgeben, verkaufen oder zurücknehmen.' },

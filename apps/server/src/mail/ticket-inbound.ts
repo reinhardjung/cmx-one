@@ -149,7 +149,7 @@ export async function processMessage(
   if (dup && !opts.force) return record({ state: 'discarded', reason: 'Bereits verarbeitet (gleiche Message-ID).', ticketId: dup.ticket_id });
   if (parsed.problems.length && !opts.force) return quarantine('Mailinhalt ist unvollständig oder ungültig.');
 
-  const inboxAddrs = (await tx.query('SELECT id, address::text AS address, enabled FROM ticket_inbox')).rows as { id: string; address: string; enabled: boolean }[];
+  const inboxAddrs = (await tx.query('SELECT id, address::text AS address, enabled FROM ticket_inbox WHERE deleted_at IS NULL')).rows as { id: string; address: string; enabled: boolean }[];
   if (!opts.force) {
     const hits = inboxAddrs.filter((b) => b.enabled && parsed.recipients.includes(b.address.toLowerCase()));
     if (hits.length !== 1 || hits[0]!.id !== inbox.id) return quarantine('Empfängeradresse fehlt oder ist mehrdeutig.');

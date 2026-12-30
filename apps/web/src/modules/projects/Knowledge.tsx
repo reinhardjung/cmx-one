@@ -5,13 +5,13 @@
  * ausgefüllt). Liste wie Kontakte, Editor-Seite zweispaltig nach Regel 33 – keine Dialoge.
  */
 import { emptyKnowledgeEntry, helpEntryUrl, KNOWLEDGE_PLACEHOLDERS, knowledgeMatches, knowledgeReplyText, richTextToPlain, type KnowledgeEntry, type KnowledgeEntryInput, type KnowledgePlaceholder } from '@cmx/contracts';
-import { BookOpen, Button, Dialog, EditorHeader, ErrorState, ForbiddenState, Globe, LoadingState, notify, SectionCard, StatusChip, SwitchField, TextField, useFormat, type ColumnDef } from '@cmx/core';
+import { BookOpen, Button, Dialog, EditorHeader, ErrorState, ForbiddenState, Globe, LoadingState, notify, SectionCard, StatusChip, SwitchField, TextField, useFormat, Users, type ColumnDef } from '@cmx/core';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
 import { EditorActions } from '../shared/EditorActions';
-import { LookupField } from '../shared/fields';
+import { LookupField, UserField } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { NotesCard } from '../shared/NotesCard';
@@ -81,10 +81,10 @@ export function KnowledgeList() {
 }
 
 export function KnowledgeEditor({ id }: { id: string }) {
-  const { api } = useApp();
+  const { api, session } = useApp();
   const can = useCan();
   const helpUrl = useHelpUrl();
-  const ed = useEditor<KnowledgeEntry, KnowledgeEntryInput>(api.knowledge, id, emptyKnowledgeEntry);
+  const ed = useEditor<KnowledgeEntry, KnowledgeEntryInput>(api.knowledge, id, () => ({ ...emptyKnowledgeEntry(), responsibleUserId: session.user.id }));
   const ro = !can('tickets.write');
   if (ed.status === 'loading') return <LoadingState rows={8} />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Eintrag" />;
@@ -142,6 +142,9 @@ export function KnowledgeEditor({ id }: { id: string }) {
           <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Wissen „${d.title}“`} />
         </div>
         <EditorAside className="min-w-0">
+          <SectionCard title="Zuständig" icon={Users}>
+            <UserField label="Verantwortlich" value={d.responsibleUserId ?? null} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+          </SectionCard>
           <SectionCard title="Hilfeseite" icon={Globe}>
             <div className="space-y-2">
               <SwitchField label="Für Kunden sichtbar" checked={d.public} onChange={(v) => set({ public: v })} isDisabled={ro} />

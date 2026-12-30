@@ -1,11 +1,10 @@
 import { NETSCAN_STATE_TEXT, type Netscan, type NetscanNetwork, type NetscanOverview, type NetscanState } from '@cmx/contracts';
-import { ChevronDown, cx, Download, ErrorState, FileText, IconButton, LoadingState, Network, notify, PageHeader, SectionCard, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
+import { ChevronDown, cx, Download, ErrorState, FileText, IconButton, LoadingState, Network, notify, SectionCard, StatusChip, useFormat, type ColumnDef, type Tone } from '@cmx/core';
 import { useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
 import { saveBlob } from '../files/FileContent';
-import { useRegisterNew } from '../inventory/inventoryCommon';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useScanColumns } from './scan-ui';
 import { useContactOptions } from '../shared/fields';
@@ -25,7 +24,6 @@ export function NetscanPage() {
   const { api } = useApp();
   const fmt = useFormat();
   const [contact, article] = useScanColumns(api.netscans);
-  const { addFn, registerNew } = useRegisterNew();
   const { value, status, error, reload } = useLoad<NetscanOverview>(() => api.netscan.overview(), [api]);
   const download = async (f: { id: string; name: string }) => {
     try {
@@ -42,10 +40,8 @@ export function NetscanPage() {
     { key: 'finishedAt', label: 'Beendet', width: 170, filter: 'date', render: (n) => (n.finishedAt ? fmt.dateTime(n.finishedAt) : '–') },
   ];
   return (
-    <div className="space-y-4" data-testid="page-netscan">
-      <PageHeader title="NetScan" icon={Network} subtitle="Netzwerk eines Kunden von innen prüfen. Das Ergebnis ist ein Bericht als PDF." onAdd={addFn ?? undefined} addLabel="Netzscan: neu anlegen" />
+    <div className="space-y-4">
       <ResourceListPage<Netscan>
-        hideHeader
         listKey="netscan"
         pageKey="netscan"
         perm="files"
@@ -56,7 +52,6 @@ export function NetscanPage() {
         defaultSort={{ field: 'createdAt', direction: 'desc' }}
         rowHref={(n) => href(`netscan/${n.id}`, 'system')}
         onNew={() => navigate(href('netscan/new', 'system'))}
-        registerNew={registerNew}
         emptyTitle="Noch keine Netzscans."
       />
       {status === 'error' ? (

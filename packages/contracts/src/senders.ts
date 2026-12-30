@@ -17,6 +17,8 @@ export interface SenderAccount {
   smtpUser: string;
   /** Das Passwort wird nie zurückgegeben */
   passwordConfigured: boolean;
+  /** Zuständige Person (Regel 176) */
+  responsibleUserId?: Id | null;
 }
 export type SenderAccountInput = Omit<SenderAccount, 'id' | 'version' | 'passwordConfigured'> & { password?: string; expectedVersion: number };
 

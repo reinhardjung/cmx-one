@@ -214,13 +214,19 @@ test('G39 Banken in den Einstellungen; Standardbank wird in neuen Belegen vorbel
   const list = page.getByTestId('bank-accounts');
   await expect(list.getByRole('row', { name: /QR-Konto/ })).toContainText('QR-IBAN');
   await expect(list.getByRole('row', { name: /Geschäftskonto/ })).toContainText('Standard');
+  // eigene Seite wie Kontakte (Regel 176), Einstellungen gehen zu; zurück stehen sie wieder beim Reiter „Banken“
   await list.getByRole('link', { name: 'QR-Konto' }).click();
-  await expect(page.getByTestId('account-dialog')).toContainText('Gültige QR-IBAN');
+  const editor = page.getByTestId('account-editor');
+  await expect(editor).toContainText('Gültige QR-IBAN');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor.getByTestId('field-responsible')).toBeVisible();
+  await expect(editor.getByTestId('notes-card')).toHaveCount(1);
   await page.getByTestId('account-default').click();
-  await page.getByTestId('account-save').click();
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
+  await page.getByTestId('editor-back').click();
   await expect(list.getByRole('row', { name: /QR-Konto/ })).toContainText('Standard');
   await expect(list.getByRole('row', { name: /Geschäftskonto/ })).not.toContainText('Standard');
-  await expect(page.getByTestId('account-dialog')).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Einstellungen' })).toBeHidden();
   await page.goto('/#/receipts/new?module=business');

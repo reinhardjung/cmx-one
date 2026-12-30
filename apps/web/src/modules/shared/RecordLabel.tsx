@@ -16,6 +16,7 @@ const RECORDS = {
   sshKey: { path: 'keys', module: 'server', read: 'sshkeys.read', one: 'SSH-Key', all: 'Alle SSH-Keys' },
   receipt: { path: 'receipts', module: 'business', read: 'receipts.read', one: 'Beleg', all: 'Alle Belege' },
   payment: { path: 'payments', module: 'business', read: 'payments.read', one: 'Zahlung', all: 'Alle Zahlungen' },
+  bankAccount: { path: 'bank-accounts', module: 'business', read: 'payments.read', one: 'Bankkonto', all: 'Alle Bankkonten' },
   budget: { path: 'budget', module: 'business', read: 'budget.read', one: 'Budgetposten', all: 'Alle Budgetposten' },
   set: { path: 'inventory-sets', module: 'inventory', read: 'inventory.read', one: 'Set', all: 'Alle Sets' },
   displayTemplate: { path: 'display-templates', module: 'display', read: null, one: 'Vorlage', all: 'Alle Vorlagen' },

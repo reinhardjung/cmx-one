@@ -1,16 +1,18 @@
 import { ApiError, isSesHost, type RecordMeta, type SenderAccount, type SenderAccountInput, type SmtpTls } from '@cmx/contracts';
-import { EditorHeader, ErrorState, FormGrid, IconButton, LoadingState, Mail, notify, SectionCard, SelectField, Send, Server, TextField } from '@cmx/core';
+import { EditorHeader, ErrorState, FormGrid, IconButton, LoadingState, Mail, notify, SectionCard, SelectField, Send, Server, TextField, Users } from '@cmx/core';
 import { useMemo, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
 import { useBackToSettings } from '../shared/backTo';
 import { EditorActions } from '../shared/EditorActions';
+import { EditorAside } from '../shared/EditorAside';
+import { UserField } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
 
 type Rec = SenderAccount & RecordMeta;
 type Draft = Omit<SenderAccountInput, 'expectedVersion'>;
-const inputOf = ({ label, fromAddress, fromName, smtpHost, smtpPort, smtpTls, smtpUser, password }: Draft, expectedVersion: number): SenderAccountInput => ({
+const inputOf = ({ label, fromAddress, fromName, smtpHost, smtpPort, smtpTls, smtpUser, password, responsibleUserId }: Draft, expectedVersion: number): SenderAccountInput => ({
   label: label.trim() || fromAddress.trim(),
   fromAddress: fromAddress.trim(),
   fromName: fromName.trim(),
@@ -19,13 +21,14 @@ const inputOf = ({ label, fromAddress, fromName, smtpHost, smtpPort, smtpTls, sm
   smtpTls,
   smtpUser: smtpUser.trim(),
   password,
+  responsibleUserId: responsibleUserId ?? null,
   expectedVersion,
 });
 const PORT: Record<SmtpTls, number> = { starttls: 587, smtps: 465 };
 
 /** Absender-Konto auf eigener Seite (Regeln 111 und 146), geöffnet aus Einstellungen → E-Mail-Absender. Nur Administration. */
 export function SenderEditor({ id }: { id: string }) {
-  const { api } = useApp();
+  const { api, session } = useApp();
   const mod = useRoute().params.get('module') ?? 'start';
   const { back, extra } = useBackToSettings('senders');
   const [testing, setTesting] = useState(false);
@@ -40,7 +43,7 @@ export function SenderEditor({ id }: { id: string }) {
     }),
     [api],
   );
-  const ed = useEditor<Rec, Draft>(service, id, () => ({ label: '', fromAddress: '', fromName: '', smtpHost: '', smtpPort: 587, smtpTls: 'starttls', smtpUser: '' }));
+  const ed = useEditor<Rec, Draft>(service, id, () => ({ label: '', fromAddress: '', fromName: '', smtpHost: '', smtpPort: 587, smtpTls: 'starttls', smtpUser: '', responsibleUserId: session.user.id }));
   if (ed.status === 'loading') return <LoadingState rows={6} />;
   if (ed.status !== 'ready') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const rec = ed.record;
@@ -88,48 +91,55 @@ export function SenderEditor({ id }: { id: string }) {
         }}
         saving={ed.saving}
       />
-      <div className="space-y-4">
-        <SectionCard title="Absender" icon={Mail}>
-          <FormGrid cols={3}>
-            <TextField label="Absender-E-Mail" required type="email" value={d.fromAddress} onChange={(v) => set({ fromAddress: v })} error={ed.fieldErrors.fromAddress} hint="Diese Adresse sehen die Empfänger." data-testid="sender-from" />
-            <TextField label="Absendername" value={d.fromName} onChange={(v) => set({ fromName: v })} error={ed.fieldErrors.fromName} hint="Zum Beispiel deine Firma." data-testid="sender-name" />
-            <TextField label="Bezeichnung" value={d.label} onChange={(v) => set({ label: v })} error={ed.fieldErrors.label} hint="Nur für dich. Leer = Absender-E-Mail." data-testid="sender-label" />
-          </FormGrid>
-        </SectionCard>
-        <SectionCard title="Postausgang (SMTP)" icon={Server}>
-          <FormGrid cols={3}>
-            <TextField label="SMTP-Server" required value={d.smtpHost} onChange={(v) => set({ smtpHost: v })} error={ed.fieldErrors.smtpHost} placeholder="z. B. mail.example.ch" hint="Adresse des Postausgangs bei deinem Anbieter." data-testid="sender-host" />
-            <SelectField<SmtpTls>
-              label="Verschlüsselung"
-              required
-              value={d.smtpTls}
-              onChange={(v) => v && set({ smtpTls: v, smtpPort: d.smtpPort === PORT[d.smtpTls] ? PORT[v] : d.smtpPort })}
-              options={[
-                { value: 'starttls', label: 'STARTTLS' },
-                { value: 'smtps', label: 'SMTPS' },
-              ]}
-              data-testid="sender-tls"
-            />
-            <TextField label="Port" type="number" value={String(d.smtpPort)} onChange={(v) => set({ smtpPort: Number(v) })} error={ed.fieldErrors.smtpPort} hint="Meist 587 bei STARTTLS, 465 bei SMTPS." data-testid="sender-port" />
-            <TextField label="Benutzername" value={d.smtpUser} onChange={(v) => set({ smtpUser: v })} autoComplete="off" error={ed.fieldErrors.smtpUser} hint="Meist die ganze E-Mail-Adresse." data-testid="sender-user" />
-            <TextField
-              label="Passwort"
-              type="password"
-              autoComplete="new-password"
-              value={d.password ?? ''}
-              onChange={(v) => set({ password: v || undefined })}
-              error={ed.fieldErrors.password}
-              placeholder={rec?.passwordConfigured ? 'Gespeichert – leer lassen zum Beibehalten' : ''}
-              hint="Das Passwort dieses Postfachs. Manche Anbieter verlangen ein App-Passwort."
-              data-testid="sender-password"
-            />
-          </FormGrid>
-          <p className="mt-3 text-xs text-[var(--muted)]">
-            {isSesHost(d.smtpHost)
-              ? 'Amazon SES: Benutzername und Passwort sind die „SMTP-Zugangsdaten“ aus der SES-Verwaltung, nicht deine AWS-Anmeldung. Die Absender-Adresse muss dort bestätigt sein.'
-              : 'Für den Newsletter: ein Konto bei Amazon SES, zum Beispiel mit dem Server email-smtp.eu-central-1.amazonaws.com. Für alles andere genügt ein gewöhnliches Postfach.'}
-          </p>
-        </SectionCard>
+      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+        <div className="space-y-4 min-w-0">
+          <SectionCard title="Absender" icon={Mail}>
+            <FormGrid cols={3}>
+              <TextField label="Absender-E-Mail" required type="email" value={d.fromAddress} onChange={(v) => set({ fromAddress: v })} error={ed.fieldErrors.fromAddress} hint="Diese Adresse sehen die Empfänger." data-testid="sender-from" />
+              <TextField label="Absendername" value={d.fromName} onChange={(v) => set({ fromName: v })} error={ed.fieldErrors.fromName} hint="Zum Beispiel deine Firma." data-testid="sender-name" />
+              <TextField label="Bezeichnung" value={d.label} onChange={(v) => set({ label: v })} error={ed.fieldErrors.label} hint="Nur für dich. Leer = Absender-E-Mail." data-testid="sender-label" />
+            </FormGrid>
+          </SectionCard>
+          <SectionCard title="Postausgang (SMTP)" icon={Server}>
+            <FormGrid cols={3}>
+              <TextField label="SMTP-Server" required value={d.smtpHost} onChange={(v) => set({ smtpHost: v })} error={ed.fieldErrors.smtpHost} placeholder="z. B. mail.example.ch" hint="Adresse des Postausgangs bei deinem Anbieter." data-testid="sender-host" />
+              <SelectField<SmtpTls>
+                label="Verschlüsselung"
+                required
+                value={d.smtpTls}
+                onChange={(v) => v && set({ smtpTls: v, smtpPort: d.smtpPort === PORT[d.smtpTls] ? PORT[v] : d.smtpPort })}
+                options={[
+                  { value: 'starttls', label: 'STARTTLS' },
+                  { value: 'smtps', label: 'SMTPS' },
+                ]}
+                data-testid="sender-tls"
+              />
+              <TextField label="Port" type="number" value={String(d.smtpPort)} onChange={(v) => set({ smtpPort: Number(v) })} error={ed.fieldErrors.smtpPort} hint="Meist 587 bei STARTTLS, 465 bei SMTPS." data-testid="sender-port" />
+              <TextField label="Benutzername" value={d.smtpUser} onChange={(v) => set({ smtpUser: v })} autoComplete="off" error={ed.fieldErrors.smtpUser} hint="Meist die ganze E-Mail-Adresse." data-testid="sender-user" />
+              <TextField
+                label="Passwort"
+                type="password"
+                autoComplete="new-password"
+                value={d.password ?? ''}
+                onChange={(v) => set({ password: v || undefined })}
+                error={ed.fieldErrors.password}
+                placeholder={rec?.passwordConfigured ? 'Gespeichert – leer lassen zum Beibehalten' : ''}
+                hint="Das Passwort dieses Postfachs. Manche Anbieter verlangen ein App-Passwort."
+                data-testid="sender-password"
+              />
+            </FormGrid>
+            <p className="mt-3 text-xs text-[var(--muted)]">
+              {isSesHost(d.smtpHost)
+                ? 'Amazon SES: Benutzername und Passwort sind die „SMTP-Zugangsdaten“ aus der SES-Verwaltung, nicht deine AWS-Anmeldung. Die Absender-Adresse muss dort bestätigt sein.'
+                : 'Für den Newsletter: ein Konto bei Amazon SES, zum Beispiel mit dem Server email-smtp.eu-central-1.amazonaws.com. Für alles andere genügt ein gewöhnliches Postfach.'}
+            </p>
+          </SectionCard>
+        </div>
+        <EditorAside>
+          <SectionCard title="Zuständig" icon={Users}>
+            <UserField label="Verantwortlich" value={d.responsibleUserId ?? null} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} />
+          </SectionCard>
+        </EditorAside>
       </div>
     </div>
   );

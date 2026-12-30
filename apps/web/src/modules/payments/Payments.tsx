@@ -1,6 +1,6 @@
 import { regionNumber, allocationSummary, dueInvoices, openInvoices, isReceiptOverdue, receiptTotals, TRANSACTION_STATE_TEXT, transactionState, type CamtImport, type CamtPreview, type PaymentTransaction, type Receipt } from '@cmx/contracts';
-import { Button, todayIso, Dialog, FileDrop, formatMoney, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, useFormat, type ColumnDef } from '@cmx/core';
-import { useState } from 'react';
+import { Button, todayIso, Dialog, FileDrop, formatMoney, labelOptions, notify, PageHeader, SimulatedBadge, StatusChip, Tabs, useFormat, type ColumnDef } from '@cmx/core';
+import { useMemo, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { OverviewLockButton } from '../../app/dashboard-config';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -9,16 +9,19 @@ import { openTile, span, tileHere } from '../../app/tile-filters';
 import { useCurrencyFilterOptions } from '../shared/fields';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { defaultOverviewTiles, OverviewCard, statTile, useModuleOverview, useSharedLoad, type OverviewTileDef } from '../shared/ModuleOverview';
-import { BankAccountsManager } from './BankAccounts';
+import { BankAccountsList } from './BankAccounts';
 import { MissingReceiptsCard, YearDownloadCard } from './Bookkeeping';
 import { PaymentOrderCards } from './PaymentOrders';
-import { budgetText, useBudgetBank } from './BudgetBooking';
+import { budgetText, useBudgetBank, withBudgetFilter } from './BudgetBooking';
+import { useRegisterNew, type RegisterNew } from '../inventory/inventoryCommon';
 
 type Tab = 'overview' | 'transactions' | 'accounts';
 
-export function Payments() {
+export function Payments({ tab: fixed }: { tab?: Tab } = {}) {
   const route = useRoute();
-  const tab: Tab = (route.params.get('tab') as Tab) ?? 'overview';
+  const tab: Tab = fixed ?? (route.params.get('tab') as Tab) ?? 'overview';
+  // „+“ neben dem Titel legt an, was der offene Reiter zeigt (Regel 9)
+  const { addFn, registerNew } = useRegisterNew();
   const setTab = (t: Tab) => navigate(href('payments', route.params.get('module') ?? 'business', t === 'overview' ? {} : { tab: t }));
   const { api } = useApp();
   const fmt = useFormat();
@@ -27,7 +30,7 @@ export function Payments() {
   const overview = useModuleOverview('payments', [...payStats, ...defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: (t) => navigate(href(`payments/${t.id}`, 'business')), rowHref: (t) => href(`payments/${t.id}`, 'business'), openList: (tile) => tileHere(tile, { tab: 'transactions' }) })]);
   return (
     <div data-testid="page-payments">
-      <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." iconSlot={overview.menu} actions={<OverviewLockButton />} />
+      <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." iconSlot={overview.menu} actions={<OverviewLockButton always={tab !== 'overview'} />} onAdd={addFn ?? undefined} addLabel={tab === 'accounts' ? 'Bankkonto: neu anlegen' : 'Transaktion: neu erfassen'} />
       {overview.view}
       <div className="mb-4">
         <Tabs
@@ -42,7 +45,7 @@ export function Payments() {
           ]}
         />
       </div>
-      {tab === 'overview' ? <Overview /> : tab === 'transactions' ? <Transactions /> : <BankAccountsManager />}
+      {tab === 'overview' ? <Overview /> : tab === 'transactions' ? <Transactions registerNew={registerNew} /> : <BankAccountsList registerNew={registerNew} />}
     </div>
   );
 }
@@ -322,7 +325,7 @@ function CamtImportButton() {
     </>
   );
 }
-function Transactions() {
+function Transactions({ registerNew }: { registerNew: RegisterNew }) {
   const { api } = useApp();
   const fmt = useFormat();
   // Bezeichnungen für Bankkonto und zugeordneten Beleg
@@ -331,6 +334,7 @@ function Transactions() {
     return { accounts: accounts.items, receipts: receipts.items };
   }, [api]);
   const bank = useBudgetBank();
+  const service = useMemo(() => withBudgetFilter(api.transactions, bank), [api, bank.value]);
   const TONE = { open: 'warning', partial: 'warning', assigned: 'success', reversal: 'danger' } as const;
   // Original CMX One 1.17.39 (business/payments PaymentsWorkspace): Buchungsdatum, Valutadatum, Zahlungspflichtiger / Empfänger, Verwendungszweck, Referenznummer, Betrag, Währung,
   // Zugeordneter Beleg, Zuordnungsstatus (Auswahlfilter statt Reiter), Bankkonto; Rest (Altversion Teilzuordnung) bleibt
@@ -343,13 +347,13 @@ function Transactions() {
     { key: 'reference', label: 'Referenznummer', width: 200, render: (t) => t.reference },
     { key: 'amount', label: 'Betrag', width: 150, amount: true, render: (t) => <span className="tabular-nums">{regionNumber(t.amount, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> },
     { key: 'currency', label: 'Währung', width: 100, filter: 'suggest', filterOptions: currencyOptions, render: (t) => t.currency },
-    { key: 'receipt', label: 'Zugeordneter Beleg', width: 220, filter: 'none', sortable: false, render: (t) => { const r = refs?.receipts.find((x) => x.id === t.receiptId); return r ? [r.number, r.subject].filter(Boolean).join(' · ') : ''; } },
+    { key: 'receipt', label: 'Zugeordneter Beleg', width: 220, render: (t) => { const r = refs?.receipts.find((x) => x.id === t.receiptId); return r ? [r.number, r.subject].filter(Boolean).join(' · ') : ''; } },
     { key: 'state', label: 'Zuordnungsstatus', width: 200, filter: 'select', filterOptions: (Object.keys(TRANSACTION_STATE_TEXT) as (keyof typeof TRANSACTION_STATE_TEXT)[]).map((x) => ({ value: TRANSACTION_STATE_TEXT[x], label: TRANSACTION_STATE_TEXT[x] })), render: (t) => <StatusChip tone={TONE[transactionState(t)]}>{TRANSACTION_STATE_TEXT[transactionState(t)]}</StatusChip> },
     // Regel 115: nur mit Recht „budget“; zugeordneter Posten oder Vorschlag
-    ...(bank.allowed ? [{ key: 'budget', label: 'Budget', width: 260, filter: 'none', sortable: false, render: (t) => { const b = budgetText(bank, t.id); return b ? b.suggested ? <StatusChip tone="warning">Vorschlag: {b.text}</StatusChip> : b.text : ''; } } satisfies ColumnDef<PaymentTransaction>] : []),
+    ...(bank.allowed ? [{ key: 'budget', label: 'Budget', width: 260, sortable: false, render: (t) => { const b = budgetText(bank, t.id); return b ? b.suggested ? <StatusChip tone="warning">Vorschlag: {b.text}</StatusChip> : b.text : ''; } } satisfies ColumnDef<PaymentTransaction>] : []),
     // Altversion: offener Restbetrag einer Zahlung, die nur teilweise zugeordnet ist
     { key: 'remaining', label: 'Rest', width: 120, amount: true, render: (t) => (t.reversalOfId ? '' : formatMoney(allocationSummary(t).remaining, t.currency)) },
-    { key: 'bankAccount', label: 'Bankkonto', width: 250, filter: 'none', sortable: false, render: (t) => refs?.accounts.find((x) => x.id === t.bankAccountId)?.label ?? '' },
+    { key: 'bankAccount', label: 'Bankkonto', width: 250, filter: 'suggest', filterOptions: labelOptions((refs?.accounts ?? []).map((a) => a.label)), render: (t) => refs?.accounts.find((x) => x.id === t.bankAccountId)?.label ?? '' },
   ];
   return (
     <ResourceListPage<PaymentTransaction>
@@ -359,11 +363,12 @@ function Transactions() {
       perm="payments"
       entity="transaction"
       backup="transactions"
-      service={api.transactions}
+      service={service}
       columns={columns}
       rowLabel={(t) => `${t.bookingDate} ${t.counterparty}`}
       rowHref={(t) => href(`payments/${t.id}`, 'business')}
       onNew={() => navigate(href('payments/new', 'business'))}
+      registerNew={registerNew}
       defaultSort={{ field: 'bookingDate', direction: 'desc' }}
     />
   );

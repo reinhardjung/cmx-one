@@ -4,7 +4,7 @@ import { EmployeeSettingsPanel } from '../modules/employee/EmployeeSettingsPanel
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ClaudeSettingsPanel } from './ClaudeSettingsPanel';
 import { RECEIPT_TYPE_LABEL } from '../modules/receipts/receiptPdf';
-import { BankAccountsManager } from '../modules/payments/BankAccounts';
+import { BankAccountsPanel } from '../modules/payments/BankAccounts';
 import { SigningSettings } from '../modules/receipts/Signing';
 import { SmsSettingsPanel } from '../modules/contacts/Sms';
 import { AlarmSettingsPanel } from '../modules/contacts/Alarms';
@@ -232,7 +232,7 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         ) : active === 'calendar' ? (
           <CalendarSyncPanel />
         ) : active === 'banks' ? (
-          <BankAccountsManager compact />
+          <BankAccountsPanel onLeave={onClose} />
         ) : active === 'receipts' ? (
           <div className="space-y-5">
             <ModuleCurrencyEditor module="receipts" manage={manage} />

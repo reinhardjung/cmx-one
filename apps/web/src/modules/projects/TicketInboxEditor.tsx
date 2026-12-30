@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { useApp } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { useBackToSettings } from '../shared/backTo';
+import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
 import { UserField } from '../shared/fields';
 import { useEditor } from '../shared/useEditor';
@@ -76,6 +77,20 @@ export function TicketInboxEditor({ id }: { id: string }) {
         subtitle="E-Mail-Eingang"
         onAdd={ed.isNew ? ed.reset : () => navigate(href('ticket-inboxes/new', mod, extra), { force: true })}
         addLabel="E-Mail-Eingang: neu anlegen"
+        extraActions={
+          <EditorActions
+            record={rec}
+            noun="E-Mail-Eingang"
+            readOnly={false}
+            canDelete
+            dirty={ed.dirty}
+            onRemove={(rid) => api.ticketMail.removeInbox(rid)}
+            onDuplicated={() => undefined}
+            onDone={back}
+            permanent={{ label: 'E-Mail-Eingang entfernen', question: 'E-Mail-Eingang entfernen?', message: 'Nachrichten an dieses Postfach werden nicht mehr zu Tickets, und Antworten gehen nicht mehr darüber hinaus. Vorhandene Tickets samt Verlauf und das Postfach selbst bleiben. Für eine Pause genügt es, „Eingang aktiv“ auszuschalten.', done: 'E-Mail-Eingang entfernt' }}
+            testIdPrefix="inbox"
+          />
+        }
         dirty={ed.dirty}
         onBack={back}
         onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
