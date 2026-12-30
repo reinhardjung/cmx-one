@@ -1,22 +1,41 @@
-import type { ScanConsent, WebscanConsent } from './scan-consent';
+import type { Id, RecordMeta } from './common';
+import type { Note } from './domain';
+import type { WebscanConsent } from './scan-consent';
 
-/** WebScan (Reiny 24.12.2026): Prüfung von aussen, das Gegenstück zu cmx-netscan. Ziel ist ein eingetragener Server oder ein freier Name. */
-export interface WebscanInput {
-  /** steht im Bericht; leer = der Kunde, ohne Kunde die erste Adresse */
-  name: string;
-  /** Kunde (Kontakt); null = eigener Anschluss oder eigene Domain */
-  contactId: string | null;
-  /** eingetragener Server, der geprüft wird; null = nicht eingetragen */
-  targetServerId: string | null;
-  /** Server, von dem aus gescannt wird; null = der Server von CMX One selbst */
-  serverId: string | null;
-  /** öffentliche IP, Hostname oder Netz bis 16 Adressen: Portscan */
-  targets: string[];
-  /** nur DNS, Mail-Schutz, Webseite und Zertifikat */
-  domains: string[];
+/**
+ * WebScan (Reiny 24.12.2026): Prüfung von aussen, das Gegenstück zu NetScan. Seit 29.12.2026 (Regeln 123, 150 und 169) gleich
+ * aufgebaut: ein Eintrag je Scan, immer für einen Kunden und immer über den Scanner.
+ */
+export type WebscanState = 'new' | 'waiting' | 'running' | 'done' | 'failed';
+export const WEBSCAN_STATE_TEXT: Record<WebscanState, string> = { new: 'Neu', waiting: 'Wartet', running: 'Läuft', done: 'Abgeschlossen', failed: 'Fehlerhaft' };
+/** So viele WebScans laufen höchstens gleichzeitig; weitere warten und starten von selbst */
+export const WEBSCAN_PARALLEL = 3;
+
+export interface Webscan extends RecordMeta {
+  /** Kunde; für eigene Anschlüsse und Server die eigene Firma. null = Scan ohne Kunde (bis 1.0.80) oder Kontakt gelöscht */
+  contactId: Id | null;
+  /** eingetragener externer Server, dem der Bericht zugeordnet wird („Jetzt scannen“ an seiner Seite) */
+  targetServerId: Id | null;
+  /** öffentliche IP, Hostname oder Netz bis 16 Adressen, mit Komma getrennt: Portscan */
+  targets: string;
+  /** nur DNS, Mail-Schutz, Webseite und Zertifikat, mit Komma getrennt */
+  domains: string;
+  /** «Wird verrechnet mit» */
+  articleId: Id | null;
+  variantId: Id | null;
+  responsibleUserId: Id | null;
+  notes?: Note[];
+  /** nur lesend */
+  state: WebscanState;
+  finishedAt: string | null;
+  /** Kontakt, ohne ihn der damalige Name */
+  customer: string;
+  /** „Nummer · Name · Variante“ */
+  article: string;
 }
+export type WebscanInput = Pick<Webscan, 'contactId' | 'targetServerId' | 'targets' | 'domains' | 'articleId' | 'variantId' | 'responsibleUserId' | 'notes'>;
 
-/** Wem gehört die Adresse? Wird vor dem Scan zur Bestätigung gezeigt. */
+/** Wem gehört die Adresse? Wird vor dem Scan gezeigt. */
 export interface WebscanTarget {
   ip: string;
   hostname: string;
@@ -24,77 +43,50 @@ export interface WebscanTarget {
   country: string;
 }
 
-export interface WebscanCheck {
-  targets: WebscanTarget[];
-  /** Adresse des Scanners, damit die Firewall des Kunden sie für die Dauer des Scans ausnehmen kann; '' = unbekannt */
-  scannerIp: string;
+/** Laufender Stand, getrennt vom Datensatz */
+export interface WebscanStatus {
+  state: WebscanState;
+  /** aktueller Schritt, solange der Scan läuft */
+  step: string;
+  error: string;
+  /** Name des Scanners zur Zeit des Scans; '' = noch nicht gescannt */
+  scanner: string;
+  /** Adressen des gespeicherten Stands; null = noch nicht geprüft */
+  checked: WebscanTarget[] | null;
   /** Für einen Kunden startet der Scan erst mit unterschriebenem Einverständnis; die eigene Firma braucht keines */
   consentNeeded: boolean;
   /** gültig unterschrieben oder noch offen, genau für diese Adressen und Domains */
   consent: WebscanConsent | null;
-}
-
-export interface WebscanRun extends WebscanInput {
-  id: string;
-  /** Name des Scanners zur Zeit des Scans */
-  scanner: string;
-  state: 'running' | 'succeeded' | 'failed';
-  /** aktueller Schritt, solange der Scan läuft */
-  step: string;
-  error: string | null;
-  startedAt: string;
-  finishedAt: string | null;
-  actorName: string;
   /** Bericht und Rohdaten (JSON, CSV) in Dateien → „WebScans“; null, wenn gelöscht oder nicht erstellt */
-  reportFile: { id: string; name: string } | null;
-  dataFile: { id: string; name: string } | null;
+  report: { id: Id; name: string } | null;
+  data: { id: Id; name: string } | null;
+  receipt: { id: Id; number: string } | null;
   ports: number;
   findings: number;
   urgent: number;
   /** offene Ports antworteten während des Scans nicht mehr: die Firewall hat den Scanner vermutlich gesperrt */
   blocked: boolean;
-  /** Name des Kunden; '' = ohne Kunde */
-  customer: string;
-  consent: ScanConsent | null;
-  /** zuletzt verrechnet mit */
-  articleId: string | null;
-  variantId: string | null;
-  receipt: { id: string; number: string } | null;
-  /** Versand, Aufrufe durch den Kunden, Rechnung; neueste zuerst */
-  log: { id: string; at: string; text: string }[];
+  /** neueste zuerst */
+  log: { id: Id; at: string; text: string }[];
 }
 
-/** Eingetragener Server zur Auswahl unter „Was soll geprüft werden?“ */
-export interface WebscanCandidate {
+/** Der eine Server, über den alle WebScans laufen */
+export interface WebscanScanner {
   id: string;
   name: string;
-  /** nicht von CMX One verwaltet */
-  external: boolean;
-  /** der Server, auf dem CMX One selbst läuft */
-  self: boolean;
-  /** am Server eingetragener Kontakt */
-  contactId: string | null;
-  /** öffentliche IP, ersatzweise der Hostname; '' = keine */
-  target: string;
-  /** Hostname und Domains der Instanzen, höchstens WEBSCAN_MAX_ENTRIES */
-  domains: string[];
+  ipAddress: string;
+  /** CMX One hat geprüften Zugang; sonst muss er neu verbunden werden */
+  ready: boolean;
 }
 
-export interface WebscanOverview {
-  /** neueste zuerst */
-  runs: WebscanRun[];
-  /** angefragt oder unterschrieben, aber noch nicht gescannt; neueste zuerst */
-  consents: WebscanConsent[];
-  /** Server mit geprüftem CMX-Zugang */
-  servers: { id: string; name: string }[];
-  /** eigene Server ohne geprüften CMX-Zugang: stehen zur Wahl und lassen sich dabei gleich verbinden */
-  pending: { id: string; name: string; ipAddress: string }[];
+export interface WebscanSetup {
+  /** null = noch keiner verbunden: Dann startet kein Scan */
+  scanner: WebscanScanner | null;
   /** öffentlicher Schlüssel von CMX One für Server ohne Kennwort-Anmeldung; '' = Termix ist nicht eingerichtet */
   publicKey: string;
-  candidates: WebscanCandidate[];
 }
 
-/** Neuen Scanner-Server einbinden: CMX meldet sich einmal an und richtet seinen Zugang selbst ein */
+/** Scanner verbinden (er ersetzt den bisherigen): CMX meldet sich einmal an und richtet seinen Zugang selbst ein */
 export interface WebscanScannerInput {
   name: string;
   ipAddress: string;

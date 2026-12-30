@@ -29,7 +29,7 @@ export function InventoryItemsPage() {
     return value ? { value: value.total, hint: 'Geräte' } : null;
   };
   const overview = useModuleOverview('inventory', [
-    ...defaultOverviewTiles({ service: api.inventory, label: (i) => i.name, detail: (i) => i.inventoryNumber, onOpen: (i) => navigate(href(`inventory/${i.id}`, mod)) }),
+    ...defaultOverviewTiles({ service: api.inventory, label: (i) => i.name, detail: (i) => i.inventoryNumber, onOpen: (i) => navigate(href(`inventory/${i.id}`, mod)), rowHref: (i) => href(`inventory/${i.id}`, mod) }),
     statTile('stock', 'Im Lager', count('Lager'), undefined, tileHere('status:stock')),
     statTile('lent', 'Verliehen', count('Verliehen'), undefined, tileHere('status:lent')),
     statTile('sold', 'Verkauft', count('Verkauft'), undefined, tileHere('status:sold')),
@@ -107,7 +107,7 @@ function Items({ registerNew }: { registerNew: RegisterNew }) {
         columns={columns}
         rowLabel={(i) => `${i.inventoryNumber} ${i.name}`}
         defaultSort={{ field: 'inventoryNumber', direction: 'asc' }}
-        onOpen={(i) => navigate(href(`inventory/${i.id}`, mod))}
+        rowHref={(i) => href(`inventory/${i.id}`, mod)}
         onNew={() => navigate(href('inventory/new', mod))}
         registerNew={registerNew}
         extraRowActions={(i) => [{ key: 'label', label: 'QR-Etikett', icon: QrCode, onAction: () => setLabels([itemLabel(i, label)]) }]}

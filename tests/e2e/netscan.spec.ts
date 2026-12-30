@@ -124,6 +124,51 @@ test('NetScan: Ergebnis von Hand hochladen, Bericht, Netze und Anleitung für de
   await expect(page.getByTestId('netscan-scan')).toContainText('20 Geräte, 13 Hinweise');
 });
 
+test('NetScan: «Verrechnung» unter «Kontakt», Artikel mit Nummer und Name; Liste filtert und verlinkt Kontakt und Artikel', async ({ page }) => {
+  await boot(page, 'netscan/new?module=system');
+  const save = async (contact: string, article: string) => {
+    await selectOption(page, 'field-contact', contact);
+    await page.getByTestId('netscan-article').getByRole('combobox').click();
+    await page.getByRole('option', { name: article }).first().click();
+    await expect(page.getByTestId('netscan-article').getByTestId('creatable-value')).toContainText(article);
+    await page.getByTestId('editor-save').click();
+    await expect(page).toHaveURL(/netscan\/[0-9a-f-]{36}/);
+  };
+  await save(CONTACT, 'Support-Stunde');
+  await expect(page.locator('[data-section]').filter({ hasText: /^(Zuständig|Kontakt|Verrechnung|Dateien)/ }).locator('h2')).toHaveText(['Zuständig', 'Kontakt', 'Verrechnung', 'Dateien']);
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/shot/netscan-editor.png' });
+  await page.goto('/#/netscan/new?module=system');
+  await save('Atelier Nord', 'Hosting');
+  await page.goto('/#/netscan?module=system');
+  await expect(page.getByTestId('row')).toHaveCount(2);
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/shot/netscan-liste.png' });
+
+  const article = page.getByTestId('filter-article');
+  await article.click();
+  await page.getByRole('option', { name: /Support-Stunde/ }).click();
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await expect(page.getByTestId('row')).toContainText(CONTACT);
+  await article.fill('');
+  await page.getByTestId('filter-customer').fill('Atelier');
+  await expect(page.getByTestId('row')).toHaveCount(1);
+  await expect(page.getByTestId('link-article')).toHaveAttribute('href', /#\/articles\/[0-9a-f-]{36}\?.*variant=/);
+
+  // CMD-/Ctrl-Klick: neuer Tab, die Liste bleibt stehen
+  const opened = page.context().waitForEvent('page');
+  await page.getByTestId('link-customer').click({ modifiers: ['ControlOrMeta'] });
+  await expect(await opened).toHaveURL(/contacts\//);
+  await (await opened).close();
+  await expect(page).toHaveURL(/#\/netscan\?/);
+  await page.getByTestId('link-article').click();
+  await expect(page).toHaveURL(/articles\//);
+  await page.goBack();
+  await page.getByTestId('link-customer').first().click();
+  await expect(page).toHaveURL(/contacts\//);
+  await page.goBack();
+  await page.getByTestId('row').first().getByTestId('netscan-chip').or(page.getByTestId('row').first().getByText('Neu', { exact: true })).first().click();
+  await expect(page).toHaveURL(/netscan\/[0-9a-f-]{36}/);
+});
+
 test('NetScan: nicht ohne Administrationsrecht', async ({ page }) => {
   mockOnly();
   await boot(page, 'netscan?module=system', { role: 'member' });

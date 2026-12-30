@@ -10,6 +10,7 @@ import {
   type EventSummary,
   type SyncResolution,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { AlertTriangle, Button, CalendarDays, Checkbox, Dialog, FormGrid, notify, RefreshCw, SectionCard, StatusChip, TextField, useFormat, type Tone } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -114,7 +115,8 @@ function CalendarSyncDialog({ open, current, onClose, onSaved }: { open: boolean
   const [url, setUrl] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { url, username, password });
   const [busy, setBusy] = useState<'' | 'save' | 'remove'>('');
   useEffect(() => {
     if (!open) return;

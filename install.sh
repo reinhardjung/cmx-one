@@ -1098,6 +1098,8 @@ if [[ $fresh -eq 1 ]]; then
   set_env .env.neu CMX_ORBSTACK 0
   # Kundenstandard: alle Dienste (deploy/services) unter <dienst>.<Basisdomain>, dazu Terminal und KI
   set_env .env.neu CMX_BASE_DOMAIN "$base"
+  # Zeitzone der Installation für CMX One und alle Zusatzdienste (Regel 173)
+  [[ -z "${tz:-}" ]] || set_env .env.neu CMX_TZ "$tz"
   # Betreiber-Adresse (ausserhalb dieses Servers): erhält die Übersicht nach der Einrichtung, nie Passwörter
   set_env .env.neu CMX_OPERATOR_EMAIL "$(echo "${CMX_OPERATOR_EMAIL:-${adm_mail:-}}" | tr 'A-Z' 'a-z')"
   [[ "$scheme" =~ ^(vorname|vorname\.nachname|nachname)$ ]] || scheme=vorname

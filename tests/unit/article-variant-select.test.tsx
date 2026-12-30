@@ -7,7 +7,7 @@ import { ReceiptPositions } from '../../apps/web/src/modules/receipts/ReceiptPos
 import { ArticleVariantSelect } from '../../apps/web/src/modules/shared/ArticleVariantSelect';
 
 vi.mock('../../apps/web/src/modules/shared/fields', () => ({ LookupLabel: () => null, useAddInTab: () => () => undefined }));
-vi.mock('../../apps/web/src/app/context', async (load) => ({ ...(await load<object>()), useApp: () => ({ lookups: [] }), useLookupLabel: () => () => '' }));
+vi.mock('../../apps/web/src/app/context', async (load) => ({ ...(await load<object>()), useApp: () => ({ lookups: [], settings: {} }), useCan: () => () => true, useLookupLabel: () => () => '' }));
 
 afterEach(cleanup);
 
@@ -43,7 +43,7 @@ describe('Artikel- und Serverauswahl in Belegen und Leistungen', () => {
     expect(texts()).toEqual(['K-10 · Kabel · 2 m']);
   });
 
-  it('liefert Artikel und Variante und zeigt danach Nummer oder Titel', () => {
+  it('liefert Artikel und Variante und zeigt danach Nummer und Name (Regel 169)', () => {
     const onChange = vi.fn();
     render(h(Field, { onChange }));
     const input = screen.getByRole('combobox');
@@ -54,7 +54,7 @@ describe('Artikel- und Serverauswahl in Belegen und Leistungen', () => {
     fireEvent.change(input, { target: { value: 'K-10' } });
     fireEvent.click(screen.getByRole('option'));
     expect(onChange).toHaveBeenLastCalledWith('a3', 'v3');
-    expect(screen.getByTestId('creatable-value').textContent).toBe('K-10');
+    expect(screen.getByTestId('creatable-value').textContent).toBe('K-10 · Kabel · 2 m');
   });
 
   it('Serverposition: der eigene CMX-Server steht nicht zur Wahl, bleibt aber in bestehenden Belegen', () => {

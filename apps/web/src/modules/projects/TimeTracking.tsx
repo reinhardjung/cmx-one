@@ -133,7 +133,7 @@ export function TimeEntriesCard({ target, canWrite, title = 'Zeiterfassung' }: {
         <ul className="divide-y divide-[var(--separator)] -my-1" data-testid="time-entries">
           {entries.slice(0, 6).map((x) => (
             <li key={x.id} data-testid="time-entry">
-              <button type="button" className="w-full text-left py-1.5 flex items-start gap-2 text-sm hover:text-[var(--accent)] disabled:hover:text-inherit" onClick={() => openEntry(x.id)}>
+              <button type="button" data-entry="" className="w-full text-left py-1.5 flex items-start gap-2 text-sm hover:text-[var(--accent)] disabled:hover:text-inherit" onClick={() => openEntry(x.id)}>
                 <span className="tabular-nums text-[var(--muted)] w-20 shrink-0">{fmt.date(x.date)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{lightPreview(x.description) || (isProject && x.targetTitle) || 'Ohne Beschreibung'}</span>
@@ -190,7 +190,7 @@ export function TimePage() {
     ...(projectParam ? { effectiveProjectId: projectParam } : {}),
     ...(tab === 'open' ? { billable: 'true', billed: 'offen' } : tab === 'billed' ? { billed: 'verrechnet' } : {}),
   };
-  const open = (x: TimeEntry) => navigate(href(`time/${x.id}`, 'projects', projectParam ? originParam() : {}));
+  const pageOf = (x: TimeEntry) => href(`time/${x.id}`, 'projects', projectParam ? originParam() : {});
   const columns: ColumnDef<TimeEntry>[] = [
     { key: 'date', label: 'Datum', width: 110, primary: true, render: (x) => fmt.date(x.date) },
     { key: 'user', label: 'Person', width: 130, render: (x) => userName(x.userId) },
@@ -240,7 +240,7 @@ export function TimePage() {
       service={api.timeEntries}
       columns={columns}
       rowLabel={(x) => `${fmt.date(x.date)} ${x.targetTitle ?? ''}`}
-      onOpen={open}
+      rowHref={pageOf}
       onNew={() => navigate(projectParam ? newTimeEntryHref({ projectId: projectParam }) : href('time/new', 'projects'))}
       baseFilters={base}
       reloadKey={`${tab}-${mine}-${projectParam}`}

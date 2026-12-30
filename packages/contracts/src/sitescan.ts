@@ -22,6 +22,8 @@ export interface Sitescan extends RecordMeta {
   score: number | null;
   scannedAt: string | null;
   customer: string;
+  /** Nummer und Name des gewählten Artikels */
+  article: string;
 }
 export type SitescanInput = Pick<Sitescan, 'contactId' | 'address' | 'articleId' | 'variantId' | 'responsibleUserId' | 'notes'>;
 

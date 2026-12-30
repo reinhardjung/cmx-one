@@ -43,7 +43,9 @@ export type Collections = {
   agreements: import('@cmx/contracts').Agreement[];
   budgetItems: import('@cmx/contracts').BudgetItem[];
   netscans: MockNetscan[];
+  webscans: import('@cmx/contracts').Webscan[];
   sitescans: MockSitescan[];
+  mailscans: import('./spam').MockMailscan[];
   knowledge: import('@cmx/contracts').KnowledgeEntry[];
   bankAccounts: typeof seed.bankAccounts;
   transactions: typeof seed.transactions;
@@ -239,7 +241,9 @@ export function initialState(): DbState {
       agreements: seed.agreements,
       budgetItems: seed.budgetItems,
       netscans: [],
+      webscans: [],
       sitescans: [],
+      mailscans: [],
       knowledge: [],
       bankAccounts: seed.bankAccounts,
       transactions: seed.transactions,
@@ -353,7 +357,9 @@ export class MockDb {
     if (st?.collections) {
       st.collections.appointments ??= structuredClone(seed.appointments);
       st.collections.netscans ??= [];
+      st.collections.webscans ??= [];
       st.collections.sitescans ??= [];
+      st.collections.mailscans ??= [];
       st.collections.budgetItems ??= structuredClone(seed.budgetItems);
       st.collections.timeEntries ??= structuredClone(seed.timeEntries);
       st.collections.workItems ??= [];

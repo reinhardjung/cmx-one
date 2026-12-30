@@ -86,14 +86,14 @@ import { DateField,
   Server as ServerIcon,
   Package,
   type ColumnDef,
-  type Tone, StatusChip, AlertTriangle, ArrowUpRight, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
+  type Tone, StatusChip, AlertTriangle, Users, ClipboardList, CreditCard, FolderKanban, History, ListOrdered, Wallet,
   exactOptions,
 } from '@cmx/core';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { href, navigate, useRoute } from '../../app/router';
 import { NotesCard } from '../shared/NotesCard';
-import { activeContactOption, ContactListLabel, LookupLabel, LookupLabelField, lookupNumberKey, useContactOptions, useCurrencyOptions, useNumberLookup, UserField, ProjectField, useCurrencyFilterOptions } from '../shared/fields';
+import { activeContactOption, LookupLabel, LookupLabelField, lookupNumberKey, useAddContact, useContactOptions, useCurrencyOptions, useNumberLookup, UserField, ProjectField, useCurrencyFilterOptions } from '../shared/fields';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { useEditor } from '../shared/useEditor';
@@ -104,7 +104,7 @@ import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
 import { IntakeHints, ReceiptFiling } from './ReceiptIntake';
 import { ReceiptOriginal } from './ReceiptOriginal';
-import { buildReceiptPdf, canDun, letterheadContact, prepareLogo } from './receiptPdf';
+import { buildReceiptPdf, canDun, letterheadContact, openPdf, prepareLogo } from './receiptPdf';
 import { useSigningStatus } from './Signing';
 import { DeliveryRuleCard, ReceiptSendDialog } from './Delivery';
 import { ReceiptViews } from './ReceiptViews';
@@ -114,6 +114,7 @@ import { ReceiptPositions } from './ReceiptPositions';
 import { ServicePeriodField } from './ServicePeriodField';
 import { ServicesDialog } from '../projects/Services';
 import { LightTextField } from '../shared/RichTextField';
+import { RecordLabel } from '../shared/RecordLabel';
 
 export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone }> = {
   draft: { label: 'Entwurf', tone: 'warning' },
@@ -306,7 +307,7 @@ export function ReceiptsList() {
       columns={columns}
       rowLabel={(r) => r.subject}
       defaultSort={{ field: 'number', direction: 'desc' }}
-      onOpen={(r) => navigate(href(`receipts/${r.id}`, mod))}
+      rowHref={(r) => href(`receipts/${r.id}`, mod)}
       onNew={() => navigate(href('receipts/new', mod))}
       duplicateAs={(r) => duplicateChoices(api, r.type)}
       above={dash.any ? (ctx) => <ReceiptDashboard reloadKey={ctx.reloadKey} reload={ctx.reload} show={dash.show} hide={dash.hide} /> : undefined}
@@ -327,6 +328,8 @@ export function ReceiptEditor({ id }: { id: string }) {
   const route = useRoute();
   const mod = route.params.get('module') ?? 'business';
   const contacts = useContactOptions();
+  const pickContact = useRef<(id: string) => void>(() => undefined);
+  const addContact = useAddContact(contacts, (cid) => pickContact.current(cid));
   // Altversion „PDF-Signatur“: mit eigenem Zertifikat signieren, wenn eingeschaltet
   const signing = useSigningStatus();
   const deliverPdf = (bytes: Uint8Array, fileName: string) => {
@@ -479,6 +482,7 @@ export function ReceiptEditor({ id }: { id: string }) {
     if (!c) return set({ contactId: cid, billingAddressId: null, postalAddress: '' });
     set({ contactId: cid, ...receiptRecipient(d, c, contacts.map((x) => x.contact), lookupLabel) });
   };
+  pickContact.current = applyContact;
   /** Belegtyp oder Geschäftsbereich wechseln: Lieferschein und Rechnung brauchen je ihre eigene Adresse */
   const setKind = (patch: Partial<ReceiptInput>) => {
     const next = contact ? recipientForNewKind(d, { ...d, ...patch }, contact, contacts.map((x) => x.contact), lookupLabel) : null;
@@ -687,21 +691,15 @@ export function ReceiptEditor({ id }: { id: string }) {
                 {/* Projekt gewählt, noch kein Kontakt: Kontakt des Projekts übernehmen (14.12.2026) */}
                 <ProjectField value={d.projectId} onChange={(v, p) => (set({ projectId: v }), !d.contactId && p?.contactId ? applyContact(p.contactId) : undefined)} disabled={ro} />
                 <SelectField
-                  label={<ContactListLabel />}
+                  label={<RecordLabel kind="contact" id={d.contactId}>Kontakt</RecordLabel>}
                   aria-label="Kontakt"
                   value={d.contactId}
                   onChange={applyContact}
                   options={contacts.filter((c) => activeContactOption(c.contact, d.contactId)).map((c) => ({ value: c.value, label: c.label }))}
+                  action={ro ? undefined : addContact}
                   error={ed.fieldErrors.contactId}
                   isDisabled={ro}
                   data-testid="field-receipt-contact"
-                  labelAction={
-                    d.contactId ? (
-                      <a href={href(`contacts/${d.contactId}`, 'start')} className="text-xs text-[var(--accent)] hover:underline mb-1.5 inline-flex items-center gap-0.5" data-testid="contact-open">
-                        öffnen <ArrowUpRight size={12} aria-hidden />
-                      </a>
-                    ) : undefined
-                  }
                 />
               </div>
               {contact && contact.addresses.length > 1 ? (
@@ -935,24 +933,3 @@ function Row({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
 }
 
 /** Empfängerzeilen (R05/R07): Firmenname inkl. Gesellschaftsform; Personen mit Organisation. */
-
-/** Echtes PDF im PDF-Viewer des Browsers öffnen (neuer Tab); falls Pop-ups gesperrt sind, wird es heruntergeladen. */
-function openPdf(bytes: Uint8Array, fileName: string, target?: Window | null) {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-  // Bereits beim Klick geöffnetes Fenster (Signatur läuft asynchron, sonst greift der Popup-Blocker)
-  let w: Window | null = null;
-  if (target === undefined) w = window.open(url, '_blank');
-  else if (target && !target.closed && target.location) {
-    target.location.href = url;
-    w = target;
-  }
-  if (!w) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  }
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}

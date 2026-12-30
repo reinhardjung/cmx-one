@@ -24,7 +24,7 @@ export function Payments() {
   const fmt = useFormat();
   // Modulübersicht wie CMX One: Bestand und zuletzt gebuchte Transaktionen
   // Kennzahlen als einzelne Kacheln wie überall (einzeln aus-/einblendbar, verschiebbar; 15.12.2026)
-  const overview = useModuleOverview('payments', [...payStats, ...defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: (t) => navigate(href(`payments/${t.id}`, 'business')), openList: (tile) => tileHere(tile, { tab: 'transactions' }) })]);
+  const overview = useModuleOverview('payments', [...payStats, ...defaultOverviewTiles({ service: api.transactions, label: (t) => t.counterparty || t.reference || 'Transaktion', detail: (t) => `${fmt.date(t.bookingDate)} · ${formatMoney(t.amount, t.currency)}`, onOpen: (t) => navigate(href(`payments/${t.id}`, 'business')), rowHref: (t) => href(`payments/${t.id}`, 'business'), openList: (tile) => tileHere(tile, { tab: 'transactions' }) })]);
   return (
     <div data-testid="page-payments">
       <PageHeader title="Zahlungen" subtitle="Offene Posten, Zahlungseingänge und Bankkonten." iconSlot={overview.menu} actions={<OverviewLockButton />} />
@@ -362,7 +362,7 @@ function Transactions() {
       service={api.transactions}
       columns={columns}
       rowLabel={(t) => `${t.bookingDate} ${t.counterparty}`}
-      onOpen={(t) => navigate(href(`payments/${t.id}`, 'business'))}
+      rowHref={(t) => href(`payments/${t.id}`, 'business')}
       onNew={() => navigate(href('payments/new', 'business'))}
       defaultSort={{ field: 'bookingDate', direction: 'desc' }}
     />

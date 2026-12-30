@@ -30,6 +30,7 @@ import {
   type TemplateUsage,
   ApiError,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Button, Check, EditorHeader, ErrorState, ForbiddenState, LayoutGrid, LayoutTemplate, LoadingState, Monitor, notify, Pencil, Plus, SectionCard, SelectField, Tabs, TextField, X, type ColumnDef, labelOptions } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -115,7 +116,7 @@ function TemplatesList() {
       service={service}
       columns={columns}
       rowLabel={(t) => t.name}
-      onOpen={(t) => open(t.id)}
+      rowHref={(t) => href(`display-templates/${t.id}`, 'display')}
       onNew={() => open('new')}
       addActions={[
         { key: 'empty', label: 'Leere Vorlage', icon: Plus, onAction: () => open('new') },
@@ -152,7 +153,8 @@ function TemplateEditor({ id }: { id: string }) {
   const [base, setBase] = useState(() => JSON.stringify(EMPTY_TEMPLATE));
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(isNew ? 'ready' : 'loading');
   const [loadError, setLoadError] = useState('');
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, d);
   const [saving, setSaving] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [search, setSearch] = useState('');

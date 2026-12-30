@@ -7,6 +7,7 @@ import { useState, type ReactNode } from 'react';
 import { PositionParts } from './PositionParts';
 import { PositionCard, usePositionOrder } from './PositionCard';
 import { LightTextField } from '../shared/RichTextField';
+import { RecordLabel } from '../shared/RecordLabel';
 
 /**
  * Belegpositionen wie im Original CMX One (core/ui ReceiptEditor): jede Position als eigene Karte „1 Artikel“,
@@ -114,7 +115,7 @@ export function ReceiptPositions({
                   />
                 ) : p.kind === 'instance' ? (
                   <SearchSelect
-                    label="Instanz"
+                    label={<RecordLabel kind="instance" id={p.instanceId}>Instanz</RecordLabel>}
                     aria-label={`Position ${i + 1} Instanz`}
                     className="col-span-2 md:col-span-1"
                     value={p.instanceId ?? null}
@@ -128,7 +129,7 @@ export function ReceiptPositions({
                   />
                 ) : (
                   <SearchSelect
-                    label="Server"
+                    label={<RecordLabel kind="server" id={p.serverId}>Server</RecordLabel>}
                     aria-label={`Position ${i + 1} Server`}
                     className="col-span-2 md:col-span-1"
                     value={p.serverId}

@@ -126,11 +126,50 @@ async function articleVariants(q: Queryable, entries: ZipEntry[], read: (name: s
   return [...entries.filter((e) => !Object.keys(changed).some((t) => e.name === `data/${t}.json`)), ...Object.entries(changed).map(([t, rows]) => ({ name: `data/${t}.json`, data: new TextEncoder().encode(JSON.stringify(rows)) }))];
 }
 
+/**
+ * WebScan als Datensatz (29.12.2026, Migration 0186): dieselbe Übernahme wie dort. Jeder Lauf und jedes noch offene
+ * Einverständnis wird ein Eintrag; Scanner bleibt der zuletzt benutzte Server mit geprüftem Zugang.
+ */
+async function webScans(q: Queryable, entries: ZipEntry[], read: (name: string) => Row[] | null, mode: 'replace' | 'merge'): Promise<ZipEntry[]> {
+  const consents = read('data/scan_consent.json');
+  let scans = read('data/web_scan.json');
+  if (!scans || (scans.every((w) => w.version !== undefined) && (consents ?? []).every((k) => k.web_scan_id !== undefined))) return entries;
+  const list = (v: unknown) => (Array.isArray(v) ? v.join(', ') : txt(v));
+  const time = (v: unknown) => new Date(String(v)).getTime();
+  scans = scans
+    .map((w) => ({ ...w, state: w.state === 'succeeded' ? 'done' : w.state, targets: list(w.targets), domains: list(w.domains), created_at: w.started_at, updated_at: w.finished_at ?? w.started_at, created_by: w.actor_id, updated_by: w.actor_id, responsible_user_id: w.actor_id }) as Row)
+    .sort((a, b) => time(a.started_at) - time(b.started_at));
+  const contacts = new Set((read('data/contact.json') ?? []).filter((c) => !c.deleted_at).map((c) => c.id));
+  // Beim Ergänzen erhält ein schon vorhandenes Einverständnis keinen zweiten Eintrag
+  const known = new Set(mode === 'merge' ? (await q.query('SELECT id::text FROM scan_consent')).rows.map((r) => r.id as string) : []);
+  const addresses: Row[] = [];
+  for (const k of consents ?? []) {
+    if (k.kind !== 'web') continue;
+    const first = scans.find((w) => w.consent_id === k.id);
+    k.web_scan_id = first?.id ?? null;
+    const valid = k.signed_at ? k.scope === 'always' || time(k.signed_at) > Date.now() - 30 * 86_400_000 : time(k.token_expires_at) > Date.now();
+    if (first || k.revoked_at || !valid || !contacts.has(k.contact_id) || known.has(String(k.id))) continue;
+    const id = randomUUID();
+    const ips = (k.ips ?? []) as string[];
+    k.web_scan_id = id;
+    scans.push({ id, contact_id: k.contact_id, target_server_id: k.target_server_id ?? null, name: '', scanner: '', state: 'new', step: '', ports: 0, findings: 0, urgent: 0, blocked: false, targets: list(k.targets), domains: list(k.domains), ips, checked_at: k.created_at, responsible_user_id: k.created_by, created_at: k.created_at, updated_at: k.created_at, created_by: k.created_by, updated_by: k.created_by });
+    ips.forEach((ip, i) => addresses.push({ scan_id: id, position: i + 1, ip, hostname: '', owner: '', country: '' }));
+  }
+  const servers = read('data/server.json');
+  const taken = mode === 'merge' && !!(await q.query('SELECT 1 FROM server WHERE is_scanner')).rowCount;
+  const last = [...scans].reverse().map((w) => servers?.find((s) => s.id === w.server_id && !s.deleted_at && !s.archived && !s.external && s.access_verified_at)).find(Boolean);
+  for (const s of servers ?? []) s.is_scanner = !taken && s === last;
+  for (const w of scans) Object.assign(w, { ips: w.ips ?? [], version: 1, archived: false });
+  const changed: Record<string, Row[]> = { web_scan: scans, web_scan_address: addresses, ...(consents ? { scan_consent: consents } : {}), ...(servers ? { server: servers } : {}) };
+  return [...entries.filter((e) => !Object.keys(changed).some((t) => e.name === `data/${t}.json`)), ...Object.entries(changed).map(([t, rows]) => ({ name: `data/${t}.json`, data: new TextEncoder().encode(JSON.stringify(rows)) }))];
+}
+
 export async function upgradeEntries(q: Queryable, entries: ZipEntry[], mode: 'replace' | 'merge'): Promise<ZipEntry[]> {
   const read = (name: string): Row[] | null => {
     const e = entries.find((x) => x.name === name);
     return e ? (JSON.parse(new TextDecoder().decode(e.data)) as Row[]) : null;
   };
+  entries = await webScans(q, entries, read, mode);
   entries = await articleVariants(q, await addressKinds(q, deviceDesigns(entries, read), read), read, mode);
   let positions =
     read(POSITIONS) ??

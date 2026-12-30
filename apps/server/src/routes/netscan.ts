@@ -7,6 +7,7 @@
  * - GET  /netscan/<Link>, /start, /skript: Anleitung, Startzeile und Skript. Sie nennen weder Kunde noch Daten aus CMX.
  * - POST /netscan/<Link>/unterschrift: Einverständnis des Kunden (auch für WebScans); vorher zeigt der Link nur, was geprüft wird
  * - POST /netscan/<Link>/start: Link verbrauchen, Schlüssel für eine Stunde
+ * - POST /netscan/<Link>/offen: WebScan, öffentliche IP des Kunden als Vorschlag merken (Regel 169)
  * - POST /netscan/<Link>/ergebnis: Ergebnis hochladen, nur mit diesem Schlüssel
  * - GET  /netscan/ergebnis/<Link der Rechnung>, /pdf: Bericht für den Kunden, 14 Tage (von Reiny so bestellt)
  */
@@ -15,13 +16,14 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { actorOf, type AppDeps } from '../app';
+import { SESSION_COOKIE } from '../auth/session';
 import { requirePerm } from '../engine/repo';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, readBody, type Req, type Router } from '../http/http';
 import { createNetscanDoc, NETSCAN_MAX_BYTES, netscanOverview, netscanSkript } from '../netscan/create';
 import { netscanInvoice, netscanLink, netscanNewLink, netscanReceive, netscanResult, netscanSend, netscanStart, netscanStatus, netscanTargets, netscanUpload, wakeNetscan } from '../netscan/requests';
-import { ownCompany, revokeConsent, signConsent, webConsentPage } from '../scan-consent';
+import { noteConsentIp, ownCompany, revokeConsent, signConsent, webConsentPage } from '../scan-consent';
 import { webscanResult } from '../webscan/customer';
 import { sitescanResult } from '../sitescan/customer';
 import { objectPath } from './files';
@@ -134,6 +136,11 @@ export function registerNetscanRoutes(r: Router, { db, config }: AppDeps): void 
       throw e;
     }
     wakeNetscan();
+    return plain(200, 'ok');
+  }, open);
+  // die Seite meldet sich selbst, damit Linkprüfer von Mailprogrammen nicht zählen; eigene Benutzer, die den Link ansehen, auch nicht
+  r.post('/netscan/:token/offen', async (req) => {
+    if (!req.cookies[SESSION_COOKIE]) await noteConsentIp(db, req.params.token!, req.ip);
     return plain(200, 'ok');
   }, open);
   r.post('/netscan/:token/start', async (req) => {

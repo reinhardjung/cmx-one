@@ -198,7 +198,7 @@ export function ContactMergeDialog({ open, onClose, aId, bId, onMerged }: { open
       }
     >
       {!ids.b ? (
-        <ContactField label="Kontakt B (wird übernommen und in den Papierkorb gelegt)" value={null} onChange={(v) => v && setIds((x) => ({ ...x, b: v }))} filter={(c) => c.id !== ids.a} testId="merge-pick-b" />
+        <ContactField label="Kontakt B (wird übernommen und in den Papierkorb gelegt)" value={null} onChange={(v) => v && setIds((x) => ({ ...x, b: v }))} filter={(c) => c.id !== ids.a} noAdd testId="merge-pick-b" />
       ) : error ? (
         <ErrorState message={error} />
       ) : !recs ? (

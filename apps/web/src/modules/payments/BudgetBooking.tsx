@@ -9,6 +9,7 @@ import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { href } from '../../app/router';
 import { listAll } from '../shared/backup';
+import { RecordLabel } from '../shared/RecordLabel';
 
 const TRANSFER = 'transfer';
 const TRANSFER_TEXT = 'Umbuchung zwischen eigenen Konten';
@@ -153,7 +154,8 @@ export function BudgetBookingCard({ budget, amount, currency, receipts }: { budg
           <p className="text-sm text-[var(--muted)]">Das Budget ist in {main}, Buchungen in {currency} zählen nicht mit.</p>
         ) : (
           <SelectField
-            label={shares.length ? 'Weiteren Budgetposten zuordnen' : 'Budgetposten zuordnen'}
+            label={<RecordLabel kind="budget" id={null}>{shares.length ? 'Weiteren Budgetposten zuordnen' : 'Budgetposten zuordnen'}</RecordLabel>}
+            aria-label={shares.length ? 'Weiteren Budgetposten zuordnen' : 'Budgetposten zuordnen'}
             placeholder={shares.length && !rest ? 'Vollständig zugeordnet' : 'Budgetposten wählen'}
             value={null}
             isDisabled={ro || !amount || (!!shares.length && !rest)}

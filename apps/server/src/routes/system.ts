@@ -1,10 +1,6 @@
 import {
   parsePackages,
-  countryTimeZone,
-  homeCountry,
   REGION_COUNTRIES,
-  regionTimeZone,
-  setRegion,
   withHomeCountry,
   cleanLight,
   ApiError,
@@ -47,11 +43,13 @@ import {
   LIST_VIEWS,
   type ListView,
   isNotifyEvent, MAX_DASHBOARD_TILES, MAX_VIP_MAILS, normalizeVip, NOTIFY_LEVELS, vipMailIssue, type NotifyLevel, type NotifyRule, type VipMail,
+  zoneDay,
 } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import { actorOf, type AppDeps } from '../app';
 import { audit, listAudit } from '../audit';
 import { withTx, type Queryable } from '../db/pool';
+import { applyRegion, loadRegion, saveZone } from '../region';
 import { loadModuleCountries } from '../engine/countries';
 import { cleanLabel, rowToLookup, upsertLookup } from '../engine/lookups';
 import { accessSql, listExpressions, listRecords, q, requirePerm, restoreRecord, saveRecordTx, searchKeysOf } from '../engine/repo';
@@ -65,28 +63,8 @@ import type { Router } from '../http/http';
 
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Feste Zeitzone aus der Umgebung des Servers, falls gesetzt; sonst gilt die des Landes */
-function zoneOverride(): string | undefined {
-  const zone = process.env.CMX_TIMEZONE;
-  if (!zone) return undefined;
-  try {
-    return new Intl.DateTimeFormat('en-GB', { timeZone: zone }).resolvedOptions().timeZone;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Land der Installation im laufenden Server übernehmen: beim Start, nach dem Speichern und beim Abruf der Einstellungen */
-export function applyRegion(s: Pick<SystemSettings, 'defaultCountry' | 'timeZone'>): void {
-  const before = regionTimeZone();
-  setRegion(s.defaultCountry, s.timeZone);
-  // Datumsfunktionen ohne eigene Zeitzone richten sich nach TZ
-  if (regionTimeZone() !== before) process.env.TZ = regionTimeZone();
-}
-
 export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
   const kv = new Map((await qx.query('SELECT key, value FROM system_setting')).rows.map((r) => [r.key as string, r.value as string]));
-  const countries = (await qx.query('SELECT code, name, currency FROM default_country ORDER BY sort_order, code')).rows.map((r) => ({ code: r.code, name: r.name, currency: r.currency }));
   const used = (await qx.query('SELECT coalesce(sum(size_bytes), 0)::bigint AS n FROM file WHERE deleted_at IS NULL')).rows[0].n as number;
   const moduleCountries = await loadModuleCountries(qx);
   const types = { ...DEFAULT_RECEIPT_PRINT.types };
@@ -94,8 +72,7 @@ export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
   const mailTypes = { ...DEFAULT_RECEIPT_MAIL.types };
   for (const r of (await qx.query('SELECT receipt_type, subject, body FROM receipt_mail_template')).rows) mailTypes[r.receipt_type as ReceiptType] = { subject: r.subject, body: r.body };
   const signature = ((await qx.query('SELECT signature FROM receipt_mail_settings WHERE id = 1')).rows[0]?.signature as string | undefined) ?? '';
-  const defaultCurrency = kv.get('default_currency') ?? 'CHF';
-  const defaultCountry = homeCountry(countries, defaultCurrency);
+  const { defaultCountry, defaultCurrency, timeZone, countries } = await loadRegion(qx);
   return {
     dateFormat: (kv.get('date_format') ?? 'dd.MM.yyyy') as SystemSettings['dateFormat'],
     receiptPrint: {
@@ -107,7 +84,7 @@ export async function loadSettings(qx: Queryable): Promise<SystemSettings> {
     },
     receiptMail: { types: mailTypes, signature },
     defaultCountry,
-    timeZone: zoneOverride() ?? countryTimeZone(defaultCountry),
+    timeZone,
     defaultCurrency,
     defaultCountries: countries,
     moduleCountries,
@@ -323,11 +300,11 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     const b = await req.body();
     if (!isRecord(b)) throw new ApiError('validation', 'Einstellungen erwartet.');
     const saved = await withTx(db, async (tx) => {
+      const before = await loadSettings(tx);
       if (b.dateFormat !== undefined) await tx.query("UPDATE system_setting SET value = $1 WHERE key = 'date_format'", [b.dateFormat]);
       if (b.defaultCountry !== undefined) {
         const code = b.defaultCountry;
         if (typeof code !== 'string' || !REGION_COUNTRIES.includes(code)) throw new ApiError('validation', 'Unbekanntes Land.', [{ field: 'defaultCountry', message: 'Bitte ein Land aus der Liste wählen.' }]);
-        const before = await loadSettings(tx);
         if (code !== before.defaultCountry) {
           const next = withHomeCountry(code, before.defaultCountries, before.moduleCountries);
           await tx.query("INSERT INTO system_setting (key, value) VALUES ('default_currency', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", [next.currency]);
@@ -427,7 +404,8 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
         }
       }
       await audit(tx, actor, 'settings', 'system', 'update', 'Systemeinstellungen geändert');
-      return loadSettings(tx);
+      const after = await loadSettings(tx);
+      return after.defaultCountry === before.defaultCountry ? after : { ...after, timeZone: await saveZone(tx, before.timeZone, after.defaultCountry) };
     });
     applyRegion(saved);
     return saved;
@@ -727,7 +705,7 @@ export function registerSystemRoutes(r: Router, { db, config }: AppDeps): void {
     };
     const content = [keys.join(';'), ...rows.map((x) => keys.map((k) => esc(x[k])).join(';'))].join('\n');
     await audit(db, actor, def.entity, 'export', 'export', `${rows.length} Datensätze als CSV exportiert (${what})`);
-    return { fileName: `cmx-${def.resource}-${new Date().toISOString().slice(0, 10)}.csv`, content, count: rows.length };
+    return { fileName: `cmx-${def.resource}-${zoneDay()}.csv`, content, count: rows.length };
   });
 
   r.post('/api/v1/import/:file', async (req) => {

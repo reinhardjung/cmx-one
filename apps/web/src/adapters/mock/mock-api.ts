@@ -9,7 +9,6 @@ import {
   countryTimeZone,
   REGION_COUNTRIES,
   withHomeCountry,
-  regionTimeZone,
   billsServices,
   claimIssue,
   fixedShareOf,
@@ -94,6 +93,10 @@ import {
   type NetscanStatus,
   type NetscanTarget,
   type NetscanTargets,
+  WEBSCAN_STATE_TEXT,
+  webscanEntries,
+  type Webscan,
+  type WebscanInput,
   sitescanAddress,
   sitescanScore,
   SITESCAN_POINTS,
@@ -194,6 +197,7 @@ import {
   completeArticle,
   articleStructureIssues,
   articleShape,
+  variantName,
   articleVariantTitle,
   assignArticleNumbers,
   articleNumberRows,
@@ -459,11 +463,18 @@ import {
   NO_SYSTEM_MAILBOX,
   addDays,
   type WebsiteStatsPeriod,
+  zoneDay,
+  zoneFileStamp,
+  zoneTime,
+  zoneParts,
+  csvFile,
+  csvReadme,
 } from '@cmx/contracts';
 import { MockDb, type Collections, type DbState, type MockAddressBook, type MockNetscan, type MockSitescan } from './db';
 import { mockDisplayTiles } from './display-tiles';
 import { MOCK_AI_MODEL, mockEmployee } from './employee';
-import { mockSpam } from './spam';
+import { MAILSCAN_STATE_TEXT, mailscanIssues, mailscanSameLogin, type Mailscan, type MailscanInput, type MailscanState } from '@cmx/contracts';
+import { MAIL as MOCK_MAIL, mockSpam, type MockMailscan } from './spam';
 import { mockBusinessCard } from './business-card';
 import { MOCK_PLACES, MOCK_UNREAD, simulatedForecast, simulatedMailHistory, simulatedMailOverview } from './dashboard-sim';
 import { SIM_FLEET_HOSTS, simulatedFleetDetail, simulatedMonitorDetail, simulatedMonitorOverview } from './monitor-sim';
@@ -480,7 +491,7 @@ const selectedAll = (sel: Partial<Record<'contacts' | 'articles' | 'receipts', s
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const now = () => new Date().toISOString();
 /** Heutiges Datum in Zürich (wie Backend) */
-const todayIso = () => new Intl.DateTimeFormat('sv-SE', { timeZone: regionTimeZone() }).format(new Date());
+const todayIso = () => zoneDay();
 const uuid = () => crypto.randomUUID();
 const norm = (s: unknown) => (typeof s === 'string' ? lightToPlain(s) : String(s ?? '')).toLocaleLowerCase('de-CH');
 
@@ -503,6 +514,8 @@ interface ResourceOpts<T extends RecordMeta, I> {
   module: ModuleKey;
   title: (t: T, db: DbState) => string;
   text?: (t: T, key: string, db: DbState) => string;
+  /** abweichender Text nur zum Sortieren */
+  sortText?: (t: T, key: string) => string | undefined;
   searchKeys: string[];
   /** wie Backend: Filter mit Mehrfachauswahl („a,b“ = genau a oder b) */
   anyOfFilters?: string[];
@@ -1094,8 +1107,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   const { deviceTemplates, ...tileApi } = mockDisplayTiles({ db, gate, user, audit, stampNotes, displays, fleetHosts });
 
   /** Datensätze mit der Kachel „Interne Notizen“ (Regel 106) */
-  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans', 'sitescans']);
-  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans', 'sitescans']);
+  const NOTE_COLLS = new Set<keyof Collections>(['contacts', 'articles', 'receipts', 'servers', 'instances', 'projects', 'tasks', 'tickets', 'knowledge', 'appointments', 'inventory', 'devices', 'handovers', 'agreements', 'budgetItems', 'netscans', 'webscans', 'sitescans', 'mailscans']);
+  const NOTES_NOT_COPIED = new Set<keyof Collections>(['projects', 'tasks', 'tickets', 'netscans', 'webscans', 'sitescans']);
 
   function resource<T extends RecordMeta, I>(o: ResourceOpts<T, I>): MockService<T, I> {
     const hasNotes = NOTE_COLLS.has(o.coll);
@@ -1148,7 +1161,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         }
         if (q.sort) {
           const { field, direction } = q.sort;
-          items = [...items].sort((a, b) => text(a, field).localeCompare(text(b, field), 'de-CH', { numeric: true }) * (direction === 'asc' ? 1 : -1));
+          const sortText = (r: T, k: string) => o.sortText?.(r, k) ?? text(r, k);
+          items = [...items].sort((a, b) => sortText(a, field).localeCompare(sortText(b, field), 'de-CH', { numeric: true }) * (direction === 'asc' ? 1 : -1));
         }
         const total = items.length;
         const start = (q.page - 1) * q.pageSize;
@@ -1314,16 +1328,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
 
   /* R16: nicht verrechenbare Tätigkeit „Videokonferenz“ (wie Backend addVideoActivity) */
   const videoActivity = (c: Contact, startedAt: string, durationMinutes: number, info = 'Meeting') => {
-    const d = new Date(startedAt);
-    const pad = (n: number) => String(n).padStart(2, '0');
     c.activities.unshift({
       id: uuid(),
       service: '',
       product: '',
       durationHours: Math.round((durationMinutes / 60) * 100) / 100,
       info,
-      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
-      time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+      date: zoneDay(startedAt),
+      time: zoneTime(startedAt),
       billable: false,
       billed: false,
       source: 'videoconference',
@@ -1485,7 +1497,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     href: (a) => `#/articles/${a.id}?module=business`,
     searchKeys: ['title', 'number', 'description'],
     text: (a, k, st) =>
-      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'structure' ? articleShape(a) : k === 'status' ? articleStatusText(a) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
+      k === 'category' ? norm(a.categoryIds.map((id) => lookupLabel(st, id)).join(' ')) : k === 'kind' ? norm(a.kind === 'product' ? 'Produkt product' : 'Dienstleistung service') : k === 'brand' ? norm(lookupLabel(st, a.brandId)) : k === 'supplier' ? norm(a.suppliers.map((s) => contactName(st, s.supplierContactId)).join(', ')) : k === 'title' ? norm([a.title, ...(a.variants.length > 1 ? a.variants.map(variantName) : [])].filter(Boolean).join(', ')) : k === 'structure' ? articleShape(a) : k === 'status' ? articleStatusText(a) : k === 'number' ? norm([a.number, ...a.variants.map((v) => v.number)].filter(Boolean).join(', ')) : k === 'notes' || k === 'description' ? norm(richTextToPlain(a.description)) : norm((a as unknown as AnyRecord)[k]),
+    sortText: (a, k) => (k === 'title' ? norm(a.title) : undefined),
     decorate: (a, st) => ({ ...a, numberLocked: onReceipt(st, a.id) }),
     complete: (a, existing, st, ctx) => {
       completeArticle(a, existing, liveArticle(st), uuid);
@@ -1697,7 +1710,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     prepare: (_a, existing, st) => {
       if (existing) return {};
       st.counters.agreements = (st.counters.agreements ?? st.collections.agreements.length) + 1;
-      return { number: formatAgreementNumber(st.counters.agreements, new Date(now()).getFullYear()) } as Partial<Agreement>;
+      return { number: formatAgreementNumber(st.counters.agreements, zoneParts(now()).year) } as Partial<Agreement>;
     },
   });
   // Budgetposten (22.12.2026, Regel 114)
@@ -1829,17 +1842,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
 
   // Netzscans (28.12.2026, Regel 150): Versand und Verlauf wie das Backend; Scan und Bericht gibt es nur mit dem echten Server
+  const articleLabel = (st: DbState, n: Pick<Netscan, 'articleId' | 'variantId'>) => {
+    const a = st.collections.articles.find((x) => x.id === n.articleId);
+    const v = a?.variants.find((x) => x.id === n.variantId);
+    return a ? [(v?.number ?? a.number).trim(), articleVariantTitle(a, v)].filter(Boolean).join(' · ') : '';
+  };
   const netscansBase = resource<MockNetscan, NetscanInput>({
     entity: 'netscan',
     coll: 'netscans',
     module: 'files',
     title: (n, st) => `Netzscan ${contactName(st, n.contactId)}`.trim(),
     href: (n) => `#/netscan/${n.id}?module=system`,
-    searchKeys: ['customer'],
+    searchKeys: ['customer', 'article'],
     text: (n, k, st) =>
-      k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${NETSCAN_STATE_TEXT[n.state]} ${n.state}`) : k === 'article' ? norm(st.collections.articles.find((a) => a.id === n.articleId)?.title) : norm((n as unknown as AnyRecord)[k]),
+      k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${NETSCAN_STATE_TEXT[n.state]} ${n.state}`) : k === 'article' ? norm(articleLabel(st, n)) : norm((n as unknown as AnyRecord)[k]),
     access: () => (user().role === 'admin' ? 'manage' : null),
-    decorate: ({ linkToken: _t, log: _l, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId) }) as MockNetscan,
+    decorate: ({ linkToken: _t, log: _l, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId), article: articleLabel(st, n) }) as MockNetscan,
     validate: (n, existing) => {
       if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
       if (!n.contactId) return [{ field: 'contactId', message: 'Bitte einen Kontakt wählen.' }];
@@ -1908,6 +1926,84 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
   };
 
+  // WebScan (Regeln 123 und 169): Datensatz wie das Backend; Adressen prüfen, Unterschrift und Scan gibt es nur mit dem echten Server
+  const webscansBase = resource<Webscan, WebscanInput>({
+    entity: 'webscan',
+    coll: 'webscans',
+    module: 'files',
+    title: (n, st) => `WebScan ${contactName(st, n.contactId)}`.trim(),
+    href: (n) => `#/webscan/${n.id}?module=system`,
+    searchKeys: ['customer', 'targets', 'article'],
+    text: (n, k, st) =>
+      k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${WEBSCAN_STATE_TEXT[n.state]} ${n.state}`) : k === 'article' ? norm(articleLabel(st, n)) : k === 'targets' ? norm(`${n.targets} ${n.domains}`) : norm((n as unknown as AnyRecord)[k]),
+    access: () => (user().role === 'admin' ? 'manage' : null),
+    decorate: (n, st) => ({ ...n, customer: contactName(st, n.contactId), article: articleLabel(st, n) }),
+    validate: (n) => {
+      if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+      const e = [];
+      if (!n.contactId) e.push({ field: 'contactId', message: 'Bitte einen Kontakt wählen.' });
+      if (!n.targets.trim() && !n.domains.trim()) e.push({ field: 'targets', message: 'Bitte eine IP-Adresse oder eine Domain angeben.' });
+      return e;
+    },
+    prepare: (n) => ({ targets: webscanEntries(n.targets).join(', '), domains: webscanEntries(n.domains).join(', '), state: 'new' as const, finishedAt: null }),
+  });
+  const webscanOnlyReal = async (): Promise<never> => {
+    await gate('servers.write', 'write');
+    throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
+  };
+  const webscans: CmxApi['webscans'] = {
+    ...(webscansBase as unknown as ResourceService<Webscan, WebscanInput>),
+    async status(id) {
+      await gate('servers.read', 'read');
+      const n = db.state.collections.webscans.find((x) => x.id === id && !x.deletedAt);
+      if (!n || user().role !== 'admin') throw new ApiError('not_found', 'WebScan nicht gefunden.');
+      return { state: n.state, step: '', error: '', scanner: '', checked: null, consentNeeded: true, consent: null, report: null, data: null, receipt: null, ports: 0, findings: 0, urgent: 0, blocked: false, log: [] };
+    },
+    async setup() {
+      await gate('servers.read', 'read');
+      if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+      return { scanner: null, publicKey: '' };
+    },
+    check: webscanOnlyReal,
+    sendConsent: webscanOnlyReal,
+    start: webscanOnlyReal,
+    send: webscanOnlyReal,
+    createReceipt: webscanOnlyReal,
+    addScanner: webscanOnlyReal,
+  };
+
+  // MailScan (Regeln 125 und 169): Datensatz wie das Backend; Postfach und KI sind simuliert
+  const mailscan = mockSpam({ db, gate, user, audit, mailbox: () => mailboxOf(user().id) });
+  const mailscanState = (n: Mailscan): MailscanState => (!n.active ? 'paused' : (db.state.spam?.mode ?? 'off') === 'off' ? 'off' : 'active');
+  const mailscansBase = resource<MockMailscan, MailscanInput>({
+    entity: 'mailscan',
+    coll: 'mailscans',
+    module: 'files',
+    title: (n) => `MailScan ${n.username}`.trim(),
+    href: (n) => `#/mailscan/${n.id}?module=system`,
+    searchKeys: ['username', 'customer'],
+    text: (n, k, st) => (k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(MAILSCAN_STATE_TEXT[mailscanState(n)]) : norm((n as unknown as AnyRecord)[k])),
+    access: () => (user().role === 'admin' ? 'manage' : null),
+    decorate: (n, st) => ({ ...n, own: false, external: n.imapHost !== MOCK_MAIL.imapHost, customer: contactName(st, n.contactId), state: mailscanState(n), checkedAt: mailscan.checkedAt(n.active), ...mailscan.numbers(mailscan.itemsOf(n.id, n.active)) }),
+    validate: (n, existing, st) => {
+      if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+      const e = mailscanIssues(n);
+      if (!n.password && !(existing && mailscanSameLogin(existing, n))) e.push({ field: 'password', message: existing ? 'Anderer Server oder Benutzer: Kennwort neu eingeben.' : 'Bitte das Kennwort eingeben.' });
+      if (!e.length && st.collections.mailscans.some((b) => b.id !== existing?.id && !b.deletedAt && b.imapHost.toLowerCase() === n.imapHost.toLowerCase() && b.username.toLowerCase() === n.username.toLowerCase() && b.folder === n.folder)) e.push({ field: 'username', message: 'Dieses Postfach gibt es schon.' });
+      if (!e.length && n.active && db.controls.servicesDown) throw new ApiError('validation', 'Verbindung fehlgeschlagen: Server nicht erreichbar (simuliert).');
+      return e;
+    },
+    // das Kennwort wird nie abgelegt
+    prepare: () => ({ password: undefined }) as Partial<MockMailscan>,
+  });
+  const mailscans: CmxApi['mailscans'] = {
+    ...(mailscansBase as unknown as ResourceService<Mailscan, MailscanInput>),
+    async status(id) {
+      const n = await mailscansBase.get(id);
+      return structuredClone({ state: n.state, error: '', checkedAt: n.checkedAt, checkedWeek: n.checkedWeek, spamWeek: n.spamWeek, phishingWeek: n.phishingWeek, items: mailscan.itemsOf(id, n.active), allowed: mailscan.allowed(id) });
+    },
+  };
+
   // SiteScan (Regel 160): fester Musterscan, damit sich die Seite ohne Server bedienen lässt; das PDF entsteht nur mit dem echten Server
   const sampleSitescan = (address: string): SitescanResult => ({
     url: `https://${address}/`,
@@ -1931,10 +2027,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     module: 'files',
     title: (n) => `SiteScan ${n.address}`.trim(),
     href: (n) => `#/sitescan/${n.id}?module=system`,
-    searchKeys: ['address', 'customer'],
-    text: (n, k, st) => (k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${SITESCAN_STATE_TEXT[n.state]} ${n.state}`) : norm((n as unknown as AnyRecord)[k])),
+    searchKeys: ['address', 'customer', 'article'],
+    text: (n, k, st) => (k === 'article' ? norm(articleLabel(st, n)) : k === 'customer' ? norm(contactName(st, n.contactId)) : k === 'state' ? norm(`${SITESCAN_STATE_TEXT[n.state]} ${n.state}`) : norm((n as unknown as AnyRecord)[k])),
     access: () => (user().role === 'admin' ? 'manage' : null),
-    decorate: ({ now: _n, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId) }) as MockSitescan,
+    decorate: ({ now: _n, ...n }, st) => ({ ...n, customer: contactName(st, n.contactId), article: articleLabel(st, n) }) as MockSitescan,
     validate: (n, existing) => {
       if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
       const fixed = !!existing && existing.state !== 'new' && existing.state !== 'failed';
@@ -2024,7 +2120,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       }
       if (existing) return {};
       st.counters.sets = (st.counters.sets ?? st.collections.devices.length) + 1;
-      return { setNumber: formatSetNumber(st.counters.sets, new Date(now()).getFullYear()) } as Partial<InventoryDevice>;
+      return { setNumber: formatSetNumber(st.counters.sets, zoneParts(now()).year) } as Partial<InventoryDevice>;
     },
     after: (dev, st) => {
       for (const i of st.collections.inventory) if (dev.componentIds.includes(i.id)) i.deviceId = dev.id;
@@ -2174,7 +2270,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   /* E-Mail-Versand (Mock) */
   const mailSettingsOf = (uid: Id): MailSettings => {
     const m = db.state.mail?.[uid];
-    if (!m) return { smtpHost: '', smtpPort: 587, smtpTls: 'starttls', fromAddress: '', fromName: '', smtpUser: '', passwordConfigured: false, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Zurich', version: 0, configured: false };
+    if (!m) return { smtpHost: '', smtpPort: 587, smtpTls: 'starttls', fromAddress: '', fromName: '', smtpUser: '', passwordConfigured: false, timezone: db.state.settings.timeZone, version: 0, configured: false };
     return { ...m, configured: !!(m.smtpHost && m.fromAddress) };
   };
   /* E-Mail-Absender (Mock): gleiche Regeln wie das Backend, verschickt wird nichts */
@@ -3608,50 +3704,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     netscans,
+    webscans,
     sitescans,
+    mailscans,
     scanConsents: {
       async revoke() {
         await gate('files.write', 'write');
         throw new ApiError('not_found', 'Einverständnis nicht gefunden.');
-      },
-    },
-    webscan: {
-      async overview() {
-        await gate('servers.read', 'read');
-        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
-        const candidates = db.state.collections.servers
-          .filter((s) => !s.deletedAt && !s.archived)
-          .map((s) => ({ id: s.id, name: s.name, external: !!s.external, self: false, contactId: s.contactId, target: s.ipAddress || s.hostname, domains: s.external && s.hostname ? [s.hostname] : [] }))
-          .sort((a, b) => Number(a.external) - Number(b.external) || a.name.localeCompare(b.name, 'de-CH'));
-        return { runs: [], consents: [], servers: [], pending: [], publicKey: '', candidates };
-      },
-      async createConsent() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async sendConsent() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async send() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async createReceipt() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async check() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async start() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
-      },
-      async addScanner() {
-        await gate('servers.write', 'write');
-        throw new ApiError('unavailable', 'WebScan läuft nur mit dem echten Server.');
       },
     },
     /* 8.5 SMS (simuliert): SMSly wird nie angesprochen; Regeln wie Backend (Versandkennung, Tätigkeit beim Kontakt) */
@@ -3694,9 +3753,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         audit('sms', msg.id, 'create', `SMS an ${input.recipient}: vom Anbieter angenommen`);
         const c = input.contactId ? db.state.collections.contacts.find((x) => x.id === input.contactId) : undefined;
         if (c) {
-          const d = new Date();
-          const pad = (n: number) => String(n).padStart(2, '0');
-          c.activities.unshift({ id: uuid(), service: '', product: '', durationHours: 0, info: `SMS an ${input.recipient}: ${input.message}`.slice(0, 2000), date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}`, billable: false, billed: false, source: 'sms', articleId: null });
+          c.activities.unshift({ id: uuid(), service: '', product: '', durationHours: 0, info: `SMS an ${input.recipient}: ${input.message}`.slice(0, 2000), date: zoneDay(), time: zoneTime(), billable: false, billed: false, source: 'sms', articleId: null });
           c.version++;
           c.updatedAt = now();
         }
@@ -5568,8 +5625,10 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const cols = db.state.collections as unknown as Record<string, unknown[]>;
         const entries = Object.entries(cols).filter(([, v]) => Array.isArray(v)).map(([k, v]) => ({ name: `data/${k}.json`, data: enc.encode(JSON.stringify(v)) }));
         entries.unshift({ name: 'manifest.json', data: enc.encode(JSON.stringify({ format: 'cmx-one-data', version: 1, createdAt: new Date().toISOString(), mock: true })) });
+        // Vorschau: nur Kontakte; alle Bereiche schreibt der Server (data-csv.ts)
+        entries.push(csvReadme(), csvFile('Kontakte', ['Kundennummer', 'Name', 'Website'], db.state.collections.contacts.filter((c) => !c.deletedAt).map((c) => [c.customerNumber ?? '', c.displayName, c.website ?? ''])));
         const zip = await writeZip(entries);
-        return { fileName: `cmx-daten-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`, blob: new Blob([zip as BlobPart], { type: 'application/zip' }) };
+        return { fileName: `cmx-daten-${zoneFileStamp()}.zip`, blob: new Blob([zip as BlobPart], { type: 'application/zip' }) };
       },
       async deleteAll(confirm: string) {
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
@@ -5951,7 +6010,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return mockChatOut(c);
       },
     },
-    spam: mockSpam({ db, gate, user, audit, mailbox: () => mailboxOf(user().id) }),
+    spam: mailscan.spam,
     employee: mockEmployee({ db, gate, user, audit, api: () => api, sources: async (id) => (await mockAiSources('ticket', id)).sources }),
     ai: {
       async config() {

@@ -10,7 +10,7 @@
  * Paket zwischen Hosting-Server und CMX: Einmal-Schlüssel je Auftrag, nur im Speicher und nur, solange der Auftrag läuft.
  * Klartext liegt auf dem CMX-Server nie auf der Platte.
  */
-import { ApiError, capabilityOf, normalizeDomain, SITE_FILE_EXT, type HostingStep, type SiteExport, type SiteImportInput, type WebsiteFormsInput } from '@cmx/contracts';
+import { ApiError, capabilityOf, normalizeDomain, SITE_FILE_EXT, type HostingStep, type SiteExport, type SiteImportInput, type WebsiteFormsInput, zoneDay } from '@cmx/contracts';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -165,7 +165,7 @@ export async function startSiteExport(deps: Deps, ops: HostingOps, keys: KeyRing
   const base = await collect(deps, keys, actor, inst, kind);
   const id = randomUUID();
   const path = transferPath(config, id);
-  const fileName = `${inst.domain} ${new Date().toISOString().slice(0, 10)}${SITE_FILE_EXT}`;
+  const fileName = `${inst.domain} ${zoneDay()}${SITE_FILE_EXT}`;
   await db.query(`INSERT INTO site_transfer (id, kind, instance_id, state, step, file_name, created_by, expires_at) VALUES ($1, 'export', $2, 'running', $3, $4, $5, now() + interval '${KEEP_HOURS} hours')`, [
     id,
     instanceId,

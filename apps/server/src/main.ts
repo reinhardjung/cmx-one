@@ -7,7 +7,7 @@ import { startWebsiteStatsWorker } from './websites/stats';
 import { startMeetingTranscriptWorker } from './meetings/transcript';
 import { startWebsiteDeployWorker } from './websites/deploy';
 import { closeGenerationsAtStart } from './websites/generate';
-import { closeWebscansAtStart } from './webscan/run';
+import { resumeWebscans } from './webscan/run';
 import { closeSitescansAtStart } from './sitescan/scan';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +42,7 @@ import { startNewsletterSyncWorker } from './newsletter/sync';
 import { startCalendarSyncWorker } from './dav/calendar-sync';
 import { startTextWorker } from './documents/worker';
 import { startSystemDocuments } from './pdf/system-docs';
-import { applyRegion, loadSettings } from './routes/system';
+import { applyRegion, loadRegion } from './region';
 
 /**
  * Start: `node dist/main.js` (Server) bzw. `node dist/main.js migrate` (nur Migrationen).
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
     await db.end();
     return;
   }
-  applyRegion(await loadSettings(db));
+  applyRegion(await loadRegion(db));
   // Fehlt etwas an den Vorlagen, soll der Server trotzdem starten; der nächste Start versucht es wieder
   await seedReadyTemplates(db).then(
     (n) => n && console.log(`[display] ${n} mitgelieferte Vorlagen angelegt`),
@@ -110,7 +110,7 @@ async function main(): Promise<void> {
   const stopTranscript = config.env === 'test' || !config.meetRecDir || !config.whisperUrl ? () => undefined : startMeetingTranscriptWorker(db, config, (m) => console.log(m));
   // Website mit Claude generieren: Läufe des vorigen Prozesses gelten als unterbrochen
   await closeGenerationsAtStart(db);
-  await closeWebscansAtStart(db);
+  await resumeWebscans(db, ring, config);
   await closeSitescansAtStart(db);
   // Modul „Websites“: Auslieferungen über den CMX-Zugang
   // Server ohne Klick in Termix eintragen (beim Start, dann stündlich)

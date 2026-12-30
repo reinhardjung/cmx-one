@@ -3,12 +3,14 @@
  * als Symbol ganz rechts in der Aktionsleiste der Instanz, „Website importieren“ im „+“ der Instanzliste.
  */
 import { ApiError, SITE_FILE_EXT, sitePasswordIssue, type SiteExport } from '@cmx/contracts';
-import { Button, Dialog, Download, IconButton, SelectField, TextField } from '@cmx/core';
+import { useLiveErrors } from '../../app/live-errors';
+import { Button, Dialog, Download, IconButton, SelectField, TextField, useFormat } from '@cmx/core';
 import { Spinner } from '@heroui/react';
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
+import { RecordLabel } from '../shared/RecordLabel';
 
 const fieldError = (e: unknown, field: string) => (e instanceof ApiError ? e.fieldErrors.find((f) => f.field === field)?.message : undefined);
 const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`);
@@ -16,10 +18,12 @@ const size = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB`
 /** Symbol in der Aktionsleiste mit Dialog: Kennwort → packen → herunterladen */
 export function SiteExportButton({ instanceId, isDisabled }: { instanceId: string; isDisabled: boolean }) {
   const { api } = useApp();
+  const fmt = useFormat();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
-  const [errors, setErrors] = useState<{ password?: string; repeat?: string; text?: string }>({});
+  const [saveErrors, setErrors] = useState<{ password?: string; repeat?: string; text?: string }>({});
+  const errors = useLiveErrors(saveErrors, { password, repeat: [password, repeat] });
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<SiteExport | null>(null);
   useEffect(() => {
@@ -48,7 +52,8 @@ export function SiteExportButton({ instanceId, isDisabled }: { instanceId: strin
       setPassword('');
       setRepeat('');
     } catch (e) {
-      setErrors({ password: fieldError(e, 'password'), text: errorMessage(e) });
+      const reason = fieldError(e, 'password');
+      setErrors(reason ? { password: reason } : { text: errorMessage(e) });
     } finally {
       setBusy(false);
     }
@@ -90,7 +95,7 @@ export function SiteExportButton({ instanceId, isDisabled }: { instanceId: strin
               <p>Die Website kommt mit allem in eine Datei, auch mit den Zugangsdaten. Das Kennwort schützt die Datei, und du brauchst es beim Importieren.</p>
               <TextField label="Kennwort" type="password" required value={password} onChange={setPassword} error={errors.password} hint="Mindestens 12 Zeichen. Es wird nirgends gespeichert." autoComplete="new-password" data-testid="site-export-password" />
               <TextField label="Kennwort wiederholen" type="password" required value={repeat} onChange={setRepeat} error={errors.repeat} autoComplete="new-password" data-testid="site-export-repeat" />
-              {errors.text && !errors.password ? <p className="text-[var(--danger)]">{errors.text}</p> : null}
+              {errors.text ? <p className="text-[var(--danger)]">{errors.text}</p> : null}
             </>
           ) : job.state === 'running' ? (
             <p className="flex items-center gap-2" aria-live="polite" data-testid="site-export-running">
@@ -98,7 +103,7 @@ export function SiteExportButton({ instanceId, isDisabled }: { instanceId: strin
             </p>
           ) : job.state === 'ready' ? (
             <p data-testid="site-export-ready">
-              {job.fileName} ist bereit ({size(job.bytes)}). Du kannst die Datei bis {new Date(job.expiresAt).toLocaleString('de-CH', { dateStyle: 'short', timeStyle: 'short' })} herunterladen, danach wird sie hier gelöscht.
+              {job.fileName} ist bereit ({size(job.bytes)}). Du kannst die Datei bis {fmt.dateTime(job.expiresAt)} herunterladen, danach wird sie hier gelöscht.
             </p>
           ) : (
             <p className="text-[var(--danger)]" data-testid="site-export-failed">
@@ -130,7 +135,8 @@ export function useSiteImport(mod: string) {
   const [serverId, setServerId] = useState('');
   const [pct, setPct] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { password, serverId });
   const pick = (f: File | undefined) => {
     if (input.current) input.current.value = '';
     if (!f) return;
@@ -201,7 +207,7 @@ export function useSiteImport(mod: string) {
             </p>
             {file && !file.name.toLowerCase().endsWith(SITE_FILE_EXT) ? <p className="text-[var(--warning)]">Export-Dateien enden auf {SITE_FILE_EXT}.</p> : null}
             <TextField label="Kennwort der Datei" type="password" required value={password} onChange={setPassword} disabled={busy} error={fieldError(err, 'password')} autoComplete="off" data-testid="site-import-password" />
-            <SelectField label="Server" required value={serverId} onChange={(v) => setServerId(v ?? '')} options={servers ?? []} error={fieldError(err, 'serverId') ?? (servers && !servers.length ? 'Kein Server mit Status „Bereit“.' : undefined)} data-testid="site-import-server" />
+            <SelectField label={<RecordLabel kind="server" id={serverId}>Server</RecordLabel>} aria-label="Server" required value={serverId} onChange={(v) => setServerId(v ?? '')} options={servers ?? []} error={fieldError(err, 'serverId') ?? (servers && !servers.length ? 'Kein Server mit Status „Bereit“.' : undefined)} data-testid="site-import-server" />
             <p className="text-[var(--muted)]">Die Website startet zuerst unter einer Temp-Domain. Die alte läuft weiter, bis du hier „Auf Live übernehmen“ drückst.</p>
             {busy ? (
               <p aria-live="polite" data-testid="site-import-progress">

@@ -442,6 +442,25 @@
     inset-block: 0;
     background: var(--accent);
   }
+  /* Dreieck zum Aufklappen (Regel 167): im linken Rand der Zelle, damit alle Titel auf derselben Linie bleiben; Klickfläche grösser als das Zeichen */
+  .cmx-table td:has(> .cmx-row-toggle) {
+    position: relative;
+  }
+  .cmx-row-toggle {
+    position: absolute;
+    inset-block: 0;
+    left: -1rem;
+    width: 1.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 0.3rem;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .cmx-row-toggle:hover {
+    color: var(--foreground);
+  }
   .cmx-table td.cmx-primary-cell {
     color: var(--foreground);
     font-weight: 600;

@@ -1,20 +1,19 @@
 import { type Netscan, type NetscanInput, type NetscanStatus, type NetscanVia } from '@cmx/contracts';
 import {
-  Checkbox, ConfirmDialog, Copy, EditorHeader, ErrorState, FileText, Folder, ForbiddenState, History, IconButton, LoadingState, Network, notify, Receipt as ReceiptIcon, RefreshCw, SectionCard, TextField, Ticket, Upload, useFormat, Users,
+  Checkbox, ConfirmDialog, Copy, EditorHeader, ErrorState, Folder, ForbiddenState, IconButton, LoadingState, Network, notify, Receipt as ReceiptIcon, RefreshCw, SectionCard, TextField, Ticket, Upload, Users,
 } from '@cmx/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { pageInstalled } from '../../app/nav';
 import { href, navigate } from '../../app/router';
-import { saveBlob } from '../files/FileContent';
-import { ArticleVariantSelect } from '../shared/ArticleVariantSelect';
 import { EditorActions } from '../shared/EditorActions';
-import { EditorAside } from '../shared/EditorAside';
-import { ContactCard, useArticles, UserField } from '../shared/fields';
+import { AsideCard, EditorAside } from '../shared/EditorAside';
+import { ContactCard, UserField } from '../shared/fields';
 import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
 import { NetscanStateChip } from './Netscan';
+import { ScanArticle, ScanFiles, ScanLog } from './scan-ui';
 import { ConsentLine, SendIcons, useScanTargets } from './ScanConsent';
 
 const back = () => navigate(href('netscan', 'system'));
@@ -27,8 +26,6 @@ const back = () => navigate(href('netscan', 'system'));
 export function NetscanEditor({ id }: { id: string }) {
   const { api, session, settings } = useApp();
   const can = useCan();
-  const fmt = useFormat();
-  const articles = useArticles();
   const ed = useEditor<Netscan, NetscanInput>(api.netscans, id, () => ({ contactId: null, articleId: null, variantId: null, autoInvoice: false, responsibleUserId: session.user.id, notes: [] }));
   const [now, setNow] = useState<NetscanStatus | null>(null);
   const [ask, setAsk] = useState(false);
@@ -180,46 +177,16 @@ export function NetscanEditor({ id }: { id: string }) {
                   Der Kunde unterschreibt zuerst auf der Seite des Links. Erst danach bekommt er das Skript.
                 </p>
               ) : null}
-              {billing ? (
-                <>
-                  <ArticleVariantSelect
-                    label="Wird verrechnet mit"
-                    articles={articles.filter((a) => a.active || a.id === d.articleId)}
-                    value={d.variantId}
-                    onChange={(articleId, variantId) => ed.update({ articleId, variantId, ...(articleId ? {} : { autoInvoice: false }) })}
-                    error={ed.fieldErrors.articleId}
-                    disabled={ro}
-                    hideDiscontinued
-                    testId="netscan-article"
-                  />
-                  <Checkbox label="Rechnung automatisch versenden" checked={d.autoInvoice} onChange={(v) => ed.update({ autoInvoice: v })} isDisabled={ro || (!d.autoInvoice && !(d.articleId && targets.invoice))} data-testid="netscan-auto-invoice" />
-                </>
-              ) : null}
             </div>
           </SectionCard>
           {!ed.isNew ? (
-            <SectionCard title="Verlauf" icon={History}>
-              {now?.log.length ? (
-                <ul className="divide-y divide-[var(--separator)] text-sm" data-testid="netscan-log">
-                  {now.log.map((e) => (
-                    <li key={e.id} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:gap-4">
-                      <span className="shrink-0 tabular-nums text-[var(--muted)] sm:w-36">{fmt.dateTime(e.at)}</span>
-                      <span className="min-w-0">
-                        <span className="break-words">{e.text}</span>
-                        {e.link ? <span className="block break-all text-xs text-[var(--muted)]">{e.link}</span> : null}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-[var(--muted)]">Noch nichts verschickt.</p>
-              )}
+            <ScanLog log={now?.log} empty="Noch nichts verschickt." testId="netscan-log">
               {now?.ticket ? (
                 <a className="mt-2 inline-flex items-center gap-1 text-sm text-[var(--accent)] hover:underline" href={href(`tickets/${now.ticket.id}`, 'tickets')} data-testid="netscan-ticket">
                   <Ticket size={14} aria-hidden /> Ticket {now.ticket.number}
                 </a>
               ) : null}
-            </SectionCard>
+            </ScanLog>
           ) : null}
           <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={ed.record ? `Netzscan ${ed.record.customer}` : 'Netzscan'} contactId={d.contactId} />
         </div>
@@ -230,15 +197,19 @@ export function NetscanEditor({ id }: { id: string }) {
           <ContactCard value={d.contactId} onChange={(v) => ed.update({ contactId: v })} disabled={ro || state !== 'new'}>
             {ed.fieldErrors.contactId ? <p className="mt-1 text-sm text-[var(--danger)]">{ed.fieldErrors.contactId}</p> : null}
           </ContactCard>
+          {billing ? (
+            // eigener Platz direkt unter „Kontakt“ (29.12.2026, Reiny, Regel 104)
+            <AsideCard slot="contact">
+              <SectionCard title="Verrechnung" icon={ReceiptIcon}>
+                <div className="space-y-4" data-testid="netscan-billing">
+                  <ScanArticle articleId={d.articleId} variantId={d.variantId} onChange={(articleId, variantId) => ed.update({ articleId, variantId, ...(articleId ? {} : { autoInvoice: false }) })} error={ed.fieldErrors.articleId} disabled={ro} testId="netscan-article" />
+                  <Checkbox label="Rechnung automatisch versenden" checked={d.autoInvoice} onChange={(v) => ed.update({ autoInvoice: v })} isDisabled={ro || (!d.autoInvoice && !(d.articleId && targets.invoice))} data-testid="netscan-auto-invoice" />
+                </div>
+              </SectionCard>
+            </AsideCard>
+          ) : null}
           <SectionCard title="Dateien" icon={Folder}>
-            {now?.report || now?.receipt ? (
-              <ul className="space-y-2 text-sm" data-testid="netscan-files">
-                {now.report ? <FileLink onOpen={() => void run('Download fehlgeschlagen', async () => saveBlob(await api.files.content(now.report!.id), now.report!.name))} text={now.report.name} /> : null}
-                {now.receipt ? <FileLink onOpen={() => navigate(href(`receipts/${now.receipt!.id}`, 'business'))} text={`Rechnung ${now.receipt.number}`} /> : null}
-              </ul>
-            ) : (
-              <p className="text-sm text-[var(--muted)]">Bericht und Rechnung erscheinen hier, sobald es sie gibt.</p>
-            )}
+            <ScanFiles files={[now?.report]} receipt={now?.receipt} empty="Bericht und Rechnung erscheinen hier, sobald es sie gibt." testId="netscan-files" />
           </SectionCard>
         </EditorAside>
       </div>
@@ -256,12 +227,3 @@ export function NetscanEditor({ id }: { id: string }) {
     </div>
   );
 }
-
-export const FileLink = ({ onOpen, text }: { onOpen: () => void; text: string }) => (
-  <li>
-    <button type="button" onClick={onOpen} className="inline-flex items-start gap-2 text-left text-[var(--accent)] hover:underline">
-      <FileText size={16} className="mt-0.5 shrink-0" aria-hidden />
-      <span className="break-words">{text}</span>
-    </button>
-  </li>
-);

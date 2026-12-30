@@ -41,7 +41,7 @@ const orgName = (c: Contact, lookupLabel: (id: string | null | undefined) => str
   c.kind === 'organization' ? companyNameWithLegalForm(c.companyName || c.displayName, lookupLabel(c.legalFormId)) : contactListName(c);
 
 /** Telefon, E-Mail, Website eines Kontakts (Art „Rechnung“ zuerst, sonst Standard) für die rechte Briefkopfspalte. */
-function contactColumn(c: Contact | null | undefined): { text: string; uri?: string }[] {
+export function contactColumn(c: Contact | null | undefined): { text: string; uri?: string }[] {
   if (!c) return [];
   const channels = billingChannels(c);
   const phone = channels.find((x) => x.type === 'phone' || x.type === 'mobile')?.value.trim() ?? '';
@@ -60,7 +60,7 @@ export const websiteUri = (web: string): string | null => {
 };
 
 /** Briefkopfzeilen: Firma, Ansprechperson, Strasse, „CH PLZ Ort“ (wie Original-Absenderblock). */
-function letterheadLines(c: Contact, lookupLabel: (id: string | null | undefined) => string): string[] {
+export function letterheadLines(c: Contact, lookupLabel: (id: string | null | undefined) => string): string[] {
   const person = c.kind === 'organization' ? c.persons.find((p) => p.isDefault) ?? null : null;
   const personName = person ? `${person.firstName} ${person.lastName}`.trim() : '';
   return formatPostalAddress([orgName(c, lookupLabel), personName], pickBillingAddress(c.addresses));

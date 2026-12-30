@@ -56,7 +56,7 @@ export function CredentialsPage() {
       service={api.credentials}
       columns={columns}
       rowLabel={(c) => c.title}
-      onOpen={(c) => navigate(href(`credentials/${c.id}`, mod))}
+      rowHref={(c) => href(`credentials/${c.id}`, mod)}
       onNew={() => navigate(href('credentials/new', mod))}
       extraRowActions={(c) => (c.hasPassword ? [{ key: 'copy-password', label: 'Passwort kopieren', icon: Copy, onAction: () => void copy(c) }] : [])}
     />

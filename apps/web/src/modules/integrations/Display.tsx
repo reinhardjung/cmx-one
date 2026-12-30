@@ -6,6 +6,7 @@
  * Abmelden sperrt das Gerät (es zeigt danach wieder einen Code). Offline-Geräte meldet der Server (Dashboard + System-Ticket).
  */
 import { ApiError, DEFAULT_DISPLAY_OPTIONS, DISPLAY_ROTATION, readyTemplate, DISPLAY_SCREENS, DEVICE_TEMPLATES_MAX, displayScreenTitle, minutesToSeconds, OWN_TEMPLATES_SCREEN, secondsToMinutes, TEMPLATE_DESIGNS, TEMPLATE_SECONDS, type DisplayDevice, type DisplayDeviceInput, type DisplayScreenKey, type DisplayTemplate, type RecordMeta } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import {
   ArrowDown,
   ArrowUp,
@@ -48,6 +49,7 @@ import { NotesCard } from '../shared/NotesCard';
 import { statTile, type OverviewTileDef } from '../shared/ModuleOverview';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { LightTextField } from '../shared/RichTextField';
+import { RecordLabel } from '../shared/RecordLabel';
 
 type Row = DisplayDevice & RecordMeta;
 const toRow = (d: DisplayDevice): Row => ({ ...d, createdBy: null, updatedBy: null, deletedAt: null, archived: false });
@@ -135,7 +137,7 @@ function DisplaysList() {
           <ul className="divide-y divide-[var(--separator)]">
             {down.slice(0, 6).map((x) => (
               <li key={x.id} className="py-1.5 flex items-center gap-2 text-sm min-w-0">
-                <button type="button" className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => navigate(href(`displays/${x.id}`, 'display'))}>
+                <button type="button" data-entry="" className="font-medium truncate text-left hover:underline min-w-0 flex-1" onClick={() => navigate(href(`displays/${x.id}`, 'display'))}>
                   {x.name}
                 </button>
                 <span className="text-xs text-[var(--muted)] tabular-nums whitespace-nowrap">seit {fmt.dateTime(x.lastSeenAt!)}</span>
@@ -156,7 +158,7 @@ function DisplaysList() {
       overview={() => tiles}
       columns={columns}
       rowLabel={(d) => d.name}
-      onOpen={(d) => navigate(href(`displays/${d.id}`, 'display'))}
+      rowHref={(d) => href(`displays/${d.id}`, 'display')}
       onNew={() => navigate(href('displays/new', 'display'))}
       defaultSort={{ field: 'name', direction: 'asc' }}
       reloadKey={signature}
@@ -216,7 +218,8 @@ function DisplayEditor({ id }: { id: string }) {
   const [base, setBase] = useState(() => JSON.stringify(d));
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(isNew ? 'ready' : 'loading');
   const [loadError, setLoadError] = useState('');
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, d);
   const [saving, setSaving] = useState(false);
 
   const apply = (r: DisplayDevice) => {
@@ -337,6 +340,18 @@ function DisplayEditor({ id }: { id: string }) {
       <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Bildschirm" icon={Monitor}>
+            {isNew ? (
+              <div className="mb-4 space-y-2 text-sm" data-testid="display-steps">
+                <ol className="list-decimal space-y-1 pl-5">
+                  <li>
+                    Öffne am Gerät im Browser <span className="font-medium">{displayPageUrl()}</span>, am besten im Vollbild. Es erscheint ein 6-stelliger Code.
+                  </li>
+                  <li>Gib den Code hier ein und wähle Namen und Vorlage.</li>
+                  <li>Speichere. Das Gerät wechselt danach von selbst zur Vorlage.</li>
+                </ol>
+                <p className="text-[var(--muted)]">Alle Bildschirme haben denselben Link, aber jeder zeigt seinen eigenen Code.</p>
+              </div>
+            ) : null}
             <FormGrid cols={2}>
               {isNew ? (
                 <TextField
@@ -353,7 +368,7 @@ function DisplayEditor({ id }: { id: string }) {
                 />
               ) : null}
               <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} error={fieldError(err, 'name')} maxLength={80} hint="z. B. Empfang, Serverraum, Büro 2. OG" data-testid="display-name" />
-              <SelectField label="Vorlage" required allowEmpty={false} value={isOwn ? `own:${d.templates[0]?.templateId ?? ''}` : d.screen} onChange={(v) => v && pick(v)} options={options} error={fieldError(err, 'screen') ?? fieldError(err, 'templates')} data-testid="display-screen-select" />
+              <SelectField label={<RecordLabel kind="displayTemplate" id={isOwn ? d.templates[0]?.templateId : null}>Vorlage</RecordLabel>} aria-label="Vorlage" required allowEmpty={false} value={isOwn ? `own:${d.templates[0]?.templateId ?? ''}` : d.screen} onChange={(v) => v && pick(v)} options={options} error={fieldError(err, 'screen') ?? fieldError(err, 'templates')} data-testid="display-screen-select" />
               <Choice label="Design" value={d.design} options={TEMPLATE_DESIGNS} onChange={(design) => set({ design })} testId="display-design" />
             </FormGrid>
             {ready.length ? (
@@ -386,7 +401,7 @@ function DisplayEditor({ id }: { id: string }) {
                 <ul className="space-y-3" data-testid="display-rotation">
                   {d.templates.map((x, i) => (
                     <li key={i} className="flex items-end gap-2">
-                      <SelectField label={i ? undefined : 'Vorlage'} aria-label={`Vorlage ${i + 1}`} allowEmpty={false} value={x.templateId} onChange={(v) => v && setStep(i, { templateId: v })} options={ownOptions} className="flex-1" />
+                      <SelectField label={i ? undefined : <RecordLabel kind="displayTemplate" id={x.templateId}>Vorlage</RecordLabel>} aria-label={`Vorlage ${i + 1}`} allowEmpty={false} value={x.templateId} onChange={(v) => v && setStep(i, { templateId: v })} options={ownOptions} className="flex-1" />
                       <MinutesField label={i ? undefined : 'Minuten'} aria-label={`Minuten für Vorlage ${i + 1}`} seconds={x.seconds} onChange={(seconds) => setStep(i, { seconds })} />
                       <span className="flex pb-0.5">
                         <IconButton icon={ArrowUp} label="Früher zeigen" size="sm" isDisabled={!i} onPress={() => swap(i, i - 1)} />
@@ -448,9 +463,7 @@ function DisplayEditor({ id }: { id: string }) {
                 </div>
               </dl>
             ) : (
-              <p className="text-sm text-[var(--muted)]">
-                Am Gerät im Vollbild <span className="font-medium text-[var(--foreground)]">{displayPageUrl()}</span> öffnen. Es zeigt einen 6-stelligen Code, den du hier eingibst.
-              </p>
+              <p className="text-sm text-[var(--muted)]">Noch nicht angemeldet</p>
             )}
           </SectionCard>
         </EditorAside>

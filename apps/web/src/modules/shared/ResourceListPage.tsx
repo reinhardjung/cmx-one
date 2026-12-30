@@ -4,6 +4,8 @@ import {
   Archive,
   Button,
   ColumnConfigDialog,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Columns3,
   ConfirmDialog,
   Copy,
@@ -29,6 +31,7 @@ import {
   type MenuAction,
   type TableQueryState,
   type LucideIcon,
+  type SubRow,
   resolveFilters,
   useIsNarrow,
 } from '@cmx/core';
@@ -36,7 +39,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadText, errorMessage, useResourceList } from '../../app/hooks';
 import { PAGE_TEXT } from '../../app/nav';
-import { useRoute } from '../../app/router';
+import { navigate, useRoute } from '../../app/router';
 import { clearTile } from '../../app/tile-filters';
 import { listAll } from './backup';
 import { BackupImportPanel, useBackupExport } from './DataBackup';
@@ -63,7 +66,10 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   /** Spalte „Bestand“ standardmässig ausgeblendet (Filter bleibt wirksam, über „Spalten konfigurieren“ einblendbar). */
   stockColumnHidden?: boolean;
   rowLabel: (r: T) => string;
+  /** Eintrag öffnen; ohne Angabe die Seite aus `rowHref` */
   onOpen?: (r: T) => void;
+  /** Adresse der Seite des Eintrags (Regel 171); ohne Seite, z. B. nur ein Fenster, weglassen oder undefined liefern */
+  rowHref?: (r: T) => string | undefined;
   onNew?: () => void;
   /** Feste Filter (z. B. Dateibereich), nicht sichtbar. */
   baseFilters?: Record<string, string>;
@@ -121,7 +127,9 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   /** Original (z. B. Kontakte): Bestand als beschriftete Auswahl links über der Liste statt in der Symbolleiste */
   stockLabel?: string;
   /** Zusätzliche Werkzeuge rechts vor Import/Export (z. B. Dubletten prüfen). */
-  toolbarEnd?: ReactNode;
+  toolbarEnd?: ReactNode | ((ctx: ListScopeContext) => ReactNode);
+  /** Zeilen unter einem Eintrag (Varianten in der Artikelliste, Regel 167); `hit`: ein Filter trifft nur eine davon, der Eintrag klappt auf */
+  subRows?: { noun: string; of: (r: T) => SubRow[]; hit?: (r: T, filters: Record<string, string>) => boolean };
   /** Einträge ohne Duplizieren/Archiv (z. B. Tresor); Standard: beides vorhanden */
   noDuplicate?: boolean;
   /** weitere Arten zu duplizieren, im Zeilenmenü direkt unter „Duplizieren“ (Belege, Regel 165) */
@@ -131,6 +139,12 @@ export interface ResourceListPageProps<T extends RecordMeta> {
   permanentDelete?: boolean;
   /** eigene Reaktion auf abgelehntes Löschen (z. B. zur Fundstelle führen); liefert die Fehler zurück, die wie üblich gemeldet werden */
   onRemoveFailed?: (errors: unknown[]) => unknown[];
+}
+
+/** Umfang wie beim Export (Regel 161): markierte, sonst gefilterte, sonst alle */
+export interface ListScopeContext {
+  exportScope: () => Promise<ExportScope | undefined>;
+  exportWhat: string;
 }
 
 export interface ListExtraViewContext {
@@ -175,6 +189,11 @@ function ViewSwitch({ views, current, onChange }: { views: { key: ListView; labe
 export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<T>) {
   const { prefs, updatePrefs, api } = useApp();
   const can = useCan();
+  const { rowHref } = p;
+  const onOpen = p.onOpen ?? (rowHref && ((r: T) => {
+    const to = rowHref(r);
+    if (to) navigate(to);
+  }));
   const fmt = useFormat();
   const text = PAGE_TEXT[p.pageKey] ?? { title: p.pageKey, subtitle: '' };
   // Spaltenfilter aus der Adresse (#/articles?module=…&f.category=Hardware), z. B. von der KI geöffnet
@@ -200,6 +219,21 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   const extra = narrow ? undefined : p.views?.find((v) => v.key === savedView);
   const view: 'list' | 'grid' = savedView === 'grid' ? 'grid' : 'list';
   const setView = (v: ListView) => void updatePrefs({ listView: { ...prefs.listView, [p.listKey]: v } });
+  // Untereinträge: „alle auf/zu“ merkt sich der Browser, einzelne gelten bis zum nächsten Filter
+  const allOpenKey = `cmx.list.open.${p.listKey}`;
+  const [allOpen, setAllOpen] = useState(() => !!p.subRows && typeof localStorage !== 'undefined' && localStorage.getItem(allOpenKey) === '1');
+  const [openRows, setOpenRows] = useState<Record<string, boolean>>({});
+  const filterKey = JSON.stringify(query.filters);
+  useEffect(() => setOpenRows({}), [filterKey]);
+  const toggleAll = () => {
+    setAllOpen(!allOpen);
+    setOpenRows({});
+    try {
+      localStorage.setItem(allOpenKey, allOpen ? '0' : '1');
+    } catch {
+      /* privater Modus */
+    }
+  };
   const [extraTick, setExtraTick] = useState(0);
   const exportBackup = useBackupExport(); // Telefon: immer Karten (G07), Umschalter ausgeblendet
 
@@ -298,7 +332,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   }, [registerNew, canNew]);
 
   const rowActions = (r: T): MenuAction[] => [
-    ...(p.onOpen ? [{ key: 'open', label: write ? 'Bearbeiten' : 'Ansehen', icon: SquarePen, onAction: () => p.onOpen!(r) }] : []),
+    ...(onOpen ? [{ key: 'open', label: write ? 'Bearbeiten' : 'Ansehen', icon: SquarePen, onAction: () => onOpen(r) }] : []),
     ...(p.extraRowActions?.(r) ?? []),
     ...(p.noDuplicate ? [] : [{ key: 'dup', label: 'Duplizieren', icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r) }, ...(p.duplicateAs?.(r) ?? []).map((x) => ({ key: x.label, label: x.label, icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r, x.run) }))]),
     ...(p.noArchive
@@ -378,7 +412,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
       const copy = await duplicate(r.id);
       notify.success('Duplikat angelegt');
       reload();
-      if (p.onOpen && copy?.id) p.onOpen(copy);
+      if (onOpen && copy?.id) onOpen(copy);
     } catch (e) {
       notify.error('Aktion fehlgeschlagen', errorMessage(e));
     } finally {
@@ -389,8 +423,11 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
   // Spalten nur bei offenem Schloss verschieben (15.12.2026)
   const layoutUnlocked = useDashboardConfig().editing;
   const overviewOn = p.overview !== false && !p.hideHeader && !p.headerIcon;
-  const defaults = defaultOverviewTiles<T>({ service: svc as never, filters: p.baseFilters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, label: p.rowLabel, onOpen: p.onOpen });
+  const defaults = defaultOverviewTiles<T>({ service: svc as never, filters: p.baseFilters, reloadKey: `${String(p.reloadKey)}-${extraTick}`, label: p.rowLabel, onOpen, rowHref });
   const overview = useModuleOverview(p.listKey, overviewOn ? (typeof p.overview === 'function' ? p.overview(defaults) : defaults) : [], { compact: p.overviewCompact });
+
+  const isOpen = (r: T) => openRows[r.id] ?? (allOpen || !!p.subRows?.hit?.(r, dataFilters));
+  const subRows = p.subRows && { noun: p.subRows.noun, of: p.subRows.of, isOpen, onToggle: (r: T) => setOpenRows((o) => ({ ...o, [r.id]: !isOpen(r) })) };
 
   // Symbolleiste: bei Ordner-/Seitenspalte über beiden Spalten, damit Ordnerkachel und Liste auf gleicher Höhe beginnen (15.12.2026)
   const toolbarNode = (
@@ -413,7 +450,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
               {filterMode === 'and' ? 'Alle Bedingungen (UND)' : 'Mindestens eine Bedingung (ODER)'}
             </Button>
           ) : null}
-          {p.toolbarEnd}
+          {typeof p.toolbarEnd === 'function' ? p.toolbarEnd({ exportScope, exportWhat }) : p.toolbarEnd}
           {p.backup || p.importPanel ? (
             <IconButton
               icon={Upload}
@@ -464,6 +501,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
             />
           ) : null}
           <IconButton icon={History} label="Änderungsverlauf" variant="outline" onPress={() => setHistoryOpen(true)} data-testid="tb-history" />
+          {p.subRows && !extra ? <IconButton icon={allOpen ? ChevronsDownUp : ChevronsUpDown} label={`Alle ${p.subRows.noun} ${allOpen ? 'zuklappen' : 'aufklappen'}`} variant="outline" onPress={toggleAll} data-testid="tb-subrows" /> : null}
           {narrow ? null : (
             <ViewSwitch
               current={extra?.key ?? view}
@@ -507,8 +545,10 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
         status={status}
         errorMessage={error}
         onRetry={reload}
-        onOpen={p.onOpen}
+        onOpen={onOpen}
+        rowHref={p.rowHref}
         rowActions={rowActions}
+        subRows={subRows}
         selected={selected}
         onSelectedChange={setSelected}
         onDeleteSelected={(ids) => setBulkDelete(ids)}

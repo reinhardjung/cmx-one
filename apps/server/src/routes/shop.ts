@@ -49,6 +49,8 @@ import {
   lightEmpty,
   lightToPlain,
   variantName,
+  zoneDay,
+  zoneTime,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -304,8 +306,7 @@ async function linkContacts(tx: Tx, c: CustomerRow, actor: Actor): Promise<{ con
     )
   ).rows;
   if (found.length === 1) return { contactId: found[0]!.id, organizationId: found[0]!.org ?? null };
-  const today = new Date().toISOString().slice(0, 10);
-  const note = (text: string) => [{ id: randomUUID(), subjectId: null, date: today, time: new Date().toISOString().slice(11, 16), text }];
+  const note = (text: string) => [{ id: randomUUID(), subjectId: null, date: zoneDay(), time: zoneTime(), text }];
   const address = { id: randomUUID(), kind: 'business' as const, isDelivery: false, street: c.street, houseNumber: '', addition: '', poBox: '', postalCode: c.zip, city: c.city, countryCode: c.country, region: '', label: '', latitude: null, longitude: null };
   const org = emptyContactInput(actor.user.id, 'organization', DEFAULT_ADDRESS_BOOK_ID);
   org.companyName = c.company;

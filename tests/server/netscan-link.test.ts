@@ -350,4 +350,22 @@ describe('Netzscan mit Link', () => {
     expect((await x.pub('GET', '/netscan/../api/v1/netscans')).status).toBe(401);
     expect((await x.pub('GET', `/netscan/${crypto.randomUUID()}`)).status).toBe(404);
   });
+
+  it('zeigt in der Liste Kontakt und Artikel mit Nummer, Name und Variante; beide filtern, sortieren und durchsuchen sie', async () => {
+    const x = await setup();
+    const one = (await x.s.db.query('SELECT a.title, v.id::text, v.number FROM article a JOIN article_variant v ON v.article_id = a.id WHERE a.id = $1 ORDER BY v.position LIMIT 1', [ARTICLE])).rows[0];
+    await x.make();
+    const billed = await x.make({ articleId: ARTICLE, variantId: one.id });
+    const list = async (filters: Record<string, string>, search = '') => (await x.api.netscans.list({ page: 1, pageSize: 10, filters, search, sort: { field: 'article', direction: 'asc' } })).items.map((n) => n.id);
+    const label = `${one.number} · ${one.title}`;
+    expect(billed.article).toBe(label);
+    expect(await list({ article: label })).toEqual([billed.id]);
+    expect(await list({ article: one.number })).toEqual([billed.id]);
+    expect(await list({}, one.title)).toEqual([billed.id]);
+    expect(await list({ customer: 'Geheim' })).toHaveLength(2);
+    expect(await list({ customer: 'Andere' })).toEqual([]);
+    // zweite Variante: Die Bezeichnung steht dabei
+    const second = (await x.s.db.query("INSERT INTO article_variant (id, article_id, position, is_default, number, name, status) VALUES (gen_random_uuid(), $1, 9, false, 'X-2', 'Gross', 'available') RETURNING id::text", [ARTICLE])).rows[0].id;
+    expect((await x.make({ articleId: ARTICLE, variantId: second })).article).toBe(`X-2 · ${one.title} · Gross`);
+  });
 });

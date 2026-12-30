@@ -2,7 +2,7 @@
  * Fachregeln, die UI, Mock-Adapter und späteres Backend identisch anwenden.
  * Reine Funktionen ohne Seiteneffekte – mit Unit-Tests abgesichert.
  */
-import { regionSeparators, regionTimeZone } from './region';
+import { regionSeparators, regionTimeZone, zoneParts } from './region';
 import type { FieldError } from './common';
 import type { Address, AddressKind, Contact, LetterProfile, PaymentStatus, PaymentTransaction, PositionKind, Receipt, ReceiptPosition, ReceiptPrintSettings, ReceiptType } from './domain';
 
@@ -342,7 +342,8 @@ export function quickDueDate(base: string, option: 'today' | 10 | 14 | 30 | 'mon
 
 /** ISO-Kalenderwoche (für Kopfzeile „KW 48“). */
 export function isoWeek(date: Date): number {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const p = zoneParts(date);
+  const d = new Date(Date.UTC(p.year, p.month - 1, p.day));
   const day = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - day);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));

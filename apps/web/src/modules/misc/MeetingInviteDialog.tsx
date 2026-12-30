@@ -1,24 +1,14 @@
-import { lightEmpty, lightToPlain, contactChannels, contactListName, smsNumber, zurichLocalToIso, type Contact } from '@cmx/contracts';
-import { Button, Calendar, Checkbox, DateField, Dialog, notify, RadioGroup, TextField, todayIso, Video } from '@cmx/core';
+import { lightEmpty, lightToPlain, contactChannels, contactListName, smsNumber, zurichLocalToIso, type Contact, zurichLocalOf } from '@cmx/contracts';
+import { Button, Calendar, Checkbox, DateField, Dialog, notify, RadioGroup, TextField, todayIso, Video, nowTime } from '@cmx/core';
 import { useMemo, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
 import { href, navigate } from '../../app/router';
 import { LightTextField } from '../shared/RichTextField';
 
-const pad = (n: number) => String(n).padStart(2, '0');
 /** nächste Viertelstunde, Format HH:mm */
-const nextQuarter = () => {
-  const d = new Date(Date.now() + 15 * 60_000);
-  d.setMinutes(Math.floor(d.getMinutes() / 15) * 15);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
-const plusMinutes = (date: string, time: string, min: number) => {
-  const [h, m] = time.split(':').map(Number) as [number, number];
-  const t = new Date(`${date}T00:00:00`);
-  t.setHours(h, m + min);
-  return { date: `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`, time: `${pad(t.getHours())}:${pad(t.getMinutes())}` };
-};
+const nextQuarter = () => nowTime(new Date(Math.floor(Date.now() / 900_000 + 1) * 900_000));
+const plusMinutes = (date: string, time: string, min: number) => zurichLocalOf(Date.parse(zurichLocalToIso(date, time)) + min * 60_000);
 
 /**
  * Meeting mit einem Kontakt (14.12.2026): sofort oder zu einem Zeitpunkt, Einladungslink per E-Mail und/oder SMS.

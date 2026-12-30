@@ -19,7 +19,8 @@ async function open(page: Page) {
 }
 /** Zweite E-Mail der Art «Rechnung» beim Kontakt des Belegs eintragen, zurück zum Beleg */
 async function billingEmail(page: Page) {
-  await page.getByTestId('contact-open').click();
+  // das Label öffnet den Kontakt in einem neuen Tab, der Mock hat je Tab eigene Daten: darum hier im selben Tab
+  await page.goto(`/${await page.getByTestId('field-receipt-contact').getByTestId('label-contact').getAttribute('href')}`);
   const card = page.getByTestId('org-channel-list');
   await card.getByTestId('add-email').click();
   const row = card.getByTestId('channel-row').last();

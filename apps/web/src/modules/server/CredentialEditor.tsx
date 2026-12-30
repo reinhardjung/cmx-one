@@ -9,6 +9,7 @@ import { EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
 import { LightTextField } from '../shared/RichTextField';
 import { useEditor } from '../shared/useEditor';
+import { RecordLabel } from '../shared/RecordLabel';
 
 /**
  * Zugangsdaten auf eigener Seite (Regel 107). Ändern darf nur der Besitzer; Freigegebene und Administration lesen.
@@ -104,7 +105,8 @@ export function CredentialEditor({ id }: { id: string }) {
             <FormGrid cols={2}>
               <TextField label="Bezeichnung" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="credential-title" />
               <SelectField
-                label="Server / Instanz"
+                label={<RecordLabel kind={d.instanceId ? 'instance' : 'server'} id={d.instanceId ?? d.serverId}>Server / Instanz</RecordLabel>}
+                aria-label="Server / Instanz"
                 value={targetValue}
                 onChange={(v) => set({ serverId: v?.startsWith('s:') ? v.slice(2) : null, instanceId: v?.startsWith('i:') ? v.slice(2) : null })}
                 options={[...servers.map((s) => ({ value: `s:${s.id}`, label: `Server · ${s.name}` })), ...instances.map((i) => ({ value: `i:${i.id}`, label: `Instanz · ${i.name}` }))]}

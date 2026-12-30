@@ -1,6 +1,6 @@
 import type { Id, RecordMeta } from './common';
 import type { Note } from './domain';
-import { CONSENT_SCOPE_TEXT, SIGNATURE_HEIGHT, SIGNATURE_WIDTH, type NetscanConsent } from './scan-consent';
+import { CONSENT_IP_DAYS, CONSENT_SCOPE_TEXT, SIGNATURE_HEIGHT, SIGNATURE_WIDTH, type NetscanConsent } from './scan-consent';
 
 /** Netzwerkdokumentation aus cmx-netscan (Reiny 20.12.2026): Ergebnis des Uploads am Kontakt */
 export interface NetscanDocResult {
@@ -52,6 +52,8 @@ export interface Netscan extends RecordMeta {
   state: NetscanState;
   finishedAt: string | null;
   customer: string;
+  /** verrechneter Artikel für die Liste: „Nummer · Name · Variante“; '' = keiner */
+  article: string;
 }
 export type NetscanInput = Pick<Netscan, 'contactId' | 'articleId' | 'variantId' | 'autoInvoice' | 'responsibleUserId' | 'notes'>;
 
@@ -144,7 +146,7 @@ const page = (title: string, body: string) =>
   `<!doctype html><html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><title>${html(title)}</title><style>${CSS}</style></head><body><main><div class="card">${body}</div></main></body></html>`;
 
 /** Skript der Unterschrift: zeichnet Linien als SVG-Pfad aus ganzen Zahlen und schickt sie mit dem Namen an <Adresse>/unterschrift */
-export const CONSENT_PAGE_JS = `(function(){var g=function(i){return document.getElementById(i)},u=g('u'),p=g('p'),n=g('n'),b=g('b'),f=g('f'),d='',on=null,l=null;function xy(e){var r=u.getBoundingClientRect(),c=function(v,m){return Math.max(0,Math.min(m-1,Math.round(v)))};return[c((e.clientX-r.left)/r.width*${SIGNATURE_WIDTH},${SIGNATURE_WIDTH}),c((e.clientY-r.top)/r.height*${SIGNATURE_HEIGHT},${SIGNATURE_HEIGHT})]}function add(k,q){if(d.length<59000){d+=k+q[0]+' '+q[1];l=q;p.setAttribute('d',d)}}u.addEventListener('pointerdown',function(e){if(on!==null)return;e.preventDefault();on=e.pointerId;u.setPointerCapture(on);f.textContent='';add('M',xy(e))});u.addEventListener('pointermove',function(e){if(e.pointerId!==on)return;var q=xy(e);if(Math.abs(q[0]-l[0])+Math.abs(q[1]-l[1])>2)add('L',q)});function up(e){if(e.pointerId===on)on=null}u.addEventListener('pointerup',up);u.addEventListener('pointercancel',up);g('w').addEventListener('click',function(){d='';p.setAttribute('d','')});document.addEventListener('input',function(){f.textContent=''});b.addEventListener('click',function(){if(!n.value.trim()){f.textContent='Bitte deinen Namen eingeben.';n.focus();return}if((d.match(/L/g)||[]).length<4){f.textContent='Bitte im Feld unterschreiben.';return}var o=document.querySelector('input[name=o]:checked');if(!o){f.textContent='Bitte wählen, wie lange das gilt.';return}b.disabled=true;f.textContent='';fetch(location.pathname+'/unterschrift',{method:'POST',body:JSON.stringify({signer:n.value.trim(),signature:d,scope:o.value})}).then(function(r){if(r.ok||r.status===410){location.reload();return}return r.text().then(function(t){throw new Error(t)})}).catch(function(e){b.disabled=false;f.textContent=e instanceof TypeError?'Keine Verbindung. Bitte nochmals versuchen.':e.message})})})()`;
+export const CONSENT_PAGE_JS = `(function(){var g=function(i){return document.getElementById(i)},u=g('u'),p=g('p'),n=g('n'),b=g('b'),f=g('f'),d='',on=null,l=null;if(g('ip'))fetch(location.pathname+'/offen',{method:'POST'}).catch(function(){});function xy(e){var r=u.getBoundingClientRect(),c=function(v,m){return Math.max(0,Math.min(m-1,Math.round(v)))};return[c((e.clientX-r.left)/r.width*${SIGNATURE_WIDTH},${SIGNATURE_WIDTH}),c((e.clientY-r.top)/r.height*${SIGNATURE_HEIGHT},${SIGNATURE_HEIGHT})]}function add(k,q){if(d.length<59000){d+=k+q[0]+' '+q[1];l=q;p.setAttribute('d',d)}}u.addEventListener('pointerdown',function(e){if(on!==null)return;e.preventDefault();on=e.pointerId;u.setPointerCapture(on);f.textContent='';add('M',xy(e))});u.addEventListener('pointermove',function(e){if(e.pointerId!==on)return;var q=xy(e);if(Math.abs(q[0]-l[0])+Math.abs(q[1]-l[1])>2)add('L',q)});function up(e){if(e.pointerId===on)on=null}u.addEventListener('pointerup',up);u.addEventListener('pointercancel',up);g('w').addEventListener('click',function(){d='';p.setAttribute('d','')});document.addEventListener('input',function(){f.textContent=''});b.addEventListener('click',function(){if(!n.value.trim()){f.textContent='Bitte deinen Namen eingeben.';n.focus();return}if((d.match(/L/g)||[]).length<4){f.textContent='Bitte im Feld unterschreiben.';return}var o=document.querySelector('input[name=o]:checked');if(!o){f.textContent='Bitte wählen, wie lange das gilt.';return}b.disabled=true;f.textContent='';fetch(location.pathname+'/unterschrift',{method:'POST',body:JSON.stringify({signer:n.value.trim(),signature:d,scope:o.value})}).then(function(r){if(r.ok||r.status===410){location.reload();return}return r.text().then(function(t){throw new Error(t)})}).catch(function(e){b.disabled=false;f.textContent=e instanceof TypeError?'Keine Verbindung. Bitte nochmals versuchen.':e.message})})})()`;
 
 /** Seite für die Unterschrift, gleich für NetScan und WebScan. Sie nennt nur, was geprüft wird, nie den Kunden. */
 export const consentPageHtml = (kind: 'net' | 'web', company: string, text: string[], today: string): string =>
@@ -155,7 +157,7 @@ export const consentPageHtml = (kind: 'net' | 'web', company: string, text: stri
 <label for="n">Vorname und Name<input type="text" id="n" maxlength="120" autocomplete="name"></label>
 <label id="lu">Unterschrift</label><svg id="u" class="u" viewBox="0 0 ${SIGNATURE_WIDTH} ${SIGNATURE_HEIGHT}" role="img" aria-labelledby="lu"><path id="p" d=""/></svg>
 <div class="r"><span class="sub">Mit dem Finger oder der Maus</span><button type="button" class="t" id="w">Löschen</button></div>
-<p>Datum: <b>${html(today)}</b></p><p class="f" id="f" role="alert"></p><button type="button" class="b" id="b">Unterschreiben und bestätigen</button>${kind === 'net' ? '<p class="sub" style="margin-top:14px">Danach erscheint hier die Anleitung zum Scan.</p>' : ''}<script>${CONSENT_PAGE_JS}</script>`,
+<p>Datum: <b>${html(today)}</b></p>${kind === 'web' ? `<p class="sub" id="ip">Wir merken uns für ${CONSENT_IP_DAYS} Tage die Internetadresse, von der aus du diese Seite öffnest. So können wir nachfragen, ob das der richtige Anschluss ist.</p>` : ''}<p class="f" id="f" role="alert"></p><button type="button" class="b" id="b">Unterschreiben und bestätigen</button>${kind === 'net' ? '<p class="sub" style="margin-top:14px">Danach erscheint hier die Anleitung zum Scan.</p>' : ''}<script>${CONSENT_PAGE_JS}</script>`,
   );
 export const consentDoneHtml = (company: string, signer: string, at: string): string =>
   page('Danke', `${company ? `<p class="sub">${html(company)}</p>` : ''}<h1>Danke, dein Einverständnis ist da</h1><p>Unterschrieben von ${html(signer)} am ${html(at)}.</p><p class="sub">Du musst nichts weiter tun. Wir melden uns mit dem Ergebnis.</p>`);

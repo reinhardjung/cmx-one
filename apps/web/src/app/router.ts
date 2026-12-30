@@ -77,8 +77,48 @@ export const leaveGuard = {
   },
 };
 
+/* ------------------------------------------------------------------ Neuer Tab (Regel 171)
+ * CMD-/Strg-Klick, mit Umschalt im neuen Fenster, wie bei einem Link im Browser. navigate() erkennt den laufenden Klick
+ * selbst; damit gilt das für jeden Eintrag, der beim Klick seine Seite öffnet. Die mittlere Maustaste löst nur an
+ * Einträgen mit `data-entry` aus. */
+const onMac = () => /Mac|iPhone|iPad/.test(navigator.platform);
+const newTabClick = (): MouseEvent | null => {
+  const e = typeof window === 'undefined' ? undefined : window.event;
+  return e instanceof MouseEvent && e.type === 'click' && (e.metaKey || e.ctrlKey || e.shiftKey) ? e : null;
+};
+/** Klick auf einen echten Link mit denselben Tasten: Tab im Hintergrund, im Vordergrund oder Fenster entscheidet der Browser */
+function openTab(target: string, { metaKey, ctrlKey, shiftKey }: MouseEvent) {
+  const a = document.createElement('a');
+  a.href = target;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.dispatchEvent(new MouseEvent('click', { cancelable: true, view: window, metaKey, ctrlKey, shiftKey }));
+}
+/** Eintrag unter dem Mauszeiger; Knöpfe und Links darin behalten ihre eigene Wirkung */
+function entryAt(e: MouseEvent): HTMLElement | null {
+  const t = e.target instanceof Element ? e.target : null;
+  const entry = t?.closest<HTMLElement>('[data-entry]') ?? null;
+  const inner = t?.closest('a, button, input, select, textarea, label, [role="button"], [role="menuitem"]');
+  return entry && (!inner || inner === entry || !entry.contains(inner)) ? entry : null;
+}
+if (typeof document !== 'undefined') {
+  // ohne das beginnt der Browser unter Windows und Linux zu rollen
+  document.addEventListener('mousedown', (e) => {
+    if (e.button === 1 && entryAt(e)) e.preventDefault();
+  });
+  document.addEventListener('auxclick', (e) => {
+    if (e.button !== 1) return;
+    const entry = entryAt(e);
+    if (!entry) return;
+    e.preventDefault();
+    entry.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, metaKey: onMac(), ctrlKey: !onMac(), shiftKey: e.shiftKey }));
+  });
+}
+
 /** `force`: Verwerfen wurde schon bestätigt (z. B. „+“ im Editor mit eigener Rückfrage) – nicht ein zweites Mal fragen. */
 export function navigate(href: string, opts: { replace?: boolean; force?: boolean } = {}) {
+  const click = opts.replace || opts.force || bypass ? null : newTabClick();
+  if (click && href.startsWith('#')) return openTab(href, click);
   if (leaveGuard.active()) {
     leaveGuard.ask(() => navigate(href, { ...opts, force: false }));
     // bestätigt: wie „Verwerfen und verlassen“ (setzt die Sperre kurz aus, auch für den hashchange-Abfang im Shell)

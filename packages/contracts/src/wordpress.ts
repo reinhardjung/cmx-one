@@ -4,6 +4,7 @@
  * automatischem Zurücksetzen, und Malware-Prüfung. Reine Regeln ohne Abhängigkeiten.
  */
 import type { Id, IsoDate, IsoDateTime } from './common';
+import { regionTimeZone } from './region';
 
 export type WpKind = 'core' | 'plugin' | 'theme';
 export const WP_KIND_TEXT: Record<WpKind, string> = { core: 'WordPress', plugin: 'Plugin', theme: 'Theme' };
@@ -303,7 +304,7 @@ export interface WpTemplate {
 }
 export const DEFAULT_WP_TEMPLATE: WpTemplate = {
   plugins: [],
-  settings: { locale: 'de_CH', timezone: 'Europe/Zurich', startOfWeek: 1, uploadsByMonth: false, dateFormat: 'd.m.Y', timeFormat: 'H:i' },
+  settings: { locale: 'de_CH', get timezone() { return regionTimeZone(); }, startOfWeek: 1, uploadsByMonth: false, dateFormat: 'd.m.Y', timeFormat: 'H:i' },
 };
 /** Treffer der Plugin-Suche im Verzeichnis wordpress.org */
 export interface WpPluginHit {

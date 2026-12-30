@@ -5,6 +5,7 @@
  * WordPress-Mailfunktion (wp_mail) sendet damit, ohne SMTP-Plugin. Keine Formular-Adresse, keine Empfänger; die Testmail geht an die angemeldete Person. Die Testmail prüft immer die eingegebenen Werte, auch vor dem Speichern.
  */
 import { ApiError, type WebsiteForms, type WebsiteFormMode } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Button, Copy, FileText, FormGrid, IconButton, Mail, Plus, SectionCard, SelectField, Send, TextField, X, notify } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -28,7 +29,8 @@ export function WebsiteFormsCard({ instanceId, admin }: { instanceId: string; ad
   const data = useLoad(() => api.websites.forms(instanceId), [api, instanceId]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [password, setPassword] = useState('');
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { ...draft, password });
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   useEffect(() => {

@@ -15,6 +15,7 @@ import {
   type WebsiteIntent,
   type WebsiteSettings,
 } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import {
   Button,
   Dialog,
@@ -54,6 +55,7 @@ import { KpiTiles } from '../shared/ModuleOverview';
 import { TileChip } from '../shared/useTileFilter';
 import { WebsiteFormsCard } from './WebsiteForms';
 import { WebsiteStatsCard } from './WebsiteStats';
+import { RecordLabel } from '../shared/RecordLabel';
 
 export const DEPLOY_TONE: Record<DeployState, Tone> = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger', unknown_result: 'warning', cancelled: 'neutral' };
 
@@ -173,7 +175,7 @@ function WebsiteCard({ s, onOpen }: { s: Website; onOpen: () => void }) {
     <section className="cmx-card p-5 min-w-0 flex flex-col gap-3" data-testid="website" data-state={tone} aria-label={s.name}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <button type="button" className="text-left font-semibold hover:underline truncate block max-w-full" onClick={onOpen} data-testid="website-open">
+          <button type="button" data-entry="" className="text-left font-semibold hover:underline truncate block max-w-full" onClick={onOpen} data-testid="website-open">
             {s.name}
           </button>
           <div className="text-xs text-[var(--muted)] truncate">{s.domains.join(' · ') || 'keine Domain'}</div>
@@ -234,7 +236,8 @@ export function NewWebsiteDialog({ open, onClose, onCreated }: { open: boolean; 
   const [contactId, setContactId] = useState<string | null>(null);
   const [serverId, setServerId] = useState<string | null>(null);
   const [servers, setServers] = useState<{ value: string; label: string }[]>([]);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saveErrors, setErrors] = useState<Record<string, string>>({});
+  const errors = useLiveErrors(saveErrors, { name, domain });
   const [busy, setBusy] = useState(false);
   const [key] = useState(() => crypto.randomUUID());
   // Nur vorbereitete Hosting-Server mit Astro (wie im Instanz-Editor); Astro ist immer statisch (20.12.2026)
@@ -280,7 +283,7 @@ export function NewWebsiteDialog({ open, onClose, onCreated }: { open: boolean; 
         <TextField label="Name" required value={name} onChange={setName} error={errors.name} data-testid="website-new-name" />
         <TextField label="Domain" required value={domain} onChange={setDomain} error={errors.domain} placeholder="www.beispiel.ch" hint="Daraus entsteht der Repo-Name." data-testid="website-new-domain" />
         <ContactField label="Kunde" value={contactId} onChange={setContactId} testId="website-new-contact" />
-        <SelectField label="Server" value={serverId} onChange={setServerId} options={servers} data-testid="website-new-server" />
+        <SelectField label={<RecordLabel kind="server" id={serverId}>Server</RecordLabel>} aria-label="Server" value={serverId} onChange={setServerId} options={servers} data-testid="website-new-server" />
       </FormGrid>
     </Dialog>
   );
@@ -547,7 +550,8 @@ function WebsiteSettingsCard({ instanceId, admin, onSaved }: { instanceId: strin
   const { api } = useApp();
   const data = useLoad(() => api.websites.settings(instanceId), [api, instanceId]);
   const [draft, setDraft] = useState<{ domains: string[] } | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saveErrors, setErrors] = useState<Record<string, string>>({});
+  const errors = useLiveErrors(saveErrors, draft);
   const [busy, setBusy] = useState(false);
   const load = (s: WebsiteSettings) => setDraft({ domains: [...s.domains] });
   useEffect(() => {

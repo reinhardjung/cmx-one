@@ -250,7 +250,7 @@ export function ContactsList() {
       reloadKey={`${reloadTick}`}
       headerIcon={<DashboardMenu d={dash} />}
       defaultSort={{ field: 'name', direction: 'asc' }}
-      onOpen={(c) => navigate(href(`contacts/${c.id}`, mod))}
+      rowHref={(c) => href(`contacts/${c.id}`, mod)}
       onNew={() => navigate(href('contacts/new', mod, cat ? { cat } : {}))}
       // wie „WebDAV-Zugang“ bei den Dateien (17.12.2026): Einrichtung auf iPhone und anderen Programmen
       toolbarEnd={<IconButton icon={Plug} label="CardDAV-Zugang" variant="outline" onPress={() => setCardDav(true)} data-testid="tb-carddav" />}

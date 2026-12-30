@@ -57,7 +57,7 @@ export function StateRow({ state, title, detail, right, onOpen }: { state: 'ok' 
   return (
     <li className="border-t border-[var(--t-line)] first:border-t-0">
       {onOpen ? (
-        <button type="button" className="flex w-full items-center gap-2.5 py-2 text-left" onClick={onOpen}>
+        <button type="button" data-entry="" className="flex w-full items-center gap-2.5 py-2 text-left" onClick={onOpen}>
           {body}
         </button>
       ) : (

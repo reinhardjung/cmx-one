@@ -1,4 +1,5 @@
 import { ApiError, PAYREXX_LOOK_ERROR, PAYREXX_LOOK_RE, type PayrexxSettings } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import { Button, Checkbox, FormGrid, notify, TextField } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../app/context';
@@ -18,7 +19,8 @@ export function PayrexxSettingsPanel({ manage }: { manage: boolean }) {
   const [look, setLook] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [err, setErr] = useState<unknown>(null);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { secret, lookAndFeel: look });
   useEffect(() => {
     if (!manage) return;
     api.payrexx.settings().then(setSaved, (e) => notify.error('Payrexx-Einstellungen nicht geladen', errorMessage(e)));

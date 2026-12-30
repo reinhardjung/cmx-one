@@ -2,6 +2,7 @@
  * Zahlen für die Diagramme der Dashboards Business und Tickets (Regel 112). Reine Funktionen, eine Währung je Diagramm:
  * Beträge in anderer Währung zählen nicht mit, statt still umgerechnet zu werden.
  */
+import { zoneDay } from './region';
 import { addMonths, type Agreement } from './agreements';
 import type { IsoDate, IsoDateTime } from './common';
 import { addDays, openInvoices } from './dashboards';
@@ -171,17 +172,12 @@ export function newCustomers(contacts: Contact[], today: IsoDate): { month: numb
   return { month: trail[11]!, before: trail[10]!, trail };
 }
 
-/** Tag eines Zeitpunkts in der Zeitzone des Geräts */
-const localDay = (at: IsoDateTime): IsoDate => {
-  const d = new Date(at);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
 /** Anzahl Zeitpunkte je Tag, die letzten `n` Tage bis und mit heute */
 export function perDay(times: (IsoDateTime | null | undefined)[], today: IsoDate, n = 14): { days: IsoDate[]; counts: number[] } {
   const days = Array.from({ length: n }, (_, i) => addDays(today, i - n + 1));
   const counts = days.map(() => 0);
   for (const t of times) {
-    const i = t ? days.indexOf(localDay(t)) : -1;
+    const i = t ? days.indexOf(zoneDay(t)) : -1;
     if (i >= 0) counts[i]!++;
   }
   return { days, counts };

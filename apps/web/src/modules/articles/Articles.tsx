@@ -1,3 +1,5 @@
+import { articlePrice, variantFilterHit, variantSubRows } from './variant-rows';
+import { PriceListButton } from './PriceList';
 import { sourceHref } from './source-href';
 import { ARTICLE_BILLING_TEXT, ARTICLE_BILLING_UNIT_TEXT, ARTICLE_BILLING_UNITS, normalizeArticleBilling, type ArticleBilling, DEFAULT_VAT_PERCENT, defaultVariant, richTextToPlain, moduleDefaultCurrency, swissNumber, variantPrices, hasParts, ARTICLE_SHAPE_TEXT, articleShapeLabel, convertBlocked, newArticleVariant, variantLabel, NUMBER_LOCKED_TEXT, partInUse, type ArticleShape, type ArticleStructure, type Article, type ArticleInput, type ArticleSupplier, type VariantStatus, VARIANT_STATUS_TEXT, isApiError } from '@cmx/contracts';
 import {
@@ -32,7 +34,7 @@ import { LightTextField, RichTextField } from '../shared/RichTextField';
 import { RecordFiles } from '../shared/RecordFiles';
 import { ResourceListPage } from '../shared/ResourceListPage';
 import { usePartArticles } from './ArticleParts';
-import { ArticleStructureCards, NUMBER_PLACEHOLDER, shownNumber, VARIANT_STATUS, withNumber } from './ArticleVariants';
+import { ArticleStructureCards, NUMBER_PLACEHOLDER, VARIANT_STATUS, withNumber } from './ArticleVariants';
 import { usePartInUse } from './PartInUse';
 import { ArticleImage } from './ArticleImage';
 import { errorMessage, useDashboardTiles } from '../../app/hooks';
@@ -129,7 +131,7 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
     },
     { key: 'currency', label: 'Währung', width: 100, defaultVisible: false, filter: 'suggest', filterOptions: currencyOptions, render: (a) => a.currency },
     { key: 'purchase', label: 'EK', width: 96, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.purchasePrice) },
-    { key: 'price', label: 'VK', width: 96, filter: 'none', sortable: false, amount: true, render: (a) => money(defaultVariant(a)?.salesPrice) },
+    { key: 'price', label: 'VK', width: 96, filter: 'none', sortable: false, amount: true, render: (a) => { const { price, from } = articlePrice(a); return from ? `ab ${money(price)}` : money(price); } },
     { key: 'cost', label: 'Kosten', width: 120, filter: 'none', sortable: false, amount: true, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).cost : null); } },
     { key: 'contribution', label: 'Deckungsbeitrag', width: 150, filter: 'none', sortable: false, amount: true, defaultVisible: false, render: (a) => { const v = defaultVariant(a); return money(v ? variantPrices(v).contribution : null); } },
     { key: 'margin', label: 'Marge', width: 110, filter: 'none', sortable: false, defaultVisible: false, render: (a) => { const m = (() => { const v = defaultVariant(a); return v ? variantPrices(v).margin : null; })(); return m == null ? '–' : `${m.toFixed(1)} %`; } },
@@ -151,12 +153,18 @@ export function ArticlesList({ shopOnly }: { shopOnly?: boolean }) {
       columns={columns}
       rowLabel={(a) => a.title}
       defaultSort={{ field: 'title', direction: 'asc' }}
-      onOpen={(a) => navigate(href(`articles/${a.id}`, mod))}
+      rowHref={(a) => href(`articles/${a.id}`, mod)}
       onNew={() => navigate(href('articles/new', mod))}
       onRemoveFailed={inUse.onRemoveFailed}
       reloadKey={tick}
       above={shopOnly || !dash.any ? undefined : (ctx) => <ArticleDashboard reloadKey={ctx.reloadKey} show={dash.show} hide={dash.hide} />}
       headerIcon={shopOnly ? undefined : <DashboardMenu d={dash} />}
+      subRows={{
+        noun: 'Varianten',
+        of: (a) => variantSubRows(a, { money, unit: lookupLabel, open: (v) => navigate(href(`articles/${a.id}`, mod, { variant: v.id })), href: (v) => href(`articles/${a.id}`, mod, { variant: v.id }) }),
+        hit: variantFilterHit,
+      }}
+      toolbarEnd={(ctx) => <PriceListButton {...ctx} />}
       extraRowActions={(a) => [{ key: 'sticker', label: 'QR-Aufkleber drucken', icon: QrCode, onAction: () => setStickers([a]) }]}
       toolbarStart={({ selected }) =>
         selected.length ? (
@@ -261,8 +269,8 @@ export function ArticleEditor({ id }: { id: string }) {
     // erst mit der wiederhergestellten Variante weg, sonst fragt der Editor nach ungespeicherten Änderungen
     if (partInUse(e)) setTimeout(() => inUse.onRemoveFailed([e]));
   };
-  const single = d.variants.length === 1;
-  const locked = !!ed.record?.numberLocked && !!shownNumber(ed.record);
+  const noVariants = d.structure === 'parts';
+  const locked = !!ed.record?.numberLocked && !!ed.record.number;
   const other: ArticleStructure = d.structure === 'parts' ? 'variants' : 'parts';
   const blocked = ed.record ? (ed.dirty ? 'Zuerst speichern.' : convertBlocked(ed.record, other)) : null;
   const CONVERT = { variants: 'In Artikel mit Varianten umwandeln', parts: 'In Stückliste umwandeln' };
@@ -347,11 +355,11 @@ export function ArticleEditor({ id }: { id: string }) {
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px] items-start">
                   <TextField label="Titel" required value={d.title} onChange={(v) => set({ title: v })} error={ed.fieldErrors.title} disabled={ro} data-testid="field-title" />
                   <TextField
-                    label={single ? 'Artikel-Nummer' : 'Hauptartikelnummer'}
+                    label={noVariants ? 'Artikel-Nummer' : 'Hauptartikelnummer'}
                     placeholder={NUMBER_PLACEHOLDER}
-                    value={shownNumber(d)}
-                    onChange={(v) => set(withNumber(d, v))}
-                    error={ed.fieldErrors.number ?? (single ? fe('variants.0.number') : undefined)}
+                    value={d.number}
+                    onChange={(v) => set(withNumber(d, v, ed.record))}
+                    error={ed.fieldErrors.number ?? (noVariants ? fe('variants.0.number') : undefined)}
                     hint={locked ? NUMBER_LOCKED_TEXT : undefined}
                     disabled={ro || locked}
                     data-testid="field-article-number"
@@ -363,7 +371,7 @@ export function ArticleEditor({ id }: { id: string }) {
               </div>
             </div>
           </SectionCard>
-          <ArticleStructureCards record={ed.record} draft={d} set={set} units={units} articles={partArticles} removing={partId && partOwner && partHref ? { id: partId, title: partOwner.title, href: partHref } : undefined} errors={ed.fieldErrors} ro={ro} />
+          <ArticleStructureCards record={ed.record} draft={d} set={set} units={units} articles={partArticles} removing={partId && partOwner && partHref ? { id: partId, title: partOwner.title, href: partHref } : undefined} openAt={route.params.get('variant')} errors={ed.fieldErrors} ro={ro} />
           <SectionCard title="Lieferanten" icon={Truck} onAdd={ro ? undefined : () => set({ suppliers: [...d.suppliers, newSupplier()] })} addLabel="Lieferant hinzufügen">
             {d.suppliers.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Lieferanten.</p> : null}
             <div className="space-y-3">
@@ -371,19 +379,8 @@ export function ArticleEditor({ id }: { id: string }) {
                 <SubCard key={s.id} title={`Lieferant ${i + 1}`} icon={Truck} onRemove={ro ? undefined : () => set({ suppliers: d.suppliers.filter((x) => x.id !== s.id) })}>
                   <FormGrid cols={3}>
                     <ContactField
-                      label={
-                        <a
-                          href={href('contacts', 'start', { cat: 'Lieferant' })}
-                          target="_blank"
-                          rel="noopener"
-                          title="Alle Lieferanten in neuem Tab öffnen"
-                          className="hover:text-[var(--accent)] hover:underline"
-                          onClick={(e) => e.stopPropagation()}
-                          data-testid="supplier-list-link"
-                        >
-                          Lieferant
-                        </a>
-                      }
+                      label="Lieferant"
+                      list={{ cat: 'Lieferant' }}
                       value={s.supplierContactId} onChange={(x) => setS(s.id, { supplierContactId: x })} error={fe(`suppliers.${i}.supplierContactId`)} disabled={ro} />
                     <TextField label="Lieferanten-Artikelnummer" value={s.supplierArticleNumber} onChange={(x) => setS(s.id, { supplierArticleNumber: x })} error={fe(`suppliers.${i}.supplierArticleNumber`)} disabled={ro} />
                     <NumberField label="Lieferanten-Einkaufspreis" value={s.supplierPrice} onChange={(x) => setS(s.id, { supplierPrice: x })} error={fe(`suppliers.${i}.supplierPrice`)} disabled={ro} />

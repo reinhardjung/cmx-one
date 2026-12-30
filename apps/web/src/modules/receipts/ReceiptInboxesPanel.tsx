@@ -35,7 +35,7 @@ export function ReceiptInboxesPanel({ onLeave }: { onLeave: () => void }) {
           {items.map((b) => (
             <li key={b.id} className="rounded-xl border border-[var(--border)] p-3" data-testid="receipt-inbox-item">
               <div className="font-medium flex items-center gap-2">
-                <button type="button" className="truncate text-left hover:underline" onClick={() => open(b.id)}>
+                <button type="button" data-entry="" className="truncate text-left hover:underline" onClick={() => open(b.id)}>
                   {b.label}
                 </button>
                 <StatusChip tone={!b.enabled ? 'neutral' : b.lastError ? 'danger' : 'success'}>{!b.enabled ? 'Deaktiviert' : b.lastError ? 'Fehler' : 'Aktiv'}</StatusChip>

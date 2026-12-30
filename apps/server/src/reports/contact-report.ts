@@ -207,7 +207,7 @@ export async function contactReportData(db: Queryable, config: Pick<ServerConfig
   ).rows;
 
   // MailScan: nur was wirklich in den Spam-Ordner kam
-  const boxes = want('mailscan') ? ((await db.query("SELECT count(*)::int AS n FROM spam_mailbox WHERE contact_id = $1 AND EXISTS (SELECT 1 FROM spam_settings WHERE mode = 'move')", [contactId])).rows[0].n as number) : 0;
+  const boxes = want('mailscan') ? ((await db.query("SELECT count(*)::int AS n FROM spam_mailbox WHERE contact_id = $1 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM spam_settings WHERE mode = 'move')", [contactId])).rows[0].n as number) : 0;
   const CHECKS = `FROM spam_check k JOIN spam_mailbox b ON b.id = k.mailbox_id WHERE b.contact_id = $1 AND ${inPeriod('k.created_at')}`;
   const scan = boxes ? (await db.query(`SELECT count(*)::int AS checked, count(*) FILTER (WHERE k.action = 'moved' AND k.verdict <> 'phishing')::int AS spam, count(*) FILTER (WHERE k.action = 'moved' AND k.verdict = 'phishing')::int AS phishing ${CHECKS}`, p)).rows[0] : null;
   const phishing = scan?.phishing ? (await db.query(`SELECT k.created_at, k.from_address, k.subject ${CHECKS} AND k.action = 'moved' AND k.verdict = 'phishing' ORDER BY k.created_at DESC LIMIT 10`, p)).rows : [];

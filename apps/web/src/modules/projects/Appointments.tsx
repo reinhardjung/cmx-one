@@ -23,7 +23,7 @@ import { useEffect, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
 import { downloadText, errorMessage } from '../../app/hooks';
 import { href, navigate, useRoute } from '../../app/router';
-import { ContactCard, ProjectField, useContactOptions } from '../shared/fields';
+import { ContactCard, ProjectField, useAddContact, useContactOptions } from '../shared/fields';
 import { PeoplePicker } from '../shared/PeoplePicker';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
@@ -64,6 +64,7 @@ export function AppointmentEditor({ id }: { id: string }) {
     meetingId: null,
     reminderMinutes: 30,
   }));
+  const addContact = useAddContact(contacts, (cid) => ed.update((x) => ({ ...x, contactIds: [...x.contactIds, cid] })), 'person');
   const [meetingBusy, setMeetingBusy] = useState(false);
   const [meetingTitle, setMeetingTitle] = useState<string | null>(null);
   const meetingId = ed.record?.meetingId ?? null;
@@ -174,7 +175,7 @@ export function AppointmentEditor({ id }: { id: string }) {
           <SectionCard title="Teilnehmende" icon={Users}>
             <div className="grid gap-4 md:grid-cols-2">
               <PeoplePicker label="Benutzer" values={d.userIds} options={users.map((u) => ({ value: u.id, label: u.displayName }))} onChange={(userIds) => set({ userIds })} disabled={ro} testId="appt-users" />
-              <PeoplePicker label="Kontakte" values={d.contactIds} options={contacts} onChange={(contactIds) => set({ contactIds })} disabled={ro} testId="appt-contacts" />
+              <PeoplePicker label="Kontakte" values={d.contactIds} options={contacts} onChange={(contactIds) => set({ contactIds })} disabled={ro} action={addContact} testId="appt-contacts" />
             </div>
           </SectionCard>
           <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Termin „${d.title}“`} contactId={d.contactId} />

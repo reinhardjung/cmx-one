@@ -38,7 +38,7 @@ test('Zugangsdaten: anlegen, Passwort nur auf Abruf anzeigen', async ({ page }) 
   await expect(page).toHaveURL(/#\/credentials\/[0-9a-f-]{36}\?module=server$/);
   await expect(ed.getByTestId('credential-password')).toHaveValue('');
   await page.reload();
-  await expect(ed.getByTestId('contact-open')).toBeVisible();
+  await expect(ed.getByTestId('field-contact').getByTestId('label-contact')).toHaveAttribute('href', /#\/contacts\/[0-9a-f-]{36}\?/);
   await page.getByTestId('editor-back').click();
   const row = page.getByRole('row', { name: /Datenbank-Admin/ });
   await expect(row).toContainText('dbadmin');
@@ -82,7 +82,7 @@ test('SSH-Keys: hochladen, auf eigener Seite bearbeiten, privater Schlüssel abg
   await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await page.reload();
   await expect(ed.getByTestId('sshkey-name')).toHaveValue('Laptop Büro');
-  await expect(ed.getByTestId('contact-open')).toBeVisible();
+  await expect(ed.getByTestId('field-contact').getByTestId('label-contact')).toHaveAttribute('href', /#\/contacts\/[0-9a-f-]{36}\?/);
   // Anzeigefenster bleibt im Zeilenmenü
   await page.getByTestId('editor-back').click();
   await expect(page.getByRole('row', { name: /Laptop Büro/ })).toBeVisible();

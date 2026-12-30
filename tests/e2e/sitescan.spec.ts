@@ -16,6 +16,11 @@ test('SiteScan: anlegen, scannen, Punkte bestätigen, in der Liste sehen', async
   await expect(page).toHaveURL(/sitescan\/new/);
 
   await selectOption(page, 'field-contact', CONTACT);
+  // „Verrechnung“ steht rechts (Regel 169)
+  const billing = page.getByTestId('sitescan-article');
+  await billing.getByRole('combobox').click();
+  await page.getByRole('option').filter({ hasText: ' · ' }).first().click();
+  const article = (await billing.getByTestId('creatable-value').innerText()).split('\n')[0]!.trim();
   const address = page.getByRole('textbox', { name: /Webadresse/ });
   await address.fill('https://Bergwerk.example/');
   await page.getByTestId('sitescan-start').click();
@@ -48,8 +53,15 @@ test('SiteScan: anlegen, scannen, Punkte bestätigen, in der Liste sehen', async
   await expect(page.getByTestId('sitescan-log')).toContainText('5 von 8 Punkten');
   await expect(page.getByTestId('sitescan-start')).toHaveCount(0);
 
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/shot/sitescan-seite.png' });
+
   await page.goto('/#/sitescan?module=system');
-  await expect(page.getByRole('row', { name: /bergwerk\.example/ })).toContainText('5 von 8');
+  const row = page.getByRole('row', { name: /bergwerk\.example/ });
+  await expect(row).toContainText('5 von 8');
+  await expect(row).toContainText(article);
+  if (process.env.SHOT) await page.screenshot({ path: '/tmp/shot/sitescan-liste.png' });
+  await row.getByRole('link', { name: CONTACT }).click();
+  await expect(page).toHaveURL(/contacts\//);
 });
 
 test('SiteScan: passt auf das Handy', async ({ page }) => {

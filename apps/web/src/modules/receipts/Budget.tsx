@@ -13,7 +13,7 @@ import { href, navigate } from '../../app/router';
 import { useRegisterNew } from '../inventory/inventoryCommon';
 import { EditorActions } from '../shared/EditorActions';
 import { EditorAside } from '../shared/EditorAside';
-import { DateWithToday, UserField, useContactOptions } from '../shared/fields';
+import { DateWithToday, UserField, useAddContact, useContactOptions } from '../shared/fields';
 import { BudgetBookingsCard } from '../payments/BudgetBooking';
 import { NotesCard } from '../shared/NotesCard';
 import { PeoplePicker } from '../shared/PeoplePicker';
@@ -58,7 +58,7 @@ export function BudgetPage() {
         columns={columns}
         rowLabel={(b) => b.title}
         defaultSort={{ field: 'title', direction: 'asc' }}
-        onOpen={(b) => navigate(href(`budget/${b.id}`, 'business'))}
+        rowHref={(b) => href(`budget/${b.id}`, 'business')}
         onNew={() => navigate(href('budget/new', 'business'))}
         registerNew={registerNew}
         emptyTitle="Noch keine Budgetposten."
@@ -72,6 +72,7 @@ export function BudgetEditor({ id }: { id: string }) {
   const can = useCan();
   const contacts = useContactOptions();
   const ed = useEditor<BudgetItem, BudgetItemInput>(api.budgetItems, id, () => emptyBudgetItem(todayIso()));
+  const addContact = useAddContact(contacts, (cid) => ed.update((x) => ({ ...x, contactIds: [...x.contactIds, cid] })));
   const ro = !can('budget.write');
   if (ed.status === 'loading') return <LoadingState rows={6} />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Budgetposten" />;
@@ -143,7 +144,7 @@ export function BudgetEditor({ id }: { id: string }) {
             <div className="space-y-4">
               <SelectField<BudgetSource> label="Kommt aus" value={d.source} onChange={(v) => v && ed.update({ source: v })} options={options(SOURCE_TEXT)} allowEmpty={false} isDisabled={ro} error={ed.fieldErrors.source} data-testid="budget-source" />
               <p className="text-xs text-[var(--muted)]">{SOURCE_HINT[d.source]}</p>
-              {d.source === 'contacts' ? <PeoplePicker label={d.kind === 'income' ? 'Kunden' : 'Lieferanten'} empty="Noch kein Kontakt gewählt." values={d.contactIds} options={contacts} onChange={(contactIds) => ed.update({ contactIds })} error={ed.fieldErrors.contactIds} disabled={ro} testId="budget-contacts" /> : null}
+              {d.source === 'contacts' ? <PeoplePicker label={d.kind === 'income' ? 'Kunden' : 'Lieferanten'} empty="Noch kein Kontakt gewählt." values={d.contactIds} options={contacts} onChange={(contactIds) => ed.update({ contactIds })} error={ed.fieldErrors.contactIds} disabled={ro} action={addContact} testId="budget-contacts" /> : null}
               <FormGrid cols={3}>
                 <NumberField label="MWST in Bankbuchungen %" value={d.bankVatPercent ?? null} onChange={(v) => ed.update({ bankVatPercent: v })} error={ed.fieldErrors.bankVatPercent} hint="Leer = keine MWST, z. B. Löhne" disabled={ro} data-testid="budget-bank-vat" />
               </FormGrid>

@@ -106,7 +106,7 @@ export function BudgetTiles({ mod, items, bank, receipts, agreements, today, cur
                       return (
                         <tr key={r.item.id} className="border-t border-[var(--t-line)]">
                           <td className="px-2 py-2.5 font-semibold">
-                            <button type="button" className="text-left hover:underline" onClick={() => navigate(href(`budget/${r.item.id}`, 'business'))}>
+                            <button type="button" data-entry="" className="text-left hover:underline" onClick={() => navigate(href(`budget/${r.item.id}`, 'business'))}>
                               {r.item.title}
                             </button>
                             {r.missing.length ? <span className="block text-xs font-normal text-[var(--t-dim)]">fällig am {r.missing.map((d) => fmt.date(d)).join(' und ')}</span> : null}

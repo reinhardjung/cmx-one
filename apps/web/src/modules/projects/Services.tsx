@@ -1,4 +1,5 @@
 import { ApiError, billsServices, formatWorkMinutes, lightPreview, positionTitle, remainingServices, servicePositions, type Article, type OpenService, type ReceiptInput, type ReceiptPosition, type ServicePick, type TimeTarget, type WorkItem, type WorkItemInput } from '@cmx/contracts';
+import { useLiveErrors } from '../../app/live-errors';
 import {
   Button,
   Checkbox,
@@ -102,7 +103,8 @@ function WorkItemDialog({ item, target, canWrite, onClose, onSaved }: { item: Wo
       ? { date: item.date, articleId: item.articleId, variantId: item.variantId, title: item.title, quantity: item.quantity, unitId: item.unitId, unitPrice: item.unitPrice, note: item.note, taskId: item.taskId, ticketId: item.ticketId, projectId: item.projectId }
       : { date: todayIso(), articleId: null, variantId: null, title: '', quantity: 1, unitId: null, unitPrice: null, note: '', taskId: null, ticketId: null, projectId: null, ...target },
   );
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saveErrors, setErrors] = useState<Record<string, string>>({});
+  const errors = useLiveErrors(saveErrors, d);
   const [pending, setPending] = useState<PendingValue[]>([]);
   const [saving, setSaving] = useState(false);
   const [askDelete, setAskDelete] = useState(false);

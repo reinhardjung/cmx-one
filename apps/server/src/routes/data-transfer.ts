@@ -1,4 +1,4 @@
-import { ApiError, readZip, writeZip, type ZipEntry } from '@cmx/contracts';
+import { ApiError, readZip, writeZip, type ZipEntry, zoneFileStamp } from '@cmx/contracts';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { actorOf, type AppDeps } from '../app';
@@ -8,6 +8,7 @@ import { advanceSequences } from '../db/sequences';
 import type { Actor } from '../engine/types';
 import { UUID_RE } from '../engine/values';
 import { RawResponse, readBody, type Router } from '../http/http';
+import { csvEntries } from '../data-csv';
 import { upgradeEntries } from '../data-upgrade';
 import { objectPath } from './files';
 
@@ -16,7 +17,7 @@ import { objectPath } from './files';
  * Wechsel zwischen echten Daten und Demo-Daten auf derselben Installation.
  *
  * Inhalt: jede Tabelle der Datenbank als JSON (data/<tabelle>.json) und die Dateien (files/<schlüssel>), dazu
- * manifest.json. Nicht enthalten (bleibt immer erhalten): Benutzer, Anmeldungen, Rechte, persönliche Einstellungen,
+ * manifest.json, und der Ordner CSV/ für andere Programme (data-csv.ts, beim Import nicht beachtet). Nicht enthalten (bleibt immer erhalten): Benutzer, Anmeldungen, Rechte, persönliche Einstellungen,
  * Tresore, Systemeinstellungen, Sicherungs-, Plattform- und Alarm-Konfiguration, Protokoll, Adressverzeichnisse.
  * Verschlüsselte Felder sind an den Schlüssel dieser Installation gebunden (CMX_INSTANCE_KEY) – die ZIP-Datei lässt
  * sich deshalb auf derselben Installation wieder einspielen, auch nach einem Update.
@@ -280,6 +281,8 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
         total += data.length;
         entries.push({ name: `data/${t}.json`, data });
       }
+      // lesbar für Excel und andere Programme; der Import nimmt nur manifest.json, data/ und files/
+      for (const e of await csvEntries(tx)) (entries.push(e), (total += e.data.length));
       for (const t of ['file', 'file_revision'])
         if (tables.includes(t))
           for (const row of (await tx.query(`SELECT storage_key FROM ${qi(t)} WHERE storage_key IS NOT NULL`)).rows) keys.add(row.storage_key as string);
@@ -302,7 +305,7 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
     entries.unshift({ name: 'manifest.json', data: enc.encode(JSON.stringify(manifest, null, 2)) });
     const zip = await writeZip(entries);
     await audit(db, actor, 'settings', 'system', 'export', `Alle Daten exportiert: ${Object.values(counts).reduce((a, b) => a + b, 0)} Datensätze, ${keys.size - missing} Dateien${missing ? `, ${missing} Dateien fehlen im Speicher` : ''}`);
-    const name = `cmx-daten-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
+    const name = `cmx-daten-${zoneFileStamp()}.zip`;
     return new RawResponse(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' }, Buffer.from(zip));
   });
 
