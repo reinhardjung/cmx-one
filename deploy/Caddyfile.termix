@@ -5,6 +5,14 @@
 	import /etc/caddy/vpn/sperre*.caddy /.cmx-keine-ausnahme
 	encode zstd gzip
 	header -Server
+	# Probe für CMX One: 200 = Terminal von hier erreichbar („vpn“ = über das VPN), 403 = gesperrt (vpn/sperre.caddy)
+	handle /cmx-zugang {
+		header Access-Control-Allow-Origin {$CMX_TERMIX_FRAME_ANCESTOR}
+		header Cache-Control no-store
+		@vpn client_ip 100.64.0.0/10
+		respond @vpn "vpn" 200
+		respond "offen" 200
+	}
 	# Termix verbietet das Einbetten (X-Frame-Options DENY, frame-ancestors 'none'). „In CMX One öffnen“ zeigt Termix
 	# aber im Fenster von CMX – deshalb hier nur die CMX-Adresse als Einbetter zulassen, alle übrigen weiterhin nicht.
 	# Ab Termix 26.12 laufen Plugin-Ansichten (z. B. das Terminal) in eigenen Frames mit frame-ancestors <Termix>; der
