@@ -47,6 +47,8 @@ import {
   INSTANCE_HOSTED_TEXT,
   isWordPress,
   wpUpdateCount,
+  DEVICE_LINK_HOURS,
+  type DeviceWatch,
   type FleetHost,
   type WpRun,
   type WpSite,
@@ -566,6 +568,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const owners = new Set(db.state.collections.inventory.filter((i) => !i.deletedAt && i.contactId && key && i.serialNumber.trim().toUpperCase() === key).map((i) => i.contactId!));
       return owners.size === 1 ? { ...h, contactId: [...owners][0]!, assignment: 'serial' as const } : h;
     });
+  const simDevices = new Map<Id, DeviceWatch>();
+  /** Antwort des PCs etwas später */
+  const deviceLater = (id: Id, w: DeviceWatch, ms: number, change: Partial<DeviceWatch>) => {
+    simDevices.set(id, w);
+    setTimeout(() => simDevices.get(id) === w && Object.assign(w, change, { lastSeen: now() }), ms);
+  };
+  const deviceGate = async (id: Id, kind: 'read' | 'write') => {
+    await gate('inventory.write', kind);
+    if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+    if (!db.state.collections.inventory.some((i) => i.id === id && !i.deletedAt)) throw new ApiError('not_found', 'Gerät nicht gefunden.');
+  };
+  const deviceState = (id: Id): DeviceWatch => {
+    const w = simDevices.get(id);
+    if (!w) return { configured: false, simulated: true, state: 'off', command: null, commandUntil: null, online: null, lastSeen: null, net: 'connected', netAt: null, netBy: null, netFailed: false, blocked: [] };
+    return structuredClone(w);
+  };
   const nlSubs = new Map<string, { lists: { id: number; name: string; status: 'unconfirmed' | 'confirmed' | 'unsubscribed' }[] }>();
   const nlState = (id: string) => {
     const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
@@ -6867,6 +6885,32 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     // Newsletter (Listmonk, 16.12.2026) – Testdaten: drei Listen, Abonnements je E-Mail im Speicher
+    // Linux-PC überwachen (Regel 189): Der nachgebildete PC meldet sich nach vier Sekunden und bestätigt Aufträge nach zwei
+    deviceWatch: {
+      async get(id) {
+        await deviceGate(id, 'read');
+        return deviceState(id);
+      },
+      async link(id) {
+        await deviceGate(id, 'write');
+        if (deviceState(id).net !== 'connected') throw new ApiError('conflict', 'Der PC ist vom Netz getrennt. Bitte zuerst wieder verbinden.');
+        deviceLater(id, { ...deviceState(id), state: 'link', command: `wget -qO- https://one.example.invalid/pc/${crypto.randomUUID()} | sudo bash`, commandUntil: new Date(Date.now() + DEVICE_LINK_HOURS * 3600_000).toISOString() }, 4_000, { state: 'active', command: null, commandUntil: null, online: true });
+        return deviceState(id);
+      },
+      async separate(id, separated) {
+        await deviceGate(id, 'write');
+        const w = deviceState(id);
+        if (w.state !== 'active') throw new ApiError('conflict', 'Dieses Gerät wird nicht überwacht.');
+        deviceLater(id, { ...w, net: separated ? 'separating' : 'reconnecting', netAt: now(), netBy: user().displayName }, 2_000, { net: separated ? 'separated' : 'connected' });
+        return deviceState(id);
+      },
+      async end(id) {
+        await deviceGate(id, 'write');
+        if (deviceState(id).net !== 'connected') throw new ApiError('conflict', 'Der PC ist vom Netz getrennt. Bitte zuerst wieder verbinden.');
+        simDevices.delete(id);
+        return deviceState(id);
+      },
+    },
     fleet: {
       async contactHosts(contactId) {
         await gate('contacts.read', 'read');

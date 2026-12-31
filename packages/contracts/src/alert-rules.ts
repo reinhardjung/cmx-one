@@ -382,11 +382,13 @@ export const ALERT_PRINCIPLES: readonly string[] = [
   'Wird ein Ticket abgeschlossen oder gelöscht und tritt der Vorfall erneut auf, entsteht ein neues Ticket.',
   'Startet CMX One einen Hosting-Server neu, warten Ausfallmeldungen seiner Websites (Uptimes, Beszel): Sie kommen nur, wenn die Website 5 Minuten nach dem Neustart noch weg ist oder der Server sich 15 Minuten lang nicht zurückmeldet.',
   'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch. Ausnahmen: Tickets zu Sicherheitslücken (W5, W7), gescheiterten Abfragen (S4), der Web-Firewall (S5, S6), der Sicherung (S7), den Ports (S9) und dem VPN (S10) schliessen sich selbst.',
+  'Überwachte Linux-PCs von Kunden (Regel 189) melden sparsamer als Server: je PC höchstens ein kritisches und ein normales Ticket (W1 bis W3), fehlende Updates (W5) als ein Ticket je Kunde und erst, wenn ein Update seit sieben Tagen fehlt. Ein ausgeschalteter PC meldet nichts. Das Ticket gehört dem Kunden.',
   'Tickets aus Wazuh sagen auf Deutsch, was los ist und was zu tun ist. Die Rohdaten von Wazuh stehen eingeklappt am Schluss.',
 ];
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-31', text: 'Neu: Linux-PCs von Kunden (W1, W2, W3, W5), gebündelt je PC bzw. je Kunde.' },
   { date: '2026-12-31', text: 'Sicherung (S7): auch wenn die wöchentliche Probe des Zurückspielens scheitert oder ausbleibt.' },
   { date: '2026-12-31', text: 'Neu: Ausfall des VPN (S10). Das Ticket schliesst sich selbst, sobald die Verbindung wieder steht.' },
   { date: '2026-12-31', text: 'Neu: Web-Firewall bereit zum Blockieren oder wahrscheinlicher Fehlalarm (S5), Web-Firewall weist wahrscheinlich echte Besucher ab (S6), Sicherung ausserhalb des Servers (S7), Instanzschlüssel sicher aufbewahrt (S8), nötige Ports zu oder unbekannte offen, neue unbekannte schliesst CMX One nach 24 Stunden ohne Antwort (S9). Die Web-Firewall stellt sich im Modus „Automatisch“ selbst schärfer und bei abgewiesenen Besuchern zurück. S1: Fehlt auf einem anderen Server schon länger eine Firewall oder CrowdSec, kommt einmal ein Ticket (nur E-Mail).' },

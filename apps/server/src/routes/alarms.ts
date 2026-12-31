@@ -33,7 +33,7 @@ import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
 import { statusColumns } from '../entities';
 import { requirePerm } from '../engine/repo';
 import { isRecord, UUID_RE } from '../engine/values';
-import { RawResponse, type Router } from '../http/http';
+import { RawResponse, type Req, type Router } from '../http/http';
 import { notifyAdmins } from '../mail/ticket-inbound';
 import { alarmSenderName, systemMailbox } from '../mail/senders';
 import { sendMail, type MailMessage, type SmtpConfig } from '../mail/smtp';
@@ -291,6 +291,7 @@ export function alarmIntake(db: Db, config: ServerConfig) {
         for (const s of sites) links.push({ url: `${config.publicOrigin}/#/instances/${s.id}?module=server`, label: `Website ${s.name} in CMX One öffnen` });
       }
       if (ev.serverId) links.push({ url: `${config.publicOrigin}/#/servers/${ev.serverId}?module=server`, label: 'Server in CMX One öffnen' });
+      if (ev.itemId) links.push({ url: `${config.publicOrigin}/#/inventory/${ev.itemId}?module=inventory`, label: 'Gerät in CMX One öffnen' });
       return done(alarmTicketText(ev, links));
     }
     const eventLink = exact || base || `${config.publicOrigin}/#/monitoring/alarms?module=monitoring`;
@@ -312,7 +313,7 @@ export function alarmIntake(db: Db, config: ServerConfig) {
     const id = randomUUID();
     const { subject, description, hash } = await ticketText(tx, ev, source);
     const number = (
-      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority, group_id) VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'system' AND active)) RETURNING number`, [id, subject, description, st.status, st.status_id, ev.priority])
+      await tx.query(`INSERT INTO ticket (id, subject, description, status, status_id, priority, group_id, contact_id) VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM lookup_value WHERE type = 'ticket.group' AND normalized = 'system' AND active), (SELECT id FROM contact WHERE id = $7 AND deleted_at IS NULL)) RETURNING number`, [id, subject, description, st.status, st.status_id, ev.priority, ev.contactId ?? null])
     ).rows[0].number as string;
     await audit(tx, null, 'ticket', id, 'create', `${number} aus Systemalarm (${source}) angelegt`);
     await storeRaw(tx, id, ev.raw, false);
@@ -323,19 +324,36 @@ export function alarmIntake(db: Db, config: ServerConfig) {
 
 export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
   const intake = alarmIntake(db, config);
+  /** Alarm-Schlüssel der Quelle prüfen; sonst die fertige Absage */
+  const keyed = async (req: Req, source: string): Promise<{ id: string } | RawResponse> => {
+    const ip = req.ip ?? '-';
+    if (recent(`ip:${ip}`).length >= 20) return new RawResponse(429, { 'Retry-After': '900', 'Content-Type': 'application/json' }, JSON.stringify({ error: 'Zu viele Fehlversuche.' }));
+    const token = /^Bearer\s+(\S{20,200})$/i.exec(String(req.raw.headers.authorization ?? ''))?.[1] ?? '';
+    const key = isAlarmSource(source) && token ? (await db.query('SELECT id, source, token_hash FROM alarm_key WHERE source = $1', [source])).rows.find((k) => timingSafeEqual(k.token_hash, sha(token))) : undefined;
+    if (!key) {
+      failures.set(`ip:${ip}`, [...recent(`ip:${ip}`), Date.now()]);
+      return new RawResponse(401, { 'WWW-Authenticate': 'Bearer', 'Content-Type': 'application/json' }, JSON.stringify({ error: 'Alarm-Schlüssel ungültig.' }));
+    }
+    await db.query("UPDATE alarm_key SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", [key.id]);
+    return key;
+  };
+  // Linux-PCs von Kunden (Regel 189): Damit unterscheidet services/wazuh/alarms.py sie von den Servern
+  r.get(
+    '/api/v1/monitoring/wazuh/devices',
+    async (req) => {
+      const key = await keyed(req, 'wazuh');
+      if (key instanceof RawResponse) return key;
+      const rows = (await db.query("SELECT w.agent_name, i.id, i.inventory_number || ' ' || i.name AS label, i.contact_id FROM device_watch w JOIN inventory_item i ON i.id = w.item_id WHERE w.enrolled_at IS NOT NULL AND w.wanted <> 'entfernen'")).rows;
+      return { pcs: Object.fromEntries(rows.map((x) => [x.agent_name, { item: x.id, label: x.label, contact: x.contact_id }])) };
+    },
+    { public: true, noCsrf: true },
+  );
   r.post(
     '/api/v1/monitoring/:source',
     async (req) => {
       const source = String(req.params.source ?? '').replace(/^uptime_kuma$/, 'uptime-kuma').replace(/^cmx_guard$/, 'cmx-guard');
-      const ip = req.ip ?? '-';
-      if (recent(`ip:${ip}`).length >= 20) return new RawResponse(429, { 'Retry-After': '900', 'Content-Type': 'application/json' }, JSON.stringify({ error: 'Zu viele Fehlversuche.' }));
-      const token = /^Bearer\s+(\S{20,200})$/i.exec(String(req.raw.headers.authorization ?? ''))?.[1] ?? '';
-      const key = isAlarmSource(source) && token ? (await db.query('SELECT id, source, token_hash FROM alarm_key WHERE source = $1', [source])).rows.find((k) => timingSafeEqual(k.token_hash, sha(token))) : undefined;
-      if (!key) {
-        failures.set(`ip:${ip}`, [...recent(`ip:${ip}`), Date.now()]);
-        return new RawResponse(401, { 'WWW-Authenticate': 'Bearer', 'Content-Type': 'application/json' }, JSON.stringify({ error: 'Alarm-Schlüssel ungültig.' }));
-      }
-      await db.query("UPDATE alarm_key SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", [key.id]);
+      const key = await keyed(req, source);
+      if (key instanceof RawResponse) return key;
       const body = await req.body();
       // Bereich Monitoring: Stand aller PatchMon-Hosts (kein Alarmereignis)
       if (source === 'patchmon' && isRecord(body) && body.kind === 'patchmon-hosts') return storePatchHosts(db, body);

@@ -78,6 +78,7 @@ export * from './wordpress';
 export * from './site-backups';
 export * from './agreements';
 export * from './fleet';
+export * from './device-watch';
 export * from './netscan';
 export * from './scan-consent';
 export * from './webscan';

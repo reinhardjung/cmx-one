@@ -118,7 +118,9 @@ services:
       CMX_WAZUH_API_PASSWORD_FILE: /run/secrets/wazuh_api_reader_password
       # Hosting-Server: Anmeldetoken für deren Wazuh-Agenten (services/setup.sh erzeugt es, 365 Tage gültig)
       CMX_HOSTING_WAZUH_TOKEN_FILE: /run/secrets/wazuh_hosting_token
-    secrets: [wazuh_reader_password, wazuh_api_reader_password, wazuh_root_ca, wazuh_hosting_token]
+      # Linux-PCs von Kunden (Regel 189): Benutzer cmx-geraete in Indexer und API, nur für PCs
+      CMX_WAZUH_DEVICES_PASSWORD_FILE: /run/secrets/wazuh_devices_password
+    secrets: [wazuh_reader_password, wazuh_api_reader_password, wazuh_root_ca, wazuh_hosting_token, wazuh_devices_password]
 volumes:
   wazuh5_api_configuration:
   wazuh5_etc:
@@ -135,5 +137,6 @@ secrets:
   wazuh_dashboard_credentials: { file: ./secrets/wazuh5/credentials/dashboard.env }
   wazuh_reader_password: { file: ./secrets/wazuh5/cmx_reader_password }
   wazuh_api_reader_password: { file: ./secrets/wazuh5/cmx_api_reader_password }
+  wazuh_devices_password: { file: ./secrets/wazuh5/cmx_devices_password }
   wazuh_root_ca: { file: ./secrets/wazuh5/root-ca-cmx.pem }
   wazuh_hosting_token: { file: ./secrets/wazuh5/hosting_enrollment_token }

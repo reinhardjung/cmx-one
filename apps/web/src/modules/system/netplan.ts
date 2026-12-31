@@ -102,7 +102,7 @@ export function firewallRules(d: NetplanData, key: FirewallKey): FirewallRule[] 
   if (has('mail')) out.push(['TCP', '25', 'alle', 'E-Mails von anderen Mailservern'], ['TCP', '465, 993', 'alle', 'Mail-Apps: senden und lesen'], ['TCP', '4190', 'alle', 'Filterregeln aus Mail-Apps']);
   if (has('team'))
     out.push(['TCP', '40000-40100', 'alle', 'Bild und Ton in Meetings'], ['UDP', '40000-40100', 'alle', 'Bild und Ton in Meetings'], ['TCP', '21115-21117', 'alle', 'Fernwartung'], ['UDP', '21116', 'alle', 'Fernwartung']);
-  if (has('guard')) out.push(['TCP', '1514, 1517', 'alle', 'Agenten von Wazuh (1514 nur für alte Agenten)']);
+  if (has('guard')) out.push(['TCP', '1514, 1517', 'alle', 'Agenten von Wazuh, auch Linux-PCs von Kunden (1514 nur für alte Agenten)']);
   return out;
 }
 

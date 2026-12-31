@@ -5,6 +5,7 @@ import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput 
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
 import type { Sitescan, SitescanConfirm, SitescanInput, SitescanStatus } from './sitescan';
+import type { DeviceWatch } from './device-watch';
 import type { Netscan, NetscanDocResult, NetscanInput, NetscanOverview, NetscanStatus, NetscanTargets, NetscanVia } from './netscan';
 import type { Webscan, WebscanInput, WebscanScannerInput, WebscanScannerResult, WebscanSetup, WebscanStatus } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
@@ -457,6 +458,16 @@ export interface CmxApi {
     remove(id: Id): Promise<void>;
   };
   inventory: ResourceService<InventoryItem, InventoryItemInput>;
+  /** Linux-PC überwachen und vom Netz trennen (Regel 189), am Gerät im Inventar; nur Administration */
+  deviceWatch: {
+    get(itemId: Id): Promise<DeviceWatch>;
+    /** Befehl zum Aufnehmen; ein früherer gilt sofort nicht mehr */
+    link(itemId: Id): Promise<DeviceWatch>;
+    /** true = trennen, false = wieder verbinden; der PC bestätigt meist innert einer Minute */
+    separate(itemId: Id, separated: boolean): Promise<DeviceWatch>;
+    /** Überwachung beenden: Der PC räumt Wazuh und das Programm selbst weg */
+    end(itemId: Id): Promise<DeviceWatch>;
+  };
   devices: ResourceService<InventoryDevice, InventoryDeviceInput>;
   handovers: ResourceService<InventoryHandover, InventoryHandoverInput>;
   files: ResourceService<FileRecord, FileInput> & {

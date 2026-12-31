@@ -37,6 +37,7 @@ import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
 import { startTermixAutoSync } from './routes/terminal';
 import { startAgentWorker } from './monitoring/agents';
+import { startDeviceWatchWorker } from './device-watch/watch';
 import { startAddressSyncWorker } from './dav/address-sync';
 import { startNewsletterSyncWorker } from './newsletter/sync';
 import { startCalendarSyncWorker } from './dav/calendar-sync';
@@ -145,11 +146,14 @@ async function main(): Promise<void> {
   const stopHistory = config.env === 'test' ? () => undefined : startDisplayHistory(db, config, (m) => console.log(m));
   // Geräte pro Kunde: FleetDM alle 15 Minuten abgleichen (nur wenn angebunden)
   const stopFleet = config.env === 'test' ? () => undefined : startFleetWorker(db, config.monitoring, (m) => console.log(m));
+  // Linux-PCs von Kunden (Regel 189): Zustand lesen, offene Aufträge wiederholen, eindeutige Angriffe sperren
+  const stopDevices = config.env === 'test' ? () => undefined : startDeviceWatchWorker(db, config, (m) => console.log(m));
   // Logo der Hauptdomain für CMX One und Hilfeseite: beim Start, dann stündlich (Regel 120)
   const stopLogo = config.env === 'test' ? () => undefined : startSiteLogoWorker(db, config.publicOrigin, (m) => console.log(m));
   const stop = () => {
     stopLogo();
     stopFleet();
+    stopDevices();
     stopDisplay();
     stopHistory();
     stopCal();

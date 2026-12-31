@@ -140,8 +140,10 @@ export interface MonitoringConfig {
   /**
    * Bereich Monitoring: Wazuh-Indexer (OpenSearch) nur lesend, Benutzer cmx-reader; ca = PEM der Wazuh-Stammzertifizierung.
    * api: Wazuh-API (Wazuh 5, Agentenstatus), Benutzer cmx-reader mit der Rolle agents_readonly; gleiche CA.
+   * devices: Linux-PCs von Kunden (Regel 189), Benutzer cmx-geraete in Indexer und API: darf nur Aufträge an Agenten
+   * schreiben, Anmeldetoken erstellen und Agenten der Gruppe cmx-geraete lesen und löschen.
    */
-  wazuh?: { url: string; user: string; password: string; ca: string | null; api?: { url: string; user: string; password: string } | null } | null;
+  wazuh?: { url: string; user: string; password: string; ca: string | null; api?: { url: string; user: string; password: string } | null; devices?: { user: string; password: string } | null } | null;
   /** FleetDM: Geräte pro Kunde (20.12.2026), API-Benutzer mit Rolle „observer“ (Token aus services/fleet/bootstrap.sh) */
   fleet?: { url: string; token: string } | null;
 }
@@ -348,6 +350,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const wazuhApiUser = (e.CMX_WAZUH_API_USER ?? '').trim();
   const wazuhApiPassword = secret(e, 'CMX_WAZUH_API_PASSWORD') ?? '';
   if (wazuhApiUrl && (!wazuhApiUser || !wazuhApiPassword)) throw new ConfigError('Für die Wazuh-API sind CMX_WAZUH_API_USER und CMX_WAZUH_API_PASSWORD(_FILE) erforderlich.');
+  // Linux-PCs (Regel 189): ohne Kennwort (Einrichtung noch nicht gelaufen) gibt es die Karte am Gerät nicht, kein Startfehler
+  const devicesPassword = (secret(e, 'CMX_WAZUH_DEVICES_PASSWORD') ?? '').trim();
   // FleetDM: ohne Token (Einrichtung noch nicht gelaufen) nur Erreichbarkeit wie bisher, kein Startfehler
   const fleetUrl = serviceOrigin(e.CMX_FLEET_URL, env === 'production');
   if (fleetUrl === null) throw new ConfigError('CMX_FLEET_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://fleet:8080).');
@@ -357,7 +361,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     beszel: beszelUrl ? { url: beszelUrl, email: beszelEmail, password: beszelPassword } : null,
     uptimeKuma: kumaUrl ? { url: kumaUrl, apiKey: kumaKey } : null,
     wazuh: wazuhUrl
-      ? { url: wazuhUrl, user: wazuhUser, password: wazuhPassword, ca: wazuhCaFile ? readFileSync(wazuhCaFile, 'utf8') : null, api: wazuhApiUrl ? { url: wazuhApiUrl, user: wazuhApiUser, password: wazuhApiPassword } : null }
+      ? { url: wazuhUrl, user: wazuhUser, password: wazuhPassword, ca: wazuhCaFile ? readFileSync(wazuhCaFile, 'utf8') : null, api: wazuhApiUrl ? { url: wazuhApiUrl, user: wazuhApiUser, password: wazuhApiPassword } : null, devices: wazuhApiUrl && devicesPassword ? { user: 'cmx-geraete', password: devicesPassword } : null }
       : null,
     fleet: fleetUrl && fleetToken ? { url: fleetUrl, token: fleetToken } : null,
   };

@@ -142,6 +142,21 @@ describe('Netzscans (Regel 150) – /netscan öffnet nur Link, Skript, Ergebnis'
   });
 });
 
+describe('Linux-PC aufnehmen (Regel 189) – /pc öffnet nur Skript und Anmeldung', () => {
+  const site = readFileSync('deploy/Caddyfile', 'utf8');
+  const block = site.match(/@pcAlle path[\s\S]*?handle @pcAlle \{[\s\S]*?\n\t\}/)![0];
+  const get = new RegExp(block.match(/path_regexp pc (\S+)/)![1]!);
+  const post = new RegExp(block.match(/path_regexp pcStart (\S+)/)![1]!);
+  it('ohne Zugriffsprotokoll, Pfad neu gesetzt, alles andere 404', () => {
+    expect(block).toContain('log_skip @pcAlle');
+    expect(site).toMatch(/SecRule REQUEST_URI "@beginsWith \/pc\/" "[^"]*ctl:ruleEngine=Off"/);
+    expect(block.match(/method .*/g)).toEqual(['method GET HEAD', 'method POST']);
+    expect(block).toMatch(/handle @pcAlle \{\n\t\trespond 404/);
+    const id = '0b8f7c1e-1111-4222-8333-444455556666';
+    expect([`/pc/${id}`, `/pc/${id}/start`, '/pc/', `/pc/${id}/../api`, `/pc/${id}%2f..`].map((p) => [get.test(p), post.test(p)])).toEqual([[true, false], [false, true], [false, false], [false, false], [false, false]]);
+  });
+});
+
 describe('Visitenkarten – one.<Domain>/user/<Name> öffnet nur die Karte', () => {
   const site = readFileSync('deploy/Caddyfile', 'utf8');
   const block = site.match(/@karte \{[\s\S]*?handle \/user\/\* \{[\s\S]*?\n\t\}/)![0];
