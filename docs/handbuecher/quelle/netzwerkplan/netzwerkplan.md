@@ -501,14 +501,14 @@ CMX One sichert seine eigenen Daten. **Den VPS selbst schützt du zusätzlich, u
 |---|---|---|---|
 | **1 Backup des VPS** beim Server-Anbieter | täglich, automatisch | Den ganzen Server auf einen früheren Tag zurücksetzen | Liegt meist im selben Kundenkonto wie der Server |
 | **2 Snapshot** beim Server-Anbieter | von Hand, vor jedem grösseren Update | In wenigen Minuten zurück, wenn ein Update misslingt | Ersetzt kein Backup. Lösche ihn, wenn alles läuft. |
-| **3 Gesamtsicherung** mit eigener Software, zum Beispiel Acronis | täglich | Die ganze Infrastruktur an einem Ort sichern, unabhängig vom Server-Anbieter | Braucht ein Programm auf jedem Server und eine eigene Lizenz |
+| **3 Gesamtsicherung, für später**, mit eigener Software, zum Beispiel Acronis | täglich | Die ganze Infrastruktur an einem Ort sichern, unabhängig vom Server-Anbieter | Braucht ein Programm auf jedem Server und eine eigene Lizenz |
 
 > [!WARNING] Zurücksetzen betrifft alles
 > Ein Backup oder Snapshot des VPS setzt **den ganzen Server** zurück. Neuere Belege, Tickets und E-Mails sind dann weg. Für einzelne Einträge siehe 8.2.
 
 ### Kopia und Gesamtsicherung: wer macht was?
 
-Die Gesamtsicherung ist eine **weitere Stufe über Kopia**, kein Ersatz. Du brauchst beides.
+**Für den Anfang genügen Kopia und das tägliche Backup des VPS.** Die Gesamtsicherung ist eine weitere Stufe für später. Sie ersetzt Kopia nicht. Sie lohnt sich, wenn du auch PCs und Macs sichern oder ganze Server ausserhalb des Server-Anbieters aufbewahren willst.
 
 | | Stufe 1: Kopia | Stufe 2: Gesamtsicherung, zum Beispiel Acronis |
 |---|---|---|
@@ -519,7 +519,7 @@ Die Gesamtsicherung ist eine **weitere Stufe über Kopia**, kein Ersatz. Du brau
 | **Wer meldet Fehler?** | CMX One, als Ticket der Gruppe «System» | die Sicherungssoftware, zum Beispiel per E-Mail |
 
 > [!NOTE] CMX One steuert die Gesamtsicherung nicht
-> CMX One zeigt ihren Stand auch nicht an. Schau deshalb regelmässig in die Konsole und richte dort Meldungen ein.
+> CMX One zeigt ihren Stand auch nicht an. Setzt du eine ein, richte in ihrer Konsole Meldungen ein.
 
 ### Wo soll die Gesamtsicherung liegen?
 
@@ -586,7 +586,7 @@ Bei CMX One fragt der Installer nach dem Stand und nimmt auch ein Datum. Hat ein
 **Was prüft die Probe von CMX One?** Sie läuft auf dem CMX-Server in einer eigenen Umgebung, echte Daten bleiben unberührt. Sie spielt die Datenbank ein, öffnet den Tresor, sucht jede Datei und versucht, eine gesperrte Kopie zu löschen. Wann sie zuletzt gelang, steht unter **System → Backup** bei «Zurückspielen geprobt». Scheitert sie oder fehlt sie über 10 Tage, kommt ein Ticket.
 
 > [!WARNING] Websites und ganze Server probst du selbst
-> Die Probe von CMX One umfasst weder Websites noch die Gesamtsicherung, zum Beispiel mit Acronis. Spiele diese regelmässig auf einem Testserver ein und schreibe das Datum auf.
+> Die Probe von CMX One umfasst weder Websites noch ganze Server. Spiele diese regelmässig auf einem Testserver ein und schreibe das Datum auf.
 
 ## Das Sicherheitspaket
 
@@ -634,7 +634,7 @@ Sonst könnte jemand an deinem offenen Computer Befehle an Server schicken oder 
 | Website-Server: eigene Firewall, danach «Server vorbereiten» | ☐ |
 | Scanner: eigene Firewall mit nur einer Regel | ☐ |
 | Tägliches Backup des VPS beim Server-Anbieter eingeschaltet | ☐ |
-| Gesamtsicherung bei einem anderen Anbieter oder Standort eingerichtet | ☐ |
+| Für später: Gesamtsicherung bei einem anderen Anbieter oder Standort | ☐ |
 | Vor jedem grösseren Update: Snapshot erstellt | ☐ |
 | Zuständige Person und Stellvertretung bestimmt, sie lesen die Tickets der Gruppe «System» | ☐ |
 
