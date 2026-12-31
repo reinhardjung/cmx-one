@@ -137,20 +137,13 @@ bei ihm leer lassen. Dann muss er seinen Instanzschlüssel selbst sichern (Insta
 
 ## D. Ernstfall: Server weg, aus Sicherung wiederherstellen
 
-Ab CMX One 1.0.83 spielt der Installer die Sicherung selbst zurück. Ausführlich steht es im Handbuch
-„Sicherung und Wiederherstellung“ (Dateien → Support → Handbücher).
-
-1. `instance_key.age` holen (aus der Betreiber-Mail) und auf dem Mac entschlüsseln. Die Ausgabe direkt in den
-   Passwort-Manager legen, nicht in eine Datei (Mac, Terminal):
-
-   ```sh
-   age -d -i /tmp/k.txt instance_key.age | pbcopy
-   rm -P /tmp/k.txt
-   ```
-2. Auf dem neuen, leeren Server den Installer starten und **Aus einer Sicherung wiederherstellen** wählen. Er fragt nach
-   dem Zugang zum S3-Speicher, dem Repository-Passwort, dem gewünschten Stand und dem Instanzschlüssel. Dieselbe Domain
-   verwenden, sonst gelten die Passkeys nicht mehr.
-3. In CMX anmelden, Tresor öffnen: Die Einträge müssen lesbar sein.
+1. Instanzschlüssel bereithalten. Ist er nur als `instance_key.age` da (Betreiber-Mail oder `cmx-<zeit>.tar.gz`), auf dem Mac in
+   die Zwischenablage entschlüsseln: `age -d -i /tmp/k.txt instance_key.age | pbcopy; rm -P /tmp/k.txt`.
+2. Auf dem neuen Server `install.sh` starten und **„Aus einer Sicherung wiederherstellen“** wählen: S3-Speicher oder Datei.
+3. Angaben zum Speicher, Repository-Passwort und Instanzschlüssel eingeben. Alles Weitere (Domain, Pakete, Zugänge,
+   Daten der Zusatzdienste) kommt aus der Sicherung.
+4. DNS-Einträge auf den neuen Server zeigen lassen.
+5. In CMX anmelden, Tresor öffnen: Die Einträge müssen lesbar sein.
 
 ---
 
@@ -171,6 +164,7 @@ Ab CMX One 1.0.83 spielt der Installer die Sicherung selbst zurück. Ausführlic
 - [ ] Du: Schritte A1–A4 (Schlüsselpaar, Ablage, öffentlichen Schlüssel an Claude)
 - [x] Claude: Verschlüsselung in `services/setup.sh`, `instance_key.age` in der täglichen Sicherung
       (`cmx.sh backup`) und als Mail-Anhang, Installer fragt nach `CMX_RECOVERY_RECIPIENTS` (08.12.2026)
-- [ ] Claude: `instance_key.age` zusätzlich in die Kopia-Sicherung auf S3 (sobald Kopia eingerichtet ist)
+- [x] Claude: Zugangsdaten auch in der Sicherung auf S3, mit dem Instanzschlüssel verschlüsselt (`zugang.tgz.enc`) und für den
+      Betreiber samt Instanzschlüssel (`secrets.tgz.age`, nur mit `CMX_RECOVERY_RECIPIENTS`) (31.12.2026)
 - [ ] Du: Betreiber-E-Mail für cloudmeister.one festlegen (Adresse bei einem anderen Anbieter)
 - [ ] Du: Test A5 nach der ersten Mail

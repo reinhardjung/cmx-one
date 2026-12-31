@@ -11,6 +11,7 @@
 #                ghcr.io) mit Pocket ID für die Anmeldung → Zusatzdienste → tägliche Sicherung → Schlussprüfung
 #   Schluss:     Anmeldelink für den Passkey und Instanzschlüssel, gesammelt
 # Erneut ausführbar: vorhandene Konfiguration und Secrets bleiben erhalten.
+# Server weg (31.12.2026, Regel 183)? Auf dem neuen dasselbe Skript, erste Frage: «Aus einer Sicherung wiederherstellen».
 #
 # Ohne Rückfragen (z. B. automatisierte Bereitstellung):
 #   CMX_BASE_DOMAIN=example.ch CMX_YES=1 bash install.sh
@@ -66,7 +67,8 @@ else
 fi
 cols() { local c; c="$(tput cols 2>/dev/null || echo 80)"; (( c > 40 )) || c=80; echo "$c"; }
 cursor_on() { [[ -z "${ZWEIT:-}" ]] || { ZWEIT=''; printf '\e[?1049l'; }; [[ $FANCY == 1 ]] && printf '\e[?25h' || true; }
-trap cursor_on EXIT
+# Geöffnete Zugangsdaten einer Sicherung nie liegen lassen, ausser der nächste Aufruf braucht sie noch
+trap 'cursor_on; [[ -z "${W:-}" || -s "${ANGABEN:-}" ]] || rm -rf "$W"' EXIT
 
 banner() {
   [[ -t 1 ]] && printf '\e[H\e[2J\e[3J'   # Bildschirm leeren (inkl. Scrollback), damit die Installation sauber beginnt
@@ -280,7 +282,12 @@ fresh=1; half=0
 if [[ -f "$DIR/deploy/.env" ]]; then
   if [[ -e "$DIR/deploy/.vpn-fertig" ]] || [[ -s "$DIR/deploy/secrets/instance_key" || -s "$DIR/deploy/secrets/db_password" ]]; then fresh=0; else half=1; fi
 fi
-if [[ $fresh -eq 1 && ( $half -eq 0 || "$rolle" != vpn ) ]]; then
+# Beim Wiederherstellen abgebrochen: Zugänge liegen schon da, die Daten noch nicht. Dann nochmals von vorn einspielen.
+WIEDER_OFFEN="$DIR/deploy/.wiederherstellung"
+if [[ -e "$WIEDER_OFFEN" ]]; then
+  fresh=1; half=0
+  warn "Die letzte Wiederherstellung wurde nicht fertig – sie wird jetzt zu Ende geführt."
+elif [[ $fresh -eq 1 && ( $half -eq 0 || "$rolle" != vpn ) ]]; then
   for p in 80 443; do
     if ss -Hltn "sport = :$p" | grep -q .; then die "Port $p ist schon belegt (anderer Webserver?). Nötig sind 80 und 443."; fi
   done
@@ -870,12 +877,208 @@ if [[ "$YES" != "1" ]]; then
   if [[ $fresh -eq 1 || "$(admin_state)" == "open" ]]; then need_admin=1; fi
   if [[ $fresh -eq 0 ]] && ! grep -q '^CMX_NOTZUGANG_IPS=' "$DIR/deploy/.env"; then need_nz=1; fi   # nie gefragt: ältere Installation
 fi
+# ---------------------------------------------------------------------------------------------------------
+# Aus einer Sicherung wiederherstellen (Regel 183): Es braucht nur den Speicher (oder die Sicherungsdatei) und den
+# Instanzschlüssel. Die verschlüsselten Zugangsdaten in der Sicherung (zugang.tgz.enc) bringen Domain, Pakete, Version und
+# alle Schlüssel mit. Alles wird geprüft, bevor die Installation beginnt; der Speicher wird nur gelesen.
+W=/root/.cmx-wiederherstellung
+wieder=''
+W_KOPIA=0.23.1; W_KOPIA_SHA=416d0f84a3dbb321a8b2d8f0997b1a0a6e915babe79ee76fa6e4d2bd1e1c5178   # wie deploy/Dockerfile
+ask_geheim() {  # ask_geheim <variable> <frage>: ohne Anzeige; Enter behält einen schon eingegebenen Wert
+  local v
+  while :; do
+    IFS= read -rsp "    ${cyan}?${off} $2${!1:+ ${grey}[Enter = wie eben]${off}}: " v </dev/tty || die "Eingabe abgebrochen."
+    echo; v="$(tr -d '[:space:]' <<<"$v")"
+    if [[ -n "$v" ]]; then printf -v "$1" %s "$v"; fi
+    [[ -z "${!1:-}" ]] || return 0
+    warn "Bitte einfügen. Beim Einfügen erscheint absichtlich nichts."
+  done
+}
+w_kopia() { AWS_ACCESS_KEY_ID="$w_key" AWS_SECRET_ACCESS_KEY="$w_secret" KOPIA_PASSWORD="$w_pass" KOPIA_CHECK_FOR_UPDATES=false "$W/kopia" --config-file="$W/verbindung" --log-dir="$W/log" "$@"; }
+w_werkzeug() {
+  command -v python3 >/dev/null && command -v openssl >/dev/null || { apt-get -o DPkg::Lock::Timeout=600 update -qq; DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq python3 openssl; }
+  [[ ! -x "$W/kopia" ]] || return 0
+  # spin schaltet «set -e» aus: jeden Schritt selbst prüfen
+  curl -fsSL "https://github.com/kopia/kopia/releases/download/v$W_KOPIA/kopia-$W_KOPIA-linux-x64.tar.gz" -o "$W/kopia.tgz" \
+    && echo "$W_KOPIA_SHA  $W/kopia.tgz" | sha256sum -c - >/dev/null \
+    && tar -xzf "$W/kopia.tgz" -C "$W" --strip-components=1 "kopia-$W_KOPIA-linux-x64/kopia" && rm -f "$W/kopia.tgz"
+}
+w_verbinden() {  # nur lesend; mit $w_stand der Speicher, wie er zu diesem Zeitpunkt war
+  local p="${w_prefix%/}/"
+  if [[ "$w_prefix" == - ]]; then p=''; fi
+  # ältere Installationen haben das Präfix ohne Schrägstrich am Schluss
+  for p in "$p" "${p%/}"; do
+    rm -rf "$W/verbindung" "$W/log" "$W/cache"
+    w_kopia repository connect s3 --readonly --no-persist-credentials --cache-directory="$W/cache" --endpoint="$w_endpoint" --bucket="$w_bucket" \
+      ${w_region:+--region="$w_region"} ${p:+--prefix="$p"} ${w_stand:+--point-in-time="$w_stand"} >"$W/meldung" 2>&1 && return 0
+    grep -qi 'not initialized' "$W/meldung" || return 1
+  done
+  return 1
+}
+# Stände, neuster zuerst: Lauf|Datum|MB|zugang=Ordner quelle=id …; nur vollständige (Datenbank, Dateien und Zugangsdaten)
+w_staende() {
+  w_kopia snapshot list --all --json 2>>"$W/meldung" | TZ="$w_tz" python3 -c '
+import json, sys, datetime
+runs = {}
+for x in json.load(sys.stdin) or []:
+    t = x.get("tags") or {}
+    if t.get("tag:cmx-run"): runs.setdefault(t["tag:cmx-run"], {})[t.get("tag:cmx-source")] = x
+for k, v in sorted(runs.items(), key=lambda i: max(x["startTime"] for x in i[1].values()), reverse=True):
+    if not {"database", "storage", "services"} <= set(v): continue
+    at = datetime.datetime.fromisoformat(min(x["startTime"] for x in v.values())[:19] + "+00:00").astimezone()
+    mb = sum((x.get("rootEntry", {}).get("summ") or {}).get("size", 0) for x in v.values()) // 1048576
+    print(k, at.strftime("%d.%m.%Y %H:%M"), mb, " ".join(["zugang=%s" % v["services"]["rootEntry"]["obj"]] + ["%s=%s" % (s, x["id"]) for s, x in v.items()]), sep="|")' >"$W/staende"
+}
+w_oeffnen() {  # Zugangsdaten mit dem Instanzschlüssel öffnen → $W/zugang
+  rm -rf "$W/zugang"; mkdir "$W/zugang"
+  printf '%s\n' "$w_instanz" | openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass stdin -in "$W/zugang.enc" -out "$W/zugang.tgz" 2>/dev/null \
+    && tar -xzf "$W/zugang.tgz" -C "$W/zugang" 2>/dev/null && [[ -s "$W/zugang/.env" && -s "$W/zugang/secrets/db_password" ]]
+  local rc=$?; rm -f "$W/zugang.tgz"; return $rc
+}
+w_uebernehmen() {  # Angaben aus der Sicherung statt Fragen
+  local e="$W/zugang/.env"
+  base="$(env_line "$e" CMX_BASE_DOMAIN)"; valid_domain "$base" || die "In der Sicherung fehlt die Hauptdomain."
+  domain="$(env_line "$e" CMX_PUBLIC_HOST)"; login="$(env_line "$e" CMX_LOGIN_HOST)"
+  [[ -n "${CMX_VERSION:-}" ]] || version="$(env_line "$e" CMX_VERSION)"
+  pakete="$(env_line "$e" CMX_PACKAGES | tr -d '"')"; pakete_lesen "${pakete:-alles}" || pakete_lesen alles; pakete_setzen
+  ki="$(env_line "$e" CMX_KI)"; ki="${ki:-gross}"; versand=''; need_admin=0; wahl=0
+}
+ask_wieder() {
+  local a i
+  mkdir -p "$W"; chmod 700 "$W"
+  # Neue Server laufen meist in Weltzeit: Stände trotzdem in der Zeit zeigen, die der Partner kennt
+  w_tz="$(timedatectl show -p Timezone --value 2>/dev/null || true)"; case "$w_tz" in ''|UTC|Etc/UTC) w_tz=Europe/Zurich ;; esac
+  echo; note "Halte deinen Passwort-Manager bereit. Du brauchst den ${bold}Instanzschlüssel${off} und die Angaben zu deinem Speicher."
+  note "Die Sicherungen werden nur gelesen, daran ändert sich nichts. Version, Domain und Pakete kommen aus der Sicherung."
+  echo; note "Wo liegt die Sicherung?"
+  menu "Im S3-Speicher (System → Backup)" "Als Sicherungsdatei auf diesem Server (cmx-….tar.gz)"
+  if [[ "$REPLY" == 2 ]]; then
+    wieder=datei
+    while :; do
+      ask "Pfad der Sicherungsdatei" "${w_datei:-}"; w_datei="$REPLY"
+      [[ "$w_datei" == /* && -f "$w_datei" ]] || { warn "Diese Datei gibt es nicht. Bitte den ganzen Pfad angeben, z. B. /root/cmx-20261231-021500.tar.gz."; continue; }
+      if tar -xzOf "$w_datei" ./services/zugang.tgz.enc >"$W/zugang.enc" 2>/dev/null && [[ -s "$W/zugang.enc" ]]; then break; fi
+      warn "Diese Sicherung ist beschädigt oder stammt aus einer Version vor 1.0.83. Ältere enthalten die Zugangsdaten nicht."
+    done
+    w_lauf=datei; w_name="$(basename "$w_datei")"; w_mb=$(($(stat -c %s "$w_datei") / 1048576 * 3))
+  else
+    wieder=s3
+    spin "Werkzeug zum Lesen der Sicherung laden" w_werkzeug
+    while :; do
+      ask "S3-Endpunkt" "${w_endpoint:-}"; w_endpoint="${REPLY#https://}"; w_endpoint="${w_endpoint%/}"
+      ask "Region (leer = keine)" "${w_region:-}"; w_region="$REPLY"
+      ask "Bucket (meist wie die Adresse von CMX One, z. B. one.beispiel.ch)" "${w_bucket:-}"; w_bucket="$REPLY"
+      ask "Präfix (- = keines)" "${w_prefix:-cmx-one/}"; w_prefix="$REPLY"
+      ask "Access Key ID" "${w_key:-}"; w_key="$REPLY"
+      ask_geheim w_secret "Secret Access Key"
+      ask_geheim w_pass "Repository-Passwort"
+      w_stand=''
+      while :; do
+        note "Sicherungen werden gesucht …"
+        if w_verbinden && w_staende && [[ -s "$W/staende" ]]; then break; fi
+        if [[ -s "$W/meldung" ]] && grep -qi 'invalid repository password' "$W/meldung"; then warn "Das Repository-Passwort stimmt nicht."; a=2
+        elif grep -qi 'not initialized' "$W/meldung" || { [[ -e "$W/staende" ]] && ! grep -qi 'error' "$W/meldung"; }; then
+          warn "In diesem Speicher ist ${w_stand:+zu diesem Zeitpunkt }keine vollständige Sicherung sichtbar."
+          note "Stimmen Bucket und Präfix? Dann hat vielleicht jemand die Sicherungen gelöscht. Dank der Löschsperre sind sie noch da."
+          menu "Stand vor dem Löschen suchen" "Angaben ändern" "Abbrechen"; a="$REPLY"
+        else warn "Keine Verbindung: $(grep -v '^[[:space:]]*$' "$W/meldung" | tail -n 1 | cut -c1-200)"; a=2; fi
+        case "$a" in 1) w_zeitpunkt ;; 2) continue 2 ;; *) die "Abgebrochen – nichts installiert und nichts gesperrt." ;; esac
+      done
+      break
+    done
+    w_waehlen
+    note "Zugangsdaten aus der Sicherung werden geholt …"
+    w_kopia show "$(w_id zugang)/zugang.tgz.enc" >"$W/zugang.enc" 2>>"$W/meldung" && [[ -s "$W/zugang.enc" ]] || die "In diesem Stand fehlen die Zugangsdaten (Version vor 1.0.83)."
+  fi
+  while :; do
+    ask_geheim w_instanz "Instanzschlüssel"
+    if w_oeffnen; then break; fi
+    warn "Dieser Instanzschlüssel passt nicht zur Sicherung. Bitte nochmals aus dem Passwort-Manager kopieren."; w_instanz=''
+  done
+  ok "Instanzschlüssel passt"
+  # Sicherung und eingespielte Daten liegen kurz nebeneinander
+  ((disk_gb >= w_mb * 2 / 1024 + 20)) || die "Zu wenig freier Speicher: Für diese Sicherung braucht es etwa $((w_mb * 2 / 1024 + 20)) GB, frei sind $disk_gb GB."
+  w_uebernehmen
+}
+w_id() { sed -n "s/^$w_lauf|.*[| ]$1=\([^ ]*\).*/\1/p" "$W/staende"; }
+w_zeitpunkt() {
+  while :; do
+    ask "Zeitpunkt vor dem Löschen, höchstens 30 Tage zurück (z. B. $(date -d yesterday +%d.%m.%Y) 12:00)" ""
+    if [[ "$REPLY" =~ ^([0-9]{2})\.([0-9]{2})\.([0-9]{4})\ ([0-9]{2}:[0-9]{2})$ ]] \
+      && w_stand="$(date -u -d "TZ=\"$w_tz\" ${BASH_REMATCH[3]}-${BASH_REMATCH[2]}-${BASH_REMATCH[1]} ${BASH_REMATCH[4]}" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"; then return 0; fi
+    warn "Bitte als Tag.Monat.Jahr Stunde:Minute eingeben."
+  done
+}
+w_waehlen() {  # → w_lauf, w_name, w_mb
+  local lauf name mb rest zeilen=() texte=() i
+  while :; do
+    zeilen=(); texte=()
+    while IFS='|' read -r lauf name mb rest; do
+      zeilen+=("$lauf|$name|$mb"); texte+=("$name$( ((${#texte[@]})) || echo "  (neuster)")"); ((${#texte[@]} < 7)) || break
+    done <"$W/staende"
+    echo; note "Welcher Stand soll zurück? ${grey}(Zeiten: $w_tz)${off}"
+    menu "${texte[@]}" "Ein älterer Stand (Datum eingeben)" "Früherer Stand des Speichers (falls jemand Sicherungen gelöscht hat)"
+    i="$REPLY"
+    if ((i <= ${#zeilen[@]})); then IFS='|' read -r w_lauf w_name w_mb <<<"${zeilen[i-1]}"; return 0; fi
+    if ((i == ${#zeilen[@]} + 1)); then
+      ask "Datum (z. B. $(cut -d'|' -f2 "$W/staende" | tail -n 1 | cut -d' ' -f1))" ""
+      IFS='|' read -r w_lauf w_name w_mb rest <<<"$(grep -F "|$REPLY" "$W/staende" | head -n 1 || true)"
+      if [[ -n "$REPLY" && -n "$w_lauf" ]]; then return 0; fi
+      warn "Von diesem Tag gibt es keinen Stand. Vorhanden: $(cut -d'|' -f2 "$W/staende" | cut -d' ' -f1 | uniq | tail -n 40 | paste -sd' ')"
+    else
+      w_zeitpunkt; w_verbinden && w_staende && [[ -s "$W/staende" ]] || { warn "Zu diesem Zeitpunkt ist keine vollständige Sicherung da."; w_stand=''; w_verbinden && w_staende || die "Keine Verbindung zum Speicher."; }
+    fi
+  done
+}
+# Ohne Eingabe: ganzen Stand laden und einspielen
+w_holen() {
+  local q id
+  rm -rf "$W/daten"; mkdir "$W/daten"
+  if [[ "$wieder" == datei ]]; then
+    # Sicherungsdatei von «cmx.sh backup» in denselben Aufbau bringen wie ein Stand aus dem Speicher
+    ( set -e; cd "$W/daten"; tar -xzf "$w_datei"; mkdir database; mv db.dump database/cmx.dump; tar -xf storage.tar; rm storage.tar
+      for q in pocketid:pocket-id rustdesk:rustdesk; do if [[ -f "${q%:*}.tar" ]]; then mkdir "${q#*:}"; tar -xf "${q%:*}.tar" -C "${q#*:}"; rm "${q%:*}.tar"; fi; done )
+    return
+  fi
+  w_werkzeug && w_verbinden || { cat "$W/meldung"; return 1; }
+  for q in database storage services pocket-id rustdesk; do
+    id="$(w_id "$q")"; [[ -n "$id" ]] || continue
+    echo "$q …"; w_kopia snapshot restore "$id" "$W/daten/$q" --no-progress || return 1
+  done
+}
+w_einsetzen() {  # .env und Zugänge des alten Servers; die Adresse des Servers und der Notzugang gehören dem neuen
+  touch "$WIEDER_OFFEN"
+  install -d -m 700 secrets
+  cp -a "$W/zugang/secrets/." secrets/
+  (umask 077; printf '%s\n' "$w_instanz" > secrets/instance_key)
+  install -m 600 "$W/zugang/.env" .env
+  sed -i '/^CMX_PUBLIC_IP=/d' .env
+  set_env .env CMX_VERSION "$version"
+  set_env .env CMX_NOTZUGANG_IPS "\"$notzugang\""
+  # VPN: Der alte Server war Teilnehmer, sein Einmalschlüssel ist verbraucht. Der neue startet mit dem eigenen NetBird und tritt
+  # mit einem neuen Code bei. «an» würde Terminal und SSH sperren, bevor ein Gerät im VPN ist; «auto» schliesst danach von selbst.
+  w_vpn="$(env_line .env CMX_VPN_SERVER | tr -d '"')"
+  if [[ -n "$w_vpn" ]]; then
+    set_env .env CMX_VPN_SERVER ""; set_env .env CMX_VPN_FEST 0
+    rm -f secrets/netbird_gemeinsam_key secrets/netbird_gemeinsam_hosting_key
+  fi
+  if [[ "$(env_line .env CMX_VPN_SPERRE)" == an ]]; then set_env .env CMX_VPN_SPERRE auto; fi
+}
+ask_quelle() {
+  : "${wahl0:=$wahl}" "${need0:=$need_admin}"; wahl=$wahl0; need_admin=$need0
+  echo; note "${bold}Was möchtest du tun?${off}"
+  menu "CMX One neu einrichten" "Aus einer Sicherung wiederherstellen (der alte Server ist weg oder wird ersetzt)"
+  if [[ "$REPLY" == 2 ]]; then ask_wieder; else if [[ -n "$wieder" ]]; then version_finden; fi; wieder=''; wiederwahl=0; fi
+}
 ask_all() {
-  if [[ $wahl -eq 1 ]]; then ask_pakete; fi
+  if [[ $fresh -eq 1 && $wiederwahl -eq 1 ]]; then ask_quelle; fi
+  if [[ $wahl -eq 1 && -z "$wieder" ]]; then ask_pakete; fi
   if [[ $boot -eq 1 ]]; then ask_access; fi
-  if [[ $fresh -eq 1 ]]; then ask_domain; check_dns; else base="$(env_line "$DIR/deploy/.env" CMX_BASE_DOMAIN)"; fi
+  if [[ -n "$wieder" ]]; then
+    note "Die Adressen unter ${bold}$base${off} müssen jetzt auf diesen Server zeigen ($server_ip)."; check_dns
+  elif [[ $fresh -eq 1 ]]; then ask_domain; check_dns; else base="$(env_line "$DIR/deploy/.env" CMX_BASE_DOMAIN)"; fi
   if [[ $need_admin -eq 1 ]]; then ask_admin; fi
-  if [[ $fresh -eq 1 && "$rolle" != vpn ]]; then
+  if [[ $fresh -eq 1 && -z "$wieder" && "$rolle" != vpn ]]; then
     if [[ -z "${CMX_MAIL_ADDRESS_SCHEME:-}" ]] && paket_an mail; then ask_scheme; fi
     if [[ -z "${CMX_RECOVERY_RECIPIENTS:-}" ]]; then ask_rec; fi
   fi
@@ -885,7 +1088,8 @@ summary() {
   local l
   row() { printf '    %s' "$1"; printf '%*s%s\n' $((21 - ${#1})) '' "$2"; }
   echo
-  if [[ $wahl -eq 1 ]]; then
+  if [[ -n "$wieder" ]]; then row "Wiederherstellen" "Stand vom $w_name"; row "Version" "$version"; row "Pakete" "$(pakete_namen)"; fi
+  if [[ $wahl -eq 1 && -z "$wieder" ]]; then
     row "Pakete" "$(pakete_namen)"; row "Lokale KI" "$([[ "$ki" == klein ]] && echo Kleine || echo Grosse) KI"
     case "${versand:-}" in
       postfach) row "Rechnungsversand" "Bestehendes Postfach ${grey}(Zugang trägst du später in CMX ein)${off}" ;;
@@ -898,13 +1102,15 @@ summary() {
   fi
   if [[ $fresh -eq 1 ]]; then row "Hauptdomain" "$base"; row "Adressen" "$dns_state"; fi
   if [[ $need_admin -eq 1 ]]; then row "Dein Konto" "$adm_first $adm_last ($adm_user)"; row "Deine E-Mail" "$adm_mail"; fi
-  if [[ $fresh -eq 1 && "$rolle" != vpn ]]; then if paket_an mail; then row "Postfächer" "$scheme@$base"; fi; row "Betreiber-Schlüssel" "${rec:-keiner}"; fi
+  if [[ $fresh -eq 1 && -z "$wieder" && "$rolle" != vpn ]]; then if paket_an mail; then row "Postfächer" "$scheme@$base"; fi; row "Betreiber-Schlüssel" "${rec:-keiner}"; fi
   if [[ $fresh -eq 1 || $need_nz -eq 1 ]]; then row "Notzugang" "${notzugang:-keiner}"; fi
   echo
-  note "Ab jetzt läuft alles ohne weitere Eingabe. Lass dieses Fenster offen; am Schluss findest du hier deinen Anmeldelink."
+  if [[ -n "$wieder" ]]; then
+    note "Ab jetzt läuft alles ohne weitere Eingabe. Läuft der alte Server noch? Dann schalte ihn vorher aus, damit nicht zwei gleichzeitig arbeiten."
+  else note "Ab jetzt läuft alles ohne weitere Eingabe. Lass dieses Fenster offen; am Schluss findest du hier deinen Anmeldelink."; fi
   echo
 }
-VARS=(new_host tz boot_user pub_key key_file base adm_first adm_last adm_mail adm_user scheme rec notzugang pakete ki versand)
+VARS=(new_host tz boot_user pub_key key_file base adm_first adm_last adm_mail adm_user scheme rec notzugang pakete ki versand wieder w_datei w_endpoint w_region w_bucket w_prefix w_key w_secret w_pass w_stand w_lauf w_name w_mb w_tz w_instanz)
 save_answers() { local v; (umask 077; for v in "${VARS[@]}"; do printf '%s=%q\n' "$v" "${!v:-}"; done > "$ANGABEN"); }
 
 # ---------------------------------------------------------------------------------------------------------
@@ -1006,8 +1212,11 @@ scheme="${CMX_MAIL_ADDRESS_SCHEME:-}"; rec="${CMX_RECOVERY_RECIPIENTS:-}"
 if [[ $fresh -eq 0 ]]; then domain="$(env_line "$DIR/deploy/.env" "$([[ "$rolle" == vpn ]] && echo CMX_VPN_HOST || echo CMX_PUBLIC_HOST)")"; login="$(env_line "$DIR/deploy/.env" CMX_LOGIN_HOST)"; fi
 again=0
 if [[ "$YES" != "1" && -s "$ANGABEN" ]]; then . "$ANGABEN"; again=1; fi
+[[ ! -e "$WIEDER_OFFEN" || ( $again -eq 1 && -n "$wieder" ) ]] || die "Die Angaben zur abgebrochenen Wiederherstellung fehlen. Bitte den Server neu aufsetzen und das Skript nochmals starten."
 version_finden
 wahl=0
+# Wiederherstellen kennt cmx.sh ab 1.0.83; die Sicherung bringt ihre eigene Version mit
+wiederwahl=0; if [[ $fresh -eq 1 && "$YES" != "1" && "$rolle" != vpn ]]; then wiederwahl=1; fi
 if [[ "$rolle" == vpn ]]; then P_AN=(0 0 0 0 0 0 0); : > "$VPN_MERKER"
 elif [[ $fresh -eq 1 ]]; then
   if pakete_da; then
@@ -1037,7 +1246,10 @@ elif ((fresh || boot || need_admin || need_nz)); then
   step "Angaben"
   if ((again)); then
     ok "Angaben vom letzten Mal übernommen"
-    if [[ $fresh -eq 1 ]]; then adressen; fi
+    if [[ -n "$wieder" ]]; then
+      w_oeffnen || die "Die Zugangsdaten der Sicherung fehlen. Bitte $ANGABEN löschen und das Skript nochmals starten."
+      w_uebernehmen
+    elif [[ $fresh -eq 1 ]]; then adressen; fi
     check_dns
   elif [[ $boot -eq 1 && -s "$BOOT_STATE" ]]; then   # Benutzer schon angelegt, aber noch nicht bestätigt
     boot_user="$(sed -n 1p "$BOOT_STATE")"; made_user="$boot_user"
@@ -1209,7 +1421,10 @@ ok "Version $version in $DIR"
 # ---------------------------------------------------------------------------------------------------------
 step "Konfiguration"
 cd "$DIR/deploy"
-if [[ $fresh -eq 1 ]]; then
+if [[ -n "$wieder" ]]; then
+  w_einsetzen
+  ok "Einstellungen und Zugänge aus der Sicherung eingesetzt"
+elif [[ $fresh -eq 1 ]]; then
   install -m 600 .env.example .env.neu
   set_env .env.neu CMX_REGISTRY "$REGISTRY"
   set_env .env.neu CMX_VERSION "$version"
@@ -1272,6 +1487,23 @@ if [[ $fresh -eq 1 && "${CMX_NEWEST:-0}" == "1" ]]; then
 fi
 
 step "Starten"
+if [[ -n "$wieder" ]]; then
+  # Zuerst die Daten, dann die Dienste: So richtet sich keiner frisch ein
+  spin "Sicherung laden (Stand vom $w_name)" w_holen
+  # diese Schlüssel gehören zur Datenbank des eigenen NetBird: ohne sie richtet es sich neu ein
+  [[ -f "$W/daten/services/netbird.tgz" ]] || rm -f secrets/netbird_pat secrets/netbird_store_key secrets/netbird_local_off
+  mark="$(wc -l < "$LOG")"
+  spin "Daten einspielen" ./cmx.sh restore-neu "$W/daten"
+  fehlt="$(tail -n +$((mark + 1)) "$LOG" | sed -n 's/^✗ Datenbank nicht zurückgespielt:\([^.]*\)\..*/\1/p')"
+  if [[ -n "$fehlt" ]]; then
+    # nur die fehlenden aufheben: Das Nachholen darf die übrigen Dienste nicht auf den alten Stand zurücksetzen
+    rm -rf backups/nachholen; mkdir -p backups/nachholen; chmod 700 backups/nachholen
+    for s in $fehlt; do mv "$W/daten/services/$s".* backups/nachholen/; done
+    (cd backups/nachholen && sha256sum -- * > SHA256SUMS)
+    later "Daten noch nicht zurück:$fehlt. Sobald alles läuft: $DIR/deploy/services/export.sh restore $DIR/deploy/backups/nachholen"
+  fi
+  rm -rf "$W" "$WIEDER_OFFEN"
+fi
 spin "Pocket ID einrichten" ./cmx.sh pocket-setup
 setup_url="https://$login/signup/setup"
 if [[ "$YES" != "1" ]]; then create_admin; fi   # bevor die Anmeldung aus dem Internet erreichbar ist
@@ -1338,6 +1570,18 @@ box "$head" "" \
 
 # Was nur du tun kannst, gesammelt am Schluss. Link und Schlüssel gehen nur auf den Bildschirm, nie ins Protokoll.
 if ((${#OFFEN[@]})); then echo; for l in "${OFFEN[@]}"; do echo "    ${yellow}●${off} $l"; done; fi
+if [[ -n "$wieder" ]]; then
+  echo; note "${bold}Wiederhergestellt${off} ist der Stand vom $w_name. Melde dich wie gewohnt mit deinem Passkey an."
+  note "Den alten Server nicht mehr einschalten. Die Sicherung läuft auf diesem hier von selbst weiter; kontrolliere es morgen unter System → Backup."
+  note "${bold}Terminal und SSH${off} können sofort nur noch über das VPN gehen. Ohne VPN: von der Notzugang-Adresse aus, die du eben eingetragen hast,"
+  note "oder in CMX One unter System → VPN mit «Notzugang öffnen»."
+  if [[ -n "${w_vpn:-}" ]]; then
+    note "${bold}Gemeinsames VPN:${off} Der alte Server war Teilnehmer von $w_vpn. Entferne ihn dort, hol einen neuen Beitrittscode und füge ihn unter"
+    note "System → VPN ein. Bis dahin erreicht dieser Server die Website-Server nicht, falls seine Adresse neu ist."
+  fi
+  note "Hat der Server eine neue Adresse ($server_ip)? Dann trag sie auch in der Firewall beim Anbieter deiner Website-Server ein (Port 22)."
+  echo; return 0
+fi
 echo; echo "    ${bold}Jetzt noch:${off}"; echo
 note "${bold}Instanzschlüssel sichern.${off} Ohne ihn sind Tresor und gespeicherte Zugangsdaten nicht mehr lesbar, auch nicht aus einer"
 note "Sicherung. Kopiere ihn in deinen Passwort-Manager (nicht auf diesem Server aufbewahren):"
