@@ -66,19 +66,19 @@ describe('Menü-Reihenfolge', () => {
     expect(moduleOfRoute('files', 'business').key).toBe('business');
   });
 
-  it('System: MailScan ist der letzte Punkt (Reiny 24.12.2026, Regel 125)', () => {
-    expect(labels('system').at(-1)).toBe('MailScan');
+  it('System: MailScan ist der letzte Scan, danach nur noch der Netzplan (Reiny 24. und 31.12.2026, Regeln 125 und 187)', () => {
+    expect(labels('system').slice(-2)).toEqual(['MailScan', 'Netzplan']);
   });
 
-  it('System: Trennlinie nur zwischen Updates und NetScan (Reiny 24.12.2026, Regel 101)', () => {
+  it('System: Trennlinien nur vor NetScan und vor dem Netzplan (Reiny 24. und 31.12.2026, Regel 101)', () => {
     const lines = MODULES.flatMap((m) => m.items.filter((i, at) => at > 0 && i.group !== m.items[at - 1]!.group).map((i) => `${m.key}:${i.key}`));
-    expect(lines).toEqual(['system:netscan']);
+    expect(lines).toEqual(['system:netscan', 'system:system-netplan']);
   });
 
   it('Hauptobjekt folgt direkt auf das Dashboard', () => {
     expect(labels('server')).toEqual(['Dashboard', 'Server', 'Instanzen', 'Zugangsdaten', 'SSH-Keys', 'Snippets', 'Kontakte']);
     // NetScan direkt über WebScan (Reiny 24.12.2026, Regeln 123 und 124)
-    expect(labels('system')).toEqual(['Dashboard', 'Daten', 'Backup', 'Video', 'Updates', 'Pakete', 'VPN', 'NetScan', 'WebScan', 'SiteScan', 'MailScan']);
+    expect(labels('system')).toEqual(['Dashboard', 'Daten', 'Backup', 'Video', 'Updates', 'Pakete', 'VPN', 'NetScan', 'WebScan', 'SiteScan', 'MailScan', 'Netzplan']);
     expect(labels('projects')).toEqual(['Dashboard', 'Projekte', 'Aufgaben', 'Kalender', 'Zeiterfassung', 'Kontakte', 'Dateien']);
     expect(labels('meeting')).toEqual(['Dashboard', 'Mail', 'Meetings', 'Kalender', 'Projekte', 'Dateien', 'Tresor', 'Zugangsdaten', 'Newsletter', 'Kontakte']);
     expect(labels('shop')).toEqual(['Dashboard', 'Artikel', 'Server', 'Instanzen', 'Meetings', 'Kontakte']);

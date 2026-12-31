@@ -25,6 +25,7 @@ import {
   Gauge,
   Globe,
   LockKeyhole,
+  Workflow,
   LayoutDashboard,
   LayoutGrid,
   LayoutTemplate,
@@ -71,8 +72,8 @@ export interface NavItem {
   external?: () => string | null;
   /** nur für die Administration sichtbar (z. B. Newsletter, 16.12.2026) */
   adminOnly?: boolean;
-  /** zweite Gruppe im Bereich: davor steht eine feine Trennlinie wie in der Bereichsliste (Regel 101) */
-  group?: 2;
+  /** weitere Gruppen im Bereich: davor steht eine feine Trennlinie wie in der Bereichsliste (Regel 101) */
+  group?: 2 | 3;
 }
 
 /** Webmail der Installation: webmail.<Basisdomain> (one.example.ch → webmail.example.ch); lokal ohne Domain keine Angabe */
@@ -257,7 +258,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration; Updates seit 17.12.2026
-  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system', label: 'Dashboard', icon: LayoutDashboard, path: 'system' }, { key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'system-packages', label: 'Pakete', icon: Blocks, path: 'system-packages' }, { key: 'system-vpn', label: 'VPN', icon: LockKeyhole, path: 'system-vpn' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files', group: 2 }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'files', group: 2 }, { key: 'sitescan', label: 'SiteScan', icon: Gauge, path: 'sitescan', perm: 'files', group: 2 }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan', group: 2 }] },
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system', label: 'Dashboard', icon: LayoutDashboard, path: 'system' }, { key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'system-packages', label: 'Pakete', icon: Blocks, path: 'system-packages' }, { key: 'system-vpn', label: 'VPN', icon: LockKeyhole, path: 'system-vpn' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files', group: 2 }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'files', group: 2 }, { key: 'sitescan', label: 'SiteScan', icon: Gauge, path: 'sitescan', perm: 'files', group: 2 }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan', group: 2 }, { key: 'system-netplan', label: 'Netzplan', icon: Workflow, path: 'system-netplan', group: 3 }] },
 ];
 
 /**
@@ -330,6 +331,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   netscan: { title: 'NetScan', subtitle: 'Netzwerk eines Kunden von innen prüfen. Das Ergebnis ist ein Bericht als PDF.' },
   webscan: { title: 'WebScan', subtitle: 'Internetanschluss und Domain eines Kunden von aussen prüfen. Das Ergebnis ist ein Bericht als PDF.' },
   sitescan: { title: 'SiteScan', subtitle: 'Website eines Kunden prüfen: vier Fragen, Tempo und Google. Das Ergebnis ist ein Bericht als PDF.' },
+  'system-netplan': { title: 'Netzplan', subtitle: 'So hängen deine Server zusammen, und welche Ports offen sein müssen.' },
   mailscan: { title: 'MailScan', subtitle: 'Spam und Phishing in den Postfächern deiner Kunden und in den eigenen erkennen.' },
   'bank-accounts': { title: 'Bankkonten', subtitle: 'Deine Bankverbindungen für Rechnungen und Zahlungen.' },
   knowledge: { title: 'Wissen', subtitle: 'Textbausteine für Antworten und Anleitungen für die Hilfeseite.' },
