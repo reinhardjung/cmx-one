@@ -1446,6 +1446,8 @@ for n,s in json.load(sys.stdin)["services"].items():
     compose stop app
     compose exec -T db psql -U cmx -d postgres -c "DROP DATABASE IF EXISTS cmx WITH (FORCE);" -c "CREATE DATABASE cmx OWNER cmx;"
     compose exec -T db pg_restore -U cmx -d cmx --no-owner < <(teil db.dump)
+    # Die Sicherung selbst steht darin als laufend und hielte alle weiteren auf (wie dropRestoredJobs im Sicherungsdienst)
+    for t in backup_job backup_request; do compose exec -T db psql -q -U cmx -d cmx -c "DELETE FROM $t WHERE state IN ('queued','running')" </dev/null || true; done
     compose run --rm --no-deps -T --entrypoint sh app -c 'rm -rf /data/storage/* && tar -C /data -xf -' < <(teil storage.tar)
     if hat pocketid.tar && [[ "${CMX_POCKETID:-0}" == "1" ]]; then
       compose stop pocket-id

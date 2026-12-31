@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { KeyRing } from '../../apps/server/src/auth/keys';
-import { backupTick, listRuns, type BackupEnv } from '../../apps/server/src/backup/worker';
+import { backupTick, dropRestoredJobs, listRuns, releaseOrphans, type BackupEnv } from '../../apps/server/src/backup/worker';
 import { dbUrl } from './env';
 import { Client, startServer } from './helpers';
 
@@ -48,6 +48,18 @@ describe('Kopia-Sicherung – App', () => {
     expect((await api.backup.overview()).schedule).toBe('aus');
   });
 
+  it('unterbrochener Lauf hält die nächste Sicherung nicht auf: nach einem Absturz und nach dem Zurückspielen', async () => {
+    const srv = await startServer();
+    const add = (state: string) => srv.db.query("INSERT INTO backup_job (id, kind, state, lease_until) VALUES (gen_random_uuid(), 'backup', $1, now() + interval '8 hours')", [state]);
+    const states = async () => (await srv.db.query('SELECT state FROM backup_job ORDER BY created_at')).rows.map((r) => r.state);
+    await add('running');
+    await releaseOrphans(srv.db);
+    expect(await states()).toEqual(['failed']);
+    await add('running');
+    await dropRestoredJobs(srv.db);
+    expect(await states()).toEqual(['failed']);
+    await add('queued');
+  });
   it('Rechte: Sicherung nur für Administratoren (seit 1.0.14), Einstellungen und Aufträge nur mit backup.manage', async () => {
     const { s } = await setup();
     const ro = new Client(s.url);

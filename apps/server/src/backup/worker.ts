@@ -355,6 +355,15 @@ async function verifyRun(env: BackupEnv, db: Db, keys: KeyRing): Promise<string>
   return `${await rehearse(env, db, keys)} · 10 % aller Dateien im Speicher gelesen${lock}`;
 }
 
+/** Beim Start des Dienstes: Es gibt nur einen, ein noch laufender Auftrag gehört also zu einem abgestürzten Vorgänger und hielte alle weiteren auf. */
+export const releaseOrphans = async (db: Db) => {
+  for (const t of ['backup_job', 'backup_request']) await db.query(`UPDATE ${t} SET state = 'failed', finished_at = now(), error = 'Der Sicherungsdienst wurde unterbrochen.' WHERE state = 'running'`);
+};
+/** Nach dem Zurückspielen: Die Sicherung entstand mitten in ihrem eigenen Lauf, er steht darin als laufend. Auch in deploy/cmx.sh (restore). */
+export const dropRestoredJobs = async (db: Db) => {
+  for (const t of ['backup_job', 'backup_request']) await db.query(`DELETE FROM ${t} WHERE state IN ('queued','running')`);
+};
+
 /** Lebenszeichen, Zeitplan, abgebrochene Läufe, nächster Auftrag. false = nichts zu tun */
 export async function backupTick(env: BackupEnv, db: Db, keys: KeyRing, now = new Date()): Promise<boolean> {
   const version = (await run(env.kopiaBin, ['--version'], {}, 10_000)).stdout.split(/\s/)[0] ?? '';
@@ -587,6 +596,7 @@ export async function restoreRun(env: BackupEnv & { pocketIdTarget?: string | nu
   // Verbindung zur alten Datenbank ist durch DROP beendet: Katalog nach dem Import erneut lesbar
   const r = await run('pg_restore', ['--no-owner', `--dbname=${env.databaseUrl}`, join(target, 'database', 'cmx.dump')], {}, 6 * 60 * 60_000);
   if (r.code !== 0) throw new JobError(`pg_restore: ${backupSafeError(r.stderr, [env.databaseUrl])}`);
+  await dropRestoredJobs(db);
   // Inhalt ersetzen; Besitzer wie bisher (z. B. App-Benutzer der Dateiablage), sonst kann der Dienst nicht lesen
   const replace = async (from: string, to: string) => {
     const owner = await stat(to);

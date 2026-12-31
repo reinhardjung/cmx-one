@@ -4,7 +4,7 @@
  * Pocket ID und RustDesk-Schlüssel wieder her (nur über deploy/cmx.sh kopia-restore, App gestoppt).
  */
 import { KeyRing } from './auth/keys';
-import { backupTick, listRuns, restoreRun, type BackupEnv } from './backup/worker';
+import { backupTick, listRuns, releaseOrphans, restoreRun, type BackupEnv } from './backup/worker';
 import { ConfigError, loadConfig } from './config';
 import { createPool } from './db/pool';
 
@@ -52,9 +52,12 @@ async function main() {
   }
   console.log(`[backup] Sicherungsdienst gestartet (${env.kopiaBin})`);
   let stop = false;
+  let started = false;
   for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => (stop = true));
   while (!stop) {
     try {
+      if (!started) await releaseOrphans(db);
+      started = true;
       while (!stop && (await backupTick(env, db, keys)));
     } catch (err) {
       console.error(`[backup] ${(err as Error).message}`);
