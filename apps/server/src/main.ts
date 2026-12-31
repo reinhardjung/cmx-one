@@ -1,5 +1,6 @@
 import { startPlatformWorker } from './platform/worker';
 import { startServerJobWorker } from './hostsec/jobs';
+import { startSiteStore } from './site-backups/store';
 import { startWordPressWorker } from './wordpress/worker';
 import { startContactReportWorker } from './reports/contact-report';
 import { hostingOps } from './routes/hosting';
@@ -102,6 +103,8 @@ async function main(): Promise<void> {
   const stopHost = config.env === 'test' || process.env.CMX_HOST_WORKER === '0' ? () => undefined : startServerJobWorker(db, config, (m) => console.log(m));
   // WordPress-Wartung: Zustand, Sicherheitslücken, Malware-Prüfung, Monatsbericht (20.12.2026)
   const stopWp = config.env === 'test' || process.env.CMX_WORDPRESS_WORKER === '0' ? () => undefined : startWordPressWorker(db, config, (m) => console.log(m));
+  // Websites in den Speicher unter System → Backup (Regel 186)
+  const stopStore = config.env === 'test' ? () => undefined : startSiteStore(db, config, (m) => console.log(m));
   // Kundenbericht pro Kontakt: am 25. für den Zeitraum 25. Vormonat bis 24. (Reiny 20.12.2026)
   const stopReports = config.env === 'test' || process.env.CMX_REPORT_WORKER === '0' ? () => undefined : startContactReportWorker(db, config, (m) => console.log(m));
   // Besucherstatistik (Regel 153): jede gehostete Website von selbst zählen
@@ -167,6 +170,7 @@ async function main(): Promise<void> {
     stopMonitoring();
     stopHost();
     stopWp();
+    stopStore();
     stopReports();
     stopStats();
     stopTranscript();

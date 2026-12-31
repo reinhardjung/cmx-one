@@ -29,6 +29,7 @@ async function main() {
     pocketIdDir: e.CMX_BACKUP_POCKETID_DIR ?? '/data/pocketid',
     rustdeskDir: e.CMX_BACKUP_RUSTDESK_DIR ?? '/data/rustdesk',
     servicesDir: e.CMX_BACKUP_SERVICES_DIR ?? '/data/services',
+    sitesDir: config.sitesDir,
     instanceKey: config.instanceKey,
     pointInTime: e.CMX_BACKUP_POINT_IN_TIME || null,
     databaseUrl: config.databaseUrl,

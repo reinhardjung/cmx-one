@@ -20,6 +20,8 @@ export interface ServerConfig {
   cookieSecure: boolean;
   /** Ablage hochgeladener Dateien (Objektschlüssel, nie Benutzerpfade). */
   storageDir: string;
+  /** Austausch der Website-Sicherungen mit dem Sicherungsdienst (Regel 186, CMX_SITES_DIR); null = nicht eingerichtet */
+  sitesDir: string | null;
   maxUploadBytes: number;
   maxJsonBytes: number;
   /** Nur Entwicklung/Test: Anmeldung ohne Identitätsanbieter. In Produktion verboten. */
@@ -416,6 +418,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     sessionHours: int(e.CMX_SESSION_HOURS, 8, 'CMX_SESSION_HOURS'),
     cookieSecure,
     storageDir: e.CMX_STORAGE_DIR ?? './var/storage',
+    sitesDir: e.CMX_SITES_DIR || null,
     maxUploadBytes: int(e.CMX_MAX_UPLOAD_BYTES, 50 * 1024 * 1024, 'CMX_MAX_UPLOAD_BYTES'),
     maxJsonBytes: int(e.CMX_MAX_JSON_BYTES, 2 * 1024 * 1024, 'CMX_MAX_JSON_BYTES'),
     devLogin,

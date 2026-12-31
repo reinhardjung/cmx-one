@@ -4,137 +4,21 @@
  * Online-Backup-Funktion, Dateiablage und RustDesk-Schlüssel als Kopia-Snapshots mit Lauf-Tag.
  * Geheimnisse nur über die Prozessumgebung (nie als Argument), Fehlertexte ohne Zugangsdaten.
  */
-import { BACKUP_EXTRACT_MAX_BYTES, BACKUP_LOCK_DAYS, BACKUP_VERIFY_DAYS, backupSafeError, backupScheduleDue, isBackupEntryName, KOPIA_RETENTION_ARGS } from '@cmx/contracts';
-import { spawn } from 'node:child_process';
+import { BACKUP_EXTRACT_MAX_BYTES, BACKUP_VERIFY_DAYS, backupSafeError, backupScheduleDue, isBackupEntryName, KOPIA_RETENTION_ARGS } from '@cmx/contracts';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rm, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { applyRegion, loadRegion } from '../region';
-import { decField, type KeyRing } from '../auth/keys';
+import type { KeyRing } from '../auth/keys';
 import { createPool, withTx, type Db } from '../db/pool';
-import { enqueueBackupJob, loadBackupSettings, PASSWORD_AAD, SECRET_AAD, type SettingsRow } from '../routes/backup';
+import { enqueueBackupJob, loadBackupSettings } from '../routes/backup';
 import { ACCESS_FILE, openAccess } from './access';
-import { ensureBucket, ensureCleanup, hiddenObject, proveLock, S3Error, type S3Target } from './s3';
+import { exists, JobError, kopia, openReadonly, openRepo, run, s3Step, type BackupEnv } from './kopia';
+import { proveLock } from './s3';
+import { openSites, packTick, sitesTick, verifySites } from './sites';
 
-export interface BackupEnv {
-  kopiaBin: string;
-  /** privates Arbeitsverzeichnis (Kopia-Konfiguration, Cache, Staging) */
-  stateDir: string;
-  /** Quellen, die gesichert werden, sofern vorhanden */
-  storageDir: string;
-  pocketIdDir: string | null;
-  rustdeskDir: string | null;
-  /** Export der Zusatzdienste (deploy/services/export.sh); null/fehlend = keiner */
-  servicesDir?: string | null;
-  /** Instanzschlüssel, nur zum Prüfen des verschlossenen Fachs bei der Probe */
-  instanceKey?: Buffer | null;
-  /** Wiederherstellung aus einem früheren Stand des Speichers (ISO-Zeit), falls dort jemand gelöscht hat */
-  pointInTime?: string | null;
-  /** Datenbankverbindung für pg_dump/pg_restore */
-  databaseUrl: string;
-  /** Nur Tests: lokales Kopia-Dateisystem-Repository statt S3 */
-  filesystemRepo?: string | null;
-  /** Nur lokale Abnahme: S3 ohne TLS (z. B. SeaweedFS) */
-  allowHttp?: boolean;
-  /** Testersatz für pg_dump */
-  dump?: (file: string) => Promise<void>;
-  log?: (m: string) => void;
-}
-
-interface RunResult {
-  code: number;
-  stdout: string;
-  stderr: string;
-}
-
-function run(cmd: string, args: string[], env: Record<string, string>, timeoutMs: number, cwd?: string): Promise<RunResult> {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', HOME: env.HOME ?? '/tmp', ...env }, cwd, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    const cap = (s: string, d: Buffer) => (s.length < 4_000_000 ? s + d.toString('utf8') : s);
-    child.stdout.on('data', (d: Buffer) => (stdout = cap(stdout, d)));
-    child.stderr.on('data', (d: Buffer) => (stderr = cap(stderr, d)));
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    child.on('error', (e) => {
-      clearTimeout(timer);
-      resolve({ code: 127, stdout, stderr: `${cmd}: ${(e as Error).message}` });
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout, stderr });
-    });
-  });
-}
-
-/** Wie run, aber stdout als Bytes mit Obergrenze (Dateiinhalt aus einem Snapshot) */
-function runBytes(cmd: string, args: string[], env: Record<string, string>, timeoutMs: number, maxBytes: number): Promise<{ code: number; stdout: Buffer; stderr: string; tooLarge: boolean }> {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', HOME: env.HOME ?? '/tmp', ...env }, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
-    const chunks: Buffer[] = [];
-    let size = 0;
-    let tooLarge = false;
-    let stderr = '';
-    child.stdout.on('data', (d: Buffer) => {
-      size += d.length;
-      if (size > maxBytes) {
-        tooLarge = true;
-        child.kill('SIGKILL');
-      } else chunks.push(d);
-    });
-    child.stderr.on('data', (d: Buffer) => (stderr = stderr.length < 100_000 ? stderr + d.toString('utf8') : stderr));
-    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
-    child.on('error', (e) => {
-      clearTimeout(timer);
-      resolve({ code: 127, stdout: Buffer.alloc(0), stderr: `${cmd}: ${(e as Error).message}`, tooLarge });
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout: Buffer.concat(chunks), stderr, tooLarge });
-    });
-  });
-}
-
-class JobError extends Error {}
-
-/** Zugriff auf Kopia mit entschlüsselten Zugangsdaten (nur Umgebung) */
-function kopia(env: BackupEnv, s: SettingsRow, keys: KeyRing) {
-  const password = s.repo_password ? decField(keys.sharedKey(), ...PASSWORD_AAD, s.repo_password) : '';
-  const secret = s.secret_key ? decField(keys.sharedKey(), ...SECRET_AAD, s.secret_key) : '';
-  const k = join(env.stateDir, 'kopia');
-  const procEnv: Record<string, string> = {
-    KOPIA_PASSWORD: password,
-    AWS_ACCESS_KEY_ID: s.access_key_id,
-    AWS_SECRET_ACCESS_KEY: secret,
-    KOPIA_CONFIG_PATH: join(k, 'repository.config'),
-    KOPIA_CACHE_DIRECTORY: join(k, 'cache'),
-    KOPIA_LOG_DIR: join(k, 'logs'),
-    KOPIA_CHECK_FOR_UPDATES: 'false',
-    HOME: k,
-  };
-  const secrets = [password, secret];
-  const exec = async (args: string[], timeoutMs = 30 * 60_000) => run(env.kopiaBin, args, procEnv, timeoutMs);
-  const bytes = async (args: string[], maxBytes: number, timeoutMs = 10 * 60_000) => runBytes(env.kopiaBin, args, procEnv, timeoutMs, maxBytes);
-  const must = async (args: string[], what: string, timeoutMs?: number) => {
-    const r = await exec(args, timeoutMs);
-    if (r.code !== 0) throw new JobError(`${what} fehlgeschlagen: ${backupSafeError(r.stderr || r.stdout, secrets) || `Code ${r.code}`}`);
-    return r;
-  };
-  const storage = (): string[] => {
-    if (env.filesystemRepo) return ['filesystem', `--path=${env.filesystemRepo}`];
-    const a = ['s3', `--bucket=${s.bucket}`, `--endpoint=${s.endpoint}`];
-    if (s.prefix) a.push(`--prefix=${s.prefix}`);
-    if (s.region) a.push(`--region=${s.region}`);
-    if (env.allowHttp) a.push('--disable-tls');
-    return a;
-  };
-  const s3: S3Target | null = env.filesystemRepo ? null : { endpoint: s.endpoint, region: s.region, bucket: s.bucket, accessKeyId: s.access_key_id, secretKey: secret, insecure: env.allowHttp };
-  return { exec, must, bytes, storage, secrets, s3, dir: k };
-}
-
-// Passwort nie im Repository-Config bzw. Schlüsselbund speichern – nur über die Umgebung (KOPIA_PASSWORD)
-const IDENTITY = ['--override-hostname=cmx-one', '--override-username=backup', '--no-persist-credentials'];
+export type { BackupEnv } from './kopia';
 
 interface KopiaSnap {
   id: string;
@@ -177,66 +61,28 @@ async function syncCatalog(k: ReturnType<typeof kopia>, db: Db): Promise<number>
   return n;
 }
 
-/** Meldungen des Speichers sind schon verständlich und ohne Geheimnisse */
-const s3Step = <T>(p: Promise<T>): Promise<T> =>
-  p.catch((e) => {
-    throw e instanceof S3Error ? new JobError(e.message) : e;
-  });
-
 /** Vom Speicher abgelaufene Stände auch aus der Anzeige nehmen */
 async function pruneCatalog(k: ReturnType<typeof kopia>, db: Db) {
   const ids = (await listCmxSnapshots(k)).map((x) => x.id);
-  if (ids.length) await db.query('DELETE FROM backup_snapshot WHERE NOT (id = ANY($1))', [ids]);
+  if (ids.length) await db.query("DELETE FROM backup_snapshot WHERE source <> 'website' AND NOT (id = ANY($1))", [ids]);
 }
 
 async function connectRepo(env: BackupEnv, db: Db, keys: KeyRing): Promise<string> {
   const s = await loadBackupSettings(db);
   const k = kopia(env, s, keys);
-  // Immer mit leerer Konfiguration und leerem Cache verbinden: Kopia hält die Repository-Beschreibung im Cache; nach einem
-  // Wechsel von Bucket/Präfix würden sonst Indexdaten mit dem Schlüssel des vorherigen Repositorys geschrieben.
-  await rm(k.dir, { recursive: true, force: true });
-  await mkdir(k.dir, { recursive: true, mode: 0o700 });
-  const notes: string[] = [];
-  if (k.s3) {
-    if ((await s3Step(ensureBucket(k.s3, s.object_lock))).created) notes.push(`Bucket «${s.bucket}» angelegt`);
-    if (s.object_lock) {
-      await s3Step(proveLock(k.s3, s.prefix));
-      await db.query('UPDATE backup_settings SET lock_proved_at = now() WHERE id = 1 AND version = $1', [s.version]);
-      notes.push(`Löschsperre geprüft (${BACKUP_LOCK_DAYS} Tage)`);
-      if (!(await s3Step(ensureCleanup(k.s3, s.prefix)))) notes.push('Achtung: Alte Versionen räumt der Speicher nicht selbst weg, der Platzbedarf wächst');
-    }
-  }
-  const lock = s.object_lock && k.s3 ? ['--retention-mode=COMPLIANCE', `--retention-period=${BACKUP_LOCK_DAYS * 24}h`] : [];
-  let created = false;
-  const c = await k.exec(['repository', 'connect', ...k.storage(), ...IDENTITY]);
-  if (c.code !== 0) {
-    if (!/not initialized/i.test(c.stderr)) throw new JobError(`Repository verbinden fehlgeschlagen: ${backupSafeError(c.stderr, k.secrets)}`);
-    // Nie über gelöschte Sicherungen hinweg neu beginnen: Hinter der Löschmarke sind sie noch da
-    if (k.s3 && (await s3Step(hiddenObject(k.s3, `${s.prefix}kopia.repository`))))
-      throw new JobError('Die Sicherungen in diesem Speicher wurden gelöscht, sind dank der Löschsperre aber noch vorhanden. Bitte nichts neu einrichten, sondern die Person beiziehen, die diesen Server betreut.');
-    await k.must(['repository', 'create', ...k.storage(), ...IDENTITY, ...lock], 'Repository anlegen');
-    created = true;
-  } else if (lock.length) await k.must(['repository', 'set-parameters', ...lock], 'Löschsperre einschalten');
-  await k.must(['policy', 'set', '--global', '--compression=zstd-fastest', ...KOPIA_RETENTION_ARGS[s.retention]], 'Aufbewahrung setzen');
-  await k.must(['maintenance', 'set', '--full-interval=24h', `--extend-object-locks=${lock.length ? 'true' : 'false'}`], 'Wartung einrichten');
+  const { created, notes } = await openRepo(k, s);
+  // Die Websites liegen im selben Speicher: beim nächsten Mal ebenfalls neu verbinden
+  await rm(kopia(env, s, keys, 'sites').dir, { recursive: true, force: true });
+  if (k.s3 && s.object_lock) await db.query('UPDATE backup_settings SET lock_proved_at = now() WHERE id = 1 AND version = $1', [s.version]);
   await db.query('UPDATE backup_settings SET connected = true WHERE id = 1 AND version = $1', [s.version]);
   const tail = notes.length ? ` · ${notes.join(' · ')}` : '';
   if (created) {
     // neues Repository: bisherige Katalogeinträge gehören zu einem anderen Repository
-    await db.query('DELETE FROM backup_snapshot');
+    await db.query("DELETE FROM backup_snapshot WHERE source <> 'website'");
     return `Repository angelegt und verbunden${tail}`;
   }
   const found = await syncCatalog(k, db);
   return `Repository verbunden${found ? ` (${found} vorhandene Snapshots übernommen)` : ''}${tail}`;
-}
-
-/** Nur lesend verbinden (Wiederherstellung, Liste der Läufe): legt nie etwas an, auf Wunsch mit einem früheren Stand des Speichers */
-async function openReadonly(env: BackupEnv, s: SettingsRow, keys: KeyRing): Promise<ReturnType<typeof kopia>> {
-  const k = kopia({ ...env, stateDir: join(env.stateDir, 'lesen') }, s, keys);
-  await rm(k.dir, { recursive: true, force: true });
-  await mkdir(k.dir, { recursive: true, mode: 0o700 });
-  await k.must(['repository', 'connect', ...k.storage(), ...IDENTITY, '--readonly', ...(env.pointInTime && k.s3 ? [`--point-in-time=${env.pointInTime}`] : [])], 'Repository öffnen');
-  return k;
 }
 
 /** Dateibaum kopieren; SQLite-Datenbanken über die Online-Backup-Funktion (konsistent trotz laufendem Pocket ID) */
@@ -253,8 +99,6 @@ async function copyTree(src: string, dst: string, sqlite: (from: string, to: str
     }
   }
 }
-
-const exists = (p: string | null) => (p ? stat(p).then(() => true, () => false) : Promise.resolve(false));
 
 async function backupRun(env: BackupEnv, db: Db, keys: KeyRing, jobId: string): Promise<string> {
   const s = await loadBackupSettings(db);
@@ -355,16 +199,18 @@ async function verifyRun(env: BackupEnv, db: Db, keys: KeyRing): Promise<string>
     await db.query('UPDATE backup_settings SET lock_proved_at = now() WHERE id = 1 AND version = $1', [s.version]);
     lock = ' · Löschsperre wirkt';
   }
-  return `${await rehearse(env, db, keys)} · 10 % aller Dateien im Speicher gelesen${lock}`;
+  return `${await rehearse(env, db, keys)} · 10 % aller Dateien im Speicher gelesen${lock}${await verifySites(env, db, keys)}`;
 }
 
 /** Beim Start des Dienstes: Es gibt nur einen, ein noch laufender Auftrag gehört also zu einem abgestürzten Vorgänger und hielte alle weiteren auf. */
 export const releaseOrphans = async (db: Db) => {
   for (const t of ['backup_job', 'backup_request']) await db.query(`UPDATE ${t} SET state = 'failed', finished_at = now(), error = 'Der Sicherungsdienst wurde unterbrochen.' WHERE state = 'running'`);
+  await db.query("UPDATE site_restore SET state = 'failed', finished_at = now(), error = 'Der Sicherungsdienst wurde unterbrochen.' WHERE state = 'packing'");
 };
 /** Nach dem Zurückspielen: Die Sicherung entstand mitten in ihrem eigenen Lauf, er steht darin als laufend. Auch in deploy/cmx.sh (restore). */
 export const dropRestoredJobs = async (db: Db) => {
   for (const t of ['backup_job', 'backup_request']) await db.query(`DELETE FROM ${t} WHERE state IN ('queued','running')`);
+  await db.query("DELETE FROM site_restore WHERE state NOT IN ('succeeded','failed')");
 };
 
 /** Lebenszeichen, Zeitplan, abgebrochene Läufe, nächster Auftrag. false = nichts zu tun */
@@ -381,13 +227,14 @@ export async function backupTick(env: BackupEnv, db: Db, keys: KeyRing, now = ne
   }
   // G01: Auflistungen und Dateibereitstellungen sind kurz – vor langen Sicherungsaufträgen
   if (await requestTick(env, db, keys)) return true;
+  if (await packTick(env, db, keys)) return true;
   const job = (
     await db.query(
       `UPDATE backup_job SET state = 'running', started_at = now(), lease_until = now() + interval '8 hours'
        WHERE id = (SELECT id FROM backup_job WHERE state = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`,
     )
   ).rows[0];
-  if (!job) return false;
+  if (!job) return sitesTick(env, db, keys);
   try {
     const msg = job.kind === 'connect' ? await connectRepo(env, db, keys) : job.kind === 'backup' ? await backupRun(env, db, keys, job.id) : await verifyRun(env, db, keys);
     await db.query("UPDATE backup_job SET state = 'succeeded', finished_at = now(), message = $2, lease_until = NULL WHERE id = $1", [job.id, msg]);
@@ -530,12 +377,13 @@ export async function requestTick(env: BackupEnv, db: Db, keys: KeyRing): Promis
   if (!req) return false;
   try {
     const s = await loadBackupSettings(db);
-    const k = kopia(env, s, keys);
+    const website = (await db.query("SELECT 1 FROM backup_snapshot WHERE id = $1 AND source = 'website'", [req.snapshot_id])).rowCount;
+    const k = website ? await openSites(env, db, keys) : kopia(env, s, keys);
     if ((await k.exec(['repository', 'status'])).code !== 0) throw new JobError('Das Repository ist nicht verbunden.');
     let obj: string | undefined = req.object_id ?? undefined;
     if (!obj) {
-      const snap = (await listCmxSnapshots(k)).find((x) => x.id === req.snapshot_id) as (KopiaSnap & { rootEntry?: { obj?: string } }) | undefined;
-      obj = snap?.rootEntry?.obj;
+      const all = JSON.parse((await k.must(['snapshot', 'list', '--all', '--json'], 'Snapshots auflisten')).stdout || '[]') as { id: string; rootEntry?: { obj?: string } }[];
+      obj = all.find((x) => x.id === req.snapshot_id)?.rootEntry?.obj;
       if (!obj) throw new JobError('Snapshot nicht mehr im Repository vorhanden.');
     }
     if (!OBJ_RE.test(obj)) throw new JobError('Ungültiger Eintrag.');

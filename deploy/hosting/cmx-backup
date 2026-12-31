@@ -38,7 +38,9 @@ one() {
     out="$CMX/backups/$d/$ts"; mv "$t" "$out"
   elif [ -d "$CMX/astro/$d" ]; then
     out="$CMX/backups/$d/$ts.tar.zst"
-    if ! tar --zstd -chf "$out.tmp" -C "$CMX/astro/$d" current; then
+    # vor dem ersten Livegang zeigt „current“ auf eine leere Seite, der Inhalt liegt auf Stage (Regel 186)
+    local link=current; [ -s "$CMX/astro/$d/.stage" ] && [ ! -e "$CMX/astro/$d/.live" ] && [ -e "$CMX/astro/$d/stage" ] && link=stage
+    if ! tar --zstd -chf "$out.tmp" --transform "s|^$link|current|" -C "$CMX/astro/$d" "$link"; then
       rm -f "$out.tmp"; mark "$d" false "Sicherung der Website fehlgeschlagen"; echo "Backup $d: Website fehlgeschlagen." >&2; return 1
     fi
     mv "$out.tmp" "$out"

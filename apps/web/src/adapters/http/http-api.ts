@@ -788,6 +788,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       saveSettings: (input) => call('PUT', '/backup/settings', input),
       connect: () => call('POST', '/backup/connect'),
       verify: () => call('POST', '/backup/verify'),
+      restoreSite: (snapshotId) => call('POST', '/backup/sites/restore', { snapshotId }),
       browse: (snapshotId, from) => call('POST', '/backup/browse', { snapshotId, from }),
       browseStatus: (id) => call('GET', `/backup/browse/${encodeURIComponent(id)}`),
       extract: (requestId, name) => call('POST', '/backup/extract', { requestId, name }),

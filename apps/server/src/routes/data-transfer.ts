@@ -65,6 +65,8 @@ const KEEP = new Set([
   'backup_request_entry',
   'backup_snapshot',
   'backup_worker',
+  'site_store',
+  'site_copy',
   'accounting_bexio',
   'accounting_bexio_login',
   'alarm_key',
@@ -87,7 +89,7 @@ const KEEP = new Set([
   'notification',
 ]);
 /** werden beim Ersetzen geleert, aber nicht gesichert (Laufzeitdaten) */
-const RUNTIME = new Set(['dav_lock', 'site_transfer', 'file_view']);
+const RUNTIME = new Set(['dav_lock', 'site_transfer', 'file_view', 'site_restore']);
 /**
  * Vorgaben: Tabelle → Bedingung, welche bestehenden Zeilen nach dem Leeren stehen bleiben (k = gemerkte Zeile;
  * die Zeilen der ZIP-Datei sind dann schon eingespielt). Reihenfolge: Eltern zuerst.

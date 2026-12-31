@@ -18,6 +18,7 @@ x-backup: &backup
     CMX_TERMIX_CONFIG_FILE: ""
     CMX_INSTALL_NOTES_FILE: ""
     CMX_BACKUP_SERVICES_DIR: /data/backups/services
+    CMX_SITES_DIR: /data/websites
     # nur lokale Abnahme mit S3-Ersatz ohne TLS (z. B. SeaweedFS); im Betrieb immer 0
     CMX_BACKUP_ALLOW_HTTP: ${CMX_BACKUP_ALLOW_HTTP:-0}
   secrets: [database_url, oidc_client_secret, instance_key]
@@ -27,6 +28,14 @@ x-backup: &backup
   networks: [internal]
 
 services:
+  # Tagessicherungen der Websites (Regel 186): Die App holt sie ab, der Sicherungsdienst legt sie in den Speicher; der Ordner
+  # ist nur Durchgang und danach wieder leer
+  app:
+    environment:
+      CMX_SITES_DIR: /data/websites
+    volumes:
+      - websites:/data/websites
+
   backup:
     <<: *backup
     build: { context: .., dockerfile: deploy/Dockerfile, target: backup }
@@ -37,6 +46,7 @@ services:
     volumes:
       - storage:/data/storage:ro
       - backup_state:/backup
+      - websites:/data/websites
       # Export der Zusatzdienste (services/export.sh, nächtlich). Der Ordner darüber, nicht backups/services selbst: Der Export
       # ersetzt ihn jede Nacht, ein direkt eingebundener Ordner bliebe für den Container für immer der alte (31.12.2026)
       - ./backups:/data/backups:ro
@@ -54,4 +64,5 @@ services:
       - ./backups/restore-services:/data/services-restore
 
 volumes:
+  websites:
   backup_state:

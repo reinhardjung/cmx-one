@@ -50,7 +50,7 @@ COPY --from=build /src/apps/server/package.json /tmp/server-package.json
 RUN node -e "const s=require('/tmp/server-package.json');const r=require('/tmp/root-package.json');require('fs').writeFileSync('package.json',JSON.stringify({name:'cmx-one-server',version:r.version,private:true,type:'module',dependencies:Object.fromEntries(['pg','@anthropic-ai/sdk','lighthouse','puppeteer-core'].map((k)=>[k,s.dependencies[k]]))},null,2))" \
  && npm install --omit=dev --no-audit --no-fund \
  && rm -f dist/dev-seed.js dist/dev-seed.js.map /tmp/*-package.json \
- && mkdir -p /data/storage && chown -R node:node /data
+ && mkdir -p /data/storage /data/websites && chown -R node:node /data && chmod 0777 /data/websites
 USER node
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
@@ -64,13 +64,14 @@ ARG KOPIA_VERSION=0.23.1
 ARG KOPIA_SHA256_AMD64=416d0f84a3dbb321a8b2d8f0997b1a0a6e915babe79ee76fa6e4d2bd1e1c5178
 ARG KOPIA_SHA256_ARM64=a4ffbc019e0b0f932e2632054e73ec521dc1e80172a00095369c53ecf4e5a6cb
 ARG TARGETARCH
-RUN apk add --no-cache nodejs sqlite ca-certificates tzdata \
+RUN apk add --no-cache nodejs sqlite ca-certificates tzdata tar zstd findutils \
  && case "${TARGETARCH:-amd64}" in amd64) a=x64; sum="$KOPIA_SHA256_AMD64";; arm64) a=arm64; sum="$KOPIA_SHA256_ARM64";; *) echo "Architektur nicht unterstützt" >&2; exit 1;; esac \
  && wget -qO /tmp/kopia.tgz "https://github.com/kopia/kopia/releases/download/v${KOPIA_VERSION}/kopia-${KOPIA_VERSION}-linux-${a}.tar.gz" \
  && echo "$sum  /tmp/kopia.tgz" | sha256sum -c - \
  && tar -xzf /tmp/kopia.tgz -C /tmp \
  && install -m 0755 "/tmp/kopia-${KOPIA_VERSION}-linux-${a}/kopia" /usr/local/bin/kopia \
  && rm -rf /tmp/kopia* \
+ && mkdir -p /data/websites && chmod 0777 /data/websites \
  && kopia --version && pg_dump --version && sqlite3 --version && node --version
 WORKDIR /app
 COPY --from=app /app/dist ./dist

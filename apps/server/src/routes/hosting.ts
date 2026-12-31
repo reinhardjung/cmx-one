@@ -585,6 +585,7 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
         );
       }
     }
+    if (ok && body.action === 'restore') await audit(db, actor, 'instance', inst.id, 'update', `Website auf einen früheren Stand zurückgesetzt (${inst.domain})`);
     if (ok && body.action === 'rollback') await audit(db, actor, 'instance', inst.id, 'update', `Rollback auf ${String(res.result?.release ?? '').slice(0, 100)}${body.content ? ' mit Inhalten der Seiten' : ''}`);
     if (ok && body.action === 'deploy') await audit(db, actor, 'instance', inst.id, 'update', `Ausgeliefert: ${String(res.result?.release ?? '').slice(0, 100)}`);
   } catch (e) {
@@ -602,9 +603,11 @@ export interface HostingOps {
   /** „Server vorbereiten“ (auch System → VPN: Website-Server aufnehmen) */
   prepare(actor: Actor, serverId: string, input: unknown): Promise<ServerPrepareResult>;
   /** prüft Server, Typ und Domain, ohne etwas zu ändern */
-  target(i: InstanceRow): Promise<{ s: ServerRow }>;
+  target(i: InstanceRow): Promise<{ s: ServerRow; type: string }>;
   provision(actor: Actor, keys: KeyRing, instanceId: string, x: { aliases: string[]; php?: string; wpChoice: WpSetupChoice }): Promise<InstanceHosting>;
   startExport(actor: Actor, instanceId: string, hooks: RunHooks): Promise<void>;
+  /** früheren Stand aus dem Speicher einspielen (Regel 186) */
+  startRestore(actor: Actor, instanceId: string, hooks: RunHooks): Promise<void>;
   /** Zählskript der Besucherstatistik einbauen, null = entfernen (Regel 153) */
   stats(instanceId: string, on: { script: string; website: string } | null): Promise<void>;
 }
@@ -926,6 +929,12 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
       const t = await target(i);
       const runId = await startRun(db, actor, t.s.id, i.id, 'export', i.domain);
       void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'export', type: t.type, domain: i.domain }, null, null, null, hooks);
+    },
+    async startRestore(actor, instanceId, hooks) {
+      const i = await instanceRow(instanceId);
+      const t = await target(i);
+      const runId = await startRun(db, actor, t.s.id, i.id, 'restore', i.domain);
+      void runInstanceJob(db, t.cfg, actor, i, t.hostId, t.fingerprint, runId, { action: 'restore', domain: i.domain }, null, null, null, hooks);
     },
     async stats(instanceId, on) {
       const i = await instanceRow(instanceId);

@@ -1056,6 +1056,8 @@ export interface CmxApi {
     extract(requestId: Id, name: string): Promise<BackupExtract>;
     extractStatus(id: Id): Promise<BackupExtract>;
     download(id: Id): Promise<Blob>;
+    /** Website auf einen Stand aus dem Speicher zurücksetzen (Regel 186) */
+    restoreSite(snapshotId: string): Promise<BackupOverview>;
   };
 }
 

@@ -118,16 +118,20 @@ export async function hiddenObject(t: S3Target, key: string): Promise<boolean> {
 
 const RULE = 'cmx-one-alte-versionen';
 /**
- * Mit Löschsperre bleibt von allem, was Kopia löscht, eine verdeckte alte Version. Diese Regel entfernt sie nach Ablauf der
- * Sperre; gesperrte Versionen rührt kein Anbieter an. Eigene Regeln des Buckets bleiben unverändert. false = nicht gesetzt.
+ * Mit Löschsperre bleibt von allem, was Kopia löscht, eine verdeckte alte Version. Diese Regeln (eine je Ordner) entfernen sie
+ * nach Ablauf der Sperre; gesperrte Versionen rührt kein Anbieter an. Eigene Regeln des Buckets bleiben unverändert.
+ * false = nicht gesetzt.
  */
-export async function ensureCleanup(t: S3Target, prefix: string): Promise<boolean> {
+export async function ensureCleanup(t: S3Target, prefixes: string[]): Promise<boolean> {
   const cur = await s3Request(t, 'GET', { query: { lifecycle: '' } });
-  if (cur.status === 200 && cur.body.includes('<Rule>')) return cur.body.includes(RULE);
-  const r = await s3Request(t, 'PUT', {
-    query: { lifecycle: '' },
-    body: `<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Rule><ID>${RULE}</ID><Filter><Prefix>${prefix}</Prefix></Filter><Status>Enabled</Status><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>3</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>`,
-  });
+  const ids = cur.status === 200 ? [...cur.body.matchAll(/<ID>([^<]*)<\/ID>/g)].map((m) => m[1]!) : [];
+  const rules = cur.status === 200 ? (cur.body.match(/<Rule>/g) ?? []).length : 0;
+  // fremde Regeln im Bucket: nichts überschreiben
+  if (rules && (ids.length !== rules || ids.some((x) => !x.startsWith(RULE)))) return ids.some((x) => x.startsWith(RULE));
+  if (prefixes.every((p) => cur.status === 200 && cur.body.includes(`<Prefix>${p}</Prefix>`))) return true;
+  const rule = (prefix: string, i: number) =>
+    `<Rule><ID>${RULE}${i ? `-${i + 1}` : ''}</ID><Filter><Prefix>${prefix}</Prefix></Filter><Status>Enabled</Status><Expiration><ExpiredObjectDeleteMarker>true</ExpiredObjectDeleteMarker></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>3</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule>`;
+  const r = await s3Request(t, 'PUT', { query: { lifecycle: '' }, body: `<LifecycleConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${prefixes.map(rule).join('')}</LifecycleConfiguration>` });
   return r.status === 200;
 }
 

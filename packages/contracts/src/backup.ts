@@ -119,6 +119,11 @@ export const backupPrefix = (prefix: string, current: string) => {
   const p = prefix.trim();
   return !p || p === current || p.endsWith('/') ? p : `${p}/`;
 };
+/**
+ * Ordner der Websites, neben dem von CMX One (Regel 186): cmx-one/ → sites/. Ältere Verbindungen ohne Ordner nehmen «websites/»:
+ * Kopia legt seine Dateien dort direkt in den Bucket, und Namen mit «s» am Anfang gehören dann ihm.
+ */
+export const sitesPrefix = (prefix: string) => (prefix ? `${prefix.replace(/[^/]*\/?$/, '')}sites/` : 'websites/');
 /** Vorschlag für den Bucket: die Adresse von CMX One (Reiny, 31.12.2026) */
 export const backupBucketFor = (host: string) => (/^(?=.{3,63}$)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(host) ? host : '');
 export const backupReady = (s: Pick<BackupSettings, 'endpoint' | 'bucket' | 'accessKeyId' | 'secretKeyConfigured' | 'passwordConfigured'>) =>
@@ -150,6 +155,30 @@ export function backupSafeError(text: string, secrets: string[] = []): string {
     .trim()
     .slice(0, 500);
 }
+
+/* ------------------------------------------------------------------------------------------- Websites (Regel 186) */
+export interface SiteBackupStand {
+  /** Snapshot, wie bei backup.browse */
+  id: string;
+  at: IsoDateTime;
+  sizeBytes: number;
+  files: number;
+}
+export type SiteRestoreState = 'queued' | 'packing' | 'packed' | 'running' | 'succeeded' | 'failed';
+/** eine Website mit allen Ständen im Speicher */
+export interface SiteInStore {
+  domain: string;
+  type: 'wordpress' | 'astro';
+  /** Instanz mit dieser Domain auf einem Website-Server; null = nur noch in der Sicherung */
+  instanceId: Id | null;
+  /** neuster zuerst; leer = noch nichts im Speicher */
+  stands: SiteBackupStand[];
+  /** letzter Versuch gescheitert */
+  error: string | null;
+  /** letztes Zurücksetzen */
+  restore: { state: SiteRestoreState; error: string | null; at: IsoDateTime } | null;
+}
+export const siteRestoreActive = (s: SiteInStore) => !!s.restore && !['succeeded', 'failed'].includes(s.restore.state);
 
 /* ------------------------------------------------------------------------------- G01 einzelne Dateien aus einer Sicherung */
 /**

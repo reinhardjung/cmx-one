@@ -5,6 +5,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { sitesPrefix } from '@cmx/contracts';
 import { ensureBucket, ensureCleanup, hiddenObject, proveLock, type S3Target } from '../../apps/server/src/backup/s3';
 
 const servers: Server[] = [];
@@ -65,11 +66,13 @@ describe('Löschsperre im Speicher', () => {
   });
   it('Aufräumregel: einmal gesetzt, fremde Regeln bleiben', async () => {
     const { st, t } = await store({ exists: true });
-    expect(await ensureCleanup(t, 'one/')).toBe(true);
-    expect(st.rules).toContain('<Prefix>one/</Prefix>');
-    expect(await ensureCleanup(t, 'one/')).toBe(true);
+    expect(await ensureCleanup(t, ['one/', 'sites/'])).toBe(true);
+    // je Ordner eine Regel: CMX One und Websites (Regel 186)
+    for (const x of ['one/', 'sites/']) expect(st.rules).toContain(`<Prefix>${x}</Prefix>`);
+    expect(['cmx-one/', 'one.example.ch/cmx-one/', ''].map(sitesPrefix)).toEqual(['sites/', 'one.example.ch/sites/', 'websites/']);
+    expect(await ensureCleanup(t, ['one/', 'sites/'])).toBe(true);
     const other = await store({ exists: true, rules: '<Rule><ID>eigene</ID></Rule>' });
-    expect(await ensureCleanup(other.t, '')).toBe(false);
+    expect(await ensureCleanup(other.t, [''])).toBe(false);
     expect(other.st.rules).toBe('<Rule><ID>eigene</ID></Rule>');
   });
   it('erkennt gelöschte, aber noch vorhandene Sicherungen', async () => {

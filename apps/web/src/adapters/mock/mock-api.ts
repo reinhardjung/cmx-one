@@ -946,6 +946,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     b.workerSeenAt = now();
     b.lock = { enabled: s.objectLock, provedAt: s.connected && s.objectLock ? (b.lock?.provedAt ?? now()) : null };
     b.jobs ??= [];
+    // Regel 186: je eine WordPress- und Astro-Website der Beispieldaten mit zwei Ständen
+    b.sites ??= ['WordPress', 'Astro']
+      .flatMap((a) => db.state.collections.instances.filter((i) => !i.deletedAt && i.application === a && i.domain).slice(0, 1))
+      .map((i) => ({
+        domain: i.domain,
+        type: i.application === 'Astro' ? ('astro' as const) : ('wordpress' as const),
+        instanceId: i.id,
+        stands: ['2026-11-26T03:17:00.000Z', '2026-11-25T03:17:00.000Z'].map((at) => ({ id: uuid(), at, sizeBytes: 96 * 1024 ** 2, files: 4120 })),
+        error: null,
+        restore: null,
+      }));
     return b;
   };
   const mockBackupJob = async (kind: 'backup' | 'connect' | 'verify') => {
@@ -970,6 +981,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   // G01: simulierter Dateibaum je Snapshot-Quelle (Auflistung und Bereitstellung sofort fertig)
   const MOCK_TREE: Record<string, Record<string, { kind: 'dir' | 'file'; size: number }>> = {
+    wordpress: { 'wp-content': { kind: 'dir', size: 0 }, 'wp-content/uploads': { kind: 'dir', size: 0 }, 'wp-content/uploads/titelbild.jpg': { kind: 'file', size: 240_120 }, 'db.sql': { kind: 'file', size: 3_200_410 } },
+    astro: { current: { kind: 'dir', size: 0 }, 'current/index.html': { kind: 'file', size: 18_220 } },
     Datenbank: { 'cmx.dump': { kind: 'file', size: 12 * 1024 ** 2 } },
     Dateiablage: { objects: { kind: 'dir', size: 0 }, 'objects/3f': { kind: 'dir', size: 0 }, 'objects/3f/3fa9c1e2.bin': { kind: 'file', size: 48_211 }, 'objects/a7': { kind: 'dir', size: 0 }, 'objects/a7/a71b0d44.bin': { kind: 'file', size: 1_204_331 }, 'LIESMICH.txt': { kind: 'file', size: 412 } },
   };
@@ -6974,14 +6987,19 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     backup: {
       async browse(snapshotId, from) {
         await gate('settings.manage', 'write');
-        let snap = mockBackup().snapshots.find((x) => x.id === snapshotId);
+        const find = (sid: string): { id: string; source: string } | undefined => {
+          const b = mockBackup();
+          const w = b.sites?.find((x) => x.stands.some((y) => y.id === sid));
+          return w ? { id: sid, source: w.type } : b.snapshots.find((x) => x.id === sid);
+        };
+        let snap = find(snapshotId);
         let path: string[] = [];
         if (from) {
           const parent = ownBackupRequest(from.requestId, 'browse');
           const e = parent.entries.find((x) => x.name === from.name);
           if (!e) throw new ApiError('not_found', 'Eintrag nicht gefunden.');
           if (e.kind !== 'dir') throw new ApiError('validation', 'Nur Ordner lassen sich öffnen.');
-          snap = mockBackup().snapshots.find((x) => x.id === parent.snapshotId);
+          snap = find(parent.snapshotId);
           path = [...parent.path, e.name];
         }
         if (!snap) throw new ApiError('not_found', 'Snapshot nicht gefunden.');
@@ -7023,6 +7041,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('backup.read', 'read');
         if (db.controls.servicesDown) throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist nicht erreichbar.');
         return structuredClone(mockBackup());
+      },
+      async restoreSite(snapshotId) {
+        await gate('settings.manage', 'write');
+        const w = mockBackup().sites?.find((x) => x.stands.some((y) => y.id === snapshotId));
+        if (!w) throw new ApiError('not_found', 'Diesen Stand gibt es nicht mehr.');
+        return db.transaction(() => {
+          w.restore = { state: 'succeeded', error: null, at: now() };
+          audit('instance', w.instanceId!, 'update', `Website zurückgesetzt (${w.domain}, simuliert)`);
+          return structuredClone(mockBackup());
+        });
       },
       async runNow() {
         await gate('backup.manage', 'write');

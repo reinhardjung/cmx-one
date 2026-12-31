@@ -55,7 +55,7 @@ interface Ticket {
 }
 const tickets = new Set<Ticket>();
 const sha = (s: string) => createHash('sha256').update(s).digest();
-function openTicket(config: ServerConfig, t: Omit<Ticket, 'hash'>): { env: Record<string, string>; close: () => void } {
+export function openTicket(config: ServerConfig, t: Omit<Ticket, 'hash'>): { env: Record<string, string>; close: () => void } {
   const token = randomBytes(24).toString('hex');
   const ticket: Ticket = { hash: sha(token), ...t };
   tickets.add(ticket);

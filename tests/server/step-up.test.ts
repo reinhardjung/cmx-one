@@ -217,6 +217,7 @@ const PROTECTED = [
   'POST /api/v1/backup/connect',
   'POST /api/v1/backup/browse',
   'POST /api/v1/backup/extract',
+  'POST /api/v1/backup/sites/restore',
   'POST /api/v1/credentials/:id/reveal',
   'PUT /api/v1/credentials/:id',
   'DELETE /api/v1/credentials/:id',

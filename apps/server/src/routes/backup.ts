@@ -27,6 +27,8 @@ import { withTx, type Db, type Queryable } from '../db/pool';
 import { requirePerm } from '../engine/repo';
 import { isRecord } from '../engine/values';
 import { RawResponse, type Router } from '../http/http';
+import { sitesInStore, startSiteRestore } from '../site-backups/store';
+import { hostingOps } from './hosting';
 
 export const SECRET_AAD = ['backup_settings', 'secret_key', '1'] as const;
 export const PASSWORD_AAD = ['backup_settings', 'repo_password', '1'] as const;
@@ -82,7 +84,7 @@ export async function backupOverview(db: Db): Promise<BackupOverview> {
   const jobs = (
     await db.query(`SELECT j.*, coalesce(u.display_name, CASE WHEN j.scheduled THEN 'Zeitplan' ELSE 'System' END) AS by_name FROM backup_job j LEFT JOIN app_user u ON u.id = j.requested_by ORDER BY j.created_at DESC LIMIT 20`)
   ).rows;
-  const snaps = (await db.query('SELECT * FROM backup_snapshot ORDER BY created_at DESC, source LIMIT 200')).rows;
+  const snaps = (await db.query("SELECT * FROM backup_snapshot WHERE source <> 'website' ORDER BY created_at DESC, source LIMIT 200")).rows;
   const last = (await db.query("SELECT finished_at FROM backup_job WHERE kind = 'backup' AND state = 'succeeded' ORDER BY finished_at DESC LIMIT 1")).rows[0];
   const verified = (await db.query("SELECT finished_at FROM backup_job WHERE kind = 'verify' AND state = 'succeeded' ORDER BY finished_at DESC LIMIT 1")).rows[0];
   const worker = (await db.query('SELECT seen_at FROM backup_worker WHERE id = 1')).rows[0];
@@ -92,6 +94,7 @@ export async function backupOverview(db: Db): Promise<BackupOverview> {
     snapshots: snaps.map((x) => ({ id: x.id, at: new Date(x.created_at).toISOString(), sizeBytes: Number(x.size_bytes), source: SOURCE_TEXT[x.source] ?? x.source, status: 'ok' as const, runId: x.job_id, files: x.files })),
     configured: s.connected,
     workerSeenAt: worker ? new Date(worker.seen_at).toISOString() : null,
+    sites: await sitesInStore(db),
     lock: { enabled: s.object_lock, provedAt: s.lock_proved_at ? new Date(s.lock_proved_at).toISOString() : null },
     verifiedAt: verified ? new Date(verified.finished_at).toISOString() : null,
     schedule: s.schedule_enabled ? `täglich ${s.schedule_time} Uhr` : 'aus',
@@ -112,7 +115,8 @@ export async function backupOverview(db: Db): Promise<BackupOverview> {
   };
 }
 
-export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
+export function registerBackupRoutes(r: Router, deps: AppDeps): void {
+  const { db, config } = deps;
   r.get('/api/v1/backup', async (req) => {
     requirePerm(actorOf(req), 'backup.read');
     if (actorOf(req).user.role !== 'admin') throw new ApiError('forbidden', 'Die Sicherung sehen nur Administratoren.');
@@ -183,6 +187,18 @@ export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
   enqueue('backup', 'Sicherung');
   enqueue('connect', 'Repository verbinden/erstellen');
   enqueue('verify', 'Prüfung');
+
+  /* ---------------------------------------------------------------- Websites (Regel 186) */
+  r.post('/api/v1/backup/sites/restore', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    // KI-Zugang und KI-Assistent rufen ohne Browsersitzung auf: dort nie zurücksetzen
+    if (!req.sessionId) throw new ApiError('forbidden', 'Zurücksetzen bestätigt nur ein Mensch in CMX One.');
+    const b = await req.body();
+    if (!isRecord(b) || typeof b.snapshotId !== 'string') throw new ApiError('validation', 'Erwartet einen Stand.');
+    await startSiteRestore(db, config, hostingOps(deps), actor, b.snapshotId);
+    return backupOverview(db);
+  }, { stepUp: true });
 
   /* ---------------------------------------------------------------- G01 einzelne Dateien aus einer Sicherung */
   // Nur Administration (settings.manage; Mitglieder haben backup.manage). Der Browser nennt nur Snapshot bzw. Auftrag + Eintragsname aus einer Auflistung.

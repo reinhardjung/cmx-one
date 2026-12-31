@@ -731,6 +731,11 @@ Jede Woche spielt der Dienst den neusten Stand zur Probe zurück, ohne echte Dat
 System-Ticket (Regel 183). **Repository-Passwort und Instanzschlüssel ausserhalb des Servers aufbewahren**: ohne sie
 sind die Sicherungen nicht lesbar.
 
+**Websites** (Regel 186): CMX One holt jede Nacht den neusten Stand jeder Website von den Website-Servern ab und legt ihn im
+selben Bucket ab, im Ordner `sites/` neben `cmx-one/`. Einzurichten ist nichts, auf dem Website-Server liegen keine
+Zugangsdaten zum Speicher. Vorübergehend braucht der CMX-Server dafür freien Platz: rund das Vierfache der grössten
+gepackten Website und 2 GB Reserve. Zurückholen unter **Backup** → Website → „Wiederherstellen“.
+
 Wiederherstellung auf demselben Server: `deploy/cmx.sh kopia-runs` listet die Läufe, `deploy/cmx.sh kopia-restore
 <lauf|latest>` stoppt App, Sicherungsdienst, Pocket ID und RustDesk, spielt alles zurück und startet die Dienste wieder.
 Hat jemand im Speicher gelöscht, liest ein Zeitpunkt vor dem Löschen als zusätzliches Argument den gesperrten Stand:

@@ -30,7 +30,7 @@ const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const txt = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, max) : '');
 const int = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0);
 
-async function call<R>(cfg: TermixConfig, path: string, body: Record<string, unknown>, timeoutMs: number): Promise<R> {
+export async function pluginCall<R>(cfg: TermixConfig, path: string, body: Record<string, unknown>, timeoutMs: number): Promise<R> {
   try {
     return await withTermix(cfg, (api) => api<R>('POST', `${PLUGIN}${path}`, { installation: cfg.installation, ...body }, timeoutMs));
   } catch (e) {
@@ -75,7 +75,7 @@ export function parseBackupStatus(res: Record<string, unknown>): { cron: boolean
   return { cron: typeof res.cron === 'boolean' ? res.cron : null, sites };
 }
 
-interface ServerRow {
+export interface ServerRow {
   id: string;
   name: string;
   hostname: string;
@@ -95,8 +95,8 @@ export async function checkServerBackups(db: Db, config: ServerConfig, serverId:
   try {
     const hostId = await termixHostId(db, cfg, s);
     // cmx-backup vorher übertragen: der Server nutzt immer den Stand dieser CMX-Version
-    await call(cfg, '/hosting/upload', { host_id: hostId, fingerprint: s.access_fingerprint, file: 'cmx-backup', content: hostingFile('cmx-backup').toString('base64') }, 60_000);
-    const out = await call<{ exit_code: number; stdout: string; stderr: string }>(cfg, '/hosting/job', { host_id: hostId, fingerprint: s.access_fingerprint, action: 'backups' }, 120_000);
+    await pluginCall(cfg, '/hosting/upload', { host_id: hostId, fingerprint: s.access_fingerprint, file: 'cmx-backup', content: hostingFile('cmx-backup').toString('base64') }, 60_000);
+    const out = await pluginCall<{ exit_code: number; stdout: string; stderr: string }>(cfg, '/hosting/job', { host_id: hostId, fingerprint: s.access_fingerprint, action: 'backups' }, 120_000);
     const res = parseLines(out.stdout).result;
     if (!res || res.ok !== true) throw new Error(txt(res?.error, 300) || txt(out.stderr || out.stdout, 300) || 'Keine Antwort von cmx-backup.');
     parsed = parseBackupStatus(res);
@@ -136,9 +136,10 @@ export async function serverSiteBackups(db: Db, serverId: string): Promise<Serve
 export async function siteBackups(db: Db, serverId?: string): Promise<SiteBackup[]> {
   const rows = (
     await db.query(
-      `SELECT b.*, s.name AS server_name, i.id AS instance_id, i.name AS instance_name
+      `SELECT b.*, s.name AS server_name, i.id AS instance_id, i.name AS instance_name, c.saved_stamp, c.tries, c.error AS store_error, c.domain IS NOT NULL AS stored
        FROM site_backup b JOIN server s ON s.id = b.server_id AND s.deleted_at IS NULL
        LEFT JOIN LATERAL (SELECT id, name FROM instance WHERE server_id = b.server_id AND deleted_at IS NULL AND lower(domain) = b.domain ORDER BY created_at LIMIT 1) i ON true
+       LEFT JOIN site_copy c ON c.domain = b.domain AND c.server_id = b.server_id AND EXISTS (SELECT 1 FROM backup_settings WHERE connected)
        WHERE ($1::uuid IS NULL OR b.server_id = $1)
        ORDER BY b.domain`,
       [serverId ?? null],
@@ -149,7 +150,7 @@ export async function siteBackups(db: Db, serverId?: string): Promise<SiteBackup
   return rows
     .map((r): SiteBackup => {
       const base = { latestAt: iso(r.latest_at), lastOk: r.last_ok as boolean | null, lastError: r.last_error as string | null };
-      const st = siteBackupState({ ...base, since: iso(r.since) }, t);
+      const st = siteBackupState({ ...base, since: iso(r.since), store: r.stored ? { savedAt: iso(r.saved_stamp), tries: r.tries, error: r.store_error } : null }, t);
       return {
         domain: r.domain,
         type: r.type,
@@ -201,7 +202,7 @@ export async function evaluateSiteBackupAlarms(db: Db, config: ServerConfig, ser
           `Die tägliche Sicherung der Website ${x.domain} auf dem Server „${x.serverName}“ ist nicht in Ordnung: ${x.text}.`,
           `Jüngste Sicherung: ${x.latestAt ?? 'keine'} (UTC), aufbewahrt: ${x.count}.`,
           x.lastRunAt ? `Letzter Lauf: ${x.lastRunAt} (UTC), ${x.lastOk === false ? 'fehlgeschlagen' : 'erfolgreich'}.` : '',
-          `Gesichert wird täglich um 03:17 mit /srv/cmx/bin/cmx-backup --all nach /srv/cmx/backups/${x.domain}/ (Protokoll: /var/log/cmx-backup.log).`,
+          `Gesichert wird täglich um 03:17 mit /srv/cmx/bin/cmx-backup --all nach /srv/cmx/backups/${x.domain}/ (Protokoll: /var/log/cmx-backup.log). Danach holt CMX One die Sicherung ab und legt sie in den Speicher unter System → Backup.`,
           '',
           `In CMX: ${link}`,
         ]
