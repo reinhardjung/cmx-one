@@ -56,10 +56,10 @@ body { margin: 0; }
 /* ===== Inhaltsverzeichnis ===== */
 .toc { break-after: page; }
 .toc ol { list-style: none; padding: 0; margin: 0; counter-reset: t; }
-.toc > ol > li { counter-increment: t; border-bottom: 1px solid var(--line); padding: 2.6mm 0; font-weight: 600; }
+.toc > ol > li { counter-increment: t; border-bottom: 1px solid var(--line); padding: .8mm 0; font-weight: 600; }
 .toc > ol > li::before { content: counter(t, decimal-leading-zero); color: var(--brand); margin-right: 4mm; }
-.toc ol ol { padding-left: 10mm; margin-top: 1.5mm; }
-.toc ol ol li { font-weight: 400; color: var(--muted); padding: .6mm 0; }
+.toc ol ol { padding-left: 10mm; margin-top: .4mm; }
+.toc ol ol li { font-weight: 400; color: var(--muted); padding: .15mm 0; }
 .toc a { color: inherit; text-decoration: none; }
 
 /* ===== Überschriften ===== */
@@ -123,4 +123,6 @@ pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
 .plan svg { display: block; }
 .badge.geplant { background: var(--plan); }
 .eng table { font-size: 8.6pt; } .eng th, .eng td { padding: 1.5mm 2mm; }
-.toc > ol > li { padding: 1.9mm 0; } .toc ol ol { margin-top: 1mm; } .toc ol ol li { padding: .25mm 0; font-size: 9.6pt; }
+.toc > ol > li { padding: .3mm 0; } .toc ol ol { margin-top: .3mm; } .toc ol ol li { padding: 0; font-size: 8pt; line-height: 1.1; } .toc h2 { margin: 0 0 3mm; }
+
+.toc li { line-height: 1.15; }

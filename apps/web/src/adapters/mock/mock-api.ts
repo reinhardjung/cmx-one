@@ -7092,7 +7092,8 @@ declare const __CMX_VERSION__: string;
 const MOCK_HANDBOOKS: [id: string, title: string][] = [
   ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0001', 'Alarmregeln CMX One'],
   ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0002', 'CMX One installieren'],
-  ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0003', 'Netzwerkplan und Firewall'],
+  ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0003', 'Globaler Netzwerkplan'],
+  ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0005', 'Sicherung und Wiederherstellung'],
   ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0004', 'Web-Firewall, Ports und Sicherheits-Tickets'],
 ];
 const mockHandbookUrls = new Map<string, string>();

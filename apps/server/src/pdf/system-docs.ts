@@ -55,7 +55,8 @@ export const SYSTEM_DOCS: SystemDoc[] = [
   { key: 'alert-rules', name: ALERT_RULES_FILE_NAME, load: async (now, cfg) => ({ hash: alertRulesHash(), build: () => buildAlertRulesPdf(now, new URL(cfg.publicOrigin).host) }) },
   handbook('installation', 'CMX One installieren.pdf', 'installation.pdf'),
   handbook('web-firewall', 'Web-Firewall, Ports und Sicherheits-Tickets.pdf', 'web-firewall.pdf'),
-  handbook('network-plan', 'Netzwerkplan und Firewall.pdf', 'netzwerkplan.pdf'),
+  handbook('backup', 'Sicherung und Wiederherstellung.pdf', 'backup.pdf'),
+  handbook('network-plan', 'Globaler Netzwerkplan.pdf', 'netzwerkplan.pdf'),
 ];
 
 /** Ordner „Handbücher“ im Bereich Support; ein gleichnamiger von Hand wird weiterverwendet */
