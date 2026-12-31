@@ -2,7 +2,7 @@
 title: CMX One – Sicherung und Wiederherstellung
 subtitle: Schlüssel ablegen · sichern · prüfen · auf einem neuen Server zurückholen
 kicker: Anleitung Schritt für Schritt
-version: 1.1 (ab CMX One 1.0.83)
+version: 1.2 (ab CMX One 1.0.83)
 date: 31.12.2026
 author: CLOUD Meister OÜ
 ---
@@ -132,7 +132,7 @@ Klicke unter **System → Backup** auf **Jetzt sichern**.
 **Das muss erscheinen:** unter «Aufträge» die Sicherung mit «Erfolgreich» und darunter ein neuer Eintrag in der Liste.
 
 > [!WARNING] Am ersten Tag ist die Sicherung noch nicht vollständig
-> Die Zugangsdaten und Zusatzdienste stellt der Server erst in der folgenden Nacht zum Sichern bereit. Das gilt auch am Tag des Updates auf 1.0.83. Dort kann die Sicherung deshalb «Fehlgeschlagen» melden, obwohl Datenbank und Dateien gesichert sind. Mach morgen unbedingt die folgende Kontrolle.
+> Unter «Aufträge» steht deshalb «noch ohne Zugangsdaten und Zusatzdienste». Für einen neuen Server reicht erst die Sicherung der nächsten Nacht. Das gilt auch am Tag des Updates auf 1.0.83. Dort kann die Sicherung deshalb «Fehlgeschlagen» melden, obwohl Datenbank und Dateien gesichert sind. Mach morgen unbedingt die folgende Kontrolle.
 
 ### Morgen: die wichtige Kontrolle
 
@@ -183,14 +183,18 @@ Lass dieses Fenster bis zum Schluss offen.
 
 ### Sicherung auswählen
 
-Bei **«Was möchtest du tun?»** wählst du **2, «Aus einer Sicherung wiederherstellen»**. Danach wählst du **1, «Im S3-Speicher»**. Die Antworten kopierst du aus dem Passwort-Manager:
+1. **Was soll auf diesen Server?** Wähle **1, «CMX One»**.
+2. **Was möchtest du tun?** Wähle **2, «Aus einer Sicherung wiederherstellen»**.
+3. **Wo liegt die Sicherung?** Wähle **1, «Im S3-Speicher»**.
+
+Die folgenden Antworten kopierst du aus dem Passwort-Manager:
 
 | Frage | Deine Antwort |
 |---|---|
 | S3-Endpunkt | wie in Kapitel 3 |
 | Region | wie in Kapitel 3, sonst Enter |
 | Bucket | wie in Kapitel 3, zum Beispiel `one.beispiel.ch` |
-| Präfix | `cmx-one/` |
+| Präfix | Enter (`cmx-one/`) |
 | Access Key ID, Secret Access Key | Zugang zum Speicher. Beim Secret bleibt die Zeile leer. |
 | Repository-Passwort | Die Zeile bleibt leer. |
 | Welcher Stand soll zurück? | Enter für den neusten |
@@ -381,6 +385,7 @@ Beim Auswählen der Sicherung geht nichts kaputt. Der Installer liest sie nur. D
 | In diesem Speicher ist keine vollständige Sicherung sichtbar. | Zuerst Bucket und Präfix prüfen («Angaben ändern»). Stimmen sie, lies Kapitel 8. |
 | Dieser Instanzschlüssel passt nicht zur Sicherung. | Den Schlüssel des richtigen Servers nehmen und ganz kopieren, alle 44 Zeichen. |
 | Diese Sicherung ist beschädigt oder stammt aus einer Version vor 1.0.83. | Eine neuere Datei nehmen.  |
+| In diesem Stand fehlen die Zugangsdaten | Installer nochmals starten und einen neueren Stand wählen. |
 | Zu wenig freier Speicher | Einen grösseren Server bestellen. |
 | Zeigen noch nicht auf diesen Server: … | Die IP-Adresse beim Domain-Anbieter prüfen, warten, dann Enter. |
 
