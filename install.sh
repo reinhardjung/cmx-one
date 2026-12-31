@@ -875,11 +875,18 @@ w_werkzeug() {
     && tar -xzf "$W/kopia.tgz" -C "$W" --strip-components=1 "kopia-$W_KOPIA-linux-x64/kopia" && rm -f "$W/kopia.tgz"
 }
 w_verbinden() {  # nur lesend; mit $w_stand der Speicher, wie er zu diesem Zeitpunkt war
-  rm -rf "$W/verbindung" "$W/log" "$W/cache"
-  w_kopia repository connect s3 --readonly --no-persist-credentials --cache-directory="$W/cache" --endpoint="$w_endpoint" --bucket="$w_bucket" \
-    ${w_region:+--region="$w_region"} ${w_prefix:+--prefix="$w_prefix"} ${w_stand:+--point-in-time="$w_stand"} >"$W/meldung" 2>&1
+  local p="${w_prefix%/}/"
+  if [[ "$w_prefix" == - ]]; then p=''; fi
+  # ältere Installationen haben das Präfix ohne Schrägstrich am Schluss
+  for p in "$p" "${p%/}"; do
+    rm -rf "$W/verbindung" "$W/log" "$W/cache"
+    w_kopia repository connect s3 --readonly --no-persist-credentials --cache-directory="$W/cache" --endpoint="$w_endpoint" --bucket="$w_bucket" \
+      ${w_region:+--region="$w_region"} ${p:+--prefix="$p"} ${w_stand:+--point-in-time="$w_stand"} >"$W/meldung" 2>&1 && return 0
+    grep -qi 'not initialized' "$W/meldung" || return 1
+  done
+  return 1
 }
-# Stände, neuster zuerst: Lauf|Datum|MB|quelle=id …; nur vollständige (Datenbank, Dateien und Zugangsdaten)
+# Stände, neuster zuerst: Lauf|Datum|MB|zugang=Ordner quelle=id …; nur vollständige (Datenbank, Dateien und Zugangsdaten)
 w_staende() {
   w_kopia snapshot list --all --json 2>>"$W/meldung" | TZ="$w_tz" python3 -c '
 import json, sys, datetime
@@ -891,7 +898,7 @@ for k, v in sorted(runs.items(), key=lambda i: max(x["startTime"] for x in i[1].
     if not {"database", "storage", "services"} <= set(v): continue
     at = datetime.datetime.fromisoformat(min(x["startTime"] for x in v.values())[:19] + "+00:00").astimezone()
     mb = sum((x.get("rootEntry", {}).get("summ") or {}).get("size", 0) for x in v.values()) // 1048576
-    print(k, at.strftime("%d.%m.%Y %H:%M"), mb, " ".join("%s=%s" % (s, x["id"]) for s, x in v.items()), sep="|")' >"$W/staende"
+    print(k, at.strftime("%d.%m.%Y %H:%M"), mb, " ".join(["zugang=%s" % v["services"]["rootEntry"]["obj"]] + ["%s=%s" % (s, x["id"]) for s, x in v.items()]), sep="|")' >"$W/staende"
 }
 w_oeffnen() {  # Zugangsdaten mit dem Instanzschlüssel öffnen → $W/zugang
   rm -rf "$W/zugang"; mkdir "$W/zugang"
@@ -931,8 +938,8 @@ ask_wieder() {
     while :; do
       ask "S3-Endpunkt" "${w_endpoint:-}"; w_endpoint="${REPLY#https://}"; w_endpoint="${w_endpoint%/}"
       ask "Region (leer = keine)" "${w_region:-}"; w_region="$REPLY"
-      ask "Bucket" "${w_bucket:-}"; w_bucket="$REPLY"
-      ask "Präfix (leer = keines)" "${w_prefix:-}"; w_prefix="$REPLY"
+      ask "Bucket (meist wie die Adresse von CMX One, z. B. one.beispiel.ch)" "${w_bucket:-}"; w_bucket="$REPLY"
+      ask "Präfix (- = keines)" "${w_prefix:-cmx-one/}"; w_prefix="$REPLY"
       ask "Access Key ID" "${w_key:-}"; w_key="$REPLY"
       ask_geheim w_secret "Secret Access Key"
       ask_geheim w_pass "Repository-Passwort"
@@ -952,7 +959,7 @@ ask_wieder() {
     done
     w_waehlen
     note "Zugangsdaten aus der Sicherung werden geholt …"
-    w_kopia show "$(w_id services)/zugang.tgz.enc" >"$W/zugang.enc" 2>>"$W/meldung" && [[ -s "$W/zugang.enc" ]] || die "In diesem Stand fehlen die Zugangsdaten (Version vor 1.0.83)."
+    w_kopia show "$(w_id zugang)/zugang.tgz.enc" >"$W/zugang.enc" 2>>"$W/meldung" && [[ -s "$W/zugang.enc" ]] || die "In diesem Stand fehlen die Zugangsdaten (Version vor 1.0.83)."
   fi
   while :; do
     ask_geheim w_instanz "Instanzschlüssel"
@@ -1348,7 +1355,16 @@ step "Starten"
 if [[ -n "$wieder" ]]; then
   # Zuerst die Daten, dann die Dienste: So richtet sich keiner frisch ein
   spin "Sicherung laden (Stand vom $w_name)" w_holen
+  mark="$(wc -l < "$LOG")"
   spin "Daten einspielen" ./cmx.sh restore-neu "$W/daten"
+  fehlt="$(tail -n +$((mark + 1)) "$LOG" | sed -n 's/^✗ Datenbank nicht zurückgespielt:\([^.]*\)\..*/\1/p')"
+  if [[ -n "$fehlt" ]]; then
+    # nur die fehlenden aufheben: Das Nachholen darf die übrigen Dienste nicht auf den alten Stand zurücksetzen
+    rm -rf backups/nachholen; mkdir -p backups/nachholen; chmod 700 backups/nachholen
+    for s in $fehlt; do mv "$W/daten/services/$s".* backups/nachholen/; done
+    (cd backups/nachholen && sha256sum -- * > SHA256SUMS)
+    later "Daten noch nicht zurück:$fehlt. Sobald alles läuft: $DIR/deploy/services/export.sh restore $DIR/deploy/backups/nachholen"
+  fi
   rm -rf "$W" "$WIEDER_OFFEN"
 fi
 spin "Pocket ID einrichten" ./cmx.sh pocket-setup

@@ -114,6 +114,13 @@ export function backupSettingsIssues(i: BackupSettingsInput, current: Pick<Backu
 }
 
 /** Alle Angaben für ein S3-Repository vorhanden */
+/** Präfix als Ordner: Ohne Schrägstrich am Schluss lägen die Dateien neben dem Ordner statt darin. Ein schon verbundenes bleibt unverändert. */
+export const backupPrefix = (prefix: string, current: string) => {
+  const p = prefix.trim();
+  return !p || p === current || p.endsWith('/') ? p : `${p}/`;
+};
+/** Vorschlag für den Bucket: die Adresse von CMX One (Reiny, 31.12.2026) */
+export const backupBucketFor = (host: string) => (/^(?=.{3,63}$)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(host) ? host : '');
 export const backupReady = (s: Pick<BackupSettings, 'endpoint' | 'bucket' | 'accessKeyId' | 'secretKeyConfigured' | 'passwordConfigured'>) =>
   !!(s.endpoint && s.bucket && s.accessKeyId && s.secretKeyConfigured && s.passwordConfigured);
 

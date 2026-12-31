@@ -705,7 +705,7 @@ Sicherungen älter als `CMX_BACKUP_KEEP_DAYS`. Täglich per Cron, z. B.:
 geprüftem SHA-256, pg_dump 16, ohne Port und ohne Docker-Socket). In CMX unter **Backup**: S3-Endpunkt (nur https),
 Bucket, Präfix, Zugangsschlüssel und Repository-Passwort speichern → „Repository verbinden/erstellen“ → „Jetzt
 sichern“. Den Bucket legt CMX One selbst an, mit **Löschsperre** (S3 Object Lock, COMPLIANCE, 30 Tage); jeder Server
-braucht seinen eigenen. Vorgaben: täglich 03:30, 30 Tages- und 12 Monatsstände. Gesichert werden der Datenbank-Dump,
+braucht seinen eigenen, benannt wie die Adresse von CMX One, darin der Ordner `cmx-one/`. Vorgaben: täglich 03:30, 30 Tages- und 12 Monatsstände. Gesichert werden der Datenbank-Dump,
 die Dateiablage (ohne `tmp/`), Pocket ID (SQLite online), der RustDesk-Schlüssel und der Export der Zusatzdienste.
 Jede Woche spielt der Dienst den neusten Stand zur Probe zurück, ohne echte Daten zu berühren; scheitert das, kommt ein
 System-Ticket (Regel 183). **Repository-Passwort und Instanzschlüssel ausserhalb des Servers aufbewahren**: ohne sie

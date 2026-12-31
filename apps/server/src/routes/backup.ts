@@ -5,6 +5,7 @@
 import {
   ApiError,
   backupEndpoint,
+  backupPrefix,
   backupReady,
   backupSettingsIssues,
   BACKUP_EXTRACT_MAX_BYTES,
@@ -145,6 +146,7 @@ export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
     return withTx(db, async (tx) => {
       const cur = (await tx.query('SELECT * FROM backup_settings WHERE id = 1 FOR UPDATE')).rows[0] as SettingsRow;
       if (cur.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Sicherungseinstellungen wurden inzwischen geändert. Bitte neu laden.');
+      input.prefix = backupPrefix(input.prefix, cur.prefix);
       const errs = backupSettingsIssues(input, { connected: cur.connected, passwordConfigured: !!cur.repo_password });
       if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
       // Nach dem Verbinden bestimmen Endpunkt, Bucket und Präfix das Repository – Änderung nur mit erneutem Verbinden

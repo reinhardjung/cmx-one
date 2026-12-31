@@ -85,7 +85,7 @@ import {
   snippetExecutable,
   sshAddress,
   backupEndpoint,
-  backupReady,
+  backupPrefix, backupReady,
   backupSettingsIssues,
   smsNumber,
   NETSCAN_STATE_TEXT,
@@ -936,7 +936,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return { server };
   };
   const backupSettingsState = () =>
-    (db.state.backupSettings ??= { endpoint: '', region: '', bucket: '', prefix: '', accessKeyId: '', secretKeyConfigured: false, passwordConfigured: false, scheduleEnabled: true, scheduleTime: '03:30', retention: 'protected', objectLock: true, connected: false, version: 0 });
+    (db.state.backupSettings ??= { endpoint: '', region: '', bucket: '', prefix: 'cmx-one/', accessKeyId: '', secretKeyConfigured: false, passwordConfigured: false, scheduleEnabled: true, scheduleTime: '03:30', retention: 'protected', objectLock: true, connected: false, version: 0 });
   const mockBackup = () => {
     const b = db.state.backup;
     const s = backupSettingsState();
@@ -7004,6 +7004,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('backup.manage', 'write');
         const cur = backupSettingsState();
         if (cur.version !== input.expectedVersion) throw new ApiError('conflict', 'Die Sicherungseinstellungen wurden inzwischen geändert. Bitte neu laden.');
+        input = { ...input, prefix: backupPrefix(input.prefix, cur.prefix) };
         const errs = backupSettingsIssues(input, cur);
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         const endpoint = backupEndpoint(input.endpoint)!;

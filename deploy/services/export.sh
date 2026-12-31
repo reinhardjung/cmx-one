@@ -111,7 +111,7 @@ export_all() {
 }
 
 restore_all() {
-  local D="${1:?Verzeichnis mit dem Export angeben}"
+  local D="${1:?Verzeichnis mit dem Export angeben}" nicht=''
   ( cd "$D" && sha256sum -c --quiet SHA256SUMS ) || { echo "✗ Prüfsummen stimmen nicht – abgebrochen"; exit 1; }
   vol_in() {  # vol_in <volume> <datei>
     local v="${P}_$1"; [[ -f "$D/$2" ]] || return 0
@@ -125,19 +125,20 @@ restore_all() {
   vol_in frigate_config frigate-config.tgz
   vol_in wazuh5_etc wazuh5-etc.tgz; vol_in wazuh5_api_configuration wazuh5-api.tgz; vol_in wazuh5_queue wazuh5-queue.tgz; vol_in termix_data termix.tgz
   vol_in forgejo_data forgejo.tgz; vol_in netbird_data netbird.tgz; vol_in listmonk_uploads listmonk-uploads.tgz
-  if [[ -f "$D/patchmon.dump" ]] && running patchmon-db; then
-    docker exec -i "$P-patchmon-db-1" pg_restore -U patchmon -d patchmon --clean --if-exists --no-owner < "$D/patchmon.dump" && echo "  ✓ patchmon"
+  if [[ -f "$D/patchmon.dump" ]]; then
+    if running patchmon-db && docker exec -i "$P-patchmon-db-1" pg_restore -U patchmon -d patchmon --clean --if-exists --no-owner < "$D/patchmon.dump"; then echo "  ✓ patchmon"; else nicht+=" patchmon"; fi
   fi
-  if [[ -f "$D/fleet.sql.gz" ]] && running fleet-db; then
-    gunzip -c "$D/fleet.sql.gz" | docker exec -i "$P-fleet-db-1" sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" fleet' 2>/dev/null && echo "  ✓ fleet"
+  if [[ -f "$D/fleet.sql.gz" ]]; then
+    if running fleet-db && gunzip -c "$D/fleet.sql.gz" | docker exec -i "$P-fleet-db-1" sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" fleet' 2>/dev/null; then echo "  ✓ fleet"; else nicht+=" fleet"; fi
   fi
-  if [[ -f "$D/listmonk.dump" ]] && running listmonk-db; then
-    docker exec -i "$P-listmonk-db-1" pg_restore -U listmonk -d listmonk --clean --if-exists --no-owner < "$D/listmonk.dump" && echo "  ✓ listmonk"
+  if [[ -f "$D/listmonk.dump" ]]; then
+    if running listmonk-db && docker exec -i "$P-listmonk-db-1" pg_restore -U listmonk -d listmonk --clean --if-exists --no-owner < "$D/listmonk.dump"; then echo "  ✓ listmonk"; else nicht+=" listmonk"; fi
   fi
-  if [[ -f "$D/umami.dump" ]] && running umami-db; then
-    docker exec -i "$P-umami-db-1" pg_restore -U umami -d umami --clean --if-exists --no-owner < "$D/umami.dump" && echo "  ✓ umami"
+  if [[ -f "$D/umami.dump" ]]; then
+    if running umami-db && docker exec -i "$P-umami-db-1" pg_restore -U umami -d umami --clean --if-exists --no-owner < "$D/umami.dump"; then echo "  ✓ umami"; else nicht+=" umami"; fi
   fi
   for c in stalwart uptime-kuma beszel frigate wazuh-manager termix forgejo netbird listmonk; do docker start "$P-$c-1" >/dev/null 2>&1 || true; done
+  [[ -z "$nicht" ]] || echo "✗ Datenbank nicht zurückgespielt:$nicht. Sobald sie läuft, nochmals: services/export.sh restore <verzeichnis>"
   echo "Fertig. Zugänge des Servers (zugang.tgz.enc) bleiben unverändert; auf einem neuen Server setzt sie install.sh ein."
 }
 

@@ -1,6 +1,7 @@
 import {
   regionNumber,
   ApiError,
+  backupBucketFor,
   BACKUP_JOB_KIND_TEXT,
   BACKUP_LOCK_DAYS,
   BACKUP_JOB_STATE_TEXT,
@@ -256,7 +257,7 @@ function BackupSettingsCard({ onConnect, onSaved, connecting, activeJob }: { onC
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     api.backup.settings().then(
-      (s) => (setSaved(s), setD(s)),
+      (s) => (setSaved(s), setD(s.bucket ? s : { ...s, bucket: backupBucketFor(location.hostname) })),
       (e) => notify.error('Sicherungseinstellungen nicht geladen', errorMessage(e)),
     );
   }, [api]);
@@ -292,7 +293,7 @@ function BackupSettingsCard({ onConnect, onSaved, connecting, activeJob }: { onC
         <FormGrid cols={2}>
           <TextField label="S3-Endpunkt" value={d.endpoint} onChange={(v) => set({ endpoint: v })} placeholder="z. B. s3.beispiel.ch" error={fieldError(err, 'endpoint')} data-testid="backup-endpoint" />
           <TextField label="Region (optional)" value={d.region} onChange={(v) => set({ region: v })} placeholder="steht beim Speicher-Anbieter" error={fieldError(err, 'region')} data-testid="backup-region" />
-          <TextField label="Bucket" value={d.bucket} onChange={(v) => set({ bucket: v })} error={fieldError(err, 'bucket')} data-testid="backup-bucket" />
+          <TextField label="Bucket" value={d.bucket} onChange={(v) => set({ bucket: v })} placeholder="wie deine Adresse, z. B. one.beispiel.ch" error={fieldError(err, 'bucket')} data-testid="backup-bucket" />
           <TextField label="Präfix (optional)" value={d.prefix} onChange={(v) => set({ prefix: v })} placeholder="z. B. cmx-one/" error={fieldError(err, 'prefix')} data-testid="backup-prefix" />
           <TextField label="Access Key ID" value={d.accessKeyId} onChange={(v) => set({ accessKeyId: v })} autoComplete="off" error={fieldError(err, 'accessKeyId')} data-testid="backup-access-key" />
           <TextField

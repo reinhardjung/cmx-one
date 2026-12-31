@@ -1470,10 +1470,13 @@ for n,s in json.load(sys.stdin)["services"].items():
     docker_ok || exit 1
     if [[ "${CMX_TERMIX:-0}" == "1" && ! -e secrets/termix.json ]]; then (umask 077; : > secrets/termix.json); fi
     if release_mode; then "$0" pull-images || true; fi
-    dbs=(db); alle=" $(compose config --services | tr '\n' ' ')"
-    for s in patchmon-db fleet-db umami-db listmonk-db; do if [[ "$alle" == *" $s "* ]]; then dbs+=("$s"); fi; done
+    alle=" $(compose config --services | tr '\n' ' ')"
     compose up --no-start --no-build || echo "WARNUNG: nicht alle Container angelegt, die übrigen folgen beim Start." >&2
-    compose up -d --no-build --wait "${dbs[@]}"
+    compose up -d --no-build --wait db
+    # Zusatzdienste einzeln: Startet eine ihrer Datenbanken nicht, kommt CMX One samt den übrigen trotzdem zurück
+    for s in patchmon:dump fleet:sql.gz umami:dump listmonk:dump; do
+      if [[ "$alle" == *" ${s%%:*}-db "* && -f "$2/services/${s%%:*}.${s#*:}" ]]; then compose up -d --no-build --wait --wait-timeout 180 "${s%%:*}-db" || echo "WARNUNG: ${s%%:*}-db startet nicht." >&2; fi
+    done
     CMX_YES=1 CMX_RESTORE_NO_START=1 bash "$PWD/cmx.sh" restore "${2:?Verzeichnis angeben}"
     ;;
   kopia-runs)

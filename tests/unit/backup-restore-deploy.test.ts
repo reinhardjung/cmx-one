@@ -46,6 +46,17 @@ describe('Jedes Volume ist gesichert', () => {
   });
 });
 
+describe('Zurückspielen mit einem kaputten Zusatzdienst', () => {
+  it('nennt die fehlende Datenbank und spielt die übrigen zurück', () => {
+    const r = sh(`P=x; mkdir d; for f in patchmon.dump umami.dump; do echo a > d/$f; done; (cd d; sha256sum * > SHA256SUMS)
+docker() { if [[ "$1" == ps ]]; then echo x-umami-db-1; fi; }
+${exp.match(/^running\(\).*\n/m)![0]}${fn(exp, 'restore_all')}restore_all d`);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('✓ umami');
+    expect(r.out).toContain('✗ Datenbank nicht zurückgespielt: patchmon.');
+  });
+});
+
 describe('Sicherungsdienst sieht den täglichen Export', () => {
   it('bindet den Ordner über backups/services ein: Der Export ersetzt ihn jede Nacht', () => {
     const y = read('compose.kopia.yaml');
@@ -86,6 +97,18 @@ ${fn(install, 'w_oeffnen')}${fn(install, 'set_env')}${fn(install, 'w_einsetzen')
     const r = sh(`mkdir -p q/storage q/services w; echo dump > q/db.dump; echo a > q/storage/a; echo p > q/p; (cd q; tar -cf storage.tar storage; tar -cf pocketid.tar p; rm -r storage p; tar -czf ../s.tar.gz .)
 W=$PWD/w; wieder=datei; w_datei=$PWD/s.tar.gz; ${fn(install, 'w_holen')}w_holen && cat w/daten/database/cmx.dump w/daten/storage/a w/daten/pocket-id/p; ls w/daten`, d);
     expect(r.out).toBe('dump\na\np\ndatabase\npocket-id\nservices\nstorage\n');
+  });
+  it('findet vollständige Stände, neuster zuerst, und holt die Zugangsdaten über den Ordner statt über den Snapshot', () => {
+    const snap = (run: string, day: number, source: string) => ({ id: `${source}-${run}`, startTime: `2026-12-${day}T02:30:00Z`, rootEntry: { obj: `k${source}${run}`, summ: { size: 2 ** 20 } }, tags: { 'tag:cmx-run': run, 'tag:cmx-source': source } });
+    const list = [...['database', 'storage', 'services'].flatMap((x) => [snap('a', 29, x), snap('b', 30, x)]), snap('c', 31, 'database')];
+    const r = sh(`W=$PWD; w_tz=Europe/Zurich; w_kopia() { cat <<'J'\n${JSON.stringify(list)}\nJ\n}
+${fn(install, 'w_staende')}${install.match(/^w_id\(\).*\n/m)![0]}w_staende; cut -d'|' -f1-3 staende; w_lauf=b; w_id zugang; w_id services`);
+    expect(r.out).toBe('b|30.12.2026 03:30|3\na|29.12.2026 03:30|3\nkservicesb\nservices-b\n');
+  });
+  it('findet das Präfix auch ohne Schrägstrich, wie es ältere Installationen haben', () => {
+    const r = sh(`W=$PWD; w_endpoint=s3.beispiel.ch; w_bucket=one.beispiel.ch; w_kopia() { echo "$*" | grep -o -- '--prefix=[^ ]*' >&2; echo 'repository not initialized'; [[ "$*" == *--prefix=alt || "$*" != *--prefix* ]]; } 
+${fn(install, 'w_verbinden')}for w_prefix in alt -; do w_verbinden && echo "ja $w_prefix"; done`);
+    expect(r.out).toBe('ja alt\nja -\n');
   });
   it('lädt dieselbe geprüfte Kopia-Version wie der Sicherungsdienst', () => {
     const [v, sha] = [read('Dockerfile').match(/KOPIA_VERSION=(\S+)/)![1], read('Dockerfile').match(/KOPIA_SHA256_AMD64=(\S+)/)![1]];

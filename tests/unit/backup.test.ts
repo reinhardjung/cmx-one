@@ -1,4 +1,4 @@
-import { backupEndpoint, backupReady, backupSafeError, backupScheduleDue, backupSettingsIssues, type BackupSettingsInput } from '@cmx/contracts';
+import { backupEndpoint, backupReady, backupSafeError, backupScheduleDue, backupBucketFor, backupPrefix, backupSettingsIssues, type BackupSettingsInput } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 
 /** Kopia-Sicherung: Regeln wie Altversion (nur https, Passwort nach Verbinden fest, Zeitplan Zürich, keine Geheimnisse in Fehlern). */
@@ -31,5 +31,12 @@ describe('Kopia-Sicherung – Regeln', () => {
   it('Fehlertexte ohne Geheimnisse', () => {
     expect(backupSafeError('error: access denied for key AKIA123 secret=abc123xyz password: hunter2', ['AKIA123'])).toBe('error: access denied for key *** secret=*** password: ***');
     expect(backupSafeError('x'.repeat(3000)).length).toBe(500);
+  });
+
+  it('Bucket heisst wie die Adresse von CMX One, der Ordner darin endet mit Schrägstrich', () => {
+    expect(['one.beispiel.ch', 'localhost', '192.0.2.10'].map(backupBucketFor)).toEqual(['one.beispiel.ch', '', '']);
+    expect(backupPrefix('cmx-one', '')).toBe('cmx-one/');
+    expect(backupPrefix('alt-ohne', 'alt-ohne')).toBe('alt-ohne');
+    expect(backupPrefix('', 'x/')).toBe('');
   });
 });

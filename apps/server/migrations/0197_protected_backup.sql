@@ -16,3 +16,6 @@ ALTER TABLE backup_settings ALTER COLUMN schedule_enabled SET DEFAULT true;
 -- Schon verbundene Speicher laufen unverändert weiter; noch nicht eingerichtete erhalten die neuen Vorgaben
 UPDATE backup_settings SET object_lock = false WHERE connected;
 UPDATE backup_settings SET retention = 'protected', schedule_enabled = true, schedule_time = CASE schedule_time WHEN '02:30' THEN '03:30' ELSE schedule_time END WHERE NOT connected;
+-- Ein Bucket je CMX One, darin ein Ordner für CMX One; daneben bleibt Platz für die Sicherungen der Websites (sites/)
+ALTER TABLE backup_settings ALTER COLUMN prefix SET DEFAULT 'cmx-one/';
+UPDATE backup_settings SET prefix = 'cmx-one/' WHERE NOT connected AND bucket = '' AND prefix = '';
