@@ -70,6 +70,13 @@ export async function waitList(page: Page) {
   await expect(page.getByTestId('state-loading')).toHaveCount(0);
 }
 
+/** Zeile markieren, per Leertaste: ein erzwungener Klick trifft daneben, wenn die Kacheln über der Liste gerade erst erscheinen */
+export async function markRow(page: Page, name: string) {
+  const box = page.getByRole('checkbox', { name: `${name} auswählen` });
+  await box.press('Space');
+  await expect(box).toBeChecked();
+}
+
 /** Ansicht wählen, wenn eine Liste mehr als zwei Ansichten hat (ein Knopf mit Auswahl, 15.12.2026) */
 export async function pickView(page: Page, name: string) {
   await page.getByTestId('tb-view').click();

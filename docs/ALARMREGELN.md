@@ -20,7 +20,7 @@ Wiederholungen werden Kommentare. E-Mail und SMS gehen an die Empfänger aus Ein
 ## Das PDF
 
 Beim Start prüft CMX die Prüfsumme des Katalogs (`system_document`, Migration 0072). Gab es das PDF noch nie oder haben sich die
-Regeln geändert, legt CMX „Alarmregeln CMX One.pdf“ in der Ablage **Dateien**, Ordner **CMX One**, an bzw. als neue
+Regeln geändert, legt CMX „Alarmregeln CMX One.pdf“ unter **Dateien → Support → „Handbücher“** (Regel 180) an bzw. als neue
 Version derselben Datei ab (frühere Fassungen in den Dateiversionen). Eine Neuinstallation hat es also ab dem ersten
 Start. Gelöscht bleibt gelöscht (Regel 143); aus dem Papierkorb geholt, wird es wieder nachgeführt. Erzeugt ohne Fremdbibliothek (`apps/server/src/pdf/`).
 

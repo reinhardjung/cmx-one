@@ -521,6 +521,11 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - **Andere Server** liest CMX One nur. Den vorhandenen Knopf „Firewall einschalten“ gibt es dort jetzt auch: Was heute erreichbar ist, bleibt offen; ohne neue Verbindung danach schaltet der Server die Firewall nach 3 Minuten selbst wieder aus.
     - Im Code: `apps/server/src/hostsec/waf-watch.ts`, `ports.ts`, `self-check.ts`, `state-ticket.ts`, `deploy/hosting/cmx-ports`.
 
+180. **Handbücher in CMX One** (31.12.2026, Reiny: „Verschiebe den Ordner CMX One von Alle in den Bereich Support und nenne ihn Handbücher“): Alle Handbücher für Betreiber und Partner liegen unter Dateien → Support im Ordner „Handbücher“, auf jeder Installation, und kommen mit CMX One mit.
+    - Eine neue Fassung wird beim Update eine neue Version derselben Datei, nie eine zweite Datei. Gelöschte Handbücher kommen nicht wieder (Regel 143). Wer den Ordner umbenennt oder verschiebt, behält das so.
+    - Der frühere Ordner „CMX One“ ist seit Migration 0192 derselbe Ordner unter neuem Namen, samt allem, was jemand dort abgelegt hat.
+    - Nur allgemeine, aktuelle Handbücher: keine Kundendaten, keine Server, keine internen Notizen. Neue kommen nach `docs/handbuecher` (Anleitung dort im README).
+
 182. **Heikle Aktionen verlangen den Passkey nochmals** (31.12.2026, Reiny: „ja zu allem … in die neue Version“): Wer etwas Heikles auslöst, bestätigt es mit dem Passkey, auch wenn er angemeldet ist.
     - Geschützt sind: Aufträge an Server und Websites (Terminal, Snippets, vorbereiten, Updates, Neustart, Firewall, Reparatur, Web-Firewall, ausliefern, zurücksetzen, entfernen, WordPress), Updates und Pakete von CMX One, Sicherungen (Einstellungen, verbinden, Dateien daraus holen), alle Daten exportieren, importieren oder löschen, Passwörter anzeigen, kopieren, ändern oder löschen, Notizen und Dateien im Tresor öffnen, SSH-Keys, API-Schlüssel, Anwendungspasswörter und Supportzugang erstellen, das Signaturzertifikat und die Mitglieder von Projektgruppen.
     - Der Alltag bleibt frei: Kontakte, Belege, Tickets, Listen und alles, was nur anzeigt, prüft oder abbricht.
