@@ -738,5 +738,7 @@ Hat jemand im Speicher gelöscht, liest ein Zeitpunkt vor dem Löschen als zusä
 
 **Neuer Server:** `install.sh` starten und „Aus einer Sicherung wiederherstellen“ wählen, aus dem S3-Speicher oder aus
 einer Datei `cmx-<zeit>.tar.gz`. Nötig sind die Angaben zum Speicher, das Repository-Passwort und der Instanzschlüssel.
-Domain, Pakete, Version und alle Zugänge kommen aus der Sicherung. Danach nur noch die DNS-Einträge auf den neuen Server
+Domain, Pakete, Version und alle Zugänge kommen aus der Sicherung. Der Beitritt zu einem
+gemeinsamen VPN gilt nicht weiter: alten Server dort entfernen, neuen Beitrittscode unter System → VPN eingeben. Bei neuer
+Adresse auch die Anbieter-Firewall der Website-Server (Port 22) anpassen. Danach nur noch die DNS-Einträge auf den neuen Server
 zeigen lassen.

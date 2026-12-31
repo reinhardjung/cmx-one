@@ -108,6 +108,7 @@ describe.skipIf(!KOPIA)('Kopia-Sicherung – Sicherungsdienst mit echtem Kopia',
     o = await api.backup.overview();
     expect(o.jobs?.[0]).toMatchObject({ kind: 'backup', state: 'succeeded' });
     expect(o.jobs?.[0]?.message).toMatch(/^3 Snapshots \(database, storage, pocket-id\)/);
+    expect(o.jobs?.[0]?.message).toContain('noch ohne Zugangsdaten und Zusatzdienste'); // Tag der Installation
     expect(o.snapshots.map((x) => x.source).sort()).toEqual(['Dateiablage', 'Datenbank', 'Pocket ID']);
     expect(o.snapshots.find((x) => x.source === 'Dateiablage')?.files).toBe(1); // tmp/ ausgenommen
     expect(o.lastRunAt).not.toBeNull();

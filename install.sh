@@ -1490,6 +1490,8 @@ step "Starten"
 if [[ -n "$wieder" ]]; then
   # Zuerst die Daten, dann die Dienste: So richtet sich keiner frisch ein
   spin "Sicherung laden (Stand vom $w_name)" w_holen
+  # diese Schlüssel gehören zur Datenbank des eigenen NetBird: ohne sie richtet es sich neu ein
+  [[ -f "$W/daten/services/netbird.tgz" ]] || rm -f secrets/netbird_pat secrets/netbird_store_key secrets/netbird_local_off
   mark="$(wc -l < "$LOG")"
   spin "Daten einspielen" ./cmx.sh restore-neu "$W/daten"
   fehlt="$(tail -n +$((mark + 1)) "$LOG" | sed -n 's/^✗ Datenbank nicht zurückgespielt:\([^.]*\)\..*/\1/p')"
@@ -1571,7 +1573,13 @@ if ((${#OFFEN[@]})); then echo; for l in "${OFFEN[@]}"; do echo "    ${yellow}�
 if [[ -n "$wieder" ]]; then
   echo; note "${bold}Wiederhergestellt${off} ist der Stand vom $w_name. Melde dich wie gewohnt mit deinem Passkey an."
   note "Den alten Server nicht mehr einschalten. Die Sicherung läuft auf diesem hier von selbst weiter; kontrolliere es morgen unter System → Backup."
-  [[ -z "${w_vpn:-}" ]] || note "${bold}VPN:${off} Der alte Server war im gemeinsamen VPN $w_vpn. Hol dort einen neuen Beitrittscode und füge ihn unter System → VPN ein."
+  note "${bold}Terminal und SSH${off} können sofort nur noch über das VPN gehen. Ohne VPN: von der Notzugang-Adresse aus, die du eben eingetragen hast,"
+  note "oder in CMX One unter System → VPN mit «Notzugang öffnen»."
+  if [[ -n "${w_vpn:-}" ]]; then
+    note "${bold}Gemeinsames VPN:${off} Der alte Server war Teilnehmer von $w_vpn. Entferne ihn dort, hol einen neuen Beitrittscode und füge ihn unter"
+    note "System → VPN ein. Bis dahin erreicht dieser Server die Website-Server nicht, falls seine Adresse neu ist."
+  fi
+  note "Hat der Server eine neue Adresse ($server_ip)? Dann trag sie auch in der Firewall beim Anbieter deiner Website-Server ein (Port 22)."
   echo; return 0
 fi
 echo; echo "    ${bold}Jetzt noch:${off}"; echo

@@ -143,6 +143,9 @@ interface KopiaSnap {
   rootEntry?: { summ?: { size?: number; files?: number } };
 }
 const SOURCES = ['database', 'storage', 'pocket-id', 'rustdesk', 'services'];
+/** Am Tag der Installation gibt es noch keinen nächtlichen Export: Das muss dabeistehen, sonst wiegt es in falscher Sicherheit. */
+const NO_SERVICES = ' · noch ohne Zugangsdaten und Zusatzdienste, für einen neuen Server reicht erst die Sicherung der nächsten Nacht';
+
 /** CMX-Snapshots (mit Lauf- und Quellen-Tag) direkt aus dem Repository */
 async function listCmxSnapshots(k: ReturnType<typeof kopia>): Promise<(KopiaSnap & { run: string; source: string })[]> {
   const r = await k.must(['snapshot', 'list', '--all', '--json'], 'Snapshots auflisten');
@@ -336,7 +339,7 @@ async function backupRun(env: BackupEnv, db: Db, keys: KeyRing, jobId: string): 
   await k.must(['maintenance', 'run', '--full'], 'Sicherung gespeichert, aber Wartung und Verlängerung der Löschsperre', 6 * 60 * 60_000);
   await pruneCatalog(k, db);
   if (problem) throw new JobError(`Datenbank und Dateien sind gesichert. ${problem}`);
-  return `${sources.length} Snapshots (${sources.map((x) => x.source).join(', ')}), ${files} Dateien, ${(size / 1024 / 1024).toFixed(1)} MB`;
+  return `${sources.length} Snapshots (${sources.map((x) => x.source).join(', ')}), ${files} Dateien, ${(size / 1024 / 1024).toFixed(1)} MB${sources.some((x) => x.source === 'services') ? '' : NO_SERVICES}`;
 }
 
 const SERVICES_STALE_HOURS = 48;
@@ -499,7 +502,7 @@ export async function rehearse(env: BackupEnv, db: Db, keys: KeyRing): Promise<s
       if (env.instanceKey && !openAccess(access, env.instanceKey)) throw new JobError('Probe: Die Zugangsdaten in der Sicherung lassen sich mit dem Instanzschlüssel dieses Servers nicht öffnen.');
       done.push(`${sums.length} Teile der Zusatzdienste`, 'Zugangsdaten');
     }
-    return `Zurückspielen geprobt, Stand vom ${last.startTime.slice(0, 10).split('-').reverse().join('.')}: ${done.join(', ')}`;
+    return `Zurückspielen geprobt, Stand vom ${last.startTime.slice(0, 10).split('-').reverse().join('.')}: ${done.join(', ')}${snaps.some((x) => x.source === 'services') ? '' : NO_SERVICES}`;
   } finally {
     await cleanup().catch((e) => env.log?.(`[backup] Probe aufräumen: ${backupSafeError((e as Error).message, [env.databaseUrl])}`));
   }
