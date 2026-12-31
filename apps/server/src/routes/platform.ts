@@ -271,7 +271,7 @@ export function registerPlatformRoutes(r: Router, { db, config }: AppDeps): void
       await audit(tx, actor, 'platform', id, 'create', `Supportzugang für ${input.managerId} (${input.managerOrigin}) auf „${s.name}“ für ${SUPPORT_GRANT_MINUTES} Minuten freigegeben`);
       return { grant: grantDto((await tx.query(`${GRANT_SELECT} WHERE g.id = $1`, [id])).rows[0]), token };
     });
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/platform/support-grants/:id/revoke', async (req) => {
     const actor = actorOf(req);

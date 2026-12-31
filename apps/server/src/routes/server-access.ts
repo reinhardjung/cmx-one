@@ -77,6 +77,6 @@ export function registerServerAccessRoutes(r: Router, { db, config }: AppDeps): 
     await db.query('UPDATE server SET access_fingerprint = $2, access_verified_at = now() WHERE id = $1', [server.id, fp]);
     await audit(db, actor, 'server', server.id, 'update', `CMX-Zugang geprüft${fp ? ` (Host-Schlüssel ${fp})` : ' (Host-Schlüssel in Termix bestätigt)'}`);
     return { state: 'verified', access: await accessOf(server.id) };
-  });
+  }, { stepUp: true });
 
 }

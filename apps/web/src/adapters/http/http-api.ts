@@ -13,6 +13,8 @@ export interface HttpApiOptions {
   csrf?: () => string;
   /** Weiterleitung (Browser: window.location.assign). */
   navigate?: (url: string) => void;
+  /** Regel 182: Passkey nochmals verlangen; `check` fragt den Server, ob die Bestätigung vorliegt. false = abgebrochen */
+  confirm?: (check: () => Promise<boolean>) => Promise<boolean>;
 }
 
 function cookieCsrf(): string {
@@ -36,7 +38,24 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
   /** API-Schlüssel der Frontend-Dienste → Ressourcenname auf dem Server */
   const SERVER_RESOURCE: Record<string, string> = { bankAccounts: 'bank-accounts', devices: 'inventory-devices', handovers: 'inventory-handovers', sshKeys: 'ssh-keys', timeEntries: 'time-entries', workItems: 'work-items' };
 
-  async function call<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  const isConfirmed = () => send<{ confirmed: boolean }>('GET', '/session/confirmation').then((r) => r.confirmed);
+  async function askConfirmation(): Promise<void> {
+    if (!(await opts.confirm!(isConfirmed))) throw new ApiError('confirmation_required', 'Nicht mit Passkey bestätigt. Es wurde nichts ausgeführt.');
+  }
+  /** Heikle Aktion (Regel 182): nach der Bestätigung dieselbe Anfrage nochmals; der Server hat die erste nicht ausgeführt */
+  async function withConfirmation<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (e) {
+      if (!opts.confirm || !(e instanceof ApiError) || e.code !== 'confirmation_required') throw e;
+    }
+    await askConfirmation();
+    return run();
+  }
+
+  const call = <T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> => withConfirmation(() => send<T>(method, path, body, headers));
+
+  async function send<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     let res: Response;
     try {
       res = await doFetch(`${BASE}${path}`, {
@@ -73,7 +92,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
   }
 
   /** Datei laden (ZIP, XML); der Dateiname kommt vom Server */
-  async function zipDownload(path: string, fallback: string, body?: unknown): Promise<{ fileName: string; blob: Blob }> {
+  const zipDownload = (path: string, fallback: string, body?: unknown) => withConfirmation(() => fetchZip(path, fallback, body));
+  async function fetchZip(path: string, fallback: string, body?: unknown): Promise<{ fileName: string; blob: Blob }> {
     let res: Response;
     try {
       res = await doFetch(`${BASE}${path}`, body === undefined ? { credentials: 'same-origin' } : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() }, body: JSON.stringify(body) });
@@ -429,16 +449,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
           ? call('PUT', `/vault/notes/${encodeURIComponent(cmd.id)}`, { data: cmd.data }, cmd.expectedVersion !== undefined ? { 'If-Match': String(cmd.expectedVersion) } : {})
           : call('POST', '/vault/notes', { data: cmd.data }),
       upload: (file, onProgress, signal, o) => rawUpload(`${BASE}/vault/files`, file, onProgress, signal, o?.e2eTitle ? { 'X-Vault-E2E-Title': o.e2eTitle } : {}),
-      download: async (id) => {
-        let res: Response;
-        try {
-          res = await doFetch(`${BASE}/vault/files/${encodeURIComponent(id)}/content`, { credentials: 'same-origin' });
-        } catch {
-          throw new ApiError('unavailable', 'Der Server ist nicht erreichbar.');
-        }
-        if (!res.ok) throw errorFrom(res.status, await res.json().catch(() => null));
-        return res.blob();
-      },
+      download: async (id) => (await zipDownload(`/vault/files/${encodeURIComponent(id)}/content`, '')).blob,
       remove: (id, v) => call('DELETE', `/vault/items/${encodeURIComponent(id)}`, undefined, v !== undefined ? { 'If-Match': String(v) } : {}),
       folders: {
         list: (ownerId) => call('GET', `/vault/folders${ownerId ? `?owner=${encodeURIComponent(ownerId)}` : ''}`),
@@ -558,7 +569,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       summary: () => call('GET', '/system/data/summary'),
       exportZip: () => zipDownload('/system/data/export', 'cmx-daten.zip'),
       deleteAll: (confirm) => call('POST', '/system/data/delete', { confirm }),
-      importZip: (file, mode, onProgress) => rawUpload(`${BASE}/system/data/import?mode=${mode}`, file, onProgress),
+      // vor dem Hochladen fragen: der Server lehnt sonst ab, während die grosse Datei noch läuft
+      importZip: async (file, mode, onProgress) => {
+        if (opts.confirm && !(await isConfirmed())) await askConfirmation();
+        return rawUpload(`${BASE}/system/data/import?mode=${mode}`, file, onProgress);
+      },
     },
     systemUpdates: {
       overview: () => call('GET', '/system/updates'),

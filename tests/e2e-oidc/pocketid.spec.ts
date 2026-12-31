@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import pg from 'pg';
 
 /** Echte Anmeldung über Pocket ID (Test-Container). Passkeys werden durch Einmal-Anmeldecodes der Admin-API ersetzt. */
 const env = Object.fromEntries(readFileSync('var/pocketid-test.env', 'utf8').trim().split('\n').map((l) => l.split(/=(.*)/s).slice(0, 2)));
@@ -81,4 +82,90 @@ test('Benutzer ohne CMX-Gruppe erhält verständliche Ablehnung, keine Sitzung',
   await expect(page.getByTestId('sign-in-error')).toContainText('keiner CMX-Gruppe');
   expect((await page.request.get('/api/v1/session')).status()).toBe(401);
   await expect(page).not.toHaveURL(/auth_error/);
+});
+
+const AUTHENTICATOR = { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } as const;
+type Passkey = { credentialId: string; isResidentCredential: boolean; privateKey: string; signCount: number; rpId?: string; userHandle?: string };
+/** Nachgebildetes Passkey-Gerät von Chromium; gilt je Fenster, darum mit demselben Passkey auch im neuen */
+async function authenticator(page: Page, credentials: Passkey[] = []) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', { options: AUTHENTICATOR });
+  for (const credential of credentials) await cdp.send('WebAuthn.addCredential', { authenticatorId, credential });
+  return async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials;
+}
+
+test('Regel 182: heikle Aktion verlangt den Passkey nochmals, Eingaben bleiben erhalten, danach 10 Minuten frei', async ({ page, context }) => {
+  // Passkey im Konto hinterlegen; angemeldet ist Pia danach nur per Einmal-Code
+  await pocketIdLogin(page, 'pia');
+  const keys = await authenticator(page);
+  await page.goto(`${e2e.pocketId}/settings/account`);
+  await page.getByRole('button', { name: /Passkey hinzufügen|Add Passkey/i }).first().click();
+  await expect.poll(async () => (await keys()).length).toBe(1);
+  const passkey = await keys();
+
+  await page.goto('/#/credentials/new?module=server');
+  await signInViaPocketId(page);
+  await page.getByTestId('credential-title').fill('Passkey-Probe');
+  await page.getByTestId('credential-password').fill('Geheim-182');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('credential-password-view')).toBeVisible();
+
+  // Abbrechen: verständliche Meldung, nichts angezeigt
+  await page.getByTestId('credential-reveal').click();
+  await expect(page.getByTestId('step-up')).toBeVisible();
+  await page.getByTestId('step-up-cancel').click();
+  await expect(page.getByText('Nicht mit Passkey bestätigt', { exact: false })).toBeVisible();
+  await expect(page.getByTestId('credential-password-view')).toHaveValue('••••••••••••');
+
+  // Ändern: die Eingabe steht noch da, wird nach dem Passkey von selbst gespeichert
+  await page.getByTestId('credential-username').fill('root');
+  await page.getByTestId('editor-save').click();
+  await expect(page.getByTestId('step-up')).toBeVisible();
+  await page.waitForTimeout(800); // Einblenden abwarten
+  if (process.env.CMX_SHOT_DIR) await page.screenshot({ path: `${process.env.CMX_SHOT_DIR}/bestaetigen.png` });
+  const popupOpens = context.waitForEvent('page');
+  await page.getByTestId('step-up-confirm').click();
+  const popup = await popupOpens;
+  await popup.waitForURL(/localhost:1412/);
+  await authenticator(popup, passkey);
+  // Pocket ID verlangt trotz bestehender Sitzung den Passkey
+  const proceed = popup.getByRole('button', { name: /Mit Passkey fortfahren|passkey/i });
+  await expect(proceed).toBeVisible();
+  if (process.env.CMX_SHOT_DIR) await popup.screenshot({ path: `${process.env.CMX_SHOT_DIR}/pocketid.png` });
+  const closed = popup.waitForEvent('close');
+  await proceed.click();
+  await closed;
+  await expect(page.getByTestId('step-up')).toHaveCount(0);
+  await expect(page.getByTestId('credential-username')).toHaveValue('root');
+  const saved = async () => ((await (await page.request.get('/api/v1/credentials?page=1&pageSize=25&q=Passkey-Probe')).json()) as { items: { username: string }[] }).items[0]?.username;
+  await expect.poll(saved).toBe('root');
+
+  // innerhalb der 10 Minuten ohne weitere Rückfrage
+  await page.getByTestId('credential-reveal').click();
+  await expect(page.getByTestId('credential-password-view')).toHaveValue('Geheim-182');
+  await expect(page.getByTestId('step-up')).toHaveCount(0);
+
+  // Aktion mit eigenem Tab (WordPress, Terminal): Die Bestätigung läuft im selben Tab, danach übernimmt CMX One ihn wieder
+  const db = new pg.Client({ connectionString: `${(process.env.CMX_TEST_PG_URL ?? 'postgres://cmx@127.0.0.1:55432').replace(/\/$/, '')}/cmx_oidc_e2e` });
+  await db.connect();
+  await db.query('UPDATE user_session SET confirmed_at = NULL');
+  await db.end();
+  const tabOpens = context.waitForEvent('page');
+  const result = page.evaluate(async (path) => {
+    const m = (await import(/* @vite-ignore */ path)) as typeof import('../../apps/web/src/app/step-up');
+    const w = window.open('about:blank', '_blank')!;
+    const release = m.confirmInWindow(w);
+    const ok = await m.requestConfirmation(async () => (await (await fetch('/api/v1/session/confirmation')).json()).confirmed);
+    release();
+    w.opener = null;
+    w.location.replace('/#/contacts?module=start');
+    return ok;
+  }, '/src/app/step-up.ts');
+  const tab = await tabOpens;
+  await tab.waitForURL(/localhost:1412/);
+  await authenticator(tab, passkey);
+  await tab.getByRole('button', { name: /Mit Passkey fortfahren|passkey/i }).click();
+  expect(await result).toBe(true);
+  await expect(tab.getByTestId('page-contacts')).toBeVisible();
 });

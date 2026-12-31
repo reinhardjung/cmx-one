@@ -6,6 +6,8 @@ import { importInstallNotes } from '../platform/install-notes';
 import { loadMailProvision, provisionMailbox } from '../mail/provision';
 import { audit } from '../audit';
 import { OidcClient, OidcError, randomToken, roleFromGroups, toolGroupsFrom, type IdClaims } from '../auth/oidc';
+import { byPasskey, CONFIRM_MINUTES, passkeyTime, setConfirmed } from '../auth/confirm';
+import { confirmedPage, failedPage } from '../auth/confirm-page';
 import { deriveKey, open, seal } from '../auth/seal';
 import { clearCookies, createSession, permissionsFor, revokeSession, sessionCookies } from '../auth/session';
 import { withTx } from '../db/pool';
@@ -29,6 +31,7 @@ function displayName(c: IdClaims): string {
  * Pocket ID (OIDC) – Phase 5. Registriert nur, wenn CMX_OIDC_ISSUER konfiguriert ist.
  *  GET  /auth/login               → Weiterleitung zu Pocket ID (state, nonce, PKCE S256)
  *  GET  /auth/callback            → Code-Tausch, ID-Token-Prüfung, Benutzerabgleich, Rollen aus Gruppen, Sitzung
+ *  GET  /auth/step-up             → Passkey nochmals verlangen (Regel 182), Rückkehr ebenfalls über /auth/callback
  *  POST /auth/backchannel-logout  → zentrale Abmeldung/Widerruf durch Pocket ID
  */
 export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { log: (m: string) => void }): OidcClient | null {
@@ -54,6 +57,60 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
     return new RawResponse(302, { Location: url, 'Set-Cookie': `${STATE_COOKIE}=${state}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=600${secure}` }, null);
   }, { public: true });
 
+  /* Regel 182: Fenster „Mit Passkey bestätigen“. Ändert die Anmeldung nicht, belegt nur den frischen Passkey dieser Sitzung. */
+  r.get('/auth/step-up', async (req) => {
+    const site = req.raw.headers['sec-fetch-site'];
+    if (site && site !== 'same-origin' && site !== 'none') return failedPage('foreign');
+    if (!req.sessionId || req.sessionKind !== 'oidc') return failedPage('session');
+    const state = randomToken();
+    const nonce = randomToken();
+    const verifier = randomToken(48);
+    await db.query('DELETE FROM oidc_login_state WHERE expires_at < now()');
+    await db.query("INSERT INTO oidc_login_state (state_hash, code_verifier, nonce, return_to, expires_at, session_id) VALUES ($1, $2, $3, '/', now() + interval '10 minutes', $4)", [sha(state), verifier, nonce, req.sessionId]);
+    let url: string;
+    try {
+      ({ url } = await client.reauthenticationUrl({ state, nonce, verifier }));
+    } catch (e) {
+      log(`[oidc] Bestätigung: ${(e as Error).message}`);
+      return failedPage('unavailable');
+    }
+    return new RawResponse(302, { Location: url, 'Set-Cookie': `${STATE_COOKIE}=${state}; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=600${secure}` }, null);
+  }, { public: true });
+
+  /** Rückkehr von Pocket ID nach „Mit Passkey bestätigen“ */
+  const confirmSession = async (st: { code_verifier: string; nonce: string; created_at: string; session_id: string }, code: string, ip: string | null, clearState: string): Promise<RawResponse> => {
+    let claims: IdClaims;
+    let pushed: boolean;
+    try {
+      claims = await client.verifyIdToken((await client.exchangeCode(code, st.code_verifier)).id_token, st.nonce);
+      pushed = !!(await client.meta()).pushed_authorization_request_endpoint;
+    } catch (e) {
+      log(`[oidc] Bestätigung abgewiesen: ${(e as Error).message}`);
+      return failedPage(e instanceof OidcError && e.reason === 'unavailable' ? 'unavailable' : 'invalid', [clearState]);
+    }
+    const s = (
+      await db.query(
+        `SELECT u.id, u.display_name, u.email, u.role, u.oidc_subject FROM user_session s JOIN app_user u ON u.id = s.user_id
+          WHERE s.id = $1 AND s.kind = 'oidc' AND s.revoked_at IS NULL AND s.expires_at > now() AND u.active`,
+        [st.session_id],
+      )
+    ).rows[0];
+    if (!s) return failedPage('session', [clearState]);
+    if (s.oidc_subject !== claims.sub) return failedPage('other_user', [clearState]);
+    // Mit PAR ist prompt=login gesichert; ohne PAR könnte der Browser es entfernen, dann muss das Token den Passkey nennen
+    const at = passkeyTime(claims, Math.floor(new Date(st.created_at).getTime() / 1000));
+    if (!at || (!pushed && !byPasskey(claims))) {
+      log('[oidc] Bestätigung abgewiesen: kein frischer Passkey im Token');
+      return failedPage('invalid', [clearState]);
+    }
+    const cookie = await withTx(db, async (tx) => {
+      const user = { id: s.id, displayName: s.display_name, email: s.email, role: s.role, permissions: [] };
+      await audit(tx, { user, ip }, 'session', s.id, 'login', `Mit Passkey bestätigt (gilt ${CONFIRM_MINUTES} Minuten)`);
+      return setConfirmed(tx, config, st.session_id, at);
+    });
+    return confirmedPage([cookie, clearState]);
+  };
+
   r.get('/auth/callback', async (req) => {
     const clearState = `${STATE_COOKIE}=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
     const withClear = (res: RawResponse) => new RawResponse(res.status, { ...res.headers, 'Set-Cookie': [...[res.headers['Set-Cookie'] ?? []].flat(), clearState] }, res.body);
@@ -62,8 +119,13 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
     const err = req.query.get('error');
     if (!state || state !== req.cookies[STATE_COOKIE]) return withClear(fail('invalid'));
     // state einmalig verbrauchen (auch bei Fehlern)
-    const st = (await db.query('DELETE FROM oidc_login_state WHERE state_hash = $1 RETURNING code_verifier, nonce, return_to, expires_at', [sha(state)])).rows[0];
+    const st = (await db.query('DELETE FROM oidc_login_state WHERE state_hash = $1 RETURNING code_verifier, nonce, return_to, expires_at, session_id, expires_at - interval \'10 minutes\' AS created_at', [sha(state)])).rows[0];
     if (!st || new Date(st.expires_at).getTime() < Date.now()) return withClear(fail('invalid'));
+    if (st.session_id) {
+      const wrongIssuer = req.query.has('iss') && req.query.get('iss') !== config.oidc!.issuer;
+      if (err || !code || code.length > 2000 || wrongIssuer) return failedPage(err === 'access_denied' ? 'cancelled' : 'invalid', [clearState]);
+      return confirmSession(st, code, req.ip, clearState);
+    }
     if (err) return withClear(fail(err === 'access_denied' ? 'cancelled' : 'invalid'));
     if (!code || code.length > 2000) return withClear(fail('invalid'));
     const iss = req.query.get('iss');
@@ -106,9 +168,12 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
       const s = await createSession(tx, config, u.id, 'oidc', ua, req.ip, claims.auth_time);
       const enc = tokenKey ? seal(tokenKey, idToken, s.id) : null;
       await tx.query('UPDATE user_session SET id_token_enc = $2, oidc_sid = $3 WHERE id = $1', [s.id, enc, claims.sid ?? null]);
+      // Gerade erst mit Passkey angemeldet: gilt zugleich als Bestätigung (Regel 182)
+      const at = byPasskey(claims) ? passkeyTime(claims, Math.floor(Date.now() / 1000) - CONFIRM_MINUTES * 60) : null;
+      const confirmCookie = at ? await setConfirmed(tx, config, s.id, at) : null;
       const user = { id: u.id, displayName: u.display_name, email: u.email, role: u.role, permissions: await permissionsFor(tx, u.id, u.role) };
       await audit(tx, { user, ip: req.ip }, 'session', u.id, 'login', `Anmeldung über Pocket ID (${role})`);
-      return { ...s, userId: u.id as string, displayName: u.display_name as string, email: u.email as string };
+      return { ...s, confirmCookie, userId: u.id as string, displayName: u.display_name as string, email: u.email as string };
     });
     if (!result) return withClear(fail('disabled'));
     // Zugänge der Installation in den Tresor des Administrators (ohne die Anmeldung aufzuhalten)
@@ -125,7 +190,7 @@ export function registerOidcRoutes(r: Router, { db, config, log }: AppDeps & { l
         .then(() => ensureDoctorSnippet(db))
         .then((made) => made && log('[install] Snippet „CMX One Doctor“ am eigenen Server angelegt'), (e) => log(`[install] Zuordnung fehlgeschlagen: ${(e as Error).message}`));
     if (role === 'admin') void importInstallNotes(db, config, result.userId).then((n) => n && log(`[install] ${n} Zugänge in den Tresor übernommen`), (e) => log(`[install] Tresor-Import fehlgeschlagen: ${(e as Error).message}`));
-    return new RawResponse(302, { Location: await afterLogin(db, st.return_to), 'Set-Cookie': [...sessionCookies(config, result), clearState] }, null);
+    return new RawResponse(302, { Location: await afterLogin(db, st.return_to), 'Set-Cookie': [...sessionCookies(config, result), ...(result.confirmCookie ? [result.confirmCookie] : []), clearState] }, null);
   }, { public: true });
 
   r.post('/auth/backchannel-logout', async (req) => {
