@@ -9,7 +9,7 @@ import { probePorts, publicHost } from '../../apps/server/src/hostsec/ports';
 
 /** deploy/hosting/cmx-ports (Regel 179) ohne root mit Ersatzbefehlen; Regelzeilen wie von ufw 0.36.2 ausgegeben */
 const SRC = 'deploy/hosting/cmx-ports';
-function box(x: { rules?: string[]; active?: boolean; ss?: string; docker?: string; added?: string; noTimer?: boolean }) {
+function box(x: { rules?: string[]; active?: boolean; ss?: string; docker?: string; udp?: string; wt0?: boolean; added?: string; noTimer?: boolean }) {
   const d = mkdtempSync(join(tmpdir(), 'cmx-ports-'));
   mkdirSync(join(d, 'bin'));
   const put = (n: string, body: string) => {
@@ -19,12 +19,12 @@ function box(x: { rules?: string[]; active?: boolean; ss?: string; docker?: stri
   writeFileSync(join(d, 'status'), x.active === false ? 'Status: inactive\n' : ['Status: active', 'Default: deny (incoming), allow (outgoing), disabled (routed)', '', 'To                         Action      From', '--                         ------      ----', ...(x.rules ?? []), ''].join('\n'));
   writeFileSync(join(d, 'added'), x.added ?? '');
   put('ufw', `echo "ufw $*" >> ${d}/calls; case "$*" in "status verbose"|status) cat ${d}/status ;; "show added") cat ${d}/added ;; esac`);
-  put('ss', `case "$1" in *u*) ;; *) printf '%s\\n' ${JSON.stringify(x.ss ?? '')} ;; esac`);
+  put('ss', `case "$1" in *u*) printf '%s\\n' ${JSON.stringify(x.udp ?? '')} ;; *) printf '%s\\n' ${JSON.stringify(x.ss ?? '')} ;; esac`);
   put('docker', `[ "$1" = ps ] && printf '%b\\n' ${JSON.stringify(x.docker ?? '')}; exit 0`);
   put('sshd', "echo 'port 22'");
   put('iptables', `echo "iptables $*" >> ${d}/calls; [ "$2" = -C ] && exit 1; exit 0`);
   put('ip6tables', 'exit 0');
-  put('ip', "echo 'default via 203.0.113.1 dev eth0 proto static'");
+  put('ip', `[ "$2" = link ] && exit ${x.wt0 ? 0 : 1}; echo 'default via 203.0.113.1 dev eth0 proto static'`);
   put('nft', 'exit 0');
   put('systemctl', `echo "systemctl $*" >> ${d}/calls`);
   put('systemd-run', `echo "systemd-run $*" >> ${d}/calls; exit ${x.noTimer ? 1 : 0}`);
@@ -83,6 +83,16 @@ describe('cmx-ports', () => {
     expect(c.at(-1)).toBe('systemctl enable zu.service');
     expect(b.run('keep', 'hosting', '--close=').shut).toEqual([]);
     expect(b.changes().slice(c.length)).toEqual(['ufw delete deny in on eth0 to any port 8099 proto tcp', expect.stringMatching(/^iptables -w -D DOCKER-USER .*9000:9000/), 'systemctl disable zu.service', 'systemctl daemon-reload']);
+  });
+  it('NetBird: App (auch WireGuard im Kernel) und eigener NetBird-Server werden nie gemeldet oder geschlossen', () => {
+    const wg = (x: string) => `UNCONN 0 0 0.0.0.0:51820 0.0.0.0:* ${x}`;
+    const rules = [rule('22/tcp'), ...WEB, rule('51820/udp')];
+    for (const b of [box({ rules, udp: wg('users:(("netbird",pid=1,fd=3))') }), box({ rules, udp: wg(''), wt0: true }), box({ rules, docker: 'netbird-server\\tvpn\\t0.0.0.0:3478->3478/udp, 0.0.0.0:51820->51820/udp' })]) {
+      for (const mode of [['keep', 'hosting'], ['look']]) expect(b.run(...mode, '--close=51820/udp,3478/udp')).toMatchObject({ extra: [], shut: [] });
+      expect(b.changes()).toEqual([]);
+    }
+    // ohne NetBird ist derselbe Port unbekannt
+    expect(box({ rules, udp: wg('') }).run('keep', 'hosting').extra).toEqual([{ port: '51820/udp', by: '' }]);
   });
   it('ausgeschaltete Firewall und fremde Server bleiben unberührt', () => {
     const off = box({ active: false });

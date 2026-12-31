@@ -278,6 +278,15 @@ def needed(role, docker):
     return need
 
 
+def netbird(own, docker):
+    """VPN (Regel 181): NetBird-App auf dem Server (WireGuard) und Container eines eigenen NetBird-Servers, nie melden oder schliessen"""
+    app = [p for p, by in own.items() if by.startswith('netbird')]
+    # WireGuard im Kernel nennt kein Programm; dann zählt der Anschluss wt0 der App
+    if own.get((51820, 51820, 'udp')) == '' and run('ip', '-o', 'link', 'show', 'wt0')[0] == 0:
+        app.append((51820, 51820, 'udp'))
+    return app + [p for p, names in docker.items() if any('netbird' in n.lower() for n in names)]
+
+
 # ---------------------------------------------------------------- Befehle
 def report(role, ssh, close=None):
     """role None = Server, den CMX One nicht eingerichtet hat"""
@@ -307,7 +316,7 @@ def report(role, ssh, close=None):
             elif p not in docker:
                 log.append({'port': name, 'at': now})
     # Websites sind auf jedem Server üblich
-    known = set(need) | set(WEB) | {(s, s, 'tcp') for s in r['ssh']}
+    known = set(need) | set(WEB) | {(s, s, 'tcp') for s in r['ssh']} | set(netbird(own, docker))
     if close is not None:
         r['failed'] = close_ports(close, shut, known, own, docker, wan, active, default, rules)
         active, default, rules = ufw_status()
