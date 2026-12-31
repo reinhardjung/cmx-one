@@ -14,7 +14,7 @@ import { withTx, type Db, type Queryable } from '../db/pool';
 import { addSystemNote } from '../engine/repo';
 import { ownServerId } from '../platform/install-owner';
 import { enqueueServerJob } from './jobs';
-import { hostingRebootReady } from './reboot';
+import { hostingRebootReady, REMOTE_ACTIONS } from './reboot';
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const LOG_BYTES = 60_000;
@@ -79,8 +79,8 @@ const runDto = (r: Record<string, unknown>): HostActionRun => ({
 export async function hostActions(db: Db, config: Pick<ServerConfig, 'hostsecDir' | 'termix'>, serverId: string): Promise<HostActions> {
   const own = (await ownServerId(db)) === serverId;
   const runs = (await db.query(`${RUN_SELECT} WHERE a.server_id = $1 ORDER BY a.created_at DESC LIMIT 10`, [serverId])).rows.map(runDto);
-  // anderer Server mit CMX-Zugang: nur Neustart und Updates (22.12.2026, Regel 162)
-  if (!own) return (await hostingRebootReady(db, config, serverId)) ? { available: true, reason: null, kinds: ['reboot', 'updates_reboot'], runs } : { available: false, reason: null, runs };
+  // anderer Server mit CMX-Zugang: nur Neustart, Updates (Regel 162) und Firewall (Regel 179)
+  if (!own) return (await hostingRebootReady(db, config, serverId)) ? { available: true, reason: null, kinds: [...REMOTE_ACTIONS], runs } : { available: false, reason: null, runs };
   if (!(await hostsecReady(config))) return { available: false, reason: 'Der Reparatur-Dienst ist auf diesem Server noch nicht eingerichtet. Er kommt mit dem nächsten Update von CMX One.', runs };
   return { available: true, reason: null, runs };
 }

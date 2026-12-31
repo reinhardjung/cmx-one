@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""CMX One – Ports der Server-Firewall (Regel 179, 31.12.2026). Läuft als root, nur Standardbibliothek.
+
+  keep cmx|hosting   Server von CMX One: nötige Ports nachtragen, unbekannte offene nennen
+  look               übrige Server: nur lesen, nichts ändern
+  enable cmx|hosting|other   Firewall einschalten (nur nach einem Klick in CMX One)
+  confirm            nach „enable other|hosting“ über eine NEUE Verbindung: eingeschaltet lassen
+Weitere Angaben: --ssh=<$SSH_CONNECTION>  --probe=<adresse>:<port>[,<port>…]  --text (Klartext statt JSON)
+
+Ausgabe: eine Zeile JSON. Grundsätze:
+  - Der SSH-Zugang wird nie eingeschränkt. Gibt es schon eine Regel dafür (auch „nur über NetBird“), bleibt sie.
+  - „keep“ schliesst nie etwas. Eigene Regeln der Administration (deny, nur bestimmte Absender) bleiben, wie sie sind.
+  - Eine ausgeschaltete Firewall schaltet „keep“ nicht ein.
+  - Aus der Ferne eingeschaltet, geht die Firewall nach 3 Minuten von selbst wieder aus, wenn „confirm“ ausbleibt.
+  - Von Docker veröffentlichte Ports sind offen, egal was ufw sagt; sie zählen darum nach dem, was Docker meldet.
+"""
+import ipaddress, json, os, re, socket, subprocess, sys, time
+
+STATE = os.environ.get('CMX_PORTS_STATE', '/var/lib/cmx-ports.json')
+BACK = 'cmx-firewall-back'
+WEB = [(80, 80, 'tcp'), (443, 443, 'tcp'), (443, 443, 'udp')]
+# Dienste im lokalen Netz bzw. Antworten, die conntrack ohnehin durchlässt: nie eigens öffnen
+LOCAL_UDP = {68, 546, 631, 1900, 5353}
+AGAIN = 3  # so oft in 24 Stunden nachgetragen: Etwas auf dem Server schliesst den Port, nicht weiter dagegenhalten
+
+
+def run(*cmd, timeout=60):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env={**os.environ, 'LC_ALL': 'C'}, stdin=subprocess.DEVNULL)
+        return p.returncode, p.stdout, p.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, '', str(e)
+
+
+def text(p):
+    return f'{p[0]}/{p[2]}' if p[0] == p[1] else f'{p[0]}-{p[1]}/{p[2]}'
+
+
+def ufw_name(p):
+    return f'{p[0]}/{p[2]}' if p[0] == p[1] else f'{p[0]}:{p[1]}/{p[2]}'
+
+
+def public(addr):
+    """an dieser Adresse von aussen erreichbar?"""
+    a = addr.strip('[]').split('%')[0]
+    if a in ('*', '', '0.0.0.0', '::'):
+        return True
+    try:
+        ip = ipaddress.ip_address(a)
+        ip = getattr(ip, 'ipv4_mapped', None) or ip
+        return ip.is_unspecified or ip.is_global
+    except ValueError:
+        return False
+
+
+# ---------------------------------------------------------------- Stand lesen
+def listeners():
+    """offene Anschlüsse des Servers selbst: [(port, port, proto, Programm)]"""
+    out = {}
+    for proto, flag in (('tcp', '-Hltnp'), ('udp', '-Hlunp')):
+        for line in run('ss', flag)[1].splitlines():
+            f = line.split()
+            if len(f) < 4:
+                continue
+            addr, _, port = f[3].rpartition(':')
+            m = re.search(r'\(\("([^"]{1,40})"', line)
+            by = m.group(1) if m else ''
+            if port.isdigit() and public(addr) and by != 'docker-proxy':
+                out.setdefault((int(port), int(port), proto), by)
+    return out
+
+
+def docker_ports():
+    """von Containern nach aussen veröffentlicht: {(von, bis, proto): (Container, Compose-Projekt)}"""
+    out = {}
+    rc, txt, _ = run('docker', 'ps', '--format', '{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Ports}}')
+    for line in txt.splitlines() if rc == 0 else []:
+        name, project, ports = (line.split('\t') + ['', ''])[:3]
+        for part in ports.split(', '):
+            m = re.fullmatch(r'(.*):(\d+)(?:-(\d+))?->\d+(?:-\d+)?/(tcp|udp)', part.strip())
+            if m and public(m.group(1)):
+                out[(int(m.group(2)), int(m.group(3) or m.group(2)), m.group(4))] = (name, project)
+    return out
+
+
+def ssh_ports(own_listeners, ssh):
+    if os.geteuid() == 0:
+        os.makedirs('/run/sshd', exist_ok=True)  # „sshd -T“ bricht sonst ab (SSH per Socket)
+    found = {int(p) for p in re.findall(r'^port (\d+)$', run('sshd', '-T')[1], re.M)}
+    found |= {p[0] for p, by in own_listeners.items() if p[2] == 'tcp' and by == 'sshd'}
+    # Port der Verbindung, über die CMX One gerade da ist
+    f = ssh.split()
+    if len(f) == 4 and f[3].isdigit():
+        found.add(int(f[3]))
+    return sorted(found) or [22]
+
+
+def ufw_status():
+    """(aktiv, Vorgabe eingehend, Regeln in Reihenfolge)"""
+    rc, out, _ = run('ufw', 'status', 'verbose')
+    if rc != 0 or not re.search(r'^Status: active$', out, re.M):
+        return False, 'deny', []
+    default = re.search(r'^Default: (\w+) \(incoming\)', out, re.M)
+    rules = []
+    for line in out.splitlines():
+        m = re.match(r'(\S.*?)\s{2,}(ALLOW|DENY|REJECT|LIMIT)(?: (IN|OUT|FWD))?\s{2,}(\S.*?)(?:\s+#.*)?$', line)
+        if not m or m.group(3) in ('OUT', 'FWD') or '(v6)' in line:
+            continue
+        to, src = re.sub(r' \([^)]*\)', '', m.group(1)).strip(), m.group(4).strip()
+        spec = to.split()[0] if ' on ' not in to else to.split(' on ')[0].strip()
+        limited = src != 'Anywhere' or ' on ' in to
+        if spec == 'Anywhere':
+            rules.append((m.group(2), [(1, 65535)], None, limited))
+            continue
+        # „203.0.113.5 22/tcp“: nur für eine bestimmte eigene Adresse
+        word = to.split(' on ')[0].split()[-1]
+        limited = limited or len(to.split(' on ')[0].split()) > 1
+        nums, _, proto = word.partition('/')
+        if re.fullmatch(r'[\d:,]+', nums):
+            r = [tuple(int(x) for x in (a.split(':') * 2)[:2]) for a in nums.split(',') if a]
+            rules.append((m.group(2), r, proto or None, limited))
+    return True, default.group(1) if default else 'deny', rules
+
+
+def verdict(rules, default, p):
+    """open | blocked | limited | closed – ufw nimmt die erste passende Regel"""
+    worst = 'open'
+    for port in {p[0], p[1]}:
+        limited = False
+        for action, ranges, proto, lim in rules:
+            if (proto and proto != p[2]) or not any(a <= port <= b for a, b in ranges):
+                continue
+            if lim:
+                limited = True
+                continue
+            got = 'open' if action in ('ALLOW', 'LIMIT') else 'blocked'
+            break
+        else:
+            got = 'open' if default == 'allow' else 'closed'
+        if limited and got != 'open':
+            got = 'limited'
+        if got != 'open':
+            worst = got
+    return worst
+
+
+def other_firewall():
+    """filtert etwas anderes als ufw den eingehenden Verkehr? (firewalld, eigene iptables- oder nft-Regeln)"""
+    if run('systemctl', 'is-active', 'firewalld')[1].strip() == 'active':
+        return True
+    if re.search(r'^-P INPUT DROP$|^-A INPUT -j (DROP|REJECT)\b', run('iptables', '-S', 'INPUT')[1], re.M):
+        return True
+    return bool(re.search(r'hook input [^;]*; policy drop;', run('nft', 'list', 'ruleset')[1]))
+
+
+def load():
+    try:
+        with open(STATE) as f:
+            return [x for x in json.load(f)['opened'] if isinstance(x['port'], str) and isinstance(x['at'], int)][-50:]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def save(opened):
+    t = STATE + '.neu'
+    with open(t, 'w') as f:
+        json.dump({'opened': opened[-50:]}, f)
+    os.replace(t, STATE)
+
+
+def needed(role, docker):
+    need = list(WEB)
+    if role == 'cmx':
+        # jedes Paket bringt seine Ports selbst mit: was die Container von CMX One veröffentlichen
+        need += sorted(p for p, (_, project) in docker.items() if project == 'cmx-one' and p not in need)
+    return need
+
+
+# ---------------------------------------------------------------- Befehle
+def report(role, change, ssh):
+    own, docker = listeners(), docker_ports()
+    active, default, rules = ufw_status()
+    r = {'v': 1, 'fw': 'active' if active else 'other' if other_firewall() else 'inactive', 'ssh': ssh_ports(own, ssh), 'need': [], 'blocked': [], 'extra': [], 'opened': []}
+    if not role:
+        return r
+    need = needed(role, docker)
+    r['need'] = [text(p) for p in need]
+    log = load()
+    now = int(time.time())
+    if active:
+        for p in [(s, s, 'tcp') for s in r['ssh']] + need:
+            is_ssh = p[0] in r['ssh'] and p[2] == 'tcp'
+            v = verdict(rules, default, p)
+            if v in ('open', 'limited'):
+                continue
+            name = text(p)
+            again = sum(1 for x in log if x['port'] == name and x['at'] > now - 86400) >= AGAIN
+            if v == 'blocked' or again or not change:
+                # für Ports von Docker wirkt die Regel nicht, sie sind trotzdem offen
+                if p not in docker:
+                    r['blocked'].append(name)
+                continue
+            if run('ufw', 'allow', ufw_name(p), *([] if is_ssh else ['comment', 'CMX One']))[0] != 0:
+                r['blocked'].append(name)
+            elif p not in docker:
+                log.append({'port': name, 'at': now})
+        if change and log:
+            save(log)
+    known = set(need) | {(s, s, 'tcp') for s in r['ssh']}
+    inside = lambda p: any(k[2] == p[2] and k[0] <= p[0] and p[1] <= k[1] for k in known)
+    r['extra'] = [{'port': text(p), 'by': name} for p, (name, _) in sorted(docker.items()) if not inside(p)]
+    if active:
+        r['extra'] += [{'port': text(p), 'by': by} for p, by in sorted(own.items()) if not inside(p) and p not in docker and p[0] not in LOCAL_UDP and verdict(rules, default, p) == 'open']
+    r['extra'] = r['extra'][:40]
+    r['opened'] = log
+    return r
+
+
+def enable(role, ssh):
+    if other_firewall():
+        return 'Auf dem Server ist schon eine andere Firewall aktiv. Nichts geändert.'
+    if role != 'cmx':
+        with open('/proc/sys/net/ipv4/ip_forward') as f:
+            routes = f.read().strip() == '1'
+        if routes and run('docker', 'version')[0] != 0:
+            return 'Der Server leitet Verkehr für andere Geräte weiter (Router oder VPN). Die Firewall könnte das unterbrechen. Nichts geändert.'
+    if run('ufw', 'version')[0] != 0:
+        os.environ['DEBIAN_FRONTEND'] = 'noninteractive'
+        for cmd in (['update', '-qq'], ['install', '-y', '-qq', 'ufw']):
+            rc, _, err = run('apt-get', '-o', 'DPkg::Lock::Timeout=60', *cmd, timeout=100)
+        if rc != 0:
+            return f'Die Firewall (ufw) liess sich nicht installieren. Nichts geändert. {err.strip()[-300:]}'
+    if ufw_status()[0]:
+        return None
+    if role != 'cmx' and run('ss', '-Hltn')[0] != 0:
+        return 'Auf dem Server lässt sich nicht feststellen, was von aussen gebraucht wird (Befehl ss fehlt). Nichts geändert.'
+    own, docker = listeners(), docker_ports()
+    ports = ssh_ports(own, ssh)
+    added = [x[4:] for x in run('ufw', 'show', 'added')[1].splitlines() if x.startswith('ufw ')]
+    if any(x.startswith(('deny', 'reject')) and re.search(rf'\b{s}(/tcp)?\b', x) for x in added for s in ports):
+        return 'Eine vorhandene Regel sperrt den SSH-Zugang. Nichts geändert.'
+    todo = [f'{s}/tcp' for s in ports if not (role != 'other' and any(re.search(rf'^allow .*\bport {s}\b', x) for x in added))]
+    need = [] if role == 'other' else needed(role, docker)
+    if role != 'cmx':
+        # was heute von aussen erreichbar ist, bleibt es
+        need += [p for p in own if p not in need and p[0] not in ports and p[0] not in LOCAL_UDP]
+    todo += [ufw_name(p) for p in need]
+    if role != 'cmx':
+        run('systemctl', 'stop', BACK + '.timer')
+        if run('systemd-run', '--quiet', '--collect', '--unit', BACK, '--on-active=180', 'ufw', '--force', 'disable')[0] != 0:
+            return 'Die Absicherung gegen das Aussperren liess sich nicht einrichten. Nichts geändert.'
+    for args in (['default', 'deny', 'incoming'], ['default', 'allow', 'outgoing'], *(['allow', x] for x in todo), ['--force', 'enable']):
+        rc, _, err = run('ufw', *args)
+        if rc != 0:
+            run('ufw', '--force', 'disable')
+            return f'Die Firewall liess sich nicht einschalten und ist wieder aus. {err.strip()[-300:]}'
+    try:
+        with open(STATE + '.ssh', 'w') as f:
+            f.write(ssh)
+    except OSError:
+        pass
+    return None
+
+
+def confirm(ssh):
+    try:
+        with open(STATE + '.ssh') as f:
+            before = f.read()
+    except OSError:
+        before = ''
+    # dieselbe Verbindung beweist nichts: bestehende lässt die Firewall immer durch
+    if not ssh or ssh == before:
+        return 'Eine neue Verbindung liess sich nicht nachweisen.'
+    if not ufw_status()[0]:
+        return 'Die Firewall ist schon wieder aus.'
+    if run('systemctl', 'stop', BACK + '.timer')[0] != 0:
+        return 'Die Absicherung liess sich nicht beenden.'
+    return None
+
+
+def probe(spec):
+    """von diesem Server aus andere erreichen: Ports, die nicht antworten"""
+    host, _, ports = spec.rpartition(':')
+    bad = []
+    for p in ports.split(','):
+        for _ in range(2):
+            try:
+                socket.create_connection((host, int(p)), 4).close()
+                break
+            except OSError:
+                pass
+        else:
+            bad.append(int(p))
+    return bad
+
+
+def main(argv):
+    opt = dict(a[2:].split('=', 1) for a in argv if a.startswith('--') and '=' in a)
+    pos = [a for a in argv if not a.startswith('--')]
+    mode, role = (pos + ['', ''])[:2]
+    ssh = opt.get('ssh', '')
+    if mode == 'look' or (mode == 'keep' and role in ('cmx', 'hosting')):
+        r = report(role if mode == 'keep' else None, mode == 'keep', ssh)
+        if opt.get('probe'):
+            r['closed'] = probe(opt['probe'])
+    elif mode == 'enable' and role in ('cmx', 'hosting', 'other'):
+        r = {'v': 1, 'error': enable(role, ssh), 'rules': run('ufw', 'status')[1][-4000:]}
+    elif mode == 'confirm':
+        r = {'v': 1, 'error': confirm(ssh)}
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if '--text' in argv:
+        print(r.get('error') or r.get('rules', ''))
+        return 1 if r.get('error') else 0
+    print(json.dumps(r))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
