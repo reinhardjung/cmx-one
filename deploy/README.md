@@ -365,6 +365,17 @@ einem Anwendungspasswort aus „WebDAV-Zugang“ (Werkzeugleiste der Dateiseiten
 dort nicht. Ein vorgeschalteter Proxy muss die Methoden PROPFIND, PROPPATCH, MKCOL, COPY, MOVE, LOCK und UNLOCK
 durchlassen und den Header `Authorization` weitergeben.
 
+## Virenschutz (ClamAV)
+
+Regel 188. `services/clamav` prüft Uploads und die Mails des eigenen Mailservers, er durchsucht nie den Server.
+
+- `CMX_VIRUS` in `.env`: `1` an, `0` aus, leer = von selbst an, sobald der Server mindestens 16 GB Arbeitsspeicher hat und 3 GB davon frei sind (mit noch nicht geladener lokaler KI entsprechend mehr). Umschalten unter System → Pakete.
+- Braucht dauernd rund 1 GB Arbeitsspeicher (Grenze 2 GB) und 1 GB Platz. Beim Laden neuer Signaturen warten Prüfungen 10 bis 20 Sekunden.
+- Signaturen: `freshclam` im selben Container, viermal täglich von `database.clamav.net` (ausgehend, Port 443).
+- Zustand: `./cmx.sh doctor`. Fällt ClamAV aus, startet er von selbst neu; nach 30 Minuten Ausfall kommt ein System-Ticket.
+- Mails: `services/mail/stalwart.py virus` trägt die Prüfung in Stalwart ein oder entfernt sie.
+- Hosting-Server: kein dauernder Dienst. Die Malware-Prüfung von WordPress startet ClamAV für die Dauer der Prüfung (Volume `cmx-clamav`), braucht dafür 2 GB freien Arbeitsspeicher und lässt sie sonst aus.
+
 ## Alarmierung
 
 Monitoring-Werkzeuge melden an `https://<domain>/api/v1/monitoring/<quelle>` (`system`, `uptime-kuma`, `beszel`,
