@@ -87,6 +87,34 @@ describe('7.4 Host-Sicherheit', () => {
     await expect(c.api().hostSecurity.refresh(server.id)).rejects.toMatchObject({ code: 'forbidden' });
   });
 
+  it('Web-Firewall (Regel 179): Treffer gelangen mit dem Status in die Auswertung; Plugin der vorigen Version: Status ohne sie', async () => {
+    const { s, api, server, f } = await setup();
+    const now = Math.floor(Date.now() / 1000);
+    const waf = `\n@@CMX:waf_hits\nnow ${now}\n${JSON.stringify({ d: 'shop.example.ch', n: 1 })}\n${JSON.stringify({ d: 'shop.example.ch', i: 'tx1', t: now - 60, c: '198.51.100.7', u: '/kasse', r: [942100], l: true, s: true, b: false, p: 1 })}`;
+    const commands: string[] = [];
+    f.execHandler.fn = (cmd) => (cmd.includes('cscli decisions') ? (commands.push(cmd), { stdout: waf + STATUS, code: 0 }) : null);
+    await api.hostSecurity.refresh(server.id);
+    await drain(s);
+    expect(commands[0]).toContain('waf_hits');
+    expect((await s.db.query("SELECT subject FROM ticket WHERE subject LIKE '%Web-Firewall%'")).rows).toEqual([{ subject: '[System] Web-Firewall: Fehlalarm prüfen (Web 1)' }]);
+    // Termix kennt „waf_since“ noch nicht
+    const real = globalThis.fetch;
+    const sent: string[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const body = String(init?.body ?? '');
+      if (body.includes('security_status')) sent.push(body);
+      return real(url, body.includes('waf_since') ? { ...init, body: body.replace('waf_since', 'unbekannt') } : init);
+    }) as typeof fetch;
+    try {
+      await api.hostSecurity.refresh(server.id);
+      await drain(s);
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(sent.map((b) => b.includes('waf_since'))).toEqual([true, false]);
+    expect((await api.hostSecurity.status(server.id)).error).toBeNull();
+  });
+
   it('CMX-Erweiterung in Termix aus (Regel 164): verständliche Meldung statt 503, danach geht es wieder', async () => {
     const { s, api, server, f } = await setup();
     f.execHandler.fn = (cmd) => (cmd.includes('cscli decisions') ? { stdout: STATUS, code: 0 } : null);

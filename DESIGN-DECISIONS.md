@@ -508,3 +508,13 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - Eine von Hand erfasste Transaktion braucht einen Betrag. Import, Kopien und alte Einträge ohne Betrag bleiben möglich.
     - Zeilenmenü und Editor bieten dasselbe an: Übergaben ohne Duplizieren und Archivieren (Regel 69), SSH-Keys ohne Duplizieren.
     - Geprüft in `tests/e2e/ux-consistency.spec.ts`.
+
+179. **Sicherheitsaufgaben als System-Ticket, Web-Firewall wertet sich selbst aus** (31.12.2026, Reiny: „Damit sowas nicht vergessen geht und immer ausgeführt wird. Und wenn du etwas übernehmen kannst automatisch, dann macht das auch“): Was an der Sicherheit zu tun ist, steht in einem Ticket der Gruppe „System“ (Aufbau nach Regel 163). Neue Seiten oder Knöpfe gibt es dafür nicht.
+    - **Web-Firewall:** Neue Websites laufen im Erkennungsmodus. CMX One liest das Protokoll jede Stunde und trennt Angriffe von Fehlalarmen. Nach 14 Tagen ohne Fehlalarm sagt das Ticket „kann jetzt blockieren“ mit dem genauen Klickweg; bei einem Fehlalarm nennt es Seite und Ausnahme. Wird schon blockiert, kommt ein dringenderes Ticket, sobald wahrscheinlich echte Besucher abgewiesen werden.
+    - **Umgestellt wird nie von selbst,** auch Ausnahmen trägt CMX One nie selbst ein: Wer die Website kennt, entscheidet, sonst könnte ein Angreifer sich eine Ausnahme verschaffen.
+    - **Fehlalarm heisst:** Die Anfrage kam von einer Seite der Website selbst, nicht von einem Suchprogramm, und war angemeldet oder betraf mindestens zwei Besucher. Ein Einzelfall wird genannt, hält aber nichts auf.
+    - **Weitere Tickets:** keine, gescheiterte oder über 36 Stunden alte Sicherung ausserhalb des Servers; einmal „Ist der Instanzschlüssel sicher aufbewahrt?“; Firewall oder CrowdSec fehlt auf einem anderen Server (auch wenn das schon länger so ist, einmal; geschlossen heisst so gewollt). Updates und Neustart melden weiterhin P1 und P2.
+    - **Ein Ticket je Thema und Server.** Es wird nachgeführt, schreibt höchstens eine E-Mail am Tag und schliesst sich selbst. Ein von Hand geschlossenes Ticket kommt erst bei einem neuen Punkt wieder.
+    - **Datenschutz:** Vom Server kommen nur Zeit, Pfad ohne Parameter, Regelnummern und die Adresse des Besuchers, die CMX One nur als Prüfwert speichert. Nach 15 Tagen wird alles gelöscht.
+    - **Nicht enthalten:** die Adresse von CMX One selbst (dort gibt es kein eigenes Protokoll) und die Frage, ob jemand einen Passkey hat (nicht zuverlässig lesbar). Kein Ticket fordert zur NetBird-App auf, solange die VPN-Sperre auch CMX One einschliesst.
+    - Im Code: `apps/server/src/hostsec/waf-watch.ts`, `self-check.ts`, `state-ticket.ts`.

@@ -1,8 +1,8 @@
 /**
  * Stündliche Sicherheitsprüfung (17.12.2026, Alarmregeln S1/S2): CMX liest den Sicherheitsstatus jedes Servers mit
  * geprüftem CMX-Zugang einmal pro Stunde selbst und meldet Probleme als System-Ticket mit E-Mail (Quelle „system“ im
- * Alarm-Eingang, ein Vorfall je Server und Punkt). Eigener CMX-Server: jedes Problem; andere Server: nur, was neu
- * auftritt (vorher in Ordnung). Ist der Punkt wieder in Ordnung, wird der Vorfall entstört.
+ * Alarm-Eingang, ein Vorfall je Server und Punkt). Eigener CMX-Server: jedes Problem; andere Server: was neu
+ * auftritt (vorher in Ordnung), dazu einmal eine fehlende Firewall und fehlendes CrowdSec (Regel 179). Ist der Punkt wieder in Ordnung, wird der Vorfall entstört.
  */
 import { HOST_ALARM_KEYS, hostIssues, type HostSecurity } from '@cmx/contracts';
 import { KeyRing } from '../auth/keys';
@@ -94,6 +94,33 @@ export function rowToStatus(r: Record<string, unknown> | undefined): HostSecurit
   };
 }
 
+/** verständlicher Text je Punkt (Regel 163): was los ist und was zu tun ist */
+export function hostAlarmText(key: string, server: string, own: boolean): { what: string; todo: string } {
+  const on = `auf dem Server «${server}»`;
+  const button = 'Öffne den Server und klicke in der Karte «Sicherheit» auf den Knopf neben dem Hinweis.';
+  const prepare = 'Öffne den Server und klicke in der Karte «Hosting» auf «Erneut vorbereiten».';
+  const care = 'Gib das Ticket an die Person weiter, die diesen Server betreut.';
+  const fix = own ? button : `Laufen auf dem Server Websites aus CMX One: ${prepare} Sonst: ${care}`;
+  const T: Record<string, [string, string]> = {
+    crowdsec: [`CrowdSec läuft ${on} nicht. Es sperrt Adressen, die den Server angreifen, zum Beispiel beim Ausprobieren von Passwörtern.`, fix],
+    firewall: [
+      `Die Firewall ${on} ist aus. Dienste, die nur für den Server selbst gedacht sind, können damit aus dem Internet erreichbar sein.`,
+      own ? button : `Schützt eine Firewall beim Anbieter den Server, zum Beispiel bei Contabo: Schliesse dieses Ticket, es kommt dafür nicht wieder. Sonst: ${care} Wichtig dabei: Zuerst den Zugang für CMX One erlauben, dann einschalten, sonst sperrst du CMX One aus.`,
+    ],
+    wazuh: [`Die Überwachung mit Wazuh läuft ${on} nicht. Angriffe und Sicherheitslücken auf diesem Server fallen nicht mehr auf.`, own ? button : care],
+    wazuh_connection: [`Wazuh läuft ${on}, meldet sich aber nicht. Angriffe und Sicherheitslücken auf diesem Server fallen nicht mehr auf.`, own ? button : care],
+    ssh_password: [`Die Anmeldung mit einem Passwort ist ${on} erlaubt. Passwörter lassen sich ausprobieren, Schlüssel nicht.`, own ? care : fix],
+    ssh_root: [`Das oberste Konto (root) darf sich ${on} direkt von aussen anmelden.`, own ? care : fix],
+    caddy: ['Der Webserver von CMX One läuft nicht. CMX One und die Zusatzdienste sind darum vielleicht nicht erreichbar.', care],
+    coraza: ['Die Web-Firewall vor CMX One fehlt.', 'Installiere unter System → Updates die neueste Version, damit kommt sie zurück.'],
+    geoip: ['Die Liste, die eine Internet-Adresse einem Land zuordnet, fehlt. Ländersperren wirken darum nicht.', button],
+    permissions: [`CMX One darf ${on} nicht alles lesen und kann den Schutz darum nicht vollständig prüfen.`, own ? button : fix],
+    reboot: [`Der Server «${server}» braucht nach Updates einen Neustart. Bis dahin sind einige Updates noch nicht wirksam.`, 'Öffne den Server und klicke in der Karte «Sicherheit» auf «Server neu starten». CMX One ist dann einige Minuten nicht erreichbar, am besten also am Abend.'],
+  };
+  const [what, todo] = T[key] ?? [`Bei der stündlichen Prüfung ist ${on} etwas aufgefallen.`, care];
+  return { what, todo };
+}
+
 /** Alarme nach einem erfolgreichen Sicherheitsstatus auslösen bzw. entstören */
 export async function evaluateHostAlarms(db: Db, config: ServerConfig, serverId: string, prev: HostSecurity | null, cur: HostSecurity): Promise<void> {
   const own = (await ownServerId(db)) === serverId;
@@ -109,16 +136,18 @@ export async function evaluateHostAlarms(db: Db, config: ServerConfig, serverId:
   );
   const intake = alarmIntake(db, config);
   const keys = new KeyRing(config.instanceKey);
-  const link = `${config.publicOrigin}/#/servers/${serverId}?module=server`;
   const stamp = Date.now();
   for (const i of now) {
     const key = `hostsec:${serverId}:${i.key}`;
     const inc = firing.get(key);
     // läuft bereits ein gemeldeter Vorfall (Ticket offen oder gelöscht): nichts Neues melden
     if (alreadyReported(inc)) continue;
-    // andere Server: nur neu Auftretendes (erste Prüfung zählt nicht)
-    if (!own && (!prev || before.has(i.key))) continue;
-    const rule = HOST_ALARM_KEYS[i.key]!;
+    // andere Server: neu Auftretendes; was schon länger so ist, nur bei fehlender Firewall und CrowdSec, und nur einmal
+    // (Ticket geschlossen = so gewollt, z. B. Firewall beim Anbieter)
+    const known = !own && (!prev || before.has(i.key));
+    if (known && (!(i.key === 'firewall' || i.key === 'crowdsec') || inc?.state === 'firing')) continue;
+    const rule = known ? { severity: 'warning' as const, email: true } : HOST_ALARM_KEYS[i.key]!;
+    const text = hostAlarmText(i.key, server.name, own);
     await intake(
       'system',
       {
@@ -127,7 +156,10 @@ export async function evaluateHostAlarms(db: Db, config: ServerConfig, serverId:
         incident_key: key,
         resource: server.name,
         summary: `${i.text} (${server.name})`,
-        message: `${i.text} auf dem Server „${server.name}“.${i.fix && own ? '\n\nIn CMX One beheben: Server öffnen, Kachel „Sicherheit“, Knopf neben dem Hinweis.' : ''}\n\nServer in CMX: ${link}`,
+        what: text.what,
+        todo: text.todo,
+        details: [`Festgestellt: ${i.text}`],
+        server_id: serverId,
         state: 'firing',
         severity: i.key === 'reboot' ? 'info' : rule.severity,
         priority: i.key === 'reboot' ? 'low' : undefined,

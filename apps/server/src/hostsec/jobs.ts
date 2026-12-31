@@ -9,9 +9,11 @@ import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
 import { syncServer } from '../routes/terminal';
 import { withTermix } from '../termix/client';
-import { parseAppVersion, parseContainers, parseHostSecurity } from './parse';
+import { parseAppVersion, parseContainers, parseHostSecurity, parseWafHits } from './parse';
 import { hostActionTick, ownCaddyStatus, ownServerId } from './actions';
 import { statusFailed, statusWorked } from './check-failed';
+import { evaluateWaf, storeWaf, wafSince } from './waf-watch';
+import { selfCheckTick } from './self-check';
 import { appVersionTick, evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
 import { hostRebootTick, releaseHeldAlarms, startUpdates } from './reboot';
 import { updateNotesTick } from './update-notes';
@@ -100,6 +102,7 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   if (!s) return fail('Server nicht gefunden.');
   if (!s.access_verified_at) return fail('CMX-Zugang des Servers ist noch nicht geprüft.');
   let params: Record<string, unknown> = {};
+  if (job.action === 'security_status') params = { waf_since: await wafSince(db, job.server_id) };
   if (job.action === 'container_start') params = { container_id: job.container_id, image_id: job.image_id, window_end: Math.floor(new Date(job.window_end).getTime() / 1000) };
   if (job.action === 'app_version') {
     const i = (await db.query('SELECT install_path FROM instance WHERE id = $1 AND deleted_at IS NULL', [job.instance_id])).rows[0];
@@ -123,9 +126,15 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   try {
     const hostId = await syncServer(db, cfg, s);
     if (job.action === 'updates_reboot') r = await startUpdates(cfg, hostId, s.access_fingerprint ?? null);
-    else r = await withTermix(cfg, (api) =>
-      api('POST', `${PLUGIN}/host/run`, { installation: cfg.installation, host_id: hostId, fingerprint: s.access_fingerprint ?? null, action: job.action, ...params }, (job.action === 'security_status' ? 120 : 240) * 1000),
-    );
+    else {
+      const run = (p: Record<string, unknown>) =>
+        withTermix<typeof r>(cfg, (api) => api('POST', `${PLUGIN}/host/run`, { installation: cfg.installation, host_id: hostId, fingerprint: s.access_fingerprint ?? null, action: job.action, ...p }, (job.action === 'security_status' ? 120 : 240) * 1000));
+      r = await run(params).catch((e) => {
+        // Termix hat noch das CMX-Plugin der vorigen Version: Status ohne Auswertung der Web-Firewall
+        if (job.action === 'security_status' && (e as { reason?: string }).reason === 'invalid_host_action') return run({});
+        throw e;
+      });
+    }
   } catch (e) {
     const reason = (e as { reason?: string }).reason ?? '';
     if (reason === 'window_expired') {
@@ -173,6 +182,8 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
         for (const e of h.events) await tx.query('INSERT INTO host_security_event (server_id, at, domain, rule_id, message, uri) VALUES ($1, $2, $3, $4, $5, $6)', [job.server_id, e.at, e.domain, e.ruleId, e.message, e.uri]);
         await tx.query('DELETE FROM host_security_decision WHERE server_id = $1', [job.server_id]);
         for (const d of h.decisions) await tx.query('INSERT INTO host_security_decision (server_id, value, scope, origin, scenario, duration) VALUES ($1, $2, $3, $4, $5, $6)', [job.server_id, d.value, d.scope, d.origin, d.scenario, d.duration]);
+        const waf = parseWafHits(r.stdout);
+        if (waf) await storeWaf(tx, config, job.server_id, h.domains, waf);
         await finish(tx, job.id, 'succeeded', { exitCode: 0 });
       } else if (job.action === 'containers') {
         const list = parseContainers(r.stdout);
@@ -215,6 +226,8 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   const a = alarm as { prev: HostSecurity | null; cur: HostSecurity } | null;
   if (a) await statusWorked(db, config, job.server_id).catch((e) => log(`[host] Alarm ${job.server_id}: ${(e as Error).message}`));
   if (a) await evaluateHostAlarms(db, config, job.server_id, a.prev, a.cur).catch((e) => log(`[host] Alarm ${job.server_id}: ${(e as Error).message}`));
+  // Alarmregeln S5/S6: Web-Firewall bereit zum Blockieren, Fehlalarme
+  if (a) await evaluateWaf(db, config, job.server_id).catch((e) => log(`[host] Web-Firewall ${job.server_id}: ${(e as Error).message}`));
   log(`[host] ${job.action} ${job.server_id}: erledigt`);
   return true;
 }
@@ -239,6 +252,8 @@ export function startServerJobWorker(db: Db, config: ServerConfig, log: (m: stri
         if (n) log(`[host] Sicherheitsstatus für ${n} Server eingereiht`);
         // installierte Version der Instanzen (einmal täglich je Instanz)
         await appVersionTick(db, config);
+        // Sicherung ausserhalb des Servers, Instanzschlüssel (Alarmregeln S7/S8)
+        await selfCheckTick(db, config);
       }
       // Updates von CMX One und Zusatzdiensten als Notiz am eigenen Server (jede Minute)
       if (Date.now() - lastUpdateNotes > 60_000) {

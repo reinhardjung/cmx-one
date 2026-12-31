@@ -349,12 +349,13 @@ const INSTALL_PATH = /^\/(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._\/-]{1,255}$/;
 
 export function validateHost(p) {
   const bad = (reason = 'invalid_host_action') => Object.assign(new Error(reason), { status: 422, reason });
-  if (!p || Object.keys(p).some((k) => !['installation', 'host_id', 'fingerprint', 'action', 'domain', 'waf_mode', 'threshold', 'geo_mode', 'countries', 'exclusions', 'container_id', 'image_id', 'window_end', 'install_path'].includes(k))) throw bad();
+  if (!p || Object.keys(p).some((k) => !['installation', 'host_id', 'fingerprint', 'action', 'domain', 'waf_mode', 'threshold', 'geo_mode', 'countries', 'exclusions', 'container_id', 'image_id', 'window_end', 'install_path', 'waf_since'].includes(k))) throw bad();
   if (!Number.isSafeInteger(p.host_id) || p.host_id < 1 || (p.fingerprint !== null && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(p.fingerprint || ''))) throw bad();
   if (!HOST_ACTIONS.includes(p.action)) throw bad();
   if (p.action === 'container_start') {
     if (!/^[a-f0-9]{64}$/.test(p.container_id || '') || !/^sha256:[a-f0-9]{64}$/.test(p.image_id || '') || !Number.isSafeInteger(p.window_end)) throw bad('invalid_container');
   }
+  if (p.waf_since !== undefined && (p.action !== 'security_status' || !Number.isSafeInteger(p.waf_since) || p.waf_since < 0)) throw bad();
   if (p.action === 'app_version' && !INSTALL_PATH.test(p.install_path || '')) throw bad('invalid_path');
   if (p.action === 'waf_apply') {
     if (!DOMAIN.test(p.domain || '') || p.domain.length > 253) throw bad('invalid_domain');
@@ -407,6 +408,33 @@ export function wafSnippet(p) {
   return lines.join('\n') + '\n';
 }
 
+/**
+ * Treffer der Web-Firewall für die Auswertung in CMX (Regel 179). Zählt nur Anfragen, die im Modus „Blockieren“ abgewiesen
+ * würden (Regel 949110). Den Server verlassen je Anfrage: Zeit, IP-Adresse, Pfad ohne Parameter, Regelnummern, ob angemeldet
+ * bzw. von der Website selbst gekommen, abgewiesen oder nicht, und wie viele Pfade diese Adresse traf. Nie Inhalte,
+ * Parameter oder Cookies. Anfragen mit Hinweis auf echte Besucher zuerst, damit ein Scanner sie nicht verdrängt.
+ */
+export const WAF_JQ = `[inputs | fromjson? | select(type == "object") | .transaction as $t | select($t != null)
+  | (($t.unix_timestamp // 0) / 1e9) as $at | select($at > $since and $at <= $now)
+  | [.messages[]?.data.id | numbers] as $ids | select($ids | index(949110))
+  | ($t.request.headers // {}) as $h
+  | { i: ($t.id // ""), t: ($at | floor), c: ($t.client_ip // ""), u: (($t.request.uri // "") | split("?")[0] | .[0:256]),
+      r: ($ids | unique | map(select(. >= 911000 and . < 949000))),
+      l: (($h.cookie // []) | any(test("(^|; ?)wordpress_logged_in_"))),
+      s: (($h.referer // [""])[0] as $r | (($h.host // [$t.server_id // ""])[0]) as $o | ($o != "" and (($r | startswith("https://" + $o + "/")) or ($r | startswith("http://" + $o + "/"))))),
+      b: ($t.is_interrupted == true) }]
+| (group_by(.c) | map({ key: .[0].c, value: (map(.u) | unique | length) }) | from_entries) as $p
+| map(. + { p: $p[.c] }) | (map(select(.l or .s)) | .[-500:]) as $real | (map(select((.l or .s) | not)) | .[-100:]) as $rest
+| ({ d: $d, n: length }), (($real + $rest)[] | { d: $d } + .)`;
+const wafHits = (since) => [
+  `W=${since}; N=$(($(date +%s) - 5)); echo "now $N"`,
+  'for f in /etc/caddy/cmx/*.caddy; do [ -f "$f" ] || continue; d=${f##*/}; d=${d%.caddy}; g=/var/log/caddy/cmx-coraza-$d.log',
+  '  if ! command -v jq >/dev/null 2>&1 || ! [ -r "$g" ]; then printf \'{"d":"%s","x":1}\\n\' "$d"; continue; fi',
+  '  if [ "$(stat -c %Y "$g")" -lt "$W" ]; then printf \'{"d":"%s","n":0}\\n\' "$d"; continue; fi',
+  `  tail -c 8388608 "$g" | jq -cnR --arg d "$d" --argjson since "$W" --argjson now "$N" ${shQuote(WAF_JQ)} 2>/dev/null || printf '{"d":"%s","x":1}\\n' "$d"`,
+  'done',
+].join('\n');
+
 export function hostScript(p) {
   const sec = (name) => `printf '\\n@@CMX:%s\\n' ${shQuote(name)}`;
   switch (p.action) {
@@ -425,6 +453,7 @@ export function hostScript(p) {
         // nur eine gültige MaxMind-DB zählt (Metadaten-Kennung am Dateiende)
         sec('geodb'), 'db=/etc/caddy/cmx/geoip/country.mmdb; [ -s "$db" ] && tail -c 131072 "$db" | LC_ALL=C grep -a -q "MaxMind\\.com" && stat -c %Y "$db" 2>/dev/null',
         sec('coraza_events'), 'for f in /var/log/caddy/cmx-coraza-*.log; do [ -r "$f" ] || continue; d=${f##*/cmx-coraza-}; d=${d%.log}; tail -n 100 "$f" | while IFS= read -r l; do printf \'%s\\t%s\\n\' "$d" "$l"; done; done | tail -c 262144',
+        ...(p.waf_since === undefined ? [] : [sec('waf_hits'), wafHits(p.waf_since)]),
         // „systemctl is-active“ meldet bei fehlender Unit ebenfalls „inactive“ – erst prüfen, ob es die Unit gibt
         sec('crowdsec_active'), 'if systemctl cat crowdsec.service >/dev/null 2>&1; then systemctl is-active crowdsec 2>/dev/null; elif command -v cscli >/dev/null 2>&1; then echo installed; fi',
         sec('crowdsec_decisions'), 'command -v cscli >/dev/null 2>&1 && { S cscli decisions list -o json || echo NOPERM; }',

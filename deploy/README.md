@@ -459,7 +459,10 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   fehlgeschlagen; 7 installiert, aber nicht neu gestartet.
 - **Stündliche Prüfung:** CMX liest den Sicherheitsstatus jedes Servers mit geprüftem CMX-Zugang einmal pro Stunde und
   meldet Probleme als Ticket „[System] …“ mit E-Mail (Alarmregeln S1/S2; Firewall aus und Caddy aus dringend, auch SMS).
-  Eigener Server: jedes Problem; andere Server: was neu auftritt. Behobenes wird entstört.
+  Eigener Server: jedes Problem; andere Server: was neu auftritt, dazu einmal eine fehlende Firewall und fehlendes CrowdSec.
+  Behobenes wird entstört. Im selben Lauf (Termix-Plugin ab 3.15.0, `waf_since`) liest CMX seit 31.12.2026 die Protokolle der
+  Web-Firewall `/var/log/caddy/cmx-coraza-<domain>.log` (höchstens die letzten 8 MB, braucht `jq`): Tickets „kann jetzt
+  blockieren“, „Fehlalarm“ und „weist echte Besucher ab“ (S5/S6). Der Caddy von CMX One selbst schreibt kein solches Protokoll.
 
 ### Zugriffsprotokoll der Zusatzdienste (22.12.2026)
 
