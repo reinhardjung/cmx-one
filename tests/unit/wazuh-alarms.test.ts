@@ -38,6 +38,9 @@ else:
             if url == g['CMX']:
                 if step.get('down'): raise urllib.error.URLError('aus')
                 sent.append(body); return {}
+            if url == g['CMX'] + '/devices':
+                if step.get('noDevices'): raise urllib.error.HTTPError(url, 404, 'fehlt', None, None)
+                return {'pcs': step.get('pcs', {})}
             if 'inventory-packages' in url: return {'aggregations': {'a': {'buckets': [{'key': k} for k in step.get('scanned', ['web1'])]}}}
             if 'states-vulnerabilities' in url:
                 if step.get('broken'): return {'timed_out': False, '_shards': {'failed': 1}, 'hits': {'hits': []}}
@@ -47,6 +50,9 @@ else:
                 return {'hits': {'hits': hits[at:at + body['size']]}}
             if 'findings' in url:
                 assert body['query']['bool']['must_not'] == [{'term': {'event.dataset': 'wazuh.vd'}}]
+                return {'hits': {'hits': step.get('findings', [])}}
+            if 'wazuh-events' in url: return {'hits': {'hits': step.get('files', [])}}
+            if 'inventory-users' in url: return {'hits': {'hits': step.get('users', [])}}
             return {'hits': {'hits': []}}
         g['http'] = http
         code = g['main']()
@@ -56,7 +62,7 @@ else:
 const py = (input: unknown) => JSON.parse(execFileSync('python3', ['-B', '-c', HARNESS], { input: JSON.stringify(input), encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim().split('\n').at(-1)!);
 
 interface Sent { event_id: string; incident_key: string; summary: string; what: string; todo: string; details: string[]; raw: string; news?: string; notify_again?: boolean; channels?: string[]; state: string; message: string; link: string }
-type Step = { min: number; vulns?: unknown[]; broken?: boolean; down?: boolean; scanned?: string[] };
+type Step = { min: number; vulns?: unknown[]; broken?: boolean; down?: boolean; scanned?: string[]; pcs?: Record<string, unknown>; noDevices?: boolean; findings?: unknown[]; files?: unknown[]; users?: unknown[] };
 const NO_FIX = 'All versions affected; no fixed version yet';
 const vuln = (cve: string, pkg = 'linux-image-6.8.0-155-generic', o: { fix?: boolean; severity?: string; agent?: string } = {}) => ({
   _id: `${cve}-${pkg}`,
@@ -180,5 +186,47 @@ describe('Übrige Wazuh-Meldungen', () => {
     expect(lightFromHtml(t)).toBe(t);
     expect(t).not.toMatch(/<script|<b>/);
     expect(lightToPlain(t, { links: false })).toBe('Was ist los: A <b>x</b>\n\nWas tun: B\n\nEinzelheiten:\n• <script>1</script>\n• In Wazuh ansehen');
+  });
+});
+
+describe('Linux-PCs von Kunden (Regel 189)', () => {
+  const K1 = '00000000-0003-4000-8000-000000000006';
+  const pcs = { 'pc-inv-00001': { item: '00000000-000f-4000-8000-000000000001', label: 'INV-00001 Notebook', contact: K1 }, 'pc-inv-00002': { item: '00000000-000f-4000-8000-000000000002', label: 'INV-00002 Büro-PC', contact: K1 } };
+  const hit = (id: string, title: string, level: string, agent: string) => ({ _id: id, _index: 'wazuh-findings-v5-x', sort: [id], _source: { '@timestamp': '2026-12-29T06:00:30Z', wazuh: { agent: { name: agent }, rule: { id: `r-${id}`, level, title } } } });
+  const file = (id: string, path: string, agent: string) => ({ _id: id, _index: 'wazuh-events-v5-x', sort: [id], _source: { '@timestamp': '2026-12-29T06:00:30Z', event: { action: 'modified' }, file: { path }, wazuh: { agent: { name: agent } } } });
+
+  it('viele Meldungen eines PCs landen in höchstens zwei Tickets, mit Kunde und Gerät; Server bleiben je Regel', () => {
+    const findings = [hit('a', 'Rootkit found', 'critical', 'pc-inv-00001'), hit('b', 'Web shell detected', 'critical', 'pc-inv-00001'), hit('c', 'Something odd', 'high', 'pc-inv-00001'), hit('d', 'Another thing', 'high', 'pc-inv-00001'), hit('e', 'Another thing', 'high', 'web1')];
+    const sent = run([{ min: 0, pcs }, { min: 1, pcs, findings }])[1]!.sent as (Sent & { item_id?: string; contact_id?: string })[];
+    expect(sent.map((e) => e.incident_key)).toEqual(['pc:pc-inv-00001:critical', 'pc:pc-inv-00001:critical', 'pc:pc-inv-00001:warning', 'pc:pc-inv-00001:warning', 'rule:r-e:web1']);
+    expect(sent[0]).toMatchObject({ summary: 'Verdacht auf Schadsoftware (INV-00001 Notebook)', item_id: pcs['pc-inv-00001'].item, contact_id: K1 });
+    expect(sent[0]!.what).toBe('Auf dem PC «INV-00001 Notebook» wurde etwas gefunden, das Schadsoftware sein könnte.');
+    expect(sent[0]!.todo).toContain('«Gerät trennen»');
+    expect(sent.slice(0, 4).map((e) => e.what + e.todo).join()).not.toMatch(/Server|CrowdSec/);
+  });
+
+  it('nur wichtige Dateien, kein Alarm bei Kennwortänderungen; neuer Benutzer im selben Ticket', () => {
+    const files = [file('a', '/etc/shadow', 'pc-inv-00001'), file('b', '/etc/passwd', 'pc-inv-00001'), file('c', '/etc/sudoers.d/x', 'pc-inv-00001')];
+    const user = (n: string) => ({ _id: n, _index: 'wazuh-states-inventory-users-x', sort: [n], _source: { user: { name: n }, wazuh: { agent: { name: 'pc-inv-00001' } } } });
+    const sent = run([{ min: 0, pcs, users: [user('anna')] }, { min: 1, pcs, files, users: [user('anna'), user('neu')] }])[1]!.sent;
+    expect(sent.map((e) => [e.incident_key, e.summary])).toEqual([['pc:pc-inv-00001:warning', 'Wichtige Datei geändert (INV-00001 Notebook)'], ['pc:pc-inv-00001:warning', 'Neuer Benutzer (INV-00001 Notebook)']]);
+  });
+
+  it('nicht mehr überwachter PC meldet nichts, auch nicht als Server; alte CMX-Version ohne Liste stört nicht', () => {
+    const findings = [hit('a', 'Rootkit found', 'critical', 'pc-inv-00009'), hit('b', 'Rootkit found', 'critical', 'web1')];
+    for (const extra of [{ pcs }, { noDevices: true }]) expect(run([{ min: 0, ...extra }, { min: 1, ...extra, findings }])[1]!.sent.map((e) => e.incident_key)).toEqual(['rule:r-b:web1']);
+  });
+
+  it('fehlende Updates: ein Ticket je Kunde für alle PCs, erst nach sieben Tagen, nie per SMS; schliesst sich selbst', () => {
+    const DAY = 1440;
+    const v = (agent: string, n: number, o = {}) => vuln(`CVE-${n}`, 'firefox', { fix: true, agent, ...o });
+    const all = [v('pc-inv-00001', 1, { severity: 'Critical' }), v('pc-inv-00001', 2), v('pc-inv-00002', 1), vuln('CVE-9', 'linux-image-6.8', { agent: 'pc-inv-00002' })];
+    const r = run([{ min: 0, pcs, vulns: all }, { min: 10, pcs, vulns: all }, { min: 6 * DAY, pcs, vulns: all }, { min: 7 * DAY, pcs, vulns: all }, { min: 7 * DAY + 10, pcs, vulns: all }, { min: 8 * DAY, pcs, vulns: all.slice(0, 1) }, { min: 9 * DAY, pcs, vulns: [] }].map((x) => ({ ...x, scanned: [] })));
+    expect(r.map((x) => x.sent.length)).toEqual([0, 0, 0, 1, 0, 1, 1]);
+    const e = r[3]!.sent[0]! as Sent & { contact_id?: string };
+    expect(e).toMatchObject({ incident_key: `pc-vulns:${K1}`, contact_id: K1, summary: 'Fehlende Sicherheitsupdates auf 2 PCs', channels: ['email'], replace: true });
+    expect(e.details).toEqual(['INV-00001 Notebook: 2 Sicherheitslücken, 1 davon kritisch (firefox)', 'INV-00002 Büro-PC: 1 Sicherheitslücke (firefox)']);
+    expect(r[5]!.sent[0]).toMatchObject({ summary: 'Fehlende Sicherheitsupdates auf 1 PC', news: '', notify_again: false });
+    expect(r[6]!.sent[0]).toMatchObject({ state: 'resolved', close_ticket: true });
   });
 });

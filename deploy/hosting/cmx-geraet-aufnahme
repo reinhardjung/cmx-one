@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# CMX One – Linux-PC in die Überwachung aufnehmen (Regel 189, 31.12.2026). Läuft einmal AUF DEM PC eines Kunden als root;
+# CMX One liefert dieses Skript über den Link am Gerät aus (apps/server/src/device-watch). Es installiert den Wazuh-Agenten und
+# cmx-geraet (Trennen und Wieder verbinden). Auf einem Server bricht es ab: Server lassen sich nie vom Netz trennen.
+# Platzhalter @@…@@ füllt CMX One beim Ausliefern.
+set -uo pipefail
+main() {
+  local url='@@URL@@' lib=/usr/local/lib/cmx root=/var/ossec p need="" out name token i
+  export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+  umask 022
+  stop() { printf '\n✗ %s\n' "$1" >&2; exit 1; }
+  say() { printf '• %s\n' "$1"; }
+  [ "$(id -u)" -eq 0 ] || stop "Bitte die ganze Zeile mit sudo einsetzen."
+  command -v apt-get >/dev/null && [ -d /run/systemd/system ] || stop "Das geht nur mit Ubuntu, Debian, Linux Mint und ähnlichen Systemen."
+  case "$(dpkg --print-architecture)" in amd64 | arm64) ;; *) stop "Dieser Prozessor wird nicht unterstützt." ;; esac
+  # Nie auf einem Server: CMX One selbst, Website-Server und jeder von CMX One verwaltete Server
+  for p in /opt/cmx-one /srv/cmx /etc/cmx/beszel-agent.env "$lib/beszel-agent"; do
+    [ -e "$p" ] && stop "Das ist ein Server von CMX One. Aufnehmen lassen sich nur PCs."
+  done
+  # … und kein Gerät ohne Arbeitsoberfläche: Ein Server hat keine, ein PC und ein Arbeitsplatz für Thin Clients schon
+  systemctl cat display-manager.service >/dev/null 2>&1 || systemctl cat xrdp.service >/dev/null 2>&1 || stop "Auf diesem Gerät gibt es keine Arbeitsoberfläche. Aufnehmen lassen sich nur PCs, keine Server."
+  if [ -s "$root/etc/client.keys" ] && [ ! -s /etc/cmx/geraet.json ]; then stop "Auf diesem Gerät läuft schon Wazuh für eine andere Überwachung."; fi
+  if grep -q '"getrennt": true' /var/lib/cmx-geraet/zustand.json 2>/dev/null; then stop "Dieser PC ist vom Netz getrennt. Zuerst in CMX One «Wieder verbinden»."; fi
+
+  apt-get() { command apt-get -o DPkg::Lock::Timeout=300 -qq "$@"; }
+  for p in curl:curl gpg:gnupg nft:nftables python3:python3 ip:iproute2; do command -v "${p%%:*}" >/dev/null || need="$need ${p##*:}"; done
+  say "Paketquelle von Wazuh wird eingerichtet"
+  # shellcheck disable=SC2086
+  if [ -n "$need" ]; then apt-get update >/dev/null 2>&1; apt-get install -y --no-install-recommends $need >/dev/null 2>&1 || stop "Diese Programme liessen sich nicht installieren:$need"; fi
+  rm -f /usr/share/keyrings/wazuh.gpg
+  curl -fsSL https://packages.wazuh.com/key/GPG-KEY-WAZUH | gpg --batch --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import >/dev/null 2>&1 || stop "Der Schlüssel von Wazuh liess sich nicht laden. Bitte die Internetverbindung prüfen."
+  chmod 644 /usr/share/keyrings/wazuh.gpg
+  echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/production/5.x/apt/ stable main" >/etc/apt/sources.list.d/wazuh.list
+  apt-get update >/dev/null 2>&1
+  [ -n "$(apt-cache madison wazuh-agent 2>/dev/null | grep -F '@@WAZUH@@')" ] || stop "Das Programm von Wazuh wurde nicht gefunden. Bitte die Internetverbindung prüfen."
+
+  # erst jetzt den Link verbrauchen: Scheitert es vorher, gilt er noch
+  out=$(curl -fsS --max-time 60 -X POST "$url/start") || stop "Dieser Link gilt nicht mehr, oder dieses Gerät ist in CMX One als Server eingetragen. In CMX One einen neuen Befehl erstellen."
+  name=$(sed -n 1p <<<"$out"); token=$(sed -n 2p <<<"$out")
+  [[ "$name" =~ ^pc-[a-z0-9-]{1,60}$ && "$token" =~ ^[A-Za-z0-9._-]{40,}$ ]] || stop "Die Antwort von CMX One ist ungültig."
+
+  say "Wazuh wird installiert"
+  if dpkg -s wazuh-agent >/dev/null 2>&1; then
+    apt-mark unhold wazuh-agent >/dev/null 2>&1; systemctl stop wazuh-agent 2>/dev/null
+    apt-get purge -y wazuh-agent >/dev/null 2>&1; rm -rf "$root"
+  fi
+  WAZUH_ENROLLMENT_TOKEN="$token" WAZUH_AGENT_NAME="$name" WAZUH_AGENT_GROUP=@@GRUPPE@@ apt-get install -y 'wazuh-agent=@@WAZUH@@' >/dev/null 2>&1 || stop "Wazuh liess sich nicht installieren."
+  apt-mark hold wazuh-agent >/dev/null 2>&1
+
+  install -d -m 755 "$lib" /etc/cmx /var/lib/cmx-geraet /var/lib/cmx-geraet/stand
+  cat >"$lib/cmx-geraet" <<'CMX_PROGRAMM_ENDE'
+@@PROGRAMM@@
+CMX_PROGRAMM_ENDE
+  chmod 755 "$lib/cmx-geraet"; ln -sf "$lib/cmx-geraet" /usr/local/sbin/cmx-geraet
+  install -o root -g wazuh -m 750 "$lib/cmx-geraet" "$root/active-response/bin/cmx-geraet" || stop "Das Programm zum Trennen liess sich nicht einrichten."
+  printf '{"name": "%s"}\n' "$name" >/etc/cmx/geraet.json
+  # frische Aufnahme: Zählung der Aufträge beginnt neu
+  rm -f /var/lib/cmx-geraet/zustand.json /var/lib/cmx-geraet/stand/*
+  # Wazuh meldet damit sofort, ob der PC getrennt oder verbunden ist
+  sed -i '0,/<syscheck>/s//<syscheck>\n    <directories realtime="yes">\/var\/lib\/cmx-geraet\/stand<\/directories>/' "$root/etc/ossec.conf"
+  cat >/etc/systemd/system/cmx-geraet.service <<'UNIT'
+# CMX One: Trennung vom Netz schon beim Start, bevor das Netz da ist
+[Unit]
+Description=CMX One: Trennung vom Netz
+DefaultDependencies=no
+Wants=network-pre.target
+After=local-fs.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/cmx/cmx-geraet start
+[Install]
+WantedBy=multi-user.target
+UNIT
+  cat >/etc/systemd/system/cmx-geraet-pruefen.service <<'UNIT'
+[Unit]
+Description=CMX One: Trennung vom Netz prüfen
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/cmx/cmx-geraet pruefen
+UNIT
+  cat >/etc/systemd/system/cmx-geraet-pruefen.timer <<'UNIT'
+[Unit]
+Description=CMX One: Trennung vom Netz jede Minute prüfen
+[Timer]
+OnBootSec=30
+OnUnitActiveSec=60
+AccuracySec=5
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable cmx-geraet.service >/dev/null 2>&1
+  systemctl enable --now cmx-geraet-pruefen.timer >/dev/null 2>&1
+  systemctl enable wazuh-agent >/dev/null 2>&1; systemctl restart wazuh-agent
+  say "Der PC meldet sich bei CMX One an"
+  for i in $(seq 1 24); do [ -s "$root/etc/client.keys" ] && grep -q "^status='connected'" "$root/var/run/wazuh-agentd.state" 2>/dev/null && break; sleep 5; done
+  [ -s "$root/etc/client.keys" ] || stop "Der PC konnte sich nicht anmelden. Ist TCP 1517 zum Server von CMX One offen?"
+  # erste Meldung, wenn die Dateiüberwachung läuft
+  sleep 10
+  "$lib/cmx-geraet" start
+  printf '\n✓ Fertig. Dieser PC wird jetzt überwacht. Du kannst das Fenster schliessen.\n'
+}
+main "$@" </dev/null

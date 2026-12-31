@@ -260,6 +260,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       remove: async (id) => void (await call('DELETE', `/receipt-inboxes/${encodeURIComponent(id)}`)),
     },
     inventory: resource('inventory'),
+    deviceWatch: {
+      get: (id) => call('GET', `/inventory/${encodeURIComponent(id)}/watch`),
+      link: (id) => call('POST', `/inventory/${encodeURIComponent(id)}/watch/link`),
+      separate: (id, separated) => call('POST', `/inventory/${encodeURIComponent(id)}/watch/network`, { separated }),
+      end: (id) => call('POST', `/inventory/${encodeURIComponent(id)}/watch/end`),
+    },
     devices: resource('inventory-devices'),
     handovers: resource('inventory-handovers'),
     files: {

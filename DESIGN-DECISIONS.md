@@ -598,3 +598,13 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - **System → Pakete:** eine eigene Zeile „Virenschutz“ nach dem Kern, unabhängig von den Paketen.
     - **WordPress:** Die Malware-Prüfung nutzt ClamAV nur für die Dauer der Prüfung in einem Container ohne Netz: einmal pro Woche alle Dateien, sonst nur geänderte und frühere Funde. Unter 2 GB freiem Arbeitsspeicher wird sie ausgelassen, das steht beim Ergebnis.
     - Im Code: `apps/server/src/virus/`, `deploy/services/clamav/`, `virus_enable` in `deploy/cmx.sh`, `virus_hook` in `deploy/services/mail/stalwart.py`, `clam_scan` in `deploy/hosting/cmx-wp`.
+
+189. **Linux-PCs von Kunden überwachen und per Klick trennen** (31.12.2026, Reiny: „baue das bitte noch ein“, „bitte komplett einbauen in die nächste Version“): Karte „Überwachung“ in der rechten Spalte des Geräts im Inventar, nur Administration und nur mit eingerichtetem Wazuh. Kein eigener Menüpunkt. Der Kunde ergibt sich aus der Zuordnung des Geräts.
+    - **Aufnehmen:** eine Zeile für das Terminal des PCs, einmal und 24 Stunden gültig. Nur Linux (Ubuntu, Debian, Mint). Die Karte erinnert an das Einverständnis des Kunden.
+    - **Trennen nur per Klick,** mit Rückfrage und Passkey (Regel 182), **nie von selbst** (Reiny: „ok, gut“). Offen bleibt allein die Verbindung zu Wazuh. Gilt auch nach einem Neustart und wenn der CMX-Server eine neue Adresse bekommt. Notweg am PC: `sudo cmx-geraet verbinden`.
+    - **Nie ein Server:** Das Skript bricht auf Servern von CMX One und auf Geräten ohne Arbeitsoberfläche ab, Aufträge gehen nur an Agenten der Gruppe `cmx-geraete` und nennen den PC beim Namen. Ein Arbeitsplatz für Thin Clients auf einem eigenen VPS hat eine Arbeitsoberfläche und lässt sich später gleich aufnehmen.
+    - **Bestätigt ist erst, was der PC selbst meldet.** Bis dahin steht „Wird getrennt …“, und CMX One wiederholt den Auftrag.
+    - **Von selbst nur bei eindeutigen Angriffen:** zehn falsche Anmeldungen derselben Adresse in zehn Minuten sperren diese Adresse am PC für eine Stunde.
+    - **Tickets** gehören dem Kunden: je PC höchstens ein kritisches und ein normales, fehlende Updates als ein Ticket je Kunde und erst nach sieben Tagen. Ausgeschaltete PCs melden nichts.
+    - In Texten nie „EDR“ oder „Virenschutz“ nennen: Das ist es nicht.
+    - Im Code: `apps/server/src/device-watch/`, `deploy/hosting/cmx-geraet`, `cmx-geraet-aufnahme`, `deploy/services/wazuh/users.sh`, `alarms.py`.

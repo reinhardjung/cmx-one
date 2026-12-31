@@ -60,6 +60,7 @@ import { registerPortalRoutes } from './routes/portal';
 import { registerPayrexxRoutes } from './routes/payrexx';
 import { registerReceiptCopyRoutes } from './routes/receipt-copy';
 import { registerReceiptPageRoutes } from './routes/receipt-page';
+import { registerDeviceWatchRoutes } from './routes/device-watch';
 import { registerFleetRoutes } from './routes/fleet';
 import { registerBackupRoutes } from './routes/backup';
 import { registerTerminalRoutes } from './routes/terminal';
@@ -166,6 +167,7 @@ export function createApp(deps: AppDeps) {
   registerPayrexxRoutes(router, { ...deps, log }, (orderId) => refreshPayrexx(deps.db, deps.config, new KeyRing(deps.config.instanceKey), orderId));
   registerPortalRoutes(router, { ...deps, log });
   registerFleetRoutes(router, deps);
+  registerDeviceWatchRoutes(router, deps);
   registerBackupRoutes(router, deps);
   registerTerminalRoutes(router, deps);
   registerPlatformRoutes(router, deps);

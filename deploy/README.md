@@ -134,6 +134,25 @@ Termix-Plugin ab 3.9.0; „Server vorbereiten“ nutzt dasselbe Skript). Die Anm
 `secrets/*_hosting_*` (Fleet: `services/fleet/hosting.sh`). Der Server braucht Ubuntu oder Debian, root oder sudo ohne Passwort und
 Zugriff auf GitHub-Releases, den Wazuh-Paketserver und `updates.fleetdm.com`.
 
+### Linux-PCs von Kunden (Regel 189)
+
+Am Gerät im Inventar gibt es die Karte «Überwachung» (nur Administration, nur mit Wazuh). «PC aufnehmen» zeigt eine Zeile, die einmal
+**auf dem PC des Kunden** läuft (Ubuntu, Debian, Linux Mint; gilt 24 Stunden). Vorher braucht es das Einverständnis des Kunden:
+Wazuh sieht Anmeldungen, installierte Programme und Änderungen an wichtigen Dateien, aber keine Inhalte von Dokumenten.
+
+- **Port:** Der PC verbindet sich nur ausgehend zu `secure.<Domain>`, TCP 1517, beim Aufnehmen dazu 443. Beim Kunden muss nichts geöffnet
+  werden, beim CMX-Server muss TCP 1517 auch in der Anbieter-Firewall offen sein.
+- **«Gerät trennen»** (mit Passkey): Der PC verliert innert etwa einer Minute jede Verbindung ausser der zu Wazuh. Das gilt auch nach einem
+  Neustart. «Wieder verbinden» hebt es auf. CMX One trennt nie von selbst.
+- **Notweg am PC**, wenn CMX One nicht erreichbar ist: `sudo cmx-geraet verbinden`, Zustand: `sudo cmx-geraet stand`.
+- **Vor «System → Daten → Löschen»** getrennte PCs zuerst wieder verbinden, danach kennt CMX One sie nicht mehr und es bleibt nur der Notweg.
+- **Neue Adresse des CMX-Servers:** Der getrennte PC findet sie selbst (nach rund fünf Minuten), solange `secure.<Domain>` gleich bleibt.
+- **Von selbst gesperrt** wird nur eine einzelne Adresse, die sich am PC zehnmal in zehn Minuten falsch anmeldet, für eine Stunde.
+- **Server** lassen sich nicht aufnehmen: Das Skript bricht auf Servern von CMX One und auf Geräten ohne Arbeitsoberfläche ab, und Aufträge
+  gehen nur an Agenten der Gruppe `cmx-geraete`.
+- **Grenzen:** Wer auf dem PC schon Root-Rechte hat, kann die Trennung umgehen. Virtuelle Maschinen mit eigener Netzbrücke auf dem PC sind
+  nicht mitgetrennt. Es ersetzt keinen Virenschutz.
+
 Footer-Symbole in CMX: alle Dienste mit gesetztem `CMX_*_HOST` als Link mit Erreichbarkeit (60 s zwischengespeichert).
 Pocket-ID-Administratoren kommen bei `pocket-setup` und nächtlich (`cmx-admin-sync.timer`, `deploy/cmx.sh admin-sync`,
 Pocket ID startet dafür kurz neu) in die Gruppe `cmx_admin`; entfernt wird niemand.
