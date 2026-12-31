@@ -50,6 +50,8 @@ export interface AlarmEvent {
   raw?: string;
   /** betroffener Server in CMX One (Link in den Einzelheiten) */
   serverId?: string;
+  /** betroffene Instanzen (Links in den Einzelheiten) */
+  instanceIds?: string[];
   /** Die Meldung beschreibt den ganzen Stand: Der Text des Tickets wird ersetzt statt als Kommentar ergänzt */
   replace?: boolean;
   /** nur mit `replace`: was seit der letzten Meldung neu ist; leer = nichts Neues, dann entsteht nie ein weiteres Ticket */
@@ -133,6 +135,7 @@ function plainParts(o: Record<string, unknown>): Partial<AlarmEvent> {
     ...(what ? { what, todo: str(o.todo, 3000), details: (Array.isArray(o.details) ? o.details : []).slice(0, 40).map((x) => str(x, 600)).filter(Boolean) } : {}),
     ...(typeof o.raw === 'string' && o.raw ? { raw: str(o.raw, ALARM_RAW_MAX) } : {}),
     ...(typeof o.server_id === 'string' && /^[0-9a-f-]{36}$/.test(o.server_id) ? { serverId: o.server_id } : {}),
+    ...(Array.isArray(o.instance_ids) ? { instanceIds: o.instance_ids.filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x)).slice(0, 20) } : {}),
     ...(o.replace === true ? { replace: true, news: str(o.news, 1000), notifyAgain: o.notify_again === true } : {}),
     ...(o.close_ticket === true ? { closeTicket: true } : {}),
   };

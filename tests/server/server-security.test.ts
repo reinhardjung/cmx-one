@@ -140,11 +140,29 @@ describe('Stündlicher Sicherheitsstatus mit System-Ticket (S1/S2)', () => {
 
   it('anderer Server: erste Prüfung und Bekanntes melden nichts, neu Auftretendes schon; Neustart nie', async () => {
     const { s, other } = await setup();
-    await evaluateHostAlarms(s.db, s.config, other.id, null, { ...OK, crowdsec: 'not_installed' });
-    await evaluateHostAlarms(s.db, s.config, other.id, { ...OK, crowdsec: 'not_installed' }, { ...OK, crowdsec: 'not_installed', rebootRequired: true });
+    const known = { ...OK, sshRootLogin: 'yes' };
+    await evaluateHostAlarms(s.db, s.config, other.id, null, known);
+    await evaluateHostAlarms(s.db, s.config, other.id, known, { ...known, rebootRequired: true });
     expect(await tickets(s)).toEqual([]);
-    await evaluateHostAlarms(s.db, s.config, other.id, { ...OK, crowdsec: 'not_installed' }, { ...OK, crowdsec: 'not_installed', firewall: 'inactive' });
+    await evaluateHostAlarms(s.db, s.config, other.id, known, { ...known, firewall: 'inactive' });
     expect(await tickets(s)).toEqual([{ subject: '[System] Keine aktive Firewall erkannt (Kunde 1)', priority: 'urgent' }]);
+  });
+
+  it('anderer Server: Firewall und CrowdSec fehlen schon länger → einmal ein Ticket, geschlossen heisst so gewollt (Regel 179)', async () => {
+    const { s, api, other } = await setup();
+    const bad = { ...OK, crowdsec: 'not_installed', firewall: 'inactive' };
+    await evaluateHostAlarms(s.db, s.config, other.id, null, bad);
+    await evaluateHostAlarms(s.db, s.config, other.id, bad, bad);
+    const t = await tickets(s);
+    expect(t.map((x) => [x.subject, x.priority]).sort()).toEqual([
+      ['[System] CrowdSec ist nicht installiert (Kunde 1)', 'high'],
+      ['[System] Keine aktive Firewall erkannt (Kunde 1)', 'high'],
+    ]);
+    const id = (await s.db.query("SELECT id FROM ticket WHERE subject LIKE '%Firewall%'")).rows[0].id;
+    expect((await api.tickets.get(id)).description).toContain('CMX One kann sich dabei nicht aussperren');
+    await s.db.query("UPDATE ticket SET status = 'closed'");
+    await evaluateHostAlarms(s.db, s.config, other.id, bad, bad);
+    expect(await tickets(s)).toHaveLength(2);
   });
 
   it('reiht den Status für Server mit geprüftem CMX-Zugang höchstens stündlich ein', async () => {

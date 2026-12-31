@@ -36,8 +36,12 @@ export async function hostingRebootReady(q: Queryable, config: Pick<ServerConfig
   return !!(await q.query("SELECT 1 FROM server s LEFT JOIN server_hosting h ON h.server_id = s.id WHERE s.id = $1 AND s.deleted_at IS NULL AND NOT s.external AND s.access_verified_at IS NOT NULL AND coalesce(h.state, 'ready') = 'ready'", [serverId])).rowCount;
 }
 
-/** Neustart (mit oder ohne Updates) einreihen; nicht, solange CMX auf dem Server etwas ausführt. Gibt die Auftrags-ID zurück. */
-export async function requestHostingReboot(db: Db, serverId: string, actorId: string, action: 'reboot' | 'updates_reboot' = 'reboot'): Promise<string> {
+/** auf anderen Servern über den CMX-Zugang möglich */
+export const REMOTE_ACTIONS = ['reboot', 'updates_reboot', 'firewall_enable'] as const;
+type RemoteAction = (typeof REMOTE_ACTIONS)[number];
+
+/** Neustart (mit oder ohne Updates) oder Einschalten der Firewall einreihen; nicht, solange CMX auf dem Server etwas ausführt. Gibt die Auftrags-ID zurück. */
+export async function requestHostingReboot(db: Db, serverId: string, actorId: string, action: RemoteAction = 'reboot'): Promise<string> {
   return withTx(db, async (tx) => {
     const busy = await tx.query(
       `SELECT 1 FROM hosting_run WHERE server_id = $1 AND state = 'running'
@@ -98,13 +102,17 @@ export async function hostRebootTick(db: Db, config: Pick<ServerConfig, 'termix'
         if (!upd.rowCount) return;
         lastCheck.delete(a.id);
         // die Kennzeichnung liegt in /run und ist nach einem echten Neustart weg
-        if (state === 'succeeded') await tx.query('UPDATE host_security SET reboot_required = false WHERE server_id = $1', [a.server_id]);
+        if (state === 'succeeded' && a.action !== 'firewall_enable') await tx.query('UPDATE host_security SET reboot_required = false WHERE server_id = $1', [a.server_id]);
         await addServerNote(tx, a.server_id, actionNote(a.action, state, a.actor_name, output));
       });
     if (a.state === 'queued') {
       if (['queued', 'running'].includes(a.job_state)) continue;
       if (a.action === 'updates_reboot' && a.job_state === 'succeeded') {
         await db.query("UPDATE host_action SET state = 'running', started_at = now() WHERE id = $1 AND state = 'queued'", [a.id]);
+        continue;
+      }
+      if (a.action === 'firewall_enable') {
+        await done(a.job_state === 'succeeded' ? 'succeeded' : a.job_state === 'unknown_result' ? 'unknown_result' : 'failed', a.job_output || a.job_error || 'Die Firewall liess sich nicht einschalten.');
         continue;
       }
       const boot = new RegExp(`CMX_REBOOT:(${BOOT})`).exec(a.job_output)?.[1];

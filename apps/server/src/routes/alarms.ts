@@ -286,6 +286,10 @@ export function alarmIntake(db: Db, config: ServerConfig) {
     if (ev.what) {
       const links = [];
       if (exact || base) links.push({ url: (exact || base)!, label: `In ${ALARM_SOURCES[source]} ansehen` });
+      if (ev.instanceIds?.length) {
+        const sites = (await tx.query("SELECT id, coalesce(nullif(btrim(domain), ''), name) AS name FROM instance WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL ORDER BY 2", [ev.instanceIds])).rows;
+        for (const s of sites) links.push({ url: `${config.publicOrigin}/#/instances/${s.id}?module=server`, label: `Website ${s.name} in CMX One öffnen` });
+      }
       if (ev.serverId) links.push({ url: `${config.publicOrigin}/#/servers/${ev.serverId}?module=server`, label: 'Server in CMX One öffnen' });
       return done(alarmTicketText(ev, links));
     }

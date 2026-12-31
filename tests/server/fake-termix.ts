@@ -161,6 +161,8 @@ export async function startFakeTermix(opts: { connector: { username: string; pas
           if (pw !== loginPassword.value) throw new Error('All configured authentication methods failed');
         } else if (host.authType !== 'key' || !authorized.value) throw new Error('All configured authentication methods failed');
         const handled = execHandler.fn?.(command, opts.stdin);
+        // cmx-ports nie auf dem Rechner ausführen, auf dem die Tests laufen (echte Firewall): wie ein Server ohne sudo
+        if (!handled && /python3 -I - (look|keep|enable|confirm)/.test(command)) return { stdout: '', stderr: '', code: 1, truncated: false, timedOut: false };
         if (handled) return { stdout: handled.stdout, stderr: handled.stderr ?? '', code: handled.code, truncated: false, timedOut: false };
         return new Promise((resolve) => {
           const child = execFile('sh', ['-c', command], { env: { ...process.env, ...execEnv }, timeout: opts.timeoutMs ?? 30_000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
