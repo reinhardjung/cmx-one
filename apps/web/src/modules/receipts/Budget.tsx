@@ -4,7 +4,7 @@
  */
 import { BUDGET_CATEGORIES, BUDGET_INTERVAL_TEXT, BUDGET_KIND_TEXT, emptyBudgetItem, type BudgetInterval, type BudgetItem, type BudgetItemInput, type BudgetKind, type BudgetSource } from '@cmx/contracts';
 import {
-  EditorHeader, ErrorState, ForbiddenState, formatMoney, FormGrid, LoadingState, notify, NumberField, Receipt as ReceiptIcon, SearchSelect, SectionCard, SelectField, Target, TextField, todayIso, useFormat, User, type ColumnDef,
+  EditorHeader, ErrorState, ForbiddenState, formatMoney, FormGrid, LoadingState, notify, NumberField, Receipt as ReceiptIcon, SearchSelect, SectionCard, SelectField, Target, TextField, todayIso, useFormat, Users, labelOptions, type ColumnDef,
 } from '@cmx/core';
 import { useApp, useCan } from '../../app/context';
 import { href, navigate } from '../../app/router';
@@ -34,7 +34,7 @@ export function BudgetPage() {
   const columns: ColumnDef<BudgetItem>[] = [
     { key: 'title', label: 'Budgetposten', width: 240, primary: true, render: (b) => b.title },
     { key: 'kind', label: 'Art', width: 120, filter: 'select', filterOptions: KIND_OPTIONS, render: (b) => BUDGET_KIND_TEXT[b.kind] },
-    { key: 'category', label: 'Kategorie', width: 160, render: (b) => b.category || '–' },
+    { key: 'category', label: 'Kategorie', width: 160, filter: 'suggest', filterOptions: labelOptions(BUDGET_CATEGORIES), render: (b) => b.category || '–' },
     { key: 'interval', label: 'Zahlbar pro', width: 130, filter: 'select', filterOptions: INTERVAL_OPTIONS, render: (b) => BUDGET_INTERVAL_TEXT[b.interval] },
     { key: 'amount', label: 'Plan', width: 140, amount: true, filter: 'none', render: (b) => <span className="tabular-nums">{formatMoney(b.amount, settings.defaultCurrency || 'CHF')}</span> },
     { key: 'startDate', label: 'Erste Fälligkeit', width: 150, render: (b) => fmt.date(b.startDate) },
@@ -106,7 +106,7 @@ export function BudgetEditor({ id }: { id: string }) {
         }
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Budgetposten" icon={Target}>
             <FormGrid cols={3}>
@@ -147,8 +147,8 @@ export function BudgetEditor({ id }: { id: string }) {
           <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={`Budgetposten „${d.title}“`} contactId={d.contactIds[0] ?? null} />
         </div>
         <EditorAside className="min-w-0">
-          <SectionCard title="Zuständig" icon={User}>
-            <UserField label="Zuständig" value={d.responsibleUserId} onChange={(v) => ed.update({ responsibleUserId: v })} disabled={ro} />
+          <SectionCard title="Zuständig" icon={Users}>
+            <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => ed.update({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
         </EditorAside>
       </div>

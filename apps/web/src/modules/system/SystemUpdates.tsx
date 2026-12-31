@@ -210,7 +210,7 @@ function ServiceList({ v }: { v: SystemUpdateOverview }) {
   const latestNewer = !!v.latest && older(v.installed, v.latest);
   const services = [...v.services].sort((a, b) => a.label.localeCompare(b.label, 'de-CH'));
   return (
-    <div className="cmx-card overflow-hidden">
+    <div className="cmx-card overflow-x-auto">
       <table className="cmx-table" aria-label="Dienste" data-testid="updates-services">
         <thead>
           <tr>
@@ -260,7 +260,7 @@ function CmxVersions({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolea
   return (
     <>
       {v.releasesError && v.releases.length ? <p className="text-sm text-[var(--muted)]">{v.releasesError}</p> : null}
-      <div className="cmx-card overflow-hidden">
+      <div className="cmx-card overflow-x-auto">
         <table className="cmx-table" aria-label="Versionen" data-testid="updates-releases">
           <thead>
             <tr>
@@ -372,7 +372,7 @@ function ServiceVersions({ s, free, onAsk }: { s: SystemServiceUpdate; free: boo
   return (
     <>
       {s.versionsError && s.versions.length ? <p className="text-sm text-[var(--muted)]">{s.versionsError}</p> : null}
-      <div className="cmx-card overflow-hidden">
+      <div className="cmx-card overflow-x-auto">
         <table className="cmx-table" aria-label="Versionen" data-testid="updates-versions">
           <thead>
             <tr>

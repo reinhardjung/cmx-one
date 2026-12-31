@@ -75,7 +75,7 @@ export function InventoryUsagePage() {
         // Regel 54: Suche und Auswahl, die die ganze Seite filtern, stehen oben rechts links neben dem Schloss
         actions={
           <>
-            <div className="w-72">
+            <div className="w-72 max-md:w-full">
               <TextField aria-label="Suchen" value={q} onChange={setQ} placeholder="Kunde, Mitarbeiter, Gerät, Seriennummer" data-testid="usage-search" />
             </div>
             <SelectField aria-label="Empfänger" value={who} onChange={(v) => v && setWho(v)} allowEmpty={false} options={[{ value: 'all', label: 'Kunden und Mitarbeiter' }, { value: 'contact', label: 'Nur Kunden' }, { value: 'user', label: 'Nur Mitarbeiter' }]} data-testid="usage-who" />

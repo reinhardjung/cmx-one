@@ -255,7 +255,7 @@ export function TileEditor({ id, embedded }: { id: string; embedded?: { onDone: 
       return r;
     } catch (e) {
       setErr(e);
-      notify.error('Nicht gespeichert', errorMessage(e));
+      notify.error('Speichern fehlgeschlagen', errorMessage(e));
       return null;
     } finally {
       setSaving(false);
@@ -296,7 +296,7 @@ export function TileEditor({ id, embedded }: { id: string; embedded?: { onDone: 
           )
         }
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Vorschau" icon={Eye} actions={<Tabs variant="pills" label="Design der Vorschau" selected={design} onChange={setDesign} tabs={TEMPLATE_DESIGNS.map((x) => ({ key: x.key, label: x.label }))} />}>
             <div className={`${designClass(design)} rounded-2xl p-6 grid place-items-center`} style={{ background: 'var(--t-scene)' }} data-testid="tile-preview">

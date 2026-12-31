@@ -2,6 +2,7 @@ import { Calendar, I18nProvider, Popover } from '@heroui/react';
 import { parseDate, type CalendarDate } from '@internationalized/date';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { formatDatePattern, todayIso, useFormat, type DateFormatPattern } from './format';
+import { notify } from './feedback';
 import { CalendarDays } from './icons';
 import { cx } from './util';
 
@@ -43,6 +44,24 @@ export function parseDateInput(text: string, today: string = todayIso()): string
   if (m) return validIso(expandYear(m[3]!, today), Number(m[2]), Number(m[1]));
   return null;
 }
+
+const RESET_DATES = 'cmx:reset-dates';
+
+/**
+ * Vor jedem Speichern (Regel 178): Steht in einem Datumsfeld etwas, das kein Datum ist, wird nicht gespeichert.
+ * Sonst bliebe still das alte Datum stehen. Springt zum ersten solchen Feld und nennt es in der Meldung.
+ */
+export function stopOnInvalidDate(root: ParentNode = document): boolean {
+  const bad = [...root.querySelectorAll<HTMLInputElement>('input[data-invalid-date]')];
+  if (!bad.length) return false;
+  notify.error('Speichern fehlgeschlagen', `Bitte prüfen: ${[...new Set(bad.map((f) => f.dataset.invalidDate || 'Datum'))].join(', ')}.`);
+  bad[0]!.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  bad[0]!.focus({ preventScroll: true });
+  return true;
+}
+
+/** „Abbrechen“: Felder mit ungültiger Eingabe zeigen wieder ihr Datum */
+export const resetInvalidDates = () => window.dispatchEvent(new Event(RESET_DATES));
 
 const display = (iso: string, pattern: DateFormatPattern) => (iso ? formatDatePattern(iso, pattern) : '');
 const placeholderOf = (p: DateFormatPattern) => (p === 'yyyy-MM-dd' ? 'JJJJ-MM-TT' : p === 'dd.MM.yy' ? 'TT.MM.JJ' : 'TT.MM.JJJJ');
@@ -89,6 +108,17 @@ export function DateField({ clearOnEscape, label, value, onChange, error, hint, 
     setInvalid(false);
   }, [value, datePattern]);
 
+  const broken = !compact && !disabled && parseDateInput(text) === null;
+  useEffect(() => {
+    if (!broken) return;
+    const h = () => {
+      setText(display(value, datePattern));
+      setInvalid(false);
+    };
+    window.addEventListener(RESET_DATES, h);
+    return () => window.removeEventListener(RESET_DATES, h);
+  }, [broken, value, datePattern]);
+
   // Gültige Eingaben sofort melden (nicht erst beim Verlassen): sonst überschreibt eine verspätete
   // Meldung beim Blur Änderungen, die im selben Moment an anderen Feldern gemacht werden.
   const emit = (r: string) => {
@@ -120,7 +150,7 @@ export function DateField({ clearOnEscape, label, value, onChange, error, hint, 
   };
   const dueAction =
     due && !disabled && !labelAction ? (
-      <span className="flex min-w-0 gap-2 whitespace-nowrap text-xs font-normal" role="group" aria-label="Fälligkeit Schnellwahl">
+      <span className="flex min-w-0 gap-1.5 whitespace-nowrap text-xs font-normal" role="group" aria-label="Fälligkeit Schnellwahl">
         {(
           [
             ['Morgen', (d: Date) => d.setDate(d.getDate() + 1)],
@@ -174,6 +204,7 @@ export function DateField({ clearOnEscape, label, value, onChange, error, hint, 
           placeholder={placeholderOf(datePattern)}
           disabled={disabled}
           required={required}
+          data-invalid-date={broken ? (typeof label === 'string' ? label : (rest['aria-label'] ?? 'Datum')) : undefined}
           aria-invalid={!!shownError || undefined}
           aria-describedby={[errId, hintId].filter(Boolean).join(' ') || undefined}
           aria-label={rest['aria-label']}

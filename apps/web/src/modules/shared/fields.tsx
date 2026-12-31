@@ -293,8 +293,8 @@ export function LookupField({
   );
 }
 
-/** Verantwortlicher (R14): Standard = angemeldeter Benutzer bei neuen Datensätzen (setzt der Aufrufer im leeren Entwurf). */
-export function UserField({ label = 'Verantwortlicher', value, onChange, disabled, error }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; error?: string | null }) {
+/** Verantwortliche Person (R14): Standard = angemeldeter Benutzer bei neuen Datensätzen (setzt der Aufrufer im leeren Entwurf). */
+export function UserField({ label = 'Verantwortlich', value, onChange, disabled, error }: { label?: string; value: string | null; onChange: (v: string | null) => void; disabled?: boolean; error?: string | null }) {
   const { users } = useApp();
   // Label als Link (17.12.2026): gewählte Person → ihr Kontakt, sonst die Kontaktliste
   const contactId = users.find((u) => u.id === value)?.contactId;

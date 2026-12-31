@@ -683,7 +683,7 @@ export function ReceiptEditor({ id }: { id: string }) {
         {/* Reihenfolge nach Regel 104 */}
         <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>
-            <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} disabled={ro} />
+            <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} disabled={ro} />
           </SectionCard>
           <AsideCard slot="contact">
             <SectionCard title="Projekt und Kontakt" icon={FolderKanban}>

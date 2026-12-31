@@ -166,7 +166,7 @@ export function InventorySetEditor({ id }: { id: string }) {
         saving={ed.saving}
       />
       <LabelSheet open={labelOpen && !!ed.record} labels={ed.record ? [setLabel(ed.record)] : []} onClose={() => setLabelOpen(false)} />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Allgemein" icon={Layers}>
             <FormGrid cols={3}>

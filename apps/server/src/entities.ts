@@ -78,6 +78,7 @@ import {
   qrStandardOptions,
   isValidBic, positionIssues,
   allocationIssues,
+  amountIssues,
   derivedPaymentStatus,
   freeInvoiceStatus,
   sanitizeRichText,
@@ -800,8 +801,9 @@ export const transactions: EntityDef<PaymentTransaction, PaymentTransactionInput
     if (!t.allocations.length && t.receiptId && typeof t.amount === 'number' && t.amount !== 0) t.allocations = [{ id: randomUUID(), receiptId: t.receiptId, amount: t.amount }];
     t.receiptId = t.allocations[0]?.receiptId ?? null;
   },
-  async validate(t, existing, { tx }) {
+  async validate(t, existing, { tx, takeover }) {
     const errs: FieldError[] = /^[A-Z]{3}$/.test(t.currency) ? [] : [{ field: 'currency', message: 'Währung als ISO-Code (z. B. CHF).' }];
+    if (!takeover) errs.push(...amountIssues(t, existing));
     const ids = t.allocations.map((a) => a.receiptId).filter((x) => typeof x === 'string');
     const rs = ids.length ? (await tx.query('SELECT id, currency FROM receipt WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL', [ids])).rows : [];
     errs.push(...allocationIssues(t, rs as { id: string; currency: string }[]));
@@ -1662,8 +1664,8 @@ export const netscans: EntityDef<Netscan, NetscanInput> = {
     finishedAt: `to_char(t.finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
   },
   searchKeys: ['customer', 'article'],
-  titleExpr: `trim('Netzscan ' || coalesce(${contactNameOf('t.contact_id')}, ''))`,
-  title: (n) => `Netzscan ${n.customer}`.trim(),
+  titleExpr: `trim('NetScan ' || coalesce(${contactNameOf('t.contact_id')}, ''))`,
+  title: (n) => `NetScan ${n.customer}`.trim(),
   href: (id) => `#/netscan/${id}?module=system`,
   // nur Administration, wie die ganze Seite NetScan
   rowAccess: (actor) => (actor.user.role === 'admin' ? null : '$UID IS NULL'),

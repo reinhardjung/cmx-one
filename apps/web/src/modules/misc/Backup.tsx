@@ -131,7 +131,7 @@ export function BackupPage() {
             </SectionCard>
           ) : null}
 
-          <div className="cmx-card overflow-hidden">
+          <div className="cmx-card overflow-x-auto">
             <table id="sicherungen" className="cmx-table scroll-mt-4" aria-label="Sicherungen">
               <thead>
                 <tr>
@@ -139,7 +139,7 @@ export function BackupPage() {
                   <th>Quelle</th>
                   <th>Grösse</th>
                   <th>Status</th>
-                  {admin ? <th className="sr-only">Wiederherstellen</th> : null}
+                  {admin ? <th className="cmx-sticky-actions" aria-label="Wiederherstellen" /> : null}
                 </tr>
               </thead>
               <tbody>
@@ -151,7 +151,7 @@ export function BackupPage() {
                       <td>{s.status === 'ok' ? `${formatBytes(s.sizeBytes)}${s.files ? ` · ${regionNumber(s.files)} Dateien` : ''}` : '–'}</td>
                       <td>{s.status === 'ok' ? <StatusChip tone="success">Erfolgreich</StatusChip> : <StatusChip tone="danger">Fehlgeschlagen</StatusChip>}</td>
                       {admin ? (
-                        <td className="text-right">
+                        <td className="cmx-sticky-actions text-right">
                           {s.status === 'ok' ? (
                             <Button size="sm" variant="ghost" icon={RotateCcw} onPress={() => setRestore(s)} data-testid="backup-restore">
                               Wiederherstellen

@@ -47,7 +47,7 @@ import {
   useFormat,
   type ColumnDef,
   type Tone,
-  User,
+  Users,
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -185,7 +185,7 @@ export function AgreementEditor({ id }: { id: string }) {
         }
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Vertrag" icon={ScrollText}>
             <FormGrid cols={3}>
@@ -299,8 +299,8 @@ export function AgreementEditor({ id }: { id: string }) {
               <NumberField label="Zahlungsfrist (Tage)" value={d.paymentDays} onChange={(v) => ed.update({ paymentDays: Math.max(0, Math.round(v ?? 0)) })} error={ed.fieldErrors.paymentDays} step={1} disabled={ro} />
             </div>
           </SectionCard>
-          <SectionCard title="Zuständig" icon={User}>
-            <UserField label="Zuständig" value={d.responsibleUserId} onChange={(v) => ed.update({ responsibleUserId: v })} disabled={ro} />
+          <SectionCard title="Zuständig" icon={Users}>
+            <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => ed.update({ responsibleUserId: v })} disabled={ro} />
           </SectionCard>
         </EditorAside>
       </div>

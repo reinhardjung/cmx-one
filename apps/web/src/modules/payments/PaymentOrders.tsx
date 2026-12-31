@@ -1,6 +1,6 @@
 /** Zahlungsdateien pain.001 für Lieferantenrechnungen (Regel 155): erstellen, herunterladen, zurücknehmen */
 import { debtorIssue, executionDateIssue, groupIban, compactIban, paymentIssues, paymentWarnings, type PaymentCandidate, type PaymentDetails, type PaymentOrder } from '@cmx/contracts';
-import { Button, Checkbox, ConfirmDialog, DateField, Dialog, Download, FormGrid, formatMoney, notify, SelectField, SimulatedBadge, StatusChip, TextField, todayIso, useFormat } from '@cmx/core';
+import { Button, Checkbox, ConfirmDialog, DateField, Dialog, Download, FormGrid, formatMoney, notify, SelectField, SimulatedBadge, StatusChip, TextField, todayIso, useFormat, stopOnInvalidDate } from '@cmx/core';
 import { useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { downloadBlob, errorMessage, useLoad } from '../../app/hooks';
@@ -159,6 +159,7 @@ function CreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const change = (id: string, key: keyof PaymentDetails, v: string) => setPicks((p) => ({ ...p, [id]: { details: { ...p[id]!.details, [key]: v }, confirmed: false } }));
 
   const create = async () => {
+    if (stopOnInvalidDate()) return;
     setBusy(true);
     setErr('');
     try {

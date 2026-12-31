@@ -21,7 +21,7 @@ import {
   todayIso,
   Activity,
   ListChecks,
-  Users,
+  Users, notify
 } from '@cmx/core';
 import { type ReactNode } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -90,14 +90,14 @@ export function ProjectEditor({ id }: { id: string }) {
         }
         dirty={ed.dirty}
         onBack={back}
-        onCancel={() => (ed.dirty ? ed.reset() : back())}
+        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
         onSave={ro && !notesOnly ? undefined : async () => {
           const s = await ed.save();
           if (s && ed.isNew) navigate(href(`projects/${s.id}`, mod), { replace: true });
         }}
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
         {/* Original CMX One 1.17.39 (ObjectForm): Titel, Beschreibung, darunter Status, Startdatum, Enddatum / Fälligkeit, Fortschritt */}
         <SectionCard title="Projekt" icon={FolderKanban}>

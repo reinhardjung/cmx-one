@@ -1327,6 +1327,8 @@ test('Altversion: Artikelpreise (SK = EK + Aufwand, DB, Marge) und „Beleg erst
   await expect(card.getByTestId('variant-db')).toHaveValue('30.00');
   await expect(card.getByTestId('variant-margin')).toHaveValue('20.0 %');
   await page.getByTestId('editor-save').click();
+  // erst nach dem Speichern weiter, sonst fragt der Editor nach ungespeicherten Änderungen (Release-Lauf 1.0.81, 30.12.2026)
+  await expect(page.getByText('Gespeichert').first()).toBeVisible();
   await expect(page.getByTestId('editor-title')).toHaveText(title);
   await page.locator('button[aria-label="Beleg erstellen"]').click();
   await expect(page.getByTestId('field-subject')).toHaveValue(title);

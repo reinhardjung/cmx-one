@@ -1,4 +1,5 @@
 import { leaveGuard } from './router';
+import { stopOnInvalidDate } from '@cmx/core';
 import { isApiError, type ListQuery, type ListResult, type ResourceService } from '@cmx/contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { tileLabel } from '../modules/dashboard/registry';
@@ -96,7 +97,7 @@ export function useUnsavedGuard(dirty: boolean, save?: () => Promise<unknown>) {
   // „Speichern und verlassen“ im Rückfrage-Dialog (17.12.2026); immer die aktuelle Speicherfunktion
   const saveRef = useRef(save);
   saveRef.current = save;
-  useEffect(() => (dirty && save ? leaveGuard.setSaver(async () => !!(await saveRef.current?.())) : undefined), [dirty, !!save]);
+  useEffect(() => (dirty && save ? leaveGuard.setSaver(async () => !stopOnInvalidDate() && !!(await saveRef.current?.())) : undefined), [dirty, !!save]);
   useEffect(() => {
     if (!dirty) return;
     const h = (e: BeforeUnloadEvent) => {

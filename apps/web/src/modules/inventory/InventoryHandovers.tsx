@@ -53,6 +53,9 @@ import { RecordLabel } from '../shared/RecordLabel';
 
 /* ================================================================== Übergaben */
 
+/** „Ausgabe 15.10.2026“ */
+const handoverTitle = (h: Pick<InventoryHandover, 'kind' | 'actualDate' | 'plannedDate'>, fmt: ReturnType<typeof useFormat>) => `${HANDOVER_KIND_TEXT[h.kind]} ${fmt.date(h.actualDate ?? h.plannedDate)}`.trim();
+
 export function InventoryHandoversPage() {
   const { api } = useApp();
   const fmt = useFormat();
@@ -79,7 +82,9 @@ export function InventoryHandoversPage() {
         entity="handover"
         service={api.handovers}
         columns={columns}
-        rowLabel={(h) => `${HANDOVER_KIND_TEXT[h.kind]} ${h.actualDate ?? h.plannedDate ?? ''}`}
+        rowLabel={(h) => handoverTitle(h, fmt)}
+        noDuplicate
+        noArchive
         rowHref={(h) => href(`inventory-handovers/${h.id}`, 'inventory')}
         onNew={() => navigate(href('inventory-handovers/new', 'inventory'))}
         extraRowActions={(h) => [{ key: 'pdf', label: 'Übergabeprotokoll (PDF)', icon: FileText, onAction: () => setPdf(h) }]}
@@ -95,6 +100,7 @@ export function InventoryHandoversPage() {
  */
 export function HandoverEditor({ id }: { id: string }) {
   const { api, session } = useApp();
+  const fmt = useFormat();
   const can = useCan();
   const route = useRoute();
   const p = route.params;
@@ -136,7 +142,7 @@ export function HandoverEditor({ id }: { id: string }) {
   return (
     <div className="pb-6" data-testid="handover-editor">
       <EditorHeader
-        title={ed.isNew ? `${verb} erfassen` : `${verb} ${ed.record?.actualDate ?? ed.record?.plannedDate ?? ''}`.trim()}
+        title={ed.isNew ? `${verb} erfassen` : ed.record ? handoverTitle({ ...ed.record, kind: d.kind }, fmt) : verb}
         subtitle="Übergaben"
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('inventory-handovers/new', 'inventory'), { force: true })}
         addLabel="Übergabe erfassen"
@@ -173,11 +179,11 @@ export function HandoverEditor({ id }: { id: string }) {
         saving={ed.saving}
       />
       {errors.length ? (
-        <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="handover-error">
+        <p role="alert" data-field-label="Geräte" className="mb-3 text-sm text-[var(--danger)]" data-testid="handover-error">
           {errors.join(' ')}
         </p>
       ) : null}
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Übergabe" icon={ArrowLeftRight}>
             <RadioGroup

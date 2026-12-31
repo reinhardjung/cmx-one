@@ -45,7 +45,7 @@ export function NetscanEditor({ id }: { id: string }) {
     return () => clearInterval(t);
   }, [live, refresh]);
   if (ed.status === 'loading') return <LoadingState rows={6} />;
-  if (ed.status === 'forbidden') return <ForbiddenState what="diesen Netzscan" />;
+  if (ed.status === 'forbidden') return <ForbiddenState what="diesen NetScan" />;
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
   const d = ed.draft;
   const ro = !can('files.write');
@@ -95,14 +95,14 @@ export function NetscanEditor({ id }: { id: string }) {
   return (
     <div className="pb-6" data-testid="netscan-editor">
       <EditorHeader
-        title={ed.record?.customer ? `Netzscan ${ed.record.customer}` : 'Neuer Netzscan'}
+        title={ed.record?.customer ? `NetScan ${ed.record.customer}` : 'Neuer NetScan'}
         subtitle="NetScan"
         onAdd={ro ? undefined : ed.isNew ? ed.reset : () => navigate(href('netscan/new', 'system'), { force: true })}
-        addLabel="Netzscan: neu anlegen"
+        addLabel="NetScan: neu anlegen"
         extraActions={
           <EditorActions
             record={ed.record}
-            noun="Netzscan"
+            noun="NetScan"
             readOnly={ro}
             canDelete={can('files.delete')}
             dirty={ed.dirty}
@@ -145,9 +145,9 @@ export function NetscanEditor({ id }: { id: string }) {
         }
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
-          <SectionCard title="Netzscan" icon={Network} actions={<span data-testid="netscan-state"><NetscanStateChip state={state} /></span>}>
+          <SectionCard title="NetScan" icon={Network} actions={<span data-testid="netscan-state"><NetscanStateChip state={state} /></span>}>
             <div className="space-y-4">
               <div className="flex items-end gap-1">
                 <div className="group min-w-0 flex-1">
@@ -188,7 +188,7 @@ export function NetscanEditor({ id }: { id: string }) {
               ) : null}
             </ScanLog>
           ) : null}
-          <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={ed.record ? `Netzscan ${ed.record.customer}` : 'Netzscan'} contactId={d.contactId} />
+          <NotesCard notes={d.notes} onChange={(notes) => ed.update({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro} errors={ed.fieldErrors} origin={ed.record ? `NetScan ${ed.record.customer}` : 'NetScan'} contactId={d.contactId} />
         </div>
         <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>

@@ -1,5 +1,5 @@
 import { lightEmpty, lightToPlain, contactChannels, contactListName, smsNumber, zurichLocalToIso, type Contact, zurichLocalOf } from '@cmx/contracts';
-import { Button, Calendar, Checkbox, DateField, Dialog, notify, RadioGroup, TextField, todayIso, Video, nowTime } from '@cmx/core';
+import { Button, Calendar, Checkbox, DateField, Dialog, notify, RadioGroup, TextField, todayIso, Video, nowTime, stopOnInvalidDate } from '@cmx/core';
 import { useMemo, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -48,6 +48,7 @@ export function MeetingInviteDialog({ contact, onClose, returnTo }: { contact: C
   const whenText = when === 'now' ? 'jetzt' : `am ${date.split('-').reverse().join('.')} um ${time} Uhr`;
 
   const submit = async () => {
+    if (stopOnInvalidDate()) return;
     if (when === 'later' && (!date || !/^\d{2}:\d{2}$/.test(time))) return notify.error('Zeitpunkt fehlt', 'Bitte Datum und Uhrzeit angeben.');
     // WhatsApp-Fenster beim Klick öffnen, sonst blockiert der Browser das Pop-up
     const wa = phoneVia === 'whatsapp' && smsTo.length ? window.open('', '_blank') : null;

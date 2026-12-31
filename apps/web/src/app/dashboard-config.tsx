@@ -244,7 +244,7 @@ export function DashboardLockButton() {
       aria-label={editing ? 'Kacheln fixieren (Schloss schliessen)' : 'Kacheln verschieben (Schloss öffnen)'}
       title={editing ? 'Kacheln fixieren' : 'Kacheln verschieben'}
       onClick={() => setEditing(!editing)}
-      className={cx('group grid place-items-center size-8 rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent)]', editing ? 'text-[var(--foreground)]' : 'text-[var(--muted)] hover:text-[var(--foreground)]')}
+      className={cx('max-md:order-1! max-md:mt-0! group grid place-items-center size-8 rounded-md focus-visible:outline-2 focus-visible:outline-[var(--accent)]', editing ? 'text-[var(--foreground)]' : 'text-[var(--muted)] hover:text-[var(--foreground)]')}
       data-testid="dashboard-lock"
     >
       {editing ? (

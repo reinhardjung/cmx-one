@@ -27,7 +27,7 @@ import {
   type SmtpTls,
 } from '@cmx/contracts';
 import { useLiveErrors } from '../../app/live-errors';
-import { Button, Checkbox, Clock, DateField, Dialog, FormGrid, IconButton, Mail, notify, Paperclip, SectionCard, SelectField, TextField, useFormat, X } from '@cmx/core';
+import { Button, Checkbox, Clock, DateField, Dialog, FormGrid, IconButton, Mail, notify, Paperclip, SectionCard, SelectField, TextField, useFormat, X, stopOnInvalidDate } from '@cmx/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -252,6 +252,7 @@ export function ReceiptSendDialog({ open, onClose, receipt, emails, makePdf, to:
   const disabled = blocked || !!result;
 
   const send = async (retry = false) => {
+    if (stopOnInvalidDate()) return;
     setBusy(true);
     setErr(null);
     try {
@@ -437,6 +438,7 @@ export function DeliveryRuleCard({ receipt, emails, makePdf, disabled }: { recei
     setErr(null);
   };
   const save = async () => {
+    if (stopOnInvalidDate()) return;
     if (!draft) return;
     setBusy(true);
     setErr(null);

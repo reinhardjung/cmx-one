@@ -141,7 +141,7 @@ export function InventoryScanPage() {
   return (
     <div data-testid="page-inventory-scan">
       <PageHeader title="Scanner" subtitle="QR-Etiketten scannen, sammeln und alle zusammen ausgeben, verkaufen oder zurücknehmen." icon={ScanLine} />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Erfassen" icon={ScanLine}>
             <form
@@ -153,7 +153,7 @@ export function InventoryScanPage() {
                 inputRef.current?.focus();
               }}
             >
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <TextField
                   label="Code, Inventarnummer oder Seriennummer"
                   value={input}

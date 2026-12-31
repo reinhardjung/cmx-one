@@ -329,6 +329,7 @@ import {
   TRANSACTION_STATE_TEXT,
   transactionState,
   allocationIssues,
+  amountIssues,
   allocationSummary,
   GRANT_LEVEL_TEXT,
   GRANT_LEVELS,
@@ -1853,7 +1854,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     entity: 'netscan',
     coll: 'netscans',
     module: 'files',
-    title: (n, st) => `Netzscan ${contactName(st, n.contactId)}`.trim(),
+    title: (n, st) => `NetScan ${contactName(st, n.contactId)}`.trim(),
     href: (n) => `#/netscan/${n.id}?module=system`,
     searchKeys: ['customer', 'article'],
     text: (n, k, st) =>
@@ -2938,7 +2939,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     },
     validate: (t, existing, st) => {
       normalizeAllocations(t);
-      const e: FieldError[] = allocationIssues(t, st.collections.receipts.filter((r) => !r.deletedAt));
+      const e: FieldError[] = [...amountIssues(t, existing), ...allocationIssues(t, st.collections.receipts.filter((r) => !r.deletedAt))];
       if (t.reversalOfId) {
         if (existing && t.reversalOfId === existing.id) e.push({ field: 'reversalOfId', message: 'Eine Transaktion kann sich nicht selbst zurückbuchen.' });
         if (!st.collections.transactions.some((x) => x.id === t.reversalOfId && !x.deletedAt)) e.push({ field: 'reversalOfId', message: 'Ursprüngliche Zahlung nicht gefunden.' });

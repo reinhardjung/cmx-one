@@ -175,7 +175,7 @@ export function InventoryEditor({ id }: { id: string }) {
       <LabelSheet open={labelOpen && !!ed.record} labels={ed.record ? [itemLabel(ed.record, lookupLabel)] : []} onClose={() => setLabelOpen(false)} />
       {/* einheitlich mit Kontakten und Projekten (15.12.2026): links die Hauptkarten, rechts Zuordnung und Dateien;
           jede Karte mit Symbol und Titel */}
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
       <div className="space-y-4 min-w-0">
         <SectionCard title="Allgemein" icon={Package}>
           <FormGrid cols={3}>
@@ -242,7 +242,7 @@ export function InventoryEditor({ id }: { id: string }) {
               <div className="space-y-3">
                 {lf('Standort', 'inventory.location', 'locationId')}
                 <UserField label="Zugewiesen an" value={d.assignedToUserId} onChange={(v) => set({ assignedToUserId: v })} disabled={ro} />
-                <UserField label="Verantwortlicher" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
+                <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} disabled={ro} />
                 <ContactField label="Kunde / Unternehmen" value={d.contactId} onChange={(v) => set({ contactId: v })} disabled={ro} testId="inv-contact" />
                 {ed.record?.deviceId ? <ItemSetLink deviceId={ed.record.deviceId} /> : null}
               </div>

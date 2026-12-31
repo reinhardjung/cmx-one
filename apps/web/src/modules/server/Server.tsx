@@ -127,8 +127,8 @@ export function ServersList() {
     { key: 'status', label: 'Status', width: 150, filter: 'select', filterOptions: healthOptions.map((o) => ({ value: o.label, label: o.label })), render: (s) => s.external ? null : <HealthStatusCell rec={s} save={(c) => api.servers.save(c)} write={can('servers.write')} onSaved={() => setTick((t) => t + 1)} /> },
     { key: 'ram', label: 'RAM', width: 150, filter: 'none', render: (s) => <MiniProgress value={s.ramUsagePercent} label={`RAM ${s.name}`} /> },
     { key: 'disk', label: 'Festplatte', width: 150, filter: 'none', render: (s) => <MiniProgress value={s.diskUsagePercent} label={`Festplatte ${s.name}`} /> },
-    { key: 'os', label: 'Betriebssystem', width: 170, render: (s) => s.os },
-    { key: 'provider', label: 'Provider', width: 150, render: (s) => s.provider },
+    { key: 'os', label: 'Betriebssystem', width: 170, filter: 'suggest', filterOptions: labelOptions(useLookups('server.os').map((l) => l.label)), render: (s) => s.os },
+    { key: 'provider', label: 'Provider', width: 150, filter: 'suggest', filterOptions: labelOptions(useLookups('server.provider').map((l) => l.label)), render: (s) => s.provider },
     { key: 'customer', label: 'Kunde / Organisation', width: 190, render: (s) => contacts.find((c) => c.value === s.contactId)?.label ?? '' },
     { key: 'tags', label: 'Tags', width: 150, sortable: false, render: (s) => <TagChips tags={s.tags} /> },
     { key: 'ipAddress', label: 'Öffentliche IP', width: 150, defaultVisible: false, render: (s) => s.ipAddress },
@@ -251,14 +251,14 @@ export function ServerEditor({ id }: { id: string }) {
         }
         dirty={ed.dirty}
         onBack={back}
-        onCancel={() => (ed.dirty ? ed.reset() : back())}
+        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
         onSave={ro ? undefined : async () => {
           const s = await ed.save();
           if (s && ed.isNew) navigate(href(`servers/${s.id}`, mod), { replace: true });
         }}
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="min-w-0 space-y-4">
           {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name; Kunde / Organisation, Hostname / IP, Öffentliche IP; SSH-Port, SSH-Benutzer, Betriebssystem; Notizen */}
           <SectionCard title="Server" icon={ServerIcon}>
@@ -479,7 +479,7 @@ export function InstanceEditor({ id }: { id: string }) {
       const reasons = errs.length ? errs.map((f) => f.message).join(' ') : errorMessage(e);
       // Ohne Name lässt sich gar nichts speichern; sonst die Instanz trotzdem sichern und die Website später nachholen
       if (!x.name.trim()) {
-        notify.error('Nicht gespeichert', [reasons, readyHint].filter(Boolean).join(' '));
+        notify.error('Speichern fehlgeschlagen', [reasons, readyHint].filter(Boolean).join(' '));
         return;
       }
       const saved = await ed.save();
@@ -554,7 +554,7 @@ export function InstanceEditor({ id }: { id: string }) {
         }
         dirty={dirty}
         onBack={back}
-        onCancel={() => (dirty ? (ed.reset(), brief.reset()) : back())}
+        onCancel={() => (dirty ? (ed.reset(), brief.reset(), notify.info('Änderungen verworfen')) : back())}
         onSave={ro ? undefined : async () => {
           if (ed.isNew && ed.draft.application === WEBSITE_APPLICATION) return void createWebsite();
           const s = await saveAll();
@@ -566,7 +566,7 @@ export function InstanceEditor({ id }: { id: string }) {
         const isSite = !!ed.record && ed.record.application === WEBSITE_APPLICATION;
         const hostingCard = ed.record ? <InstanceHostingCard reloadKey={siteTick} instanceId={ed.record.id} domain={ed.record.domain} type={ed.record.application} dirty={ed.dirty} narrow={isSite} /> : null;
         const grid = (site: { main: ReactNode; side: ReactNode }) => (
-          <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
             {/* Original CMX One 1.17.39 (apps/server Editor.tsx): Name, Server, Instanztyp, Kunde / Organisation, Domain, Installationsverzeichnis, Installierte Version, Notizen */}
             <div className="space-y-4">
               <SectionCard title="Instanz" icon={Boxes}>
@@ -750,7 +750,7 @@ export function SshKeysPage() {
         />
         {keysOverview.view}
         {err ? <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
-        <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} rowHref={pageOf} reloadKey={k} extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
+        <ResourceListPage<SshPublicKey> hideHeader backup="sshKeys" noDuplicate listKey="sshkeys" pageKey="keys" perm="sshkeys" entity="sshkey" service={api.sshKeys} columns={columns} rowLabel={(s) => s.name} rowHref={pageOf} reloadKey={k} extraRowActions={(s) => [{ key: 'view', label: 'Schlüssel anzeigen', icon: Eye, onAction: () => setView(s) }]} />
         <Dialog open={!!view} onClose={() => setView(null)} title={view?.name ?? ''} size="lg" evenPadding>
           <CopyField value={view?.publicKey ?? ''} label="Kopieren" className="py-3 pl-3" testId="sshkey-public" />
         </Dialog>

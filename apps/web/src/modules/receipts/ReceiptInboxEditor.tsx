@@ -76,7 +76,7 @@ export function ReceiptInboxEditor({ id }: { id: string }) {
         }}
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Postfach" icon={Inbox}>
             <FormGrid cols={2}>
@@ -121,7 +121,7 @@ export function ReceiptInboxEditor({ id }: { id: string }) {
         </div>
         <EditorAside>
           <SectionCard title="Zuständig" icon={Users}>
-            <UserField label="Zuständige Person" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} />
+            <UserField label="Verantwortlich" value={d.responsibleUserId} onChange={(v) => set({ responsibleUserId: v })} error={ed.fieldErrors.responsibleUserId} />
             <p className="mt-2 text-xs text-[var(--muted)]">Erhält eine Meldung zu jedem neuen Beleg.</p>
           </SectionCard>
           <SectionCard title="Betrieb" icon={Settings}>

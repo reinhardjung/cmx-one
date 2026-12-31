@@ -20,7 +20,7 @@ import {
   todayIso,
   Trash2,
   useFormat,
-  type PendingValue,
+  type PendingValue, stopOnInvalidDate,
 } from '@cmx/core';
 import { useMemo, useState } from 'react';
 import { useApp, useCan, useUserName } from '../../app/context';
@@ -117,6 +117,7 @@ function WorkItemDialog({ item, target, canWrite, onClose, onSaved }: { item: Wo
     set(a && v ? { articleId: a.id, variantId: v.id, title: positionTitle(a, v), unitPrice: v.salesPrice ?? d.unitPrice, unitId: v.unitId ?? d.unitId, note: v.receiptDescription || d.note } : { articleId: null, variantId: null });
   };
   const save = async () => {
+    if (stopOnInvalidDate()) return;
     setSaving(true);
     try {
       await api.workItems.save({ id: item?.id, expectedVersion: item?.version, data: d, pendingLookups: pending });

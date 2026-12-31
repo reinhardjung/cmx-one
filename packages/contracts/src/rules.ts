@@ -194,6 +194,10 @@ export function receiptTotals(r: Pick<Receipt, 'positions' | 'partialPayments'> 
   return { net, vat, vatLines, gross, paid, open: round2(gross - paid), vatIncluded: !!r.vatIncluded, manual: false };
 }
 
+/** Eine von Hand erfasste Zahlung braucht einen Betrag; Übernahmen (Import, Kopie) und alte Einträge ohne Betrag bleiben gültig. */
+export const amountIssues = (t: Pick<PaymentTransaction, 'amount'>, existing: Pick<PaymentTransaction, 'amount'> | null | undefined): FieldError[] =>
+  round2(t.amount) || (existing && !round2(existing.amount)) ? [] : [{ field: 'amount', message: 'Betrag fehlt.' }];
+
 /**
  * Altversion „Zahlungszuordnung“: Prüfung der Zuordnungen einer Zahlung (gleich in Backend und Mock).
  * Jeder Teil hat das Vorzeichen der Zahlung, jeder Beleg höchstens einmal, Summe höchstens der Zahlungsbetrag,

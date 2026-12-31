@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from './controls';
+import { resetInvalidDates, stopOnInvalidDate } from './date-field';
 import { ActionMenu, ConfirmDialog, type MenuAction } from './feedback';
 import { ArrowLeft, LayoutGrid, Plus, Trash2, X, type LucideIcon } from './icons';
 import { cx } from './util';
@@ -41,10 +42,15 @@ export function PageHeader({
   onTitle?: () => void;
 }) {
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0">
-        <div className="flex items-center gap-3">
-          {iconSlot ?? <Icon size={20} className="text-[var(--muted)] shrink-0" aria-hidden />}
+    // Regel 11: Das Schloss steht immer rechts auf der Titelzeile. Am Handy kommen darunter der Text und die übrigen Bedienelemente.
+    <div className="mb-5 flex flex-wrap items-center md:items-start justify-between gap-x-3 md:gap-y-3">
+      <div className="max-md:contents md:min-w-0 md:flex-1 md:basis-auto">
+        <div className="flex items-center gap-3 min-w-0 max-md:flex-1 max-md:basis-0">
+          {iconSlot ?? (
+            <span className="grid size-8 shrink-0 place-items-center text-[var(--muted)]">
+              <Icon size={20} aria-hidden />
+            </span>
+          )}
           <h1 className="text-[1.75rem] leading-tight font-semibold tracking-tight truncate min-w-0">
             {onTitle ? (
               <button type="button" onClick={onTitle} title="Zur Übersicht" className="max-w-full truncate text-left cursor-pointer rounded-md transition-colors hover:text-[var(--accent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]" data-testid="page-title-link">
@@ -66,9 +72,9 @@ export function PageHeader({
             />
           ) : null}
         </div>
-        {subtitle ? <p className="mt-2 text-sm text-[var(--muted)]">{subtitle}</p> : null}
+        <div className="max-md:order-2 max-md:basis-full md:w-0 md:min-w-full">{subtitle ? <p className="mt-2 text-sm text-[var(--muted)]">{subtitle}</p> : null}</div>
       </div>
-      {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex items-center gap-2 max-md:contents max-md:[&>*]:order-3 max-md:[&>*]:mt-3">{actions}</div> : null}
     </div>
   );
 }
@@ -107,11 +113,13 @@ export function EditorHeader({
   status?: ReactNode;
 }) {
   const [ask, setAsk] = useState(false);
+  // Regel 178: gilt für Knopf und Tastatur
+  const checkedSave = onSave ? () => void (stopOnInvalidDate() || onSave()) : undefined;
   // Tastatur: Enter in einem Eingabefeld bzw. Shift+Enter in einem Textbereich speichert den Datensatz;
   // Cmd/Ctrl+Enter speichert aus jedem Feld (siehe unten).
   // Nicht in Dialogen/Popovers, offenen Auswahllisten, Comboboxen und Rich-Text-Editoren (die haben eigene Tasten).
   const saveRef = useRef<(() => void) | undefined>(undefined);
-  saveRef.current = onSave && canSave && !saving ? onSave : undefined;
+  saveRef.current = canSave && !saving ? checkedSave : undefined;
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || !saveRef.current) return;
@@ -186,11 +194,18 @@ export function EditorHeader({
       <div className="flex items-center gap-1 flex-wrap justify-end">
         {status}
         {extraActions}
-        <Button variant="outline" onPress={onCancel} className="ml-1">
+        <Button
+          variant="outline"
+          onPress={() => {
+            onCancel();
+            resetInvalidDates();
+          }}
+          className="ml-1"
+        >
           Abbrechen
         </Button>
-        {onSave ? (
-          <Button variant="primary" onPress={onSave} isPending={saving} isDisabled={!canSave} data-testid="editor-save">
+        {checkedSave ? (
+          <Button variant="primary" onPress={checkedSave} isPending={saving} isDisabled={!canSave} data-testid="editor-save">
             {saving ? 'Speichert …' : 'Speichern'}
           </Button>
         ) : null}

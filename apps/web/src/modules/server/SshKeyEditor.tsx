@@ -96,7 +96,7 @@ export function SshKeyEditor({ id }: { id: string }) {
         saving={ed.saving}
       />
       {err ? <p role="alert" className="mb-3 text-sm text-[var(--danger)]" data-testid="sshkey-error">{err}</p> : null}
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="SSH-Key" icon={KeyRound}>
             <FormGrid cols={2}>

@@ -22,7 +22,7 @@ import {
   todayIso,
   Activity,
   ListChecks,
-  Users,
+  Users, notify
 } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -127,14 +127,14 @@ export function TaskEditor({ id }: { id: string }) {
         }
         dirty={ed.dirty}
         onBack={back}
-        onCancel={() => (ed.dirty ? ed.reset() : back())}
+        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
         onSave={ro && !notesOnly ? undefined : async () => {
           const s = await ed.save();
           if (s && ed.isNew) navigate(href(`tasks/${s.id}`, mod, ret !== 'tasks' ? { return: ret } : {}), { replace: true });
         }}
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4">
           {/* Original CMX One 1.17.39 (ObjectForm, Aufgabe): Titel, Beschreibung, darunter Übergeordnetes Projekt / Aufgabe, Status, Priorität, Startdatum, Enddatum / Fälligkeit, Fortschritt */}
           <SectionCard title="Aufgabe" icon={ListChecks}>

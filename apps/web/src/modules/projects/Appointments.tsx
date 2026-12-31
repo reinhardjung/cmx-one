@@ -132,7 +132,7 @@ export function AppointmentEditor({ id }: { id: string }) {
         }
         dirty={ed.dirty}
         onBack={back}
-        onCancel={() => (ed.dirty ? ed.reset() : back())}
+        onCancel={() => (ed.dirty ? (ed.reset(), notify.info('Änderungen verworfen')) : back())}
         onSave={
           ro
             ? undefined
@@ -144,7 +144,7 @@ export function AppointmentEditor({ id }: { id: string }) {
         saving={ed.saving}
       />
       {ed.record ? <AppointmentSyncConflict appointment={ed.record} onResolved={(a) => (a ? ed.reload() : (notify.success('Termin entfernt', 'Du nimmst nicht mehr teil.'), back()))} /> : null}
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Termin" icon={CalendarDays}>
             <FormGrid cols={4}>

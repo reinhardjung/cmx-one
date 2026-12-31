@@ -419,7 +419,7 @@ export function Checkbox({ label, checked, onChange, isDisabled, className, isIn
       onChange={onChange}
       isDisabled={isDisabled}
       isIndeterminate={isIndeterminate}
-      className={cx('inline-flex items-center justify-start gap-2', className)}
+      className={cx('inline-flex items-start justify-start gap-2', className)}
       aria-label={hideLabel && typeof label === 'string' ? label : undefined}
       data-testid={rest['data-testid']}
     >

@@ -335,7 +335,7 @@ export function ResourceListPage<T extends RecordMeta>(p: ResourceListPageProps<
     ...(onOpen ? [{ key: 'open', label: write ? 'Bearbeiten' : 'Ansehen', icon: SquarePen, onAction: () => onOpen(r) }] : []),
     ...(p.extraRowActions?.(r) ?? []),
     ...(p.noDuplicate ? [] : [{ key: 'dup', label: 'Duplizieren', icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r) }, ...(p.duplicateAs?.(r) ?? []).map((x) => ({ key: x.label, label: x.label, icon: Copy, isDisabled: !write, onAction: () => void duplicateAndOpen(r, x.run) }))]),
-    ...(p.noArchive
+    ...(p.noArchive && !r.archived
       ? []
       : [{ key: 'archive', label: r.archived ? 'Aus Archiv holen' : 'Archivieren', icon: Archive, isDisabled: !write, onAction: () => void run(() => svc.setArchived(r.id, !r.archived), r.archived ? 'Aus Archiv geholt' : 'Archiviert') }]),
     { key: 'delete', label: p.permanentDelete ? 'Endgültig löschen' : 'In Papierkorb', icon: Trash2, danger: true, isDisabled: !del, onAction: () => setConfirm(r) },
