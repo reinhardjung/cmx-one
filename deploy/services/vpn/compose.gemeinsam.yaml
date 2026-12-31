@@ -1,0 +1,13 @@
+# Gemeinsames VPN (Regel 181): Dieser CMX-One-Server gehört zum NetBird-Netz des eigenen kleinen VPN-Servers
+# (CMX_VPN_SERVER in deploy/.env, gesetzt von services/vpn/wechsel.sh). Website-Server treten demselben Netz bei. Solange der
+# Beitritt nicht bestätigt ist, läuft das eigene NetBird (compose.yaml) daneben weiter; danach gilt nur noch diese Datei.
+services:
+  app:
+    environment:
+      CMX_HOSTING_NETBIRD_URL: ${CMX_VPN_SERVER:?CMX_VPN_SERVER fehlt}
+      CMX_HOSTING_NETBIRD_SHARED: "1"
+      CMX_HOSTING_NETBIRD_SETUP_KEY_FILE: /run/secrets/netbird_hosting_key
+      CMX_HOSTING_SSH_ALLOW: ${CMX_EIGENE_IP:-} ${CMX_NOTZUGANG_IPS:-}
+    secrets: [netbird_hosting_key]
+secrets:
+  netbird_hosting_key: { file: ./secrets/netbird_hosting_key }

@@ -585,6 +585,13 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       overview: () => call('GET', '/system/packages'),
       change: (packages, ai) => call('POST', '/system/packages', { packages, ai }),
     },
+    systemVpn: {
+      overview: () => call('GET', '/system/vpn'),
+      emergency: (open) => call('POST', '/system/vpn/notzugang', { open }),
+      join: (code) => call('POST', '/system/vpn/beitreten', { code }),
+      leave: () => call('POST', '/system/vpn/zurueck', {}),
+      prepareWebsite: (serverId) => call('POST', '/system/vpn/website-server', { serverId }),
+    },
     integrations: { status: () => call('GET', '/integrations/status') },
     securityNotices: { list: () => call('GET', '/security-notices') },
     weather: {

@@ -5,6 +5,8 @@
 # innert 30 s nach dem letzten Versuch (keine Schleife). Git, API und Pakete sind nicht betroffen (keine HTML-Seiten).
 {$CMX_GIT_HOST} {
 	import cmx_zugriffe
+	# NetBird-Sperre: nur die Verwaltung von Forgejo; Git, Pakete und Anmeldung brauchen Website-Server und Entwickler ohne VPN
+	import /etc/caddy/vpn/teil*.caddy /-/admin /-/admin/* /admin /admin/*
 	encode zstd gzip
 	header {
 		-Server

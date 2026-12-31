@@ -27,6 +27,7 @@
 #                     erlauben, Mitgliederlisten für NetBird (läuft bei up/update, wenn sich etwas geändert hat)
 #   hosting-agents    Anmeldung der Beszel-, PatchMon- und Fleet-Agenten für andere Server bereitstellen (läuft bei up/update)
 #   pakete <liste|alles> [gross|klein]  Pakete ein- und ausschalten und KI wählen (sonst in CMX One unter System → Pakete)
+#   vpn-notzugang <ip|zu>  Terminal, Verwaltung und SSH 30 Minuten lang ohne VPN für eine Adresse (sonst in CMX One)
 #   newsletter-smtp   Passwort des Newsletter-Versanddienstes (Amazon SES) verdeckt setzen, Listmonk neu einrichten
 #                     (Einrichtung samt AWS: sudo python3 services/newsletter/ses.py)
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
@@ -34,7 +35,7 @@
 #   kopia-restore <lauf|latest>  (CMX_KOPIA=1) Datenbank, Dateiablage, Pocket ID, RustDesk aus Kopia wiederherstellen
 #   termix-setup      (CMX_TERMIX=1) Termix einrichten: Pocket-ID-Client, Notfall-Administrator, Connector, CMX-Plugin
 #   vpn-sperre [auto|an|aus]  NetBird-Sperre prüfen bzw. umstellen (Verwaltung und SSH nur über NetBird, Notschalter „aus“;
-#                     services/vpn/lock.sh); läuft alle 5 Minuten über cmx-vpn-lock.timer
+#                     services/vpn/lock.sh; CMX One selbst ist nie gesperrt); läuft alle 5 Minuten über cmx-vpn-lock.timer
 #   passkey-notfall [aus]  Notzugang (Regel 182): 30 Minuten lang braucht die Administration für heikle Aktionen keinen
 #                     Passkey, z. B. wenn Pocket ID ausgefallen ist; „aus“ beendet das sofort. Steht im Protokoll
 # Optionale Dienste in deploy/.env: CMX_POCKETID=1, CMX_OLLAMA=1, CMX_RUSTDESK=1 (+ CMX_RUSTDESK_HOST), CMX_KOPIA=1,
@@ -351,6 +352,9 @@ vpn_enable() {
     export CMX_SERVICES="$CMX_SERVICES vpn"; set_env CMX_SERVICES "\"$CMX_SERVICES\""
     echo "NetBird (VPN unter $CMX_VPN_HOST) wird eingerichtet."
   fi
+  mkdir -p vpn
+  [[ -s vpn/eigene-ip ]] || curl -4 -fsS --max-time 8 https://api.ipify.org 2>/dev/null | grep -xE '[0-9.]{7,15}' > vpn/eigene-ip || true
+  [[ -z "${CMX_VPN_SERVER:-}" || "${CMX_VPN_FEST:-0}" != 1 ]] || return 0
   if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then ufw allow 3478/udp comment 'cmx-vpn' >/dev/null || true; fi
 }
 # Forgejo-Runner gehört seit 22.12.2026 zum Standard, wo Forgejo („git“) läuft: ohne ihn baut keine Website. Bestehende
@@ -451,7 +455,7 @@ vpn_client() {
 vpn_finish() {
   [[ " ${CMX_SERVICES:-} " == *" vpn "* && " ${CMX_SKIP_SERVICES:-} " != *" vpn "* && -f services/vpn/setup.sh ]] || return 0
   [[ "$(uname -s)" == "Linux" && $EUID -eq 0 ]] || return 0
-  if [[ ! -s secrets/netbird_oidc_secret ]] && ! vpn_client; then echo "WARNUNG: NetBird noch nicht eingerichtet (sudo services/setup.sh)." >&2; return 0; fi
+  if [[ -z "${CMX_VPN_SERVER:-}" && ! -s secrets/netbird_oidc_secret ]] && ! vpn_client; then echo "WARNUNG: NetBird noch nicht eingerichtet (sudo services/setup.sh)." >&2; return 0; fi
   bash services/vpn/setup.sh </dev/null || echo "WARNUNG: NetBird nicht vollständig eingerichtet (sudo bash services/vpn/setup.sh)." >&2
 }
 hostsec_service() {
@@ -507,6 +511,8 @@ compose() {
   own_secrets
   update_dirs
   mkdir -p vpn
+  # eigene öffentliche Adresse (services/vpn/lock.sh): Website-Server lassen SSH von hier immer zu
+  export CMX_EIGENE_IP; CMX_EIGENE_IP="$(grep -xE '[0-9]{1,3}(\.[0-9]{1,3}){3}' vpn/eigene-ip 2>/dev/null | head -1 || true)"
   hostsec_dirs
   meet_dirs
   # immer das Abbild des aktuellen Stands (auch bei Neustarts aus pocket-setup/termix-setup), nie ein altes „latest“
@@ -533,7 +539,9 @@ compose() {
   for svc in ${CMX_SERVICES:-}; do
     # Dienste ohne Abbild lässt services/setup.sh für diesen Lauf aus (CMX_SKIP_SERVICES); bestehende Container bleiben
     [[ " ${CMX_SKIP_SERVICES:-} " == *" $svc "* ]] && continue
-    [[ -f "services/$svc/compose.yaml" ]] && files+=(-f "services/$svc/compose.yaml")
+    # Gemeinsames VPN (Regel 181): das eigene NetBird nur, solange der Beitritt nicht bestätigt ist (wechsel.sh)
+    [[ -f "services/$svc/compose.yaml" && ! ( "$svc" == vpn && -n "${CMX_VPN_SERVER:-}" && "${CMX_VPN_FEST:-0}" == 1 ) ]] && files+=(-f "services/$svc/compose.yaml")
+    if [[ "$svc" == vpn && -n "${CMX_VPN_SERVER:-}" ]]; then files+=(-f services/vpn/compose.gemeinsam.yaml); fi
     # Mail: Platzhalter für den Zugang der automatischen Postfächer (von stalwart.py setup gefüllt)
     if [[ "$svc" == "mail" && ! -e secrets/stalwart_provision.json && -d secrets ]]; then (umask 077; : > secrets/stalwart_provision.json); fi
     # Besucherstatistik: Zugänge der Datenbank und Platzhalter für den Schlüssel von CMX One (services/stats/bootstrap.sh)
@@ -1029,6 +1037,8 @@ case "${1:-}" in
     #   X.Y.Z | cmx X.Y.Z        CMX One auf Version X.Y.Z
     #   svc <dienst> <tag>       Zusatzdienst auf Version <tag> („tested“ = mit CMX One getestete Version)
     #   pakete <liste> <ki>      Pakete ein- und ausschalten: Liste mit Komma oder „alles“, KI „gross“ oder „klein“
+    #   vpn notzugang <ip|zu>    Notzugang 30 Minuten öffnen oder schliessen (Regel 181)
+    #   vpn beitreten | vpn zurueck  gemeinsames VPN; der Beitrittscode liegt daneben in update/inbox/vpn-code
     #   restore <dienst>         Zusatzdienst: Programm und Daten auf den Stand vor dem letzten Update
     line=''
     if [[ -f "$req" && ! -L "$req" ]]; then line="$(head -c 120 "$req" | head -n 1 | tr -d '\r')"; fi
@@ -1046,7 +1056,13 @@ case "${1:-}" in
     elif [[ "${w1:-}" == svc && "${w2:-}" =~ $key && "${w3:-}" =~ $tag && -z "${w4:-}" ]]; then target="$w2"; action=update; v="$w3"
     elif [[ "${w1:-}" == pakete && "${w2:-}" =~ ^[a-z]{3,10}(,[a-z]{3,10}){0,8}$ && "${w3:-}" =~ ^(gross|klein)$ && -z "${w4:-}" ]]; then target=pakete; action=update
     elif [[ "${w1:-}" == restore && "${w2:-}" =~ $key && -z "${w3:-}" ]]; then target="$w2"; action=restore
+    elif [[ "${w1:-}" == vpn && "${w2:-}" == notzugang && "${w3:-}" =~ ^(zu|[0-9.]{7,15})$ && -z "${w4:-}" ]]; then target=vpn; action=update
+    elif [[ "${w1:-}" == vpn && "${w2:-}" =~ ^(beitreten|zurueck)$ && -z "${w3:-}" ]]; then target=vpn; action=update
     fi
+    # Beitrittscode (Geheimnis) sofort aus dem Eingang nehmen, auch bei ungültigem Auftrag; nur eine reguläre Datei
+    vpn_code=''
+    if [[ -f update/inbox/vpn-code && ! -L update/inbox/vpn-code ]]; then (umask 077; mkdir -p secrets; head -c 2100 update/inbox/vpn-code > secrets/.vpn-code); vpn_code=secrets/.vpn-code; fi
+    rm -f update/inbox/vpn-code
     if [[ -z "$target" ]]; then
       echo "Ungültiger Update-Auftrag – nichts verändert." > "$log"; chmod 644 "$log"
       put_state state=failed target= action= version= from= "started=$started" "finished=$(now)" exit=2
@@ -1060,6 +1076,9 @@ case "${1:-}" in
       echo "Update von $from auf $v, ausgelöst in CMX One ($started)" >> "$log"
       # Ältere Version: nur das Programm zurück (CMX_YES=1), Daten bleiben; mit Daten nur auf der Kommandozeile
       CMX_YES=1 bash "$PWD/cmx.sh" update "$v" >> "$log" 2>&1 </dev/null || rc=$?
+    elif [[ "$target" == vpn ]]; then
+      if [[ "$w2" == notzugang ]]; then bash "$PWD/cmx.sh" vpn-notzugang "$w3" >> "$log" 2>&1 </dev/null || rc=$?
+      else bash services/vpn/wechsel.sh "$w2" $vpn_code >> "$log" 2>&1 </dev/null || rc=$?; fi
     elif [[ "$target" == pakete ]]; then
       bash "$PWD/cmx.sh" pakete "$w2" "$w3" >> "$log" 2>&1 </dev/null || rc=$?
     elif [[ "$action" == restore ]]; then
@@ -1067,6 +1086,7 @@ case "${1:-}" in
     else
       python3 update-services.py apply "$target" "$v" >> "$log" 2>&1 </dev/null || rc=$?
     fi
+    rm -f secrets/.vpn-code
     if [[ $rc -ne 0 ]]; then st=failed; elif [[ -f update/.result ]] && [[ "$(cat update/.result)" == watching ]]; then st=watching; else st=succeeded; fi
     put_state "state=$st" "target=$target" "action=$action" "version=$v" "from=$from" "started=$started" "finished=$(now)" "exit=$rc"
     exit 0
@@ -1306,6 +1326,8 @@ for n,s in json.load(sys.stdin)["services"].items():
     soll=''; [[ -z "${CMX_PACKAGES:-}" ]] || soll=" $(pakete_dienste) "
     [[ "${CMX_TERMIX:-0}" == "1" ]] && hosts+=" term"
     for sv in ${CMX_SERVICES:-}; do case "$sv" in uptime|beszel|fleet|meet|video|display|git|shop|help|karte|portal|forms|stats|vpn) hosts+=" $sv";; mail) hosts+=" mail webmail";; newsletter) hosts+=" news";; patchmon) hosts+=" patch";; wazuh) hosts+=" secure";; esac; done
+    # Gemeinsames VPN (Regel 181): vpn.<Domain> dieses Servers gibt es dann nicht mehr
+    [[ -z "${CMX_VPN_SERVER:-}" || "${CMX_VPN_FEST:-0}" != 1 ]] || hosts="${hosts/ vpn/}"
     dns_missing=0; https_bad=0
     web_c="$(compose ps -q web 2>/dev/null | head -1 || true)"
     web_ready=$(($(date -d "$(docker inspect -f '{{.State.StartedAt}}' "$web_c" 2>/dev/null)" +%s 2>/dev/null || echo 0) + 240))
@@ -1331,6 +1353,7 @@ for n,s in json.load(sys.stdin)["services"].items():
         [[ -z "$soll" || "$soll" == *" $sv "* ]] || continue
         echo "  – $sv nicht eingerichtet"; [[ " ${CMX_SERVICES_OFF:-} " == *" $sv "* ]] || hint "einrichten: cd $PWD && sudo services/setup.sh"; continue
       fi
+      [[ "$sv" != vpn || -z "${CMX_VPN_SERVER:-}" || "${CMX_VPN_FEST:-0}" != 1 ]] || { echo "  ✓ vpn läuft auf dem gemeinsamen VPN-Server ($CMX_VPN_SERVER)"; continue; }
       problem=""; cmd=""
       for unit in $(awk '/^services:/{f=1;next} /^[^ #]/{f=0} f && /^  [A-Za-z0-9_.-]+:/{u=$1;sub(/:.*/,"",u)} f && u && /^    image:/{print u; u=""}' "services/$sv/compose.yaml"); do
         img="$(printf '%s' "$cfg" | U="$unit" python3 -c 'import json,os,sys; print(json.load(sys.stdin).get("services",{}).get(os.environ["U"],{}).get("image",""))' 2>/dev/null)"
@@ -1660,7 +1683,22 @@ PY
       set_env CMX_VPN_SPERRE "$2"; export CMX_VPN_SPERRE="$2"
     fi
     [[ " ${CMX_SERVICES:-} " == *" vpn "* && -f services/vpn/lock.sh ]] || { echo "NetBird ist nicht aktiv."; exit 0; }
-    if [[ -s secrets/netbird_pat ]] && python3 services/vpn/netbird.py pflege; then hosting_agents >/dev/null || true; fi
+    if [[ -z "${CMX_VPN_SERVER:-}" && -s secrets/netbird_pat ]] && python3 services/vpn/netbird.py pflege; then hosting_agents >/dev/null || true; fi
+    bash services/vpn/lock.sh
+    ;;
+  vpn-notzugang)
+    # Befristeter Notzugang (Regel 181), ausgelöst in CMX One mit Passkey: 30 Minuten, genau eine öffentliche IPv4-Adresse
+    load_env
+    [[ " ${CMX_SERVICES:-} " == *" vpn "* ]] || { echo "NetBird ist nicht aktiv."; exit 1; }
+    mkdir -p vpn
+    if [[ "${2:-}" == zu ]]; then rm -f vpn/notzugang
+    else
+      python3 -c 'import ipaddress,sys; a=ipaddress.IPv4Address(sys.argv[1]); sys.exit(0 if a.is_global else 1)' "${2:-}" 2>/dev/null \
+        || { echo "„${2:-}“ ist keine öffentliche IPv4-Adresse." >&2; exit 2; }
+      printf '%s %s\n' "$2" "$(($(date +%s) + 1800))" > vpn/notzugang
+      # pünktlich schliessen; sonst täte es der Timer der Sperre innert 5 Minuten
+      systemd-run --quiet --collect --on-active=1801 /bin/bash "$PWD/cmx.sh" vpn-sperre >/dev/null 2>&1 || true
+    fi
     bash services/vpn/lock.sh
     ;;
   passkey-notfall)

@@ -15,6 +15,9 @@
 # Ohne Rückfragen (z. B. automatisierte Bereitstellung):
 #   CMX_BASE_DOMAIN=example.ch CMX_YES=1 bash install.sh
 # Adressen sind fest: one.<Hauptdomain> (App), login.<Hauptdomain> (Anmeldung), <dienst>.<Hauptdomain> (Zusatzdienste).
+# Gemeinsamer VPN-Server (Regel 181): eigener kleiner Server mit NetBird für mehrere eigene CMX-One- und Website-Server. Auf
+# einem leeren Server fragt das Skript am Anfang danach (oder CMX_ROLLE=vpn). Adressen: netz.<Hauptdomain>,
+# login.netz.<Hauptdomain>. Derselbe Befehl nochmals gestartet nimmt weitere Server auf, aktualisiert und sichert aus.
 # Weitere Variablen: CMX_VERSION=1.2.0 (sonst neueste), CMX_DIR=/opt/cmx-one, CMX_SKIP_DNS_CHECK=1,
 # CMX_PACKAGES=business,shop (sonst alles; möglich: business mail shop web team display guard, kern = nur der Kern),
 # CMX_KI=gross oder klein (sonst nach Arbeitsspeicher),
@@ -242,6 +245,24 @@ case "${ID}:${VERSION_ID}" in
   *) die "Nicht unterstützt: ${PRETTY_NAME:-$ID}. Unterstützt: Ubuntu 22.04/24.04, Debian 12." ;;
 esac
 [[ "$(dpkg --print-architecture)" == "amd64" ]] || die "Nur amd64 (x86_64) wird unterstützt."
+# Was für ein Server? Nur auf einem leeren Server fragen; danach steht es fest.
+VPN_MERKER=/root/.cmx-install-vpn
+rolle="${CMX_ROLLE:-}"; [[ -z "$rolle" || "$rolle" == cmx || "$rolle" == vpn ]] || die "CMX_ROLLE: cmx oder vpn."
+if [[ -z "$rolle" ]]; then
+  if [[ -f /opt/cmx-vpn/deploy/.env || -f "$VPN_MERKER" ]]; then rolle=vpn
+  elif [[ "$YES" == "1" || -e "$DIR/deploy" || -s /root/.cmx-install-angaben ]]; then rolle=cmx
+  else
+    note "${bold}Was soll auf diesen Server?${off}"
+    menu "CMX One" "Gemeinsamer VPN-Server (nur für mehrere eigene Server mit CMX One, eigener kleiner Server)"
+    [[ "$REPLY" == 1 ]] && rolle=cmx || rolle=vpn
+  fi
+fi
+if [[ "$rolle" == vpn ]]; then
+  [[ ! -f "$DIR/deploy/.env" ]] || die "Hier läuft schon CMX One. Der gemeinsame VPN-Server braucht einen eigenen Server."
+  [[ "$YES" != "1" || -f /opt/cmx-vpn/deploy/.env ]] || die "Der gemeinsame VPN-Server lässt sich nur mit Rückfragen einrichten."
+  DIR=/opt/cmx-vpn; RAM_MIN=1; RAM_GUT=2; DISK_MIN=8; DISK_GUT=20; DNS_DIENSTE=''; DNS_WEITERE=''
+  STEPS=("System prüfen" "Angaben" "SSH-Anmeldung" "Alle Angaben auf einen Blick" "Grundhärtung" "Docker" "VPN-Server herunterladen" "Einrichten" "Computer verbinden" "Server aufnehmen")
+fi
 mem_mb=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 ))
 disk_gb=$(( $(df -Pk / | awk 'NR==2 {print $4}') / 1024 / 1024 ))
 (( mem_mb >= RAM_MIN * 1000 - 500 ))    || die "Zu wenig Arbeitsspeicher: ${mem_mb} MB (mindestens $RAM_MIN GB, empfohlen $RAM_GUT GB)."
@@ -257,14 +278,15 @@ ok "Freier Speicher $(thou "$disk_gb") GB"
 # mitten in den Fragen ab (24.12.2026). Dann gilt der Server als neu, sonst fehlten Einstellungen ohne Hinweis.
 fresh=1; half=0
 if [[ -f "$DIR/deploy/.env" ]]; then
-  if [[ -s "$DIR/deploy/secrets/instance_key" || -s "$DIR/deploy/secrets/db_password" ]]; then fresh=0; else half=1; fi
+  if [[ -e "$DIR/deploy/.vpn-fertig" ]] || [[ -s "$DIR/deploy/secrets/instance_key" || -s "$DIR/deploy/secrets/db_password" ]]; then fresh=0; else half=1; fi
 fi
-if [[ $fresh -eq 1 ]]; then
+if [[ $fresh -eq 1 && ( $half -eq 0 || "$rolle" != vpn ) ]]; then
   for p in 80 443; do
-    if ss -Hltn "sport = :$p" | grep -q .; then die "Port $p ist schon belegt (anderer Webserver?). CMX One braucht 80 und 443."; fi
+    if ss -Hltn "sport = :$p" | grep -q .; then die "Port $p ist schon belegt (anderer Webserver?). Nötig sind 80 und 443."; fi
   done
   ok "Ports 80 und 443 frei"
   [[ $half -eq 0 ]] || warn "Die letzte Einrichtung wurde nicht fertig – sie wird jetzt zu Ende geführt."
+elif [[ $fresh -eq 1 ]]; then warn "Die letzte Einrichtung wurde nicht fertig – sie wird jetzt zu Ende geführt."
 else
   warn "Bestehende Installation in $DIR gefunden – Konfiguration und Secrets bleiben erhalten."
 fi
@@ -467,8 +489,13 @@ ask_domain() {
   # Fest vorgegeben (Entscheid 13.12.2026): nur die Hauptdomain ist wählbar, alles andere hängt daran
   local def="${base:-}"
   if [[ "$YES" != "1" ]]; then
+    if [[ "$rolle" == vpn ]]; then
+    echo; note "${bold}Deine eigene Hauptdomain${off}, z. B. beispiel.ch. Trag dort beim Domain-Anbieter zwei Adressen als A-Eintrag auf"
+    note "${bold}$server_ip${off} ein:  ${bold}netz.beispiel.ch${off}  und  ${bold}login.netz.beispiel.ch${off}"
+    else
     echo; note "${bold}Hauptdomain${off}, z. B. beispiel.ch. Daraus entstehen one.beispiel.ch (App), login.beispiel.ch (Anmeldung) und"
     note "<dienst>.beispiel.ch (Zusatzdienste). Am einfachsten im DNS: *.beispiel.ch als A-Eintrag auf ${bold}$server_ip${off}."
+    fi
   fi
   base="${CMX_BASE_DOMAIN:-}"
   if [[ -z "$base" && -n "${CMX_DOMAIN:-}" ]]; then  # alte Aufrufe: CMX_DOMAIN=one.beispiel.ch
@@ -486,8 +513,10 @@ ask_domain() {
     ask "Hauptdomain" "$def"; base="$(echo "$REPLY" | tr 'A-Z' 'a-z')"; base="${base#one.}"
     valid_domain "$base" || { [[ "$YES" == "1" ]] && die "CMX_BASE_DOMAIN ungültig: $base"; warn "Ungültige Domain."; }
   done
-  domain="one.$base"; login="login.$base"
+  adressen
 }
+# Adressen dieses Servers: CMX One bzw. gemeinsamer VPN-Server (Regel 181)
+adressen() { if [[ "$rolle" == vpn ]]; then domain="netz.$base"; login="login.netz.$base"; else domain="one.$base"; login="login.$base"; fi; }
 # Alle Adressen gleich hier prüfen, nicht erst, wenn sie gebraucht werden
 check_dns() {
   local core rest miss d
@@ -503,7 +532,7 @@ check_dns() {
       warn "Zeigen nicht auf diesen Server: $miss"; return 0
     fi
     warn "Zeigen noch nicht auf diesen Server: $miss"
-    note "Beim Domain-Anbieter eintragen:  ${bold}*.${base:-${login#*.}}${off}  →  A  →  ${bold}$server_ip${off}   ${grey}(dauert manchmal einige Minuten)${off}"
+    note "Beim Domain-Anbieter eintragen:  ${bold}$([[ "$rolle" == vpn ]] && echo "$domain und $login" || echo "*.${base:-${login#*.}}")${off}  →  A  →  ${bold}$server_ip${off}   ${grey}(dauert manchmal einige Minuten)${off}"
     if [[ -n "$core" ]]; then
       ask "Enter = erneut prüfen, q = abbrechen" ""
     else
@@ -516,7 +545,7 @@ check_dns() {
 }
 # Konto des ersten Administrators; dieselbe E-Mail erhält nach der Einrichtung die Übersicht (nie Passwörter)
 ask_admin() {
-  echo; note "${bold}Dein Administratorkonto${off} für die Anmeldung an CMX One und allen Diensten"
+  echo; note "${bold}Dein Administratorkonto${off} für die Anmeldung $([[ "$rolle" == vpn ]] && echo "am gemeinsamen VPN" || echo "an CMX One und allen Diensten")"
   ask_ok valid_first "Bitte einen Vornamen eingeben." "Vorname" "${adm_first:-}"; adm_first="$REPLY"
   ask_ok valid_last "Der Nachname ist zu lang." "Nachname" "${adm_last:-}"; adm_last="$REPLY"
   ask_ok valid_mail "Keine gültige E-Mail-Adresse." "Deine E-Mail (bei einem anderen Anbieter, nicht auf diesem Server)" "${adm_mail:-${CMX_OPERATOR_EMAIL:-}}"; adm_mail="$REPLY"
@@ -548,7 +577,7 @@ ask_notzugang() {  # ask_notzugang <hauptdomain> → notzugang
   local nz="${notzugang:-${CMX_NOTZUGANG_IPS:-}}" ip bad v4='^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$'
   if [[ -z "$nz" ]]; then nz="$(ssh_source)"; [[ "$nz" =~ $v4 ]] || nz=""; fi
   if [[ "$YES" != "1" ]]; then
-    echo; note "Verwaltung und SSH sind später nur über das VPN (vpn.$1) erreichbar. Notzugang ohne VPN für feste IP-Adressen"
+    echo; note "$([[ "$rolle" == vpn ]] && echo SSH ist || echo "Terminal, Verwaltung der Dienste und SSH sind") später nur über das VPN erreichbar. Notzugang ohne VPN für feste IP-Adressen"
     note "${grey}(z. B. Büro mit fester IP; mehrere mit Leerzeichen; - = kein Notzugang)${off}"
   fi
   while :; do
@@ -846,7 +875,7 @@ ask_all() {
   if [[ $boot -eq 1 ]]; then ask_access; fi
   if [[ $fresh -eq 1 ]]; then ask_domain; check_dns; else base="$(env_line "$DIR/deploy/.env" CMX_BASE_DOMAIN)"; fi
   if [[ $need_admin -eq 1 ]]; then ask_admin; fi
-  if [[ $fresh -eq 1 ]]; then
+  if [[ $fresh -eq 1 && "$rolle" != vpn ]]; then
     if [[ -z "${CMX_MAIL_ADDRESS_SCHEME:-}" ]] && paket_an mail; then ask_scheme; fi
     if [[ -z "${CMX_RECOVERY_RECIPIENTS:-}" ]]; then ask_rec; fi
   fi
@@ -869,7 +898,7 @@ summary() {
   fi
   if [[ $fresh -eq 1 ]]; then row "Hauptdomain" "$base"; row "Adressen" "$dns_state"; fi
   if [[ $need_admin -eq 1 ]]; then row "Dein Konto" "$adm_first $adm_last ($adm_user)"; row "Deine E-Mail" "$adm_mail"; fi
-  if [[ $fresh -eq 1 ]]; then if paket_an mail; then row "Postfächer" "$scheme@$base"; fi; row "Betreiber-Schlüssel" "${rec:-keiner}"; fi
+  if [[ $fresh -eq 1 && "$rolle" != vpn ]]; then if paket_an mail; then row "Postfächer" "$scheme@$base"; fi; row "Betreiber-Schlüssel" "${rec:-keiner}"; fi
   if [[ $fresh -eq 1 || $need_nz -eq 1 ]]; then row "Notzugang" "${notzugang:-keiner}"; fi
   echo
   note "Ab jetzt läuft alles ohne weitere Eingabe. Lass dieses Fenster offen; am Schluss findest du hier deinen Anmeldelink."
@@ -878,14 +907,109 @@ summary() {
 VARS=(new_host tz boot_user pub_key key_file base adm_first adm_last adm_mail adm_user scheme rec notzugang pakete ki versand)
 save_answers() { local v; (umask 077; for v in "${VARS[@]}"; do printf '%s=%q\n' "$v" "${!v:-}"; done > "$ANGABEN"); }
 
+# ---------------------------------------------------------------------------------------------------------
+# Gemeinsamer VPN-Server (Regel 181): nach Grundhärtung und Docker statt CMX One. Alles Weitere macht vpn-server/vpn.sh.
+vpn_code() {  # weiteren CMX-One-Server aufnehmen
+  local d code
+  note "Zu welcher Hauptdomain gehört der Server mit CMX One? Beispiel: beispiel.ch für one.beispiel.ch"
+  ask_ok valid_domain "Ungültige Domain." "Hauptdomain" "${1:-}"; d="${REPLY#one.}"
+  code="$(bash vpn-server/vpn.sh code "$d" 2>>"$LOG" | sed -n 's/^code=//p')"
+  [[ -n "$code" ]] || { warn "Kein Code erhalten – Details im Protokoll $LOG"; return 0; }
+  note "Kopiere diesen Code ganz und füge ihn in ${bold}one.$d${off} unter ${bold}System → VPN${off} ein. Er gilt einmal und 7 Tage. Gib ihn nicht weiter."
+  echo; echo "${yellow}$code${off}"; echo
+}
+vpn_auslagern() {  # Sicherung zusätzlich in einen S3-Speicher bei einem zweiten Anbieter
+  local url reg id sec
+  note "Zugang zum S3-Speicher beim zweiten Anbieter. Die Sicherungen sind schon verschlüsselt, bevor sie diesen Server verlassen."
+  while :; do ask "Adresse mit Bucket, z. B. https://s3.beispiel.ch/mein-bucket" ""; url="${REPLY%/}"; [[ "$url" =~ ^https://[A-Za-z0-9.-]+/[A-Za-z0-9./_-]+$ ]] && break; [[ -n "$url" ]] || return 0; warn "Die Adresse beginnt mit https:// und endet mit dem Namen des Buckets."; done
+  ask "Region" us-east-1; reg="$REPLY"; [[ "$reg" =~ ^[a-z0-9-]{1,40}$ ]] || reg=us-east-1
+  ask "Access Key" ""; id="$REPLY"
+  IFS= read -rsp "    ${cyan}?${off} Secret Key (wird nicht angezeigt): " sec </dev/tty; echo
+  [[ "$id$sec" =~ ^[A-Za-z0-9+/=_-]{16,400}$ ]] || { warn "Zugang ungültig, nichts geändert."; return 0; }
+  (umask 077; printf '%s:%s' "$id" "$sec" > secrets/s3_zugang)
+  set_env .env CMX_VPN_S3_URL "$url"; set_env .env CMX_VPN_S3_REGION "$reg"
+  if SPIN_SOFT=1 spin "Sicherung erstellen und auslagern" bash vpn-server/vpn.sh sicherung; then ok "Ab jetzt jede Nacht. Alte Stände löscht dort die Aufbewahrungsregel des Buckets."
+  else warn "Auslagern hat nicht geklappt – Angaben prüfen und nochmals eingeben."; set_env .env CMX_VPN_S3_URL ""; fi
+}
+vpn_link() {
+  local link; link="$(docker exec cmx-vpn-pocket-id-1 /app/pocket-id one-time-access-token "$1" 2>/dev/null | grep -oE 'https?://[^[:space:]]+/lc/[^[:space:]]+' || true)"
+  if [[ -n "$link" ]]; then echo; echo "    ${bold}${cyan}$link${off}"; echo; else warn "Der Anmeldelink liess sich nicht erstellen."; fi
+}
+vpn_passwort() {
+  note "${bold}Passwort der Sicherungen.${off} Kopiere es in deinen Passwort-Manager. Ohne dieses Passwort ist eine Sicherung nicht lesbar:"
+  echo; echo "    ${yellow}$(cat secrets/sicherung_passwort)${off}"; echo
+}
+vpn_holen() {
+  local tmp src; tmp="$(mktemp -d)"
+  curl -fsSL "https://codeload.github.com/$PROJECT/tar.gz/refs/tags/v$version" | tar -xz -C "$tmp" --wildcards '*/deploy/*' || { rm -rf "$tmp"; return 1; }
+  src="$(find "$tmp" -mindepth 2 -maxdepth 2 -type d -name deploy | head -1)"
+  [[ -s "$src/vpn-server/vpn.sh" ]] || { rm -rf "$tmp"; echo "Version $version enthält den VPN-Server noch nicht."; return 1; }
+  mkdir -p "$DIR/deploy"
+  (cd "$src" && tar --exclude=./.env --exclude=./secrets --exclude=./backups -cf - .) | tar -xf - -C "$DIR/deploy"
+  rm -rf "$tmp"; chmod 700 "$DIR/deploy"
+}
+vpn_server() {
+  local admin_user=''
+  if [[ $fresh -eq 0 ]]; then
+    cd "$DIR/deploy"
+    if [[ "$YES" == "1" ]]; then spin "VPN-Server abgleichen" bash vpn-server/vpn.sh up; return 0; fi
+    while :; do
+      step "Server aufnehmen"; bash vpn-server/vpn.sh status || true; echo
+      local neu; neu="$(curl -fsS "$API/tags?per_page=100" 2>/dev/null | grep -oE '"name": *"v[0-9]+\.[0-9]+\.[0-9]+"' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)"
+      local ist; ist="$(env_line .env CMX_VERSION)"
+      menu "Einen Server mit CMX One aufnehmen" "Aktualisieren (installiert $ist, neueste ${neu:-unbekannt})" "Sicherung bei einem zweiten Anbieter einrichten" "Passwort der Sicherungen anzeigen" "Neuer Anmeldelink (Passkey verloren)" "Fertig"
+      case "$REPLY" in
+        1) vpn_code ;;
+        2) if [[ -z "$neu" || "$neu" == "$ist" ]]; then ok "Schon auf dem neuesten Stand"; else spin "Auf Version $neu aktualisieren (mit Sicherung und Rückweg)" bash vpn-server/vpn.sh aktualisieren "$neu"; fi ;;
+        3) vpn_auslagern ;;
+        4) vpn_passwort ;;
+        5) ask_ok valid_login "Ungültiger Benutzername." "Benutzername" ""; vpn_link "$REPLY" ;;
+        *) return 0 ;;
+      esac
+    done
+  fi
+  step "VPN-Server herunterladen"
+  spin "Version $version herunterladen" vpn_holen
+  cd "$DIR/deploy"
+  step "Einrichten"
+  (umask 077; {
+    echo "CMX_ROLLE=vpn"; echo "CMX_VERSION=$version"; echo "CMX_BASE_DOMAIN=$base"; echo "CMX_VPN_HOST=$domain"; echo "CMX_LOGIN_HOST=$login"
+    echo "CMX_OIDC_ISSUER=https://$login"; echo "CMX_TZ=${tz:-Europe/Zurich}"; echo "CMX_NOTZUGANG_IPS=\"$notzugang\""
+  } > .env.neu); mv -f .env.neu .env
+  spin "Anmeldung einrichten" bash vpn-server/vpn.sh anmeldung
+  create_admin   # über 127.0.0.1, bevor die Anmeldung aus dem Internet erreichbar ist
+  [[ "$(admin_state)" == done ]] || die "Das Administratorkonto fehlt noch. Starte das Skript nochmals."
+  spin "Administrator übernehmen" bash vpn-server/vpn.sh anmeldung
+  spin "NetBird starten, Zertifikate holen, SSH nur über das VPN vorbereiten" bash vpn-server/vpn.sh up
+  SPIN_SOFT=1 spin "Schutz vor Angreifern (CrowdSec)" env CMX_NO_CROWDSEC=0 bash host-security/cmx-hostsec.sh ensure-crowdsec || later "CrowdSec fehlt noch: Skript später nochmals starten"
+  [[ "${CMX_NO_HAERTUNG:-0}" == 1 ]] || SPIN_SOFT=1 spin "Grundhärtung des Systems" bash hosting/cmx-haertung || true
+  SPIN_SOFT=1 spin "Erste Sicherung" bash vpn-server/vpn.sh sicherung || later "Die erste Sicherung hat nicht geklappt"
+  : > .vpn-fertig; rm -f "$ANGABEN"
+  step "Computer verbinden"
+  admin_user="$(cat secrets/.admin_ohne_passkey 2>/dev/null || echo "${adm_user:-}")"
+  note "1. ${bold}Passkey:${off} Öffne den Link, klick auf ${bold}Anmelden${off} und auf ${bold}Passkey hinzufügen${off}. Er gilt eine Stunde und nur einmal."
+  vpn_link "$admin_user"
+  note "2. ${bold}NetBird-App${off} auf deinem Computer installieren (netbird.io). In der App ein neues Profil anlegen, zum Beispiel «Firma»,"
+  note "   als Server ${bold}https://$domain${off} eintragen, verbinden und mit dem Passkey anmelden."
+  note "3. Innert 5 Minuten schliesst dieser Server SSH für das Internet. Danach geht es im VPN mit: ssh $(sed -n 1p "$BOOT_STATE" 2>/dev/null)@server.$domain"
+  while ask "Link abgelaufen? n = neuer Link, Enter = weiter" "" && [[ "$REPLY" == [nN]* ]]; do vpn_link "$admin_user"; done
+  rm -f secrets/.admin_ohne_passkey
+  echo; vpn_passwort
+  step "Server aufnehmen"
+  vpn_code "$base"
+  box "●  Der gemeinsame VPN-Server ist bereit" "" "VPN          https://$domain" "Anmeldung    https://$login" "" "Weitere Server, Updates, Sicherung:  sudo cmx-install"
+  if ((${#OFFEN[@]})); then echo; local l; for l in "${OFFEN[@]}"; do echo "    ${yellow}●${off} $l"; done; fi
+}
+
 server_ip="$(public_ip)"
 scheme="${CMX_MAIL_ADDRESS_SCHEME:-}"; rec="${CMX_RECOVERY_RECIPIENTS:-}"
-if [[ $fresh -eq 0 ]]; then domain="$(env_line "$DIR/deploy/.env" CMX_PUBLIC_HOST)"; login="$(env_line "$DIR/deploy/.env" CMX_LOGIN_HOST)"; fi
+if [[ $fresh -eq 0 ]]; then domain="$(env_line "$DIR/deploy/.env" "$([[ "$rolle" == vpn ]] && echo CMX_VPN_HOST || echo CMX_PUBLIC_HOST)")"; login="$(env_line "$DIR/deploy/.env" CMX_LOGIN_HOST)"; fi
 again=0
 if [[ "$YES" != "1" && -s "$ANGABEN" ]]; then . "$ANGABEN"; again=1; fi
 version_finden
 wahl=0
-if [[ $fresh -eq 1 ]]; then
+if [[ "$rolle" == vpn ]]; then P_AN=(0 0 0 0 0 0 0); : > "$VPN_MERKER"
+elif [[ $fresh -eq 1 ]]; then
   if pakete_da; then
     if [[ "$YES" == "1" ]]; then
       pakete_lesen "${CMX_PACKAGES:-alles}" || die "CMX_PACKAGES ungültig. Möglich: alles, kern, ${P_KEY[*]}."
@@ -897,8 +1021,8 @@ if [[ $fresh -eq 1 ]]; then
     fi
   elif [[ -n "${CMX_PACKAGES:-}" ]]; then warn "Version $version kennt noch keine Pakete – installiert wird alles."; fi
 else pakete="$(env_line "$DIR/deploy/.env" CMX_PACKAGES | tr -d '"')"; pakete_lesen "${pakete:-alles}" || pakete_lesen alles; fi
-pakete_setzen
-if [[ $fresh -eq 1 && $wahl -eq 0 ]]; then urteil_text; ((u_ok)) || warn "$REPLY"; fi
+[[ "$rolle" == vpn ]] || pakete_setzen
+if [[ $fresh -eq 1 && $wahl -eq 0 && "$rolle" != vpn ]]; then urteil_text; ((u_ok)) || warn "$REPLY"; fi
 if [[ "$YES" == "1" ]]; then
   if [[ $fresh -eq 1 ]]; then
     step "Angaben"
@@ -913,7 +1037,7 @@ elif ((fresh || boot || need_admin || need_nz)); then
   step "Angaben"
   if ((again)); then
     ok "Angaben vom letzten Mal übernommen"
-    if [[ $fresh -eq 1 ]]; then domain="one.$base"; login="login.$base"; fi
+    if [[ $fresh -eq 1 ]]; then adressen; fi
     check_dns
   elif [[ $boot -eq 1 && -s "$BOOT_STATE" ]]; then   # Benutzer schon angelegt, aber noch nicht bestätigt
     boot_user="$(sed -n 1p "$BOOT_STATE")"; made_user="$boot_user"
@@ -941,8 +1065,9 @@ elif ((fresh || boot || need_admin || need_nz)); then
 else
   check_dns
 fi
-ok "App: $domain, Anmeldung: $login"
+ok "$([[ "$rolle" == vpn ]] && echo VPN || echo App): $domain, Anmeldung: $login"
 [[ -f /usr/local/bin/cmx-install ]] || save_installer
+if [[ "$rolle" == vpn && $fresh -eq 0 ]]; then vpn_server; return 0; fi   # schon eingerichtet: nur das Menü, Firewall unberührt
 # Ab hier keine Fragen mehr
 
 export DEBIAN_FRONTEND=noninteractive
@@ -1040,6 +1165,8 @@ docker_setup() {
 docker_old() { local v; v="$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"; [[ "$v" =~ ^([0-9]+)\. ]] && ((BASH_REMATCH[1] < 25)); }
 if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1 || docker_old; then spin "Docker installieren" docker_setup; fi
 ok "$(docker --version), Compose $(docker compose version --short)"
+
+if [[ "$rolle" == vpn ]]; then vpn_server; return 0; fi
 
 # ---------------------------------------------------------------------------------------------------------
 step "CMX One herunterladen"

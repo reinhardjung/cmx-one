@@ -7,6 +7,7 @@
 import { SNIPPET_EXECUTION_TEXT, type Snippet, type SnippetExecution, type SnippetExecutionState, type TerminalObject } from '@cmx/contracts';
 import { ActionMenu, Button, Checkbox, Dialog, ExternalLink, IconButton, notify, Play, SectionCard, SimulatedBadge, StatusChip, Terminal, useFormat, type MenuAction, type Tone } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
+import { href } from '../../app/router';
 import { useApp, useCan } from '../../app/context';
 import { confirmInWindow } from '../../app/step-up';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -29,6 +30,19 @@ function checkedUrl(url: string, executionId: string | null): string {
   if (!frag.has('cmx-server')) throw new Error('Ungültige Terminal-Adresse.');
   if (executionId !== null && (u.searchParams.get('view') !== 'cmx-server-terminal' || frag.get('execution') !== executionId.replace(/-/g, ''))) throw new Error('Ungültige Terminalfreigabe.');
   return u.href;
+}
+
+/**
+ * Terminal nur über das VPN (Regel 181): vor dem Öffnen nachsehen, ob es von diesem Computer aus erreichbar ist
+ * (deploy/Caddyfile.termix). locked = VPN aus, silent = keine Antwort (Verbindung oder Freigabe des Browsers fehlt)
+ */
+async function terminalAccess(publicUrl: string): Promise<'ok' | 'locked' | 'silent'> {
+  try {
+    const r = await fetch(new URL('/cmx-zugang', publicUrl), { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(15_000) });
+    return r.status === 403 ? 'locked' : 'ok';
+  } catch {
+    return 'silent';
+  }
 }
 
 /** Nur Administration mit Schreibrecht auf Server (wie Backend) */
@@ -88,6 +102,7 @@ export function SshButton({
   const [approve, setApprove] = useState<{ items: { snippet: Snippet; sha: string }[]; mode: Mode } | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState<{ why: 'locked' | 'silent'; again: (force: boolean) => void } | null>(null);
   const [pollError, setPollError] = useState('');
   const frames = useRef<(HTMLIFrameElement | null)[]>([]);
   const simulated = !!status.value?.simulated;
@@ -107,9 +122,9 @@ export function SshButton({
   const shown = useRef(false);
   useEffect(() => {
     if (approve || session) shown.current = true;
-    if (autoRun && shown.current && !approve && !session && !busy) onDone?.();
+    if (autoRun && shown.current && !approve && !session && !busy && !blocked) onDone?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approve, session, busy]);
+  }, [approve, session, busy, blocked]);
 
   // Ergebnis abfragen, bis es feststeht (Termix meldet über das CMX-Plugin)
   useEffect(() => {
@@ -162,11 +177,22 @@ export function SshButton({
     w.location.replace(url);
   };
 
-  const openTerminal = async (mode: Mode) => {
+  /** true = weiter; sonst steht der Hinweis da */
+  const reachable = async (force: boolean, again: (force: boolean) => void) => {
+    setBlocked(null);
+    if (simulated || force) return true;
+    const why = await terminalAccess(status.value?.publicUrl ?? '');
+    if (why === 'ok') return true;
+    setBlocked({ why, again });
+    return false;
+  };
+
+  const openTerminal = async (mode: Mode, force = false) => {
     setBusy(true);
     const tab = mode === 'termix' && !simulated ? newTab() : null;
     const release = confirmInWindow(tab);
     try {
+      if (!(await reachable(force, (f) => void openTerminal(mode, f)))) return void tab?.close();
       const t = await api.terminal.open(kind, id);
       if (simulated) notify.info('Terminal simuliert', 'In der Frontend Edition wird keine SSH-Verbindung aufgebaut.');
       else if (mode === 'termix') go(tab, checkedUrl(t.url, null));
@@ -182,12 +208,13 @@ export function SshButton({
 
   const ask = async (snippet: Snippet, mode: Mode) => setApprove({ items: await hashed([snippet]), mode });
 
-  const execute = async () => {
+  const execute = async (force = false) => {
     if (!approve) return;
     setBusy(true);
     const tab = approve.mode === 'termix' && !simulated ? newTab() : null;
     const release = confirmInWindow(tab);
     try {
+      if (!(await reachable(force, (f) => void execute(f)))) return void tab?.close();
       const first = await start(approve.items[0]!);
       setApprove(null);
       if (first.url && approve.mode === 'termix') {
@@ -307,6 +334,36 @@ export function SshButton({
         ) : null}
       </Dialog>
       <Dialog
+        open={!!blocked}
+        onClose={() => setBlocked(null)}
+        title={blocked?.why === 'locked' ? 'Das Terminal gibt es nur über das VPN' : 'Das Terminal antwortet nicht'}
+        testId="terminal-vpn"
+        footer={
+          <>
+            {blocked?.why === 'silent' ? (
+              <Button variant="ghost" onPress={() => blocked.again(true)}>
+                Trotzdem öffnen
+              </Button>
+            ) : null}
+            <Button variant="primary" onPress={() => blocked?.again(false)} data-testid="terminal-vpn-retry">
+              Erneut versuchen
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <p>Öffne die NetBird-App auf deinem Computer, klicke auf «Verbinden» und versuche es dann erneut.</p>
+          {blocked?.why === 'silent' ? <p>Fragt der Browser nach dem Zugriff auf Geräte im lokalen Netzwerk, wähle «Zulassen». Das Terminal hat im VPN eine interne Adresse.</p> : null}
+          <p className="text-[var(--muted)]">
+            Ist das VPN ausgefallen, öffnest du unter{' '}
+            <a href={href('system-vpn', 'system')} className="text-[var(--accent)] hover:underline">
+              System → VPN
+            </a>{' '}
+            für 30 Minuten den Notzugang.
+          </p>
+        </div>
+      </Dialog>
+      <Dialog
         open={!!session}
         onClose={() => setSession(null)}
         title={`Terminal · ${name}`}
@@ -381,7 +438,8 @@ export function SshButton({
                         title={`Interaktives Terminal für ${name}${steps.length > 1 ? ` · ${steps[i]!.snippet.name}` : ''}`}
                         src={url}
                         referrerPolicy="no-referrer"
-                        allow="clipboard-read; clipboard-write"
+                        // Termix hat im VPN eine interne Adresse: Der Browser fragt einmal, ob CMX One darauf zugreifen darf
+                        allow="clipboard-read; clipboard-write; local-network; local-network-access"
                         className={`[grid-area:1/1] block w-full h-full border-0 rounded-lg bg-black ${i === view ? '' : 'invisible'}`}
                         data-testid="terminal-iframe"
                       />

@@ -1,7 +1,8 @@
-# NetBird (VPN, 20.12.2026, Reiny): eigener NetBird-Server unter vpn.<Domain>. Die Verwaltung von CMX One, Termix,
+# NetBird (VPN, 20.12.2026, Reiny): eigener NetBird-Server unter vpn.<Domain>. Termix,
 # die Verwaltungsoberflächen der Zusatzdienste und SSH sind danach nur noch aus dem NetBird-Netz erreichbar
 # (services/vpn/lock.sh). Anmeldung an NetBird über Pocket ID (nur cmx_admin); CMX richtet sich über ein Zugriffs-
 # Token selbst ein (services/vpn/netbird.py). Ein Container für Management, Signal, Relay und STUN, dazu das Dashboard.
+# Mehrere eigene Server teilen sich besser ein NetBird auf einem eigenen kleinen Server: compose.gemeinsam.yaml (Regel 181).
 services:
   netbird:
     image: ${CMX_NETBIRD_IMAGE:-netbirdio/netbird-server:0.85.2}
@@ -47,7 +48,9 @@ services:
       # Hosting-Server: NetBird-Client mit dem Einrichtungsschlüssel der Server (services/vpn/hosting.sh)
       CMX_HOSTING_NETBIRD_URL: https://${CMX_VPN_HOST}
       CMX_HOSTING_NETBIRD_SETUP_KEY_FILE: /run/secrets/netbird_hosting_key
-      CMX_HOSTING_SSH_ALLOW: ${CMX_NOTZUGANG_IPS:-}
+      # SSH der Website-Server: ausser über das VPN immer auch von diesem Server (nur Schlüssel), sonst sperrt sich CMX One beim
+      # Wechsel des VPN oder bei dessen Ausfall selbst aus (Regel 181)
+      CMX_HOSTING_SSH_ALLOW: ${CMX_EIGENE_IP:-} ${CMX_NOTZUGANG_IPS:-}
     secrets: [netbird_hosting_key]
   web:
     environment:

@@ -21,6 +21,8 @@ export interface MockControls {
   role: Role;
   /** Externe Dienste (Backup, Monitoring …) erreichbar? */
   servicesDown: boolean;
+  /** Terminal nicht simulieren: Erreichbarkeit über das VPN prüfen (nur Tests) */
+  terminal?: boolean;
   /** Angemeldet? (Mock-Anmeldung) */
   signedIn: boolean;
 }

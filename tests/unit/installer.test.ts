@@ -50,7 +50,7 @@ function server(env?: string, secrets = false) {
     writeFileSync(join(dir, 'gefragt'), '');
     return bash(
       `${STUBS}
-green='' yellow='' red='' FANCY=0 LOG=/dev/null
+green='' yellow='' red='' FANCY=0 LOG=/dev/null rolle=cmx
 DIR=${dir} YES=${o.yes ? 1 : 0} REGISTRY=ghcr.io/x/ CMX_VERSION=1.0.0 RAW=x API=x DISK_MIN=60 mem_mb=${o.ram ?? 32000} disk_gb=300 cpus=8 ${o.env ?? ''}
 ${o.boot ? '' : 'CMX_SKIP_BOOTSTRAP=1'} ${o.dns === undefined ? 'CMX_SKIP_DNS_CHECK=1' : ''} ${o.yes ? 'CMX_BASE_DOMAIN=beispiel.ch' : ''}
 ss() { :; }; hostname() { echo 198.51.100.4; }; hostnamectl() { echo srv1; }
@@ -71,7 +71,7 @@ BOOT_STATE=${dir}/boot BOOT_SSHD=${dir}/sshd ANGABEN=${dir}/angaben
 ${part('valid_hostname() {', '# Was ist zu fragen?')}
 ${o.boot ? 'read_key() { pub_key="ssh-ed25519 $(grep -c "^Benutzername auf" "' + dir + '/gefragt")"; }; read_keyfile() { key_file=; }; create_user() { echo "angelegt $boot_user"; }; probe_login() { echo "Probe $boot_user"; }' : ''}
 pakete_da() { ${o.pakete ? 'true' : 'false'}; }
-${part('# Was ist zu fragen?', '[[ -f /usr/local/bin/cmx-install ]] || save_installer\n# Ab hier')}
+${part('# Was ist zu fragen?', '[[ -f /usr/local/bin/cmx-install ]] || save_installer\n')}
 echo '--- ohne Eingabe'
 ${part('step "Konfiguration"', '# Reparatur (16.12.2026)')}`,
       o.ssh,
@@ -177,6 +177,13 @@ linux('install.sh: alle Fragen am Anfang', () => {
     expect(r.code, r.out).toBe(0);
     expect(asked(r.out)).toEqual([]);
     expect(r.out).toContain("Zoë 'Z' Meier");
+  });
+  it('gemeinsamer VPN-Server (Regel 181): eigene Adressen, keine Fragen zu Paketen und Postfächern', () => {
+    const r = server().run({ pakete: true, env: `rolle=vpn VPN_MERKER=${join(mkdtempSync(join(tmpdir(), 'cmx-vpnr-')), 'm')}` });
+    expect(r.out).toContain('ok VPN: netz.beispiel.ch, Anmeldung: login.netz.beispiel.ch');
+    expect(asked(r.out).join('\n')).not.toMatch(/Paket|Postf|Mail-Adress/);
+    expect(r.out).toContain('login.netz.beispiel.ch');
+    expect(r.out).not.toMatch(/\*\.beispiel\.ch/);
   });
   it('fragt bei ungültigen Angaben sofort nochmals', () => {
     const s = server();

@@ -4365,7 +4365,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     terminal: {
       async status() {
         await gate('servers.read', 'read');
-        return { configured: true, publicUrl: 'https://terminal.example.invalid', simulated: true };
+        return { configured: true, publicUrl: 'https://terminal.example.invalid', simulated: !db.controls.terminal };
       },
       async open(kind, id) {
         const t = await terminalTarget(kind, id);
@@ -5771,6 +5771,24 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         return mockPackagesOverview(db.state.settings.packages);
       },
     },
+    /** Vorschau ohne Server: Auftrag gilt beim nächsten Nachfragen als erledigt */
+    systemVpn: {
+      async overview() {
+        if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+        if (mockUpdateRun?.target === 'vpn' && mockUpdateRun.state === 'requested') {
+          mockUpdateRun = { ...mockUpdateRun, state: 'succeeded', finishedAt: now(), log: 'Fertig.\n' };
+          Object.assign(mockVpn, mockVpnNext);
+        }
+        return { ...mockVpn, run: mockUpdateRun?.target === 'vpn' ? mockUpdateRun : null };
+      },
+      emergency: (open: boolean) => mockVpnOrder({ emergency: open ? { ip: '203.0.113.7', until: new Date(Date.now() + 30 * 60_000).toISOString() } : null }),
+      async join(code: string) {
+        if (!/^CMXVPN1\.[A-Za-z0-9_-]{40,1900}$/.test(code.replace(/\s+/g, ''))) throw new ApiError('validation', 'Das ist kein vollständiger Beitrittscode. Kopiere ihn nochmals ganz.');
+        return mockVpnOrder({ shared: true, confirmed: false, url: 'https://netz.example.ch' });
+      },
+      leave: () => mockVpnOrder({ shared: false, confirmed: false, url: 'https://vpn.example.ch' }),
+      prepareWebsite: async () => ({ ...mockVpn }),
+    },
     integrations: {
       async status(): Promise<ExternalServiceStatus[]> {
         await sleep(Math.min(db.controls.latency, 100));
@@ -7082,6 +7100,13 @@ function mockHandbookUrl(id: string, title: string): string {
 let mockUpdateRun: import('@cmx/contracts').SystemUpdateRun | null = null;
 let mockPackages: { packages: PackageKey[]; ai: AiSize } | null = null;
 let mockAi: AiSize = 'gross';
+const mockVpn: import('@cmx/contracts').SystemVpnOverview = { installed: true, available: true, unavailableReason: null, shared: false, confirmed: false, url: 'https://vpn.example.ch', connected: true, downSince: null, locked: true, off: false, emergency: null, myIp: '203.0.113.7', websites: [], run: null };
+let mockVpnNext: Partial<typeof mockVpn> = {};
+async function mockVpnOrder(next: Partial<typeof mockVpn>) {
+  mockVpnNext = next;
+  mockUpdateRun = { state: 'requested', target: 'vpn', targetLabel: 'VPN', action: 'update', version: '', from: null, startedAt: null, finishedAt: null, log: '' };
+  return { ...mockVpn, run: mockUpdateRun };
+}
 const mockPackagesOverview = (packages: PackageKey[] | null | undefined): SystemPackagesOverview => ({
   packages: packages ?? PACKAGE_KEYS, ai: mockAi, available: true, unavailableReason: null, server: { memMb: 24_000, cpus: 8, diskFreeGb: 240 }, run: mockUpdateRun?.target === 'pakete' ? mockUpdateRun : null,
 });

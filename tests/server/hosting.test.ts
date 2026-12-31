@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { cp, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { termixHostId } from '../../apps/server/src/routes/terminal';
 import type { TermixConfig } from '../../apps/server/src/termix/client';
 import { hostingHooks } from '../../apps/server/src/routes/hosting';
 import { objectPath } from '../../apps/server/src/routes/files';
@@ -210,6 +211,23 @@ describe('Hosting-Server vorbereiten', () => {
     expect(h.run!.steps.find((x) => x.step === 'vpn_switch')).toMatchObject({ state: 'ok', msg: expect.stringContaining('100.92.10.7') });
     expect((await s.db.query('SELECT host(vpn_ip) AS ip FROM server_hosting WHERE server_id = $1', [server.id])).rows[0].ip).toBe('100.92.10.7');
     expect(f.hosts[0]!.ip).toBe('100.92.10.7');
+
+    // Wechsel ins gemeinsame VPN (Regel 181): Der Termix-Eintrag geht sofort auf die öffentliche Adresse, nach dem Aufnehmen auf die neue
+    process.env.CMX_HOSTING_NETBIRD_SHARED = '1';
+    process.env.CMX_HOSTING_NETBIRD_URL = 'https://netz.example.ch';
+    try {
+      const row = { id: server.id, name: server.name, hostname: '', ip_address: '203.0.113.10', ssh_port: 22, ssh_user: 'cloudmeister' };
+      await termixHostId(s.db, s.config.termix!, row);
+      expect(f.hosts[0]!.ip).toBe('203.0.113.10');
+      vps(f, { state: vpnState.replace('100.92.10.7', '100.80.1.2') });
+      await api.hosting.prepare(server.id, { username: 'cloudmeister', password: '', publicKeys: '' });
+      await until(() => api.hosting.get(server.id), finished);
+      expect(f.hosts[0]!.ip).toBe('100.80.1.2');
+      expect((await s.db.query('SELECT vpn_net FROM server_hosting WHERE server_id = $1', [server.id])).rows[0].vpn_net).toBe('https://netz.example.ch');
+    } finally {
+      delete process.env.CMX_HOSTING_NETBIRD_SHARED;
+      delete process.env.CMX_HOSTING_NETBIRD_URL;
+    }
 
     // zweiter Server: über NetBird nicht erreichbar → Adresse zurück, Warnung, Vorbereitung trotzdem fertig
     const other = await api.servers.save({ data: { name: 'zwei.example.ch · Hosting', status: 'unknown', hostname: '', ipAddress: '203.0.113.11', os: '', ramUsagePercent: null, diskUsagePercent: null, contactId: null, sshKeyIds: [], notes: [], responsibleUserId: null, sshPort: 22, sshUser: '' } });

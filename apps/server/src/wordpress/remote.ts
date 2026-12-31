@@ -8,7 +8,7 @@ import type { ServerConfig } from '../config';
 import type { Db } from '../db/pool';
 import { isRecord } from '../engine/values';
 import { hostingFile, parseLines } from '../routes/hosting';
-import { syncServer } from '../routes/terminal';
+import { termixHostId } from '../routes/terminal';
 import { withTermix, type TermixConfig } from '../termix/client';
 
 const PLUGIN = '/plugin-api/cmx-one';
@@ -61,8 +61,7 @@ export async function wpTarget(db: Db, config: Pick<ServerConfig, 'termix'>, ins
   if (!s?.access_fingerprint) throw new ApiError('validation', 'Host-Schlüssel des Servers ist nicht bestätigt.');
   const ready = (await db.query("SELECT 1 FROM server_hosting WHERE server_id = $1 AND state = 'ready'", [s.id])).rowCount;
   if (!ready) throw new ApiError('validation', 'Der Server ist kein bereiter Hosting-Server.');
-  const link = (await db.query('SELECT host_id FROM server_termix_link WHERE server_id = $1', [s.id])).rows[0];
-  const hostId = (link?.host_id as number | undefined) ?? (await syncServer(db, cfg, s));
+  const hostId = await termixHostId(db, cfg, s);
   return { cfg, hostId, fingerprint: s.access_fingerprint, domain, instanceId: i.id, serverId: s.id };
 }
 
