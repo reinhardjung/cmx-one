@@ -459,7 +459,14 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   fehlgeschlagen; 7 installiert, aber nicht neu gestartet.
 - **Stündliche Prüfung:** CMX liest den Sicherheitsstatus jedes Servers mit geprüftem CMX-Zugang einmal pro Stunde und
   meldet Probleme als Ticket „[System] …“ mit E-Mail (Alarmregeln S1/S2; Firewall aus und Caddy aus dringend, auch SMS).
-  Eigener Server: jedes Problem; andere Server: was neu auftritt. Behobenes wird entstört.
+  Eigener Server: jedes Problem; andere Server: was neu auftritt, dazu einmal eine fehlende Firewall und fehlendes CrowdSec.
+  Behobenes wird entstört. Im selben Lauf (Termix-Plugin ab 3.15.0, `waf_since`) liest CMX seit 31.12.2026 die Protokolle der
+  Web-Firewall `/var/log/caddy/cmx-coraza-<domain>.log` (höchstens die letzten 8 MB, braucht `jq`): Tickets „kann jetzt
+  blockieren“, „Fehlalarm“ und „weist echte Besucher ab“ (S5/S6). Der Caddy von CMX One selbst schreibt kein solches Protokoll.
+- **Ports** (Regel 179, `hosting/cmx-ports`): Der Status-Timer prüft auf dem CMX-Server alle 15 Minuten, CMX auf Hosting-Servern jede
+  Stunde, ob SSH, 80, 443 (TCP und UDP) und die von den eigenen Containern veröffentlichten Ports in ufw offen sind, und trägt
+  Fehlendes nach. Bewusst sperren: `ufw deny <port>`, solche Regeln bleiben. Ganz abschalten auf dem CMX-Server: `CMX_NO_PORTS=1`
+  in `deploy/.env`. Die Firewall des Anbieters ändert CMX nicht, sie meldet nur einen von aussen geschlossenen Port (Regel S9).
 
 ### Zugriffsprotokoll der Zusatzdienste (22.12.2026)
 

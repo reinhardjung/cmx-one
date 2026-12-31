@@ -66,11 +66,11 @@ function machine(f: FakeTermix) {
 }
 
 describe('Hosting-Server neu starten', () => {
-  it('bietet nur Neustart und Updates an und meldet „erledigt“ erst, wenn der Server wirklich neu gestartet antwortet', async () => {
+  it('bietet nur Neustart, Updates und Firewall an und meldet „erledigt“ erst, wenn der Server wirklich neu gestartet antwortet', async () => {
     const { s, api, server, f } = await setup();
     const m = machine(f);
     await s.db.query('INSERT INTO host_security (server_id, checked_at, reboot_required) VALUES ($1, now(), true)', [server.id]);
-    expect(await api.hostSecurity.actions(server.id)).toEqual({ available: true, reason: null, kinds: ['reboot', 'updates_reboot'], runs: [] });
+    expect(await api.hostSecurity.actions(server.id)).toEqual({ available: true, reason: null, kinds: ['reboot', 'updates_reboot', 'firewall_enable'], runs: [] });
     await expect(api.hostSecurity.runAction(server.id, 'doctor')).rejects.toThrow(/nur auf dem eigenen CMX-Server/);
 
     const run = await api.hostSecurity.runAction(server.id, 'reboot');

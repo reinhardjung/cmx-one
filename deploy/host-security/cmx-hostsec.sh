@@ -4,10 +4,12 @@
 # startet dann dieses Skript als root („run“); es prüft die Aktion gegen eine feste Liste, führt sie aus und schreibt
 # Zustand und Ausgabe nach deploy/hostsec/runs/<id>.state bzw. <id>.log. Der App-Container sieht deploy/hostsec nur
 # lesend, schreiben darf er nur in inbox. Kein Zeitplan für Änderungen – es läuft nur, was die Administration auslöst.
+# Einzige Ausnahme: nötige Ports offen halten.
 #
 #   install-service   (root) Ordner und systemd-Units einrichten (cmx.sh up/update ruft das auf), wiederholbar
 #   run               (root, cmx-hostsec.service) Auftrag aus inbox/request ausführen
-#   status            (root, Timer alle 15 Minuten) Stand des CMX-Caddy (Container) nach hostsec/status schreiben
+#   status            (root, Timer alle 15 Minuten) Stand des CMX-Caddy (Container) nach hostsec/status schreiben, nötige
+#                     Ports der Firewall nachtragen und ihren Stand nach hostsec/ports schreiben (hosting/cmx-ports)
 #   install-security  (root, install.sh) CrowdSec mit Firewall-Sperre und Leserechte einrichten
 #   ensure-crowdsec   (root, cmx.sh up/update) CrowdSec nachinstallieren, wenn es auf diesem Server noch nie da war
 set -uo pipefail
@@ -36,16 +38,11 @@ own_user() {
   [[ -n "$u" && "$u" != root ]] && id "$u" >/dev/null 2>&1 && echo "$u"
 }
 
-ssh_port() { local p; mkdir -p /run/sshd; p="$({ sshd -T 2>/dev/null || true; } | awk '/^port / {print $2; exit}')"; echo "${p:-22}"; }
-
 # ---------------------------------------------------------------------------------------------- Aktionen
 a_firewall_enable() {
   command -v ufw >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq ufw; } || return 1
-  local p; p="$(ssh_port)"
-  ufw default deny incoming && ufw default allow outgoing
-  ufw allow "$p/tcp"; ufw allow 80/tcp; ufw allow 443/tcp; ufw allow 443/udp
-  ufw allow 21115:21117/tcp; ufw allow 21116/udp
-  ufw --force enable && ufw status
+  # SSH, Web und was die Container von CMX One veröffentlichen (je nach Paket)
+  python3 -I "$DEPLOY/hosting/cmx-ports" enable cmx --text
 }
 
 crowdsec_bouncer_docker() {
@@ -162,6 +159,10 @@ write_status() {
   fi
   if [[ -s "$db" ]] && tail -c 131072 "$db" | LC_ALL=C grep -a -q 'MaxMind\.com'; then geodb="$(stat -c %Y "$db" 2>/dev/null)"; fi
   printf 'caddy=%s\nmodules=%s\ngeodb=%s\nat=%s\n' "$caddy" "$mods" "$geodb" "$(now)" | put "$HS/status"
+  # Ports der Server-Firewall (Regel 179): fehlende nötige nachtragen, unbekannte offene nennen; abschalten mit CMX_NO_PORTS=1
+  local ports
+  if grep -qE '^CMX_NO_PORTS="?1"?$' "$DEPLOY/.env" 2>/dev/null; then rm -f "$HS/ports"
+  elif ports="$(timeout 120 python3 -I "$DEPLOY/hosting/cmx-ports" keep cmx 2>/dev/null)"; then put "$HS/ports" <<< "$ports"; fi
 }
 
 # ---------------------------------------------------------------------------------------------- Befehle

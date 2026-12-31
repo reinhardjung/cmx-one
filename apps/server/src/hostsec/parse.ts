@@ -136,6 +136,45 @@ export function parseHostSecurity(stdout: string): ParsedHostSecurity {
   };
 }
 
+export interface WafHit {
+  tx: string;
+  at: Date;
+  client: string;
+  path: string;
+  rules: number[];
+  loggedIn: boolean;
+  sameSite: boolean;
+  blocked: boolean;
+  /** so viele verschiedene Pfade derselben Adresse wurden in dieser Abfrage beanstandet */
+  paths: number;
+}
+export interface WafRead {
+  /** Uhr des Servers: bis hierhin gelesen */
+  now: Date;
+  /** je Website: Anzahl Treffer; null = Protokoll nicht lesbar */
+  sites: Map<string, { count: number | null; hits: WafHit[] }>;
+}
+
+/** Treffer der Web-Firewall (Sektion „waf_hits“, Regel 179); null = nicht abgefragt (Plugin der vorigen Version) */
+export function parseWafHits(stdout: string): WafRead | null {
+  const lines = (sections(stdout).get('waf_hits') ?? '').split('\n');
+  const now = Number(/^now (\d{9,11})$/.exec(lines[0] ?? '')?.[1]);
+  if (!now) return null;
+  const sites: WafRead['sites'] = new Map();
+  for (const line of lines.slice(1)) {
+    const o = json<Record<string, unknown>>(line);
+    const domain = String(o?.d ?? '');
+    if (!o || !DOMAIN.test(domain)) continue;
+    if (o.x === 1) sites.set(domain, { count: null, hits: [] });
+    else if (typeof o.n === 'number') sites.set(domain, { count: Math.max(0, Math.floor(o.n)), hits: [] });
+    else if (Number.isSafeInteger(o.t)) {
+      const rules = (Array.isArray(o.r) ? o.r : []).filter((r): r is number => Number.isInteger(r) && r >= 900_000 && r <= 999_999).slice(0, 60);
+      sites.get(domain)?.hits.push({ tx: clean(o.i, 64) || `${o.t}-${sites.get(domain)!.hits.length}`, at: new Date((o.t as number) * 1000), client: clean(o.c, 60), path: clean(o.u, 256) || '/', rules, loggedIn: o.l === true, sameSite: o.s === true, blocked: o.b === true, paths: Number.isInteger(o.p) ? (o.p as number) : 1 });
+    }
+  }
+  return { now: new Date(now * 1000), sites };
+}
+
 export interface ParsedContainer {
   containerId: string;
   imageId: string;

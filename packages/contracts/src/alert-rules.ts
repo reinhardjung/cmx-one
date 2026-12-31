@@ -53,6 +53,9 @@ export const SITE_BACKUP_CRITICAL_HOURS = 50;
 /** Sicherheitsstatus (S4): Zwei stündliche Abfragen hintereinander gescheitert = der erste Fehler liegt mindestens so lange zurück */
 export const HOST_CHECK_FAILED_MINUTES = 45;
 
+/** Sicherung ausserhalb des Servers (S7): letzte gelungene Sicherung älter als so viele Stunden → Ticket */
+export const BACKUP_STALE_HOURS = 36;
+
 export const ALERT_RULES: readonly AlertRule[] = [
   {
     id: 'W1',
@@ -242,7 +245,7 @@ export const ALERT_RULES: readonly AlertRule[] = [
     source: 'system',
     title: 'Schutz auf einem Server fehlt oder läuft nicht',
     trigger:
-      'Stündlicher Sicherheitsstatus: CrowdSec, Firewall, Wazuh-Agent, Caddy oder die Web-Firewall läuft nicht, SSH erlaubt Passwort oder root, Leserechte fehlen. Eigener CMX-Server: sobald es auftritt; andere Server: wenn es neu auftritt. In der Sicherheits-Kachel gibt es dazu einen Knopf zum Reparieren.',
+      'Stündlicher Sicherheitsstatus: CrowdSec, Firewall, Wazuh-Agent, Caddy oder die Web-Firewall läuft nicht, SSH erlaubt Passwort oder root, Leserechte fehlen. Eigener CMX-Server: sobald es auftritt; andere Server: wenn es neu auftritt; fehlt dort schon länger eine Firewall oder CrowdSec, einmal ein Ticket. In der Sicherheits-Kachel gibt es dazu einen Knopf zum Reparieren.',
     technical: 'CMX liest den Status jede Stunde über den CMX-Zugang (Serverauftrag „Sicherheitsstatus abrufen“); ein Vorfall je Server und Punkt',
     severity: 'warning',
     priority: 'high',
@@ -287,6 +290,72 @@ export const ALERT_RULES: readonly AlertRule[] = [
     autoResolves: true,
     closesTicket: true,
   },
+  {
+    id: 'S5',
+    source: 'system',
+    title: 'Web-Firewall: bereit zum Blockieren oder Fehlalarm',
+    trigger:
+      'CMX One liest jede Stunde, was die Web-Firewall der Websites aufgeschrieben hat. Ticket, wenn eine Website 14 Tage ohne Fehlalarm beobachtet wurde und Angriffe jetzt abweisen kann, wenn echte Besucher abgewiesen würden, wenn eine gespeicherte Einstellung nicht angewendet ist oder das Protokoll nicht lesbar ist. Umgestellt wird nie von selbst.',
+    technical: 'Protokoll von Coraza je Website, nur Anfragen über dem Anomalielimit (Regel 949110). Echter Besucher: kam von einer Seite der Website, kein Scanner, angemeldet oder mindestens zwei verschiedene Besucher.',
+    severity: 'info',
+    priority: 'normal',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: true,
+    closesTicket: true,
+  },
+  {
+    id: 'S6',
+    source: 'system',
+    title: 'Web-Firewall weist wahrscheinlich echte Besucher ab',
+    trigger: 'Auf einer Website mit eingeschaltetem Blockieren wurden Anfragen abgewiesen, die nach echten Besuchern aussehen.',
+    technical: 'wie S5, nur tatsächlich abgewiesene Anfragen seit dem Umstellen',
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: true,
+    closesTicket: true,
+  },
+  {
+    id: 'S7',
+    source: 'system',
+    title: 'Keine aktuelle Sicherung ausserhalb des Servers',
+    trigger: `Es ist kein Speicher ausserhalb des Servers verbunden, die letzte Sicherung ist gescheitert oder älter als ${BACKUP_STALE_HOURS} Stunden.`,
+    technical: 'Einstellungen und Aufträge unter System → Backup',
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Installation',
+    autoResolves: true,
+    closesTicket: true,
+  },
+  {
+    id: 'S8',
+    source: 'system',
+    title: 'Instanzschlüssel sicher aufbewahrt?',
+    trigger: 'Einmal je Installation. CMX One kann nicht prüfen, ob der Schlüssel im Passwort-Manager liegt; wer das Ticket schliesst, bestätigt es.',
+    technical: 'einmaliges Ticket, Vermerk in auto_entry',
+    severity: 'info',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Installation',
+    autoResolves: false,
+  },
+  {
+    id: 'S9',
+    source: 'system',
+    title: 'Nötige Ports sind zu oder unbekannte offen',
+    trigger:
+      'CMX-Server und Hosting-Server: Fehlt in der Firewall des Servers ein nötiger Port, öffnet CMX One ihn selbst und schreibt eine Notiz an den Server. Ticket, wenn ein Port trotzdem zweimal hintereinander von aussen nicht erreichbar ist (meist die Firewall beim Anbieter), wenn eine eigene Regel ihn sperrt oder wenn ein unbekanntes Programm aus dem Internet erreichbar ist. Geschlossen wird nie etwas von selbst.',
+    technical: 'Skript cmx-ports (CMX-Server alle 15 Minuten, Hosting-Server jede Stunde). Von aussen: Hosting-Server ab dem CMX-Server (80, 443), CMX-Server ab dem ältesten Hosting-Server (TCP der eingeschalteten Dienste ohne 25 und Meetings); UDP ist nicht prüfbar.',
+    severity: 'warning',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Server',
+    autoResolves: true,
+    closesTicket: true,
+  },
 ];
 
 /** Grundsätze, die für alle Quellen gelten (auch Uptime Kuma, Beszel) */
@@ -296,12 +365,13 @@ export const ALERT_PRINCIPLES: readonly string[] = [
   'SMS nur bei dringenden Vorfällen; alles andere nur per E-Mail.',
   'Wird ein Ticket abgeschlossen oder gelöscht und tritt der Vorfall erneut auf, entsteht ein neues Ticket.',
   'Startet CMX One einen Hosting-Server neu, warten Ausfallmeldungen seiner Websites (Uptimes, Beszel): Sie kommen nur, wenn die Website 5 Minuten nach dem Neustart noch weg ist oder der Server sich 15 Minuten lang nicht zurückmeldet.',
-  'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch. Ausnahmen: Tickets zu Sicherheitslücken (W5, W7) und zu gescheiterten Abfragen (S4) schliessen sich selbst.',
+  'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch. Ausnahmen: Tickets zu Sicherheitslücken (W5, W7), gescheiterten Abfragen (S4), der Web-Firewall (S5, S6), der Sicherung (S7) und den Ports (S9) schliessen sich selbst.',
   'Tickets aus Wazuh sagen auf Deutsch, was los ist und was zu tun ist. Die Rohdaten von Wazuh stehen eingeklappt am Schluss.',
 ];
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-31', text: 'Neu: Web-Firewall bereit zum Blockieren oder wahrscheinlicher Fehlalarm (S5), Web-Firewall weist wahrscheinlich echte Besucher ab (S6), Sicherung ausserhalb des Servers (S7), Instanzschlüssel sicher aufbewahrt (S8), nötige Ports zu oder unbekannte offen (S9). S1: Fehlt auf einem anderen Server schon länger eine Firewall oder CrowdSec, kommt einmal ein Ticket (nur E-Mail).' },
   { date: '2026-12-29', text: 'Sicherheitslücken (W5): ein Ticket je Server mit allen Lücken, auch ohne verfügbares Update; es schliesst sich selbst. Dieselben Lücken melden sich nicht mehr zusätzlich über W1 und W3; neue kritische Lücken melden sich weiterhin per SMS (W7). Neu S4: Ticket, wenn CMX One einen Server zweimal hintereinander nicht abfragen kann. Texte der Wazuh-Tickets auf Deutsch.' },
   { date: '2026-12-22', text: 'Neustart eines Hosting-Servers aus CMX One: Ausfallmeldungen seiner Websites warten bis 5 Minuten nach dem Neustart und kommen nur, wenn der Ausfall bleibt.' },
   { date: '2026-12-20', text: `Website-Sicherungen auf den Hosting-Servern (S3): Ticket, wenn die jüngste Sicherung einer Website älter als ${SITE_BACKUP_STALE_HOURS} Stunden ist, fehlt oder fehlgeschlagen ist.` },
