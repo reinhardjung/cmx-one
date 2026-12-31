@@ -13,7 +13,7 @@
 set -uo pipefail
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
-BOOTSTRAP_VERSION="1.4.0"
+BOOTSTRAP_VERSION="1.5.0"
 CMX=/srv/cmx
 ADMIN_USER=cloudmeister
 # Zentral festgelegte Versionen (nur hier ändern)
@@ -540,6 +540,17 @@ step backup "Backup" s_backup
 # Skript wie auf allen anderen verwalteten Servern (Regel 131). NetBird: Einrichtungsschlüssel der Hosting-Server
 # (Gruppe CMX-Hosting), SSH_ALLOW = Notzugang-IPs.
 . "$(dirname "$(readlink -f "$0")")/cmx-agents" || { emit monitoring fail "cmx-agents fehlt neben dem Bootstrap-Skript."; exit 1; }
+nb_verbunden() { timeout 20 netbird status --json 2>/dev/null | jq -e '.management.connected == true' >/dev/null 2>&1; }
+# Zustand des Clients ablegen (leer = verwerfen) und einen abgelegten einsetzen (leer = neu beginnen)
+nb_tauschen() {  # nb_tauschen <ablegen als> <einsetzen>
+  local d
+  netbird down >/dev/null 2>&1 || true; netbird service stop >/dev/null 2>&1 || true
+  for d in /var/lib/netbird /etc/netbird; do
+    if [ -n "$1" ]; then rm -rf "$d.$1"; [ ! -d "$d" ] || mv "$d" "$d.$1"; else rm -rf "$d"; fi
+    [ -z "$2" ] || [ ! -d "$d.$2" ] || mv "$d.$2" "$d"
+  done
+  netbird service start >/dev/null 2>&1 || true; sleep 2
+}
 # Fehler hier sind Warnungen: ohne NetBird läuft der Server weiter, SSH bleibt dann öffentlich (wie vor 1.2.0)
 s_netbird() {
   local ip a allow="" name key
@@ -547,7 +558,8 @@ s_netbird() {
   if [ -z "${NETBIRD_URL:-}" ] || [ -z "${NETBIRD_SETUP_KEY:-}" ]; then echo "WARN:NetBird übersprungen (CMX ohne VPN)"; return 0; fi
   [[ "$NETBIRD_URL" =~ ^https://[a-z0-9.-]+$ ]] || { echo "WARN:NetBird-Adresse ungültig. SSH bleibt öffentlich."; return 0; }
   [[ "$NETBIRD_SETUP_KEY" =~ ^[A-Za-z0-9-]{20,80}$ ]] || { echo "WARN:NetBird-Schlüssel ungültig. SSH bleibt öffentlich."; return 0; }
-  # Notzugang-IPs für SSH (gelten erst nach der Härtung)
+  # Immer erlaubt für SSH (gilt erst nach der Härtung): öffentliche Adresse des CMX-Servers, damit er bei einem Wechsel oder
+  # Ausfall des VPN weiter hinkommt (Regel 181), und die Notzugang-IPs
   for a in ${SSH_ALLOW:-}; do [[ "$a" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]] && allow="$allow $a"; done
   mkdir -p "$CMX/netbird"; printf '%s\n' "${allow# }" >"$CMX/netbird/ssh-allow"; chmod 644 "$CMX/netbird/ssh-allow"
   if [ "$(dpkg-query -W -f='${Version}' netbird 2>/dev/null)" != "$NETBIRD_VERSION" ]; then
@@ -563,6 +575,11 @@ s_netbird() {
   fi
   netbird service install >/dev/null 2>&1 || true
   netbird service start >/dev/null 2>&1 || true
+  # Wechsel des VPN (Regel 181): Ein Client kann nur in einem Netz sein. Der bisherige Zustand bleibt liegen und kommt zurück,
+  # wenn das neue Netz nicht verbindet.
+  local alt wechsel=0
+  alt=$(timeout 20 netbird status --json 2>/dev/null | jq -r '.management.url // empty' 2>/dev/null | sed -E 's#:443$##; s#/$##' || true)
+  if [ -n "$alt" ] && [ "$alt" != "$NETBIRD_URL" ]; then wechsel=1; nb_tauschen vorher ''; fi
   # Name im NetBird-Netz wie in CMX („Domain · Hosting“) als DNS-Name, z. B. blumio-ch-hosting
   name=$(printf '%s' "$NAME" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-60)
   # Schlüssel nur als Datei an den Client (nie als Argument), danach löschen
@@ -570,7 +587,12 @@ s_netbird() {
   netbird up --management-url "$NETBIRD_URL" --setup-key-file "$key" --hostname "${name:-cmx-hosting}" --disable-dns >/dev/null 2>&1 \
     || { sleep 5; netbird up --management-url "$NETBIRD_URL" --setup-key-file "$key" --hostname "${name:-cmx-hosting}" --disable-dns >/dev/null 2>&1; }
   rm -f "$key"
-  for _ in $(seq 1 20); do ip=$(nb_ip); [ -n "$ip" ] && break; sleep 3; done
+  for _ in $(seq 1 20); do nb_verbunden && ip=$(nb_ip); [ -n "$ip" ] && break; sleep 3; done
+  if [ -z "$ip" ] && [ "$wechsel" = 1 ]; then
+    nb_tauschen '' vorher; netbird up --disable-dns >/dev/null 2>&1 || true
+    echo "WARN:Das neue VPN ($NETBIRD_URL) verbindet sich nicht. Der Server bleibt im bisherigen."; return 0
+  fi
+  [ "$wechsel" = 0 ] || rm -rf /var/lib/netbird.vorher /etc/netbird.vorher
   [ -n "$ip" ] || { echo "WARN:NetBird verbindet sich nicht ($NETBIRD_URL, netbird status). SSH bleibt öffentlich."; return 0; }
   echo "NetBird verbunden ($ip, Client $NETBIRD_VERSION)"
 }

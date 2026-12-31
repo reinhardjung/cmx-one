@@ -197,7 +197,7 @@ function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; 
           value: v.run ? RUN_TEXT[v.run.state] : 'keines',
           hint: v.run ? `${v.run.targetLabel}${v.run.version ? ` ${show(v.run.version)}` : ''}${v.run.finishedAt ? ` · ${fmt.dateTime(v.run.finishedAt)}` : ''}` : 'über CMX One',
           tone: v.run ? RUN_TONE[v.run.state] : 'neutral',
-          onPress: v.run ? () => navigate(href(v.run!.target === 'pakete' ? 'system-packages' : `system-updates/${v.run!.target}`, 'system')) : undefined,
+          onPress: v.run ? () => navigate(href(v.run!.target === 'pakete' ? 'system-packages' : v.run!.target === 'vpn' ? 'system-vpn' : `system-updates/${v.run!.target}`, 'system')) : undefined,
         },
       ]}
     />
@@ -446,7 +446,7 @@ export function RunCard({ run, installed, offline, running }: { run: SystemUpdat
           </Button>
         ) : null}
       </div>
-      {run.state === 'requested' ? <p className="mt-3 text-sm text-[var(--muted)]">Der Update-Dienst des Servers übernimmt den Auftrag in wenigen Sekunden. Die Sicherung vorher dauert einige Minuten.</p> : null}
+      {run.state === 'requested' ? <p className="mt-3 text-sm text-[var(--muted)]">Der Update-Dienst des Servers übernimmt den Auftrag in wenigen Sekunden.{run.target === 'vpn' ? '' : ' Die Sicherung vorher dauert einige Minuten.'}</p> : null}
       {run.log ? (
         <pre ref={logRef} className="mt-3 max-h-80 overflow-auto rounded-md bg-[var(--surface-2,var(--hover))] p-3 text-xs leading-relaxed whitespace-pre-wrap" data-testid="updates-log">
           {run.log}

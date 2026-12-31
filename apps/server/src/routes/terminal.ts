@@ -66,10 +66,24 @@ export function termixFolder(name: string): string {
   return termixDomain(name) ?? 'CMX One';
 }
 
-/** NetBird-IP eines vorbereiteten Hosting-Servers (Regel 96); dann verbindet sich Termix darüber, öffentliches SSH ist zu */
+/** VPN dieser Installation (Regel 181): Adresse des gemeinsamen VPN-Servers, leer = eigenes NetBird */
+export const vpnNet = () => (process.env.CMX_HOSTING_NETBIRD_SHARED?.trim() === '1' ? (process.env.CMX_HOSTING_NETBIRD_URL?.trim() ?? '') : '');
+
+/**
+ * NetBird-IP eines vorbereiteten Hosting-Servers (Regel 96); dann verbindet sich Termix darüber, öffentliches SSH ist zu.
+ * Nur im selben Netz wie dieser CMX-Server (Regel 181): Nach dem Wechsel des VPN geht es über die öffentliche Adresse
+ * weiter (der Website-Server lässt SSH von diesem CMX-Server zu), bis der Website-Server auch gewechselt hat.
+ */
 export async function vpnIpOf(q: Queryable, serverId: string): Promise<string | null> {
-  const r = (await q.query<{ ip: string | null }>('SELECT host(vpn_ip) AS ip FROM server_hosting WHERE server_id = $1', [serverId])).rows[0];
+  const r = (await q.query<{ ip: string | null }>("SELECT host(vpn_ip) AS ip FROM server_hosting WHERE server_id = $1 AND coalesce(vpn_net, '') = $2", [serverId, vpnNet()])).rows[0];
   return r?.ip ?? null;
+}
+
+/** Termix-Host eines Servers; steht dort noch die Adresse eines anderen VPN, wird zuerst abgeglichen */
+export async function termixHostId(db: Db, cfg: TermixConfig, server: ServerRow): Promise<number> {
+  const link = (await db.query<{ host_id: number; address: string }>('SELECT host_id, address FROM server_termix_link WHERE server_id = $1', [server.id])).rows[0];
+  if (link && (!/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(link.address) || link.address === (await vpnIpOf(db, server.id)))) return link.host_id;
+  return syncServer(db, cfg, server);
 }
 
 export async function syncServer(db: Db, cfg: TermixConfig, server: ServerRow): Promise<number> {

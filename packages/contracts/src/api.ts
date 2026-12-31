@@ -877,6 +877,18 @@ export interface CmxApi {
     /** Auftrag an den Server: sichern, Dienste einrichten bzw. anhalten (Daten bleiben), Menüs anpassen */
     change(packages: PackageKey[], ai: AiSize): Promise<SystemPackagesOverview>;
   };
+  /** System → VPN (Regel 181, nur Administration): Zustand der Sperre, Notzugang, gemeinsames VPN */
+  systemVpn: {
+    overview(): Promise<SystemVpnOverview>;
+    /** 30 Minuten ohne VPN, nur für die eigene Internet-Adresse; open=false schliesst sofort */
+    emergency(open: boolean): Promise<SystemVpnOverview>;
+    /** Beitrittscode des gemeinsamen VPN-Servers einlösen */
+    join(code: string): Promise<SystemVpnOverview>;
+    /** zurück zum eigenen NetBird */
+    leave(): Promise<SystemVpnOverview>;
+    /** Website-Server nochmals vorbereiten: vor dem Beitritt für den Rückweg, danach zum Aufnehmen */
+    prepareWebsite(serverId: Id): Promise<SystemVpnOverview>;
+  };
   integrations: { status(): Promise<ExternalServiceStatus[]> };
   /** 8.3 Wetter neben der Uhr: Daten über den CMX-Server (Open-Meteo), Ort durch die Administration */
   weather: {
@@ -1088,6 +1100,31 @@ export interface SystemPackagesOverview {
   /** dieser Server; freier Platz unbekannt = null */
   server: { memMb: number; cpus: number; diskFreeGb: number | null };
   /** laufender Auftrag des Update-Dienstes oder letzte Umstellung der Pakete */
+  run: SystemUpdateRun | null;
+}
+export type VpnWebsiteState = 'ok' | 'prepare' | 'running' | 'failed';
+export interface SystemVpnOverview {
+  /** NetBird auf diesem Server eingerichtet und Stand lesbar */
+  installed: boolean;
+  available: boolean;
+  unavailableReason: string | null;
+  /** Mitglied im gemeinsamen VPN-Server statt eigenes NetBird */
+  shared: boolean;
+  /** gemeinsames VPN: Ein Gerät ist darüber angekommen, das eigene NetBird ist angehalten */
+  confirmed: boolean;
+  /** Adresse für die NetBird-App */
+  url: string | null;
+  connected: boolean;
+  /** getrennt seit */
+  downSince: IsoDateTime | null;
+  locked: boolean;
+  /** Sperre in deploy/.env ausgeschaltet */
+  off: boolean;
+  emergency: { ip: string; until: IsoDateTime } | null;
+  /** Internet-Adresse, von der diese Anfrage kommt (nur öffentliche IPv4) */
+  myIp: string | null;
+  /** Website-Server; prepare = vor dem Beitritt bzw. zum Aufnehmen nochmals vorbereiten */
+  websites: { id: Id; name: string; state: VpnWebsiteState }[];
   run: SystemUpdateRun | null;
 }
 export interface SystemServiceVersion {

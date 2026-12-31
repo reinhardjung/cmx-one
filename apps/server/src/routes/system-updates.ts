@@ -4,6 +4,7 @@ import { cpus, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
+import type { ServerConfig } from '../config';
 import type { Actor } from '../engine/types';
 import type { Router } from '../http/http';
 
@@ -20,7 +21,7 @@ import type { Router } from '../http/http';
  * Zusatzdienste (Stalwart, Pocket ID, Wazuh …): Stand je Dienst schreibt der Server alle 5 Minuten nach
  * <updateDir>/services.json (deploy/update-services.py, Katalog deploy/update-catalog.json). Verfügbare Versionen liest
  * die App aus der Registry des Abbilds (Docker Hub, GHCR, Quay, Forgejo). Auftrag „svc <dienst> <tag>“ bzw.
- * „pakete <liste> <gross|klein>“ (System → Pakete, Regel 136) bzw. „restore <dienst>“: Sicherung des Dienstes, neue Version, Prüfung, bei Absturz sofort zurück; Fallback nach 1 Stunde.
+ * „pakete <liste> <gross|klein>“ (System → Pakete, Regel 136), „vpn …“ (System → VPN, Regel 181, system-vpn.ts) bzw. „restore <dienst>“: Sicherung des Dienstes, neue Version, Prüfung, bei Absturz sofort zurück; Fallback nach 1 Stunde.
  */
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const RELEASES_URL = 'https://api.github.com/repos/reinhardjung/cmx-one/releases?per_page=50';
@@ -79,7 +80,7 @@ export function parseState(text: string, log: string, now = Date.now()): SystemU
   const startedAt = v.started || null;
   if (state === 'running' && startedAt && now - Date.parse(startedAt) > STALE_MS) state = 'unclear';
   const target = v.target || 'cmx';
-  return { state, target, targetLabel: target === 'cmx' ? 'CMX One' : target === 'pakete' ? 'Pakete' : target, action: v.action === 'restore' ? 'restore' : 'update', version: v.version ?? '', from: v.from || null, startedAt, finishedAt: v.finished || null, log };
+  return { state, target, targetLabel: target === 'cmx' ? 'CMX One' : target === 'pakete' ? 'Pakete' : target === 'vpn' ? 'VPN' : target, action: v.action === 'restore' ? 'restore' : 'update', version: v.version ?? '', from: v.from || null, startedAt, finishedAt: v.finished || null, log };
 }
 
 /** Auftrag in inbox/request (Format wie deploy/cmx.sh update-run) → wartender Lauf */
@@ -90,6 +91,7 @@ export function parseRequest(text: string, installed: string): SystemUpdateRun |
   if (w[0] === 'cmx' && w.length === 2 && VERSION_RE.test(w[1]!)) return { ...base, target: 'cmx', targetLabel: 'CMX One', action: 'update', version: w[1]!, from: installed };
   if (w[0] === 'svc' && w.length === 3 && KEY_RE.test(w[1]!) && TAG_RE.test(w[2]!)) return { ...base, target: w[1]!, targetLabel: w[1]!, action: 'update', version: w[2]!, from: null };
   if (w[0] === 'pakete' && w.length === 3) return { ...base, target: 'pakete', targetLabel: 'Pakete', action: 'update', version: '', from: null };
+  if (w[0] === 'vpn' && (w.length === 2 || w.length === 3)) return { ...base, target: 'vpn', targetLabel: 'VPN', action: 'update', version: '', from: null };
   if (w[0] === 'restore' && w.length === 2 && KEY_RE.test(w[1]!)) return { ...base, target: w[1]!, targetLabel: w[1]!, action: 'restore', version: '', from: null };
   return null;
 }
@@ -244,9 +246,46 @@ async function readTail(path: string, max: number): Promise<string> {
 
 const exists = (p: string) => lstat(p).then(() => true, () => false);
 
+export const installedVersion = () => (process.env.CMX_VERSION?.trim() || String(__CMX_VERSION__)).replace(/^v/, '');
+
+/** Update-Dienst des Servers: Zustand lesen, Auftrag ablegen (System → Updates, Pakete, VPN) */
+export function hostOrders(config: Pick<ServerConfig, 'updateDir'>) {
+  const installed = installedVersion;
+  /** Stand des Update-Dienstes: eingerichtet, laufender bzw. letzter Lauf */
+  async function hostRun(): Promise<Pick<SystemUpdateOverview, 'available' | 'unavailableReason' | 'run'>> {
+    const dir = config.updateDir;
+    let available = false;
+    let unavailableReason: string | null = null;
+    let run: SystemUpdateRun | null = null;
+    if (!process.env.CMX_REGISTRY?.trim()) unavailableReason = 'Diese Installation läuft nicht im Release-Betrieb – Updates hier mit git pull und deploy/cmx.sh up.';
+    else if (!dir || !(await exists(join(dir, 'host-ready')))) unavailableReason = 'Der Update-Dienst ist auf diesem Server noch nicht eingerichtet. Er richtet sich beim nächsten Update auf der Kommandozeile selbst ein (sudo deploy/cmx.sh update X.Y.Z).';
+    else available = true;
+    if (dir) {
+      const state = await readFile(join(dir, 'state'), 'utf8').catch(() => '');
+      run = parseState(state, state ? await readTail(join(dir, 'update.log'), LOG_BYTES) : '');
+      const req = parseRequest(await readFile(join(dir, 'inbox', 'request'), 'utf8').catch(() => ''), installed());
+      if (req && run?.state !== 'running') run = req;
+    }
+    return { available, unavailableReason, run };
+  }
+
+  /** Auftrag für den Update-Dienst ablegen (atomar), nur wenn nichts läuft */
+  async function request(cur: Pick<SystemUpdateOverview, 'available' | 'unavailableReason' | 'run'>, line: string, before?: (inbox: string) => Promise<void>) {
+    if (!cur.available || !config.updateDir) throw new ApiError('conflict', cur.unavailableReason ?? 'Updates sind auf diesem Server nicht eingerichtet.');
+    if (cur.run && (cur.run.state === 'requested' || cur.run.state === 'running')) throw new ApiError('conflict', `Es läuft bereits ein Auftrag (${cur.run.targetLabel}).`);
+    const inbox = join(config.updateDir, 'inbox');
+    await before?.(inbox);
+    const tmp = join(inbox, `.request-${process.pid}`);
+    await writeFile(tmp, `${line}\n`, { mode: 0o600 });
+    await rename(tmp, join(inbox, 'request'));
+  }
+  return { hostRun, request };
+}
+
 export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): void {
   let cache: { at: number; releases: SystemUpdateRelease[]; pending: boolean; error: string | null } | null = null;
-  const installed = () => (process.env.CMX_VERSION?.trim() || String(__CMX_VERSION__)).replace(/^v/, '');
+  const installed = installedVersion;
+  const { hostRun, request } = hostOrders(config);
 
   async function releases() {
     if (cache && Date.now() - cache.at < (cache.pending ? PENDING_MS : CACHE_MS) && !cache.error) return cache;
@@ -309,45 +348,17 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     );
   }
 
-  /** Stand des Update-Dienstes: eingerichtet, laufender bzw. letzter Lauf */
-  async function hostRun(): Promise<Pick<SystemUpdateOverview, 'available' | 'unavailableReason' | 'run'>> {
-    const dir = config.updateDir;
-    let available = false;
-    let unavailableReason: string | null = null;
-    let run: SystemUpdateRun | null = null;
-    if (!process.env.CMX_REGISTRY?.trim()) unavailableReason = 'Diese Installation läuft nicht im Release-Betrieb – Updates hier mit git pull und deploy/cmx.sh up.';
-    else if (!dir || !(await exists(join(dir, 'host-ready')))) unavailableReason = 'Der Update-Dienst ist auf diesem Server noch nicht eingerichtet. Er richtet sich beim nächsten Update auf der Kommandozeile selbst ein (sudo deploy/cmx.sh update X.Y.Z).';
-    else available = true;
-    if (dir) {
-      const state = await readFile(join(dir, 'state'), 'utf8').catch(() => '');
-      run = parseState(state, state ? await readTail(join(dir, 'update.log'), LOG_BYTES) : '');
-      const req = parseRequest(await readFile(join(dir, 'inbox', 'request'), 'utf8').catch(() => ''), installed());
-      if (req && run?.state !== 'running') run = req;
-    }
-    return { available, unavailableReason, run };
-  }
-
   async function overview(): Promise<SystemUpdateOverview> {
     const rel = await releases();
     const { available, unavailableReason, run } = await hostRun();
     const svc = available ? await services() : [];
-    if (run && run.target !== 'cmx' && run.target !== 'pakete') {
+    if (run && !['cmx', 'pakete', 'vpn'].includes(run.target)) {
       const s = svc.find((x) => x.key === run!.target);
       run.targetLabel = s?.label ?? run.target;
       // Überwachung beendet (update-watch): Ergebnis steht im Verlauf des Dienstes, nicht mehr in update/state
       if (run.state === 'watching' && s && !s.watchUntil && s.history[0]) run.state = s.history[0].state === 'ok' ? 'succeeded' : 'failed';
     }
     return { installed: installed(), latest: rel.releases[0]?.version ?? null, releases: rel.releases, releasesError: rel.error, available, unavailableReason, run, services: svc };
-  }
-
-  /** Auftrag für den Update-Dienst ablegen (atomar), nur wenn nichts läuft */
-  async function request(cur: Pick<SystemUpdateOverview, 'available' | 'unavailableReason' | 'run'>, line: string) {
-    if (!cur.available || !config.updateDir) throw new ApiError('conflict', cur.unavailableReason ?? 'Updates sind auf diesem Server nicht eingerichtet.');
-    if (cur.run && (cur.run.state === 'requested' || cur.run.state === 'running')) throw new ApiError('conflict', `Es läuft bereits ein Auftrag (${cur.run.targetLabel}).`);
-    const inbox = join(config.updateDir, 'inbox');
-    const tmp = join(inbox, `.request-${process.pid}`);
-    await writeFile(tmp, `${line}\n`, { mode: 0o600 });
-    await rename(tmp, join(inbox, 'request'));
   }
 
   r.get('/api/v1/system/updates', async (req) => {

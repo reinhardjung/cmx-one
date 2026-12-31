@@ -32,6 +32,7 @@ import { WebscanEditor } from './modules/server/WebscanEditor';
 import { MailScanPage } from './modules/mail/MailScan';
 import { MailscanEditor } from './modules/mail/MailscanEditor';
 import { SystemPackagesPage } from './modules/system/SystemPackages';
+import { SystemVpnPage } from './modules/system/SystemVpn';
 import { SystemUpdatesPage } from './modules/system/SystemUpdates';
 import { MeetingCall } from './modules/misc/MeetingCall';
 import { MeetingEditor, MeetingsList } from './modules/misc/Meetings';
@@ -136,6 +137,7 @@ const ROUTES: Record<string, RouteDef> = {
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
   'system-updates': { adminOnly: true, render: (id) => <SystemUpdatesPage id={id} key={id ?? 'all'} /> },
   'system-packages': { adminOnly: true, render: () => <SystemPackagesPage /> },
+  'system-vpn': { adminOnly: true, render: () => <SystemVpnPage /> },
   mailscan: { perm: 'files', adminOnly: true, render: (id) => (id ? <MailscanEditor id={id} key={id} /> : <MailScanPage />) },
   ki: { render: () => <KiDashboard /> },
   assistant: { render: (id) => <AssistantPage id={id} /> },
