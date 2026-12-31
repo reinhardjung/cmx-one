@@ -1049,7 +1049,7 @@ export interface CmxApi {
     saveSettings(input: BackupSettingsInput): Promise<BackupSettings>;
     /** Repository verbinden bzw. beim ersten Mal anlegen */
     connect(): Promise<BackupOverview>;
-    /** Stichprobenprüfung der Snapshots */
+    /** Snapshots prüfen und das Zurückspielen in getrennter Umgebung proben (echte Daten bleiben unberührt) */
     verify(): Promise<BackupOverview>;
     /** G01: Snapshot bzw. Unterordner einer früheren Auflistung durchsuchen (Auftrag an den Sicherungsdienst) */
     browse(snapshotId: string, from?: { requestId: Id; name: string }): Promise<BackupBrowse>;

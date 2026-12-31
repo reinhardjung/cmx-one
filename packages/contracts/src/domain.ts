@@ -1388,6 +1388,10 @@ export interface BackupOverview {
   /** Zeitplan als Text, z. B. „täglich 02:30“ oder „aus“ */
   schedule?: string;
   jobs?: import('./backup').BackupJob[];
+  /** Löschsperre: aus, eingeschaltet (noch nicht geprüft) oder zuletzt mit einem Löschversuch geprüft */
+  lock?: { enabled: boolean; provedAt: IsoDateTime | null };
+  /** letzte bestandene Prüfung mit Probe des Zurückspielens */
+  verifiedAt?: IsoDateTime | null;
 }
 
 export interface TrashEntry {

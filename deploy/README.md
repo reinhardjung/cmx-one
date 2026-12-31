@@ -704,8 +704,8 @@ bei Schemaänderungen die Sicherung von vorher mit `restore` zurückspielen.
 
 **Zusatzdienste (deploy/services):** `services/export.sh` legt täglich um 01:45 (`cmx-services-export.timer`) einen
 Export nach `backups/services/` (Datenbank-Abzüge von PatchMon und FleetDM; Stalwart, Uptime Kuma, Beszel
-und Termix bei kurz angehaltenem Dienst; Frigate- und Wazuh-Konfiguration; `secrets/` und `.env` nur
-verschlüsselt für den Betreiber). Nicht enthalten: Frigate-Aufnahmen, Ereignisse des Wazuh-Indexers. `cmx.sh backup`
+Termix, Newsletter und VPN, die Dienste mit eigener Datei bei kurz angehaltenem Dienst; Frigate- und
+Wazuh-Konfiguration; `secrets/` und `.env` ohne Instanzschlüssel, mit ihm verschlüsselt als `zugang.tgz.enc`). Nicht enthalten: Frigate-Aufnahmen, Ereignisse des Wazuh-Indexers. `cmx.sh backup`
 und Kopia sichern diesen Export mit; `cmx.sh restore` und `cmx.sh kopia-restore` spielen ihn wieder ein
 (`services/export.sh restore <verzeichnis>`).
 
@@ -724,13 +724,21 @@ Sicherungen älter als `CMX_BACKUP_KEEP_DAYS`. Täglich per Cron, z. B.:
 `CMX_KOPIA=1` in `deploy/.env`, dann `deploy/cmx.sh up`: startet den Sicherungsdienst `backup` (Kopia 0.23.1 mit
 geprüftem SHA-256, pg_dump 16, ohne Port und ohne Docker-Socket). In CMX unter **Backup**: S3-Endpunkt (nur https),
 Bucket, Präfix, Zugangsschlüssel und Repository-Passwort speichern → „Repository verbinden/erstellen“ → „Jetzt
-sichern“, optional täglicher Zeitplan und Aufbewahrung (Vorgabe: alles behalten). Gesichert werden der Datenbank-Dump,
-die Dateiablage (ohne `tmp/`), Pocket ID (SQLite online, mit `CMX_POCKETID=1`) und der RustDesk-Schlüssel (mit
-`CMX_RUSTDESK=1`). **Das Repository-Passwort zusätzlich ausserhalb des Servers aufbewahren** – ohne es sind die
-Sicherungen nicht lesbar.
+sichern“. Den Bucket legt CMX One selbst an, mit **Löschsperre** (S3 Object Lock, COMPLIANCE, 30 Tage); jeder Server
+braucht seinen eigenen, benannt wie die Adresse von CMX One, darin der Ordner `cmx-one/`. Vorgaben: täglich 03:30, 30 Tages- und 12 Monatsstände. Gesichert werden der Datenbank-Dump,
+die Dateiablage (ohne `tmp/`), Pocket ID (SQLite online), der RustDesk-Schlüssel und der Export der Zusatzdienste.
+Jede Woche spielt der Dienst den neusten Stand zur Probe zurück, ohne echte Daten zu berühren; scheitert das, kommt ein
+System-Ticket (Regel 183). **Repository-Passwort und Instanzschlüssel ausserhalb des Servers aufbewahren**: ohne sie
+sind die Sicherungen nicht lesbar.
 
-Wiederherstellung: `deploy/cmx.sh kopia-runs` listet die Läufe, `deploy/cmx.sh kopia-restore <lauf|latest>` stoppt
-App, Sicherungsdienst, Pocket ID und RustDesk, ersetzt Datenbank, Dateiablage, Pocket-ID-Daten und RustDesk-Schlüssel
-und startet die Dienste wieder. Auf einem neuen Server: installieren, `deploy/secrets/instance_key` aus der
-Aufbewahrung einspielen, CMX starten, unter Backup dieselben S3-Angaben und dasselbe Repository-Passwort eintragen,
-verbinden, dann `kopia-restore latest`.
+Wiederherstellung auf demselben Server: `deploy/cmx.sh kopia-runs` listet die Läufe, `deploy/cmx.sh kopia-restore
+<lauf|latest>` stoppt App, Sicherungsdienst, Pocket ID und RustDesk, spielt alles zurück und startet die Dienste wieder.
+Hat jemand im Speicher gelöscht, liest ein Zeitpunkt vor dem Löschen als zusätzliches Argument den gesperrten Stand:
+`kopia-runs 2027-01-15T02:00:00Z`, `kopia-restore latest 2027-01-15T02:00:00Z`.
+
+**Neuer Server:** `install.sh` starten und „Aus einer Sicherung wiederherstellen“ wählen, aus dem S3-Speicher oder aus
+einer Datei `cmx-<zeit>.tar.gz`. Nötig sind die Angaben zum Speicher, das Repository-Passwort und der Instanzschlüssel.
+Domain, Pakete, Version und alle Zugänge kommen aus der Sicherung. Der Beitritt zu einem
+gemeinsamen VPN gilt nicht weiter: alten Server dort entfernen, neuen Beitrittscode unter System → VPN eingeben. Bei neuer
+Adresse auch die Anbieter-Firewall der Website-Server (Port 22) anpassen. Danach nur noch die DNS-Einträge auf den neuen Server
+zeigen lassen.
