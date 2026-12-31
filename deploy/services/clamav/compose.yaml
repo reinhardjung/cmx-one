@@ -31,8 +31,9 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL]
     security_opt: ["no-new-privileges:true"]
-    # Ein Fehler hier darf nie ein Update aufhalten: ob ClamAV antwortet, prüft CMX One selbst (System-Ticket)
-    healthcheck: { disable: true }
+    # Ein Fehler hier darf nie ein Update aufhalten: ob ClamAV antwortet, prüft CMX One selbst (System-Ticket). Darum eine Prüfung,
+    # die immer gelingt. Nie „disable: true“: Damit bricht „docker compose up --wait“ ab, und das Update ginge zurück.
+    healthcheck: { test: ["CMD", "true"], interval: 30s, timeout: 5s }
     volumes:
       - clamav_db:/var/lib/clamav
       - ./services/clamav/start.sh:/cmx/start.sh:ro

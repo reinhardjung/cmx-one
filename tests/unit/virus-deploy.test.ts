@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -44,6 +44,12 @@ virus_enable 2>/dev/null || true; echo "virus=\${CMX_VIRUS:-} fehlt=\${CMX_VIRUS
     expect(enable('CMX_VIRUS=1', 64000, 40000, { pull: false })).toBe('virus=1 fehlt=1');
     expect(cmx).toContain('"${CMX_VIRUS:-}" == 1 && "${CMX_VIRUS_FEHLT:-0}" != 1');
   });
+});
+
+it('kein Dienst schaltet die Zustandsprüfung aus: „up --wait“ bräche ab und jedes Update ginge zurück', () => {
+  const files = readdirSync('deploy', { recursive: true, encoding: 'utf8' }).filter((f) => /compose[^/]*\.ya?ml$/.test(f));
+  expect(files).toContain('services/clamav/compose.yaml');
+  for (const f of files) expect(read(`deploy/${f}`), f).not.toMatch(/^[^#\n]*(healthcheck:[^\n]*\n?\s*disable: true|\bdisable: true|"NONE")/m);
 });
 
 describe('cmx-wp: Virenscan der Website', () => {
