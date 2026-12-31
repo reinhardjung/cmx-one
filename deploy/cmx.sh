@@ -1062,7 +1062,7 @@ case "${1:-}" in
     fetch_deploy "$new" "$old" "$bak" || { echo "Abgebrochen, Version $old läuft weiter." >&2; [[ -n "$data_bak" ]] && echo "Daten wurden schon ersetzt – zurück: deploy/cmx.sh restore $bak" >&2; exit 1; }
     echo "4/4 Version $new starten …"
     set_env CMX_VERSION "$new"
-    [[ -f services/clamav/compose.yaml ]] || virus_weg   # ältere Version ohne Virenschutz
+    grep -q '^virus_enable()' cmx.sh || virus_weg   # ältere Version ohne Virenschutz (services/clamav bleibt beim Entpacken liegen)
     # Eine ältere Zielversion kennt „schritt“ nicht und würde ihn liegen lassen
     grep -q '^update_aufraeumen()' cmx.sh || schritt_fertig
     exec bash "$PWD/cmx.sh" _finish-update "$old" "$new" "$bak"
