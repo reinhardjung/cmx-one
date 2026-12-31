@@ -70,7 +70,7 @@ async function askInstanceKey(db: Db, config: ServerConfig) {
         incident_key: 'instance-key',
         resource: 'CMX One',
         summary: 'Ist der Instanzschlüssel sicher aufbewahrt?',
-        what: 'Der Instanzschlüssel öffnet den Tresor und alle gespeicherten Zugangsdaten. Er steckt absichtlich in keiner Sicherung. Fehlt er im Ernstfall, bleiben Tresor und Zugangsdaten auch mit einer Sicherung für immer verschlossen.',
+        what: 'Der Instanzschlüssel öffnet den Tresor und alle gespeicherten Zugangsdaten. Er steckt absichtlich nicht offen in den Sicherungen. Fehlt er im Ernstfall, bleiben Tresor und Zugangsdaten auch mit einer Sicherung für immer verschlossen.',
         todo: 'Schau in deinem Passwort-Manager nach. Der Schlüssel wurde am Schluss der Installation angezeigt.\nEr ist da: Schliesse dieses Ticket, mehr ist nicht zu tun.\nEr fehlt: Er liegt noch auf dem Server. Bitte die Person, die deinen Server betreut, ihn direkt in deinen Passwort-Manager einzutragen. Schreibe ihn nie in ein Ticket, eine E-Mail oder einen Chat.',
         details: ['CMX One kann nicht prüfen, ob der Schlüssel in deinem Passwort-Manager liegt. Darum kommt dieses Ticket genau einmal.'],
         state: 'firing',
