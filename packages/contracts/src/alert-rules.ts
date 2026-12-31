@@ -2,7 +2,7 @@
  * Alarmregeln von CMX One – die EINE Quelle (Entscheid 13.12.2026).
  *
  * Aus diesem Katalog entstehen:
- * - das PDF „Alarmregeln CMX One“ im Modul Dateien (Ordner „CMX One“), bei jeder Änderung als neue Version
+ * - das PDF „Alarmregeln CMX One“ im Modul Dateien (Support → „Handbücher“), bei jeder Änderung als neue Version
  * - die Schwellen der Wazuh-Abfrage (deploy/services/wazuh/alarms.py, Wazuh 5 hat keine Integrationen mehr) und der
  *   PatchMon-Abfrage (deploy/services/patchmon/alarms.py)
  * - die Ticket-Priorität und die Kanäle (E-Mail, SMS) im Alarm-Eingang von CMX

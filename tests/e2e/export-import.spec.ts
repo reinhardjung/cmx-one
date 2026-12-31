@@ -1,7 +1,7 @@
 import { parseCsv, readZip } from '@cmx/contracts';
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { boot, pickView, waitList } from './helpers';
+import { boot, markRow, pickView, waitList } from './helpers';
 
 /** Export und Import über die Knöpfe der Listen (Regeln 34 und 37); den Inhalt jedes Feldes prüft tests/server/portability.test.ts */
 const LISTS: [resource: string, path: string][] = [
@@ -55,8 +55,8 @@ test('Umfang: Markierte nur innerhalb des Filters, Filter mit ODER und Bestand',
   await boot(page, 'contacts?module=start');
   await waitList(page);
   // Markierung bleibt beim Filtern stehen, exportiert wird nur, was zum Filter passt
-  await page.getByRole('checkbox', { name: 'Kim Berger auswählen' }).check({ force: true });
-  await page.getByRole('checkbox', { name: 'Alex Sommer auswählen' }).check({ force: true });
+  await markRow(page, 'Kim Berger');
+  await markRow(page, 'Alex Sommer');
   await page.getByTestId('filter-name').fill('Berg');
   await expect(page.getByTestId('row').filter({ hasNotText: 'Berg' })).toHaveCount(0);
   expect(await column(await exported(page), 'displayName')).toEqual(['Kim Berger']);
