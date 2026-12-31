@@ -105,7 +105,7 @@ export function hostAlarmText(key: string, server: string, own: boolean): { what
     crowdsec: [`CrowdSec läuft ${on} nicht. Es sperrt Adressen, die den Server angreifen, zum Beispiel beim Ausprobieren von Passwörtern.`, fix],
     firewall: [
       `Die Firewall ${on} ist aus. Dienste, die nur für den Server selbst gedacht sind, können damit aus dem Internet erreichbar sein.`,
-      own ? button : `Schützt eine Firewall beim Anbieter den Server, zum Beispiel bei Contabo: Schliesse dieses Ticket, es kommt dafür nicht wieder. Sonst: ${care} Wichtig dabei: Zuerst den Zugang für CMX One erlauben, dann einschalten, sonst sperrst du CMX One aus.`,
+      own ? button : `Schützt eine Firewall beim Anbieter den Server, zum Beispiel bei Contabo: Schliesse dieses Ticket, es kommt dafür nicht wieder. Sonst: ${button} Was heute von aussen erreichbar ist, bleibt offen, und CMX One kann sich dabei nicht aussperren.`,
     ],
     wazuh: [`Die Überwachung mit Wazuh läuft ${on} nicht. Angriffe und Sicherheitslücken auf diesem Server fallen nicht mehr auf.`, own ? button : care],
     wazuh_connection: [`Wazuh läuft ${on}, meldet sich aber nicht. Angriffe und Sicherheitslücken auf diesem Server fallen nicht mehr auf.`, own ? button : care],

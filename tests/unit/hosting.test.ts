@@ -118,7 +118,8 @@ describe('Hosting – Termix-Plugin', () => {
 describe('Hosting – Skripte', () => {
   it('Syntax aller Skripte in deploy/hosting', () => {
     const dir = resolve(__dirname, '../../deploy/hosting');
-    for (const f of readdirSync(dir)) execFileSync('bash', ['-n', resolve(dir, f)]);
+    // cmx-ports ist Python: nur übersetzen, nicht ausführen
+    for (const f of readdirSync(dir)) f === 'cmx-ports' ? execFileSync('python3', ['-I', '-c', 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())', resolve(dir, f)]) : execFileSync('bash', ['-n', resolve(dir, f)]);
   });
 });
 

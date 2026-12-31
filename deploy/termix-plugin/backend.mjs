@@ -946,6 +946,20 @@ export function createHosting(ctx, binding, router) {
     ),
   );
 
+  // Ports der Server-Firewall (Regel 179): lesen, nötige nachtragen, einschalten und bestätigen
+  router.post('/ports/run', ctx.rbac.require('execute'), (req, res) =>
+    respond(
+      res,
+      connector(req, async (config) => {
+        const p = validatePorts(req.body);
+        const out = await exec(own(await hostOf(p.host_id, config)), portsScript(p), p.fingerprint, p.mode.startsWith('enable') ? 240_000 : 110_000, p.script);
+        if (p.mode !== 'look') await ctx.audit.record({ action: 'cmx_ports', resourceType: 'host', resourceId: String(p.host_id), details: JSON.stringify({ mode: p.mode, exit_code: out.code }), success: out.code === 0 });
+        if (out.code !== 0) throw failure(422, 'ports_failed');
+        return { stdout: String(out.stdout).slice(-60_000) };
+      }),
+    ),
+  );
+
   // WebScan braucht keinen vorbereiteten Hosting-Server: Anmeldung mit dem Benutzer, der am Server eingetragen ist
   for (const [path, validate, script, timeoutMs] of [
     ['/webscan/start', validateWebscan, webscanScript, 60_000],
@@ -1006,6 +1020,18 @@ export function validateUpdates(p) {
   return p;
 }
 export const updatesScript = () => asRoot(detachedInner('updates', `bash ${JOB_DIR}/updates.in`, true));
+
+// Ports der Server-Firewall (Regel 179): cmx-ports kommt über die Standardeingabe, der Modus ist einer von wenigen festen.
+// $SSH_CONNECTION wird vor sudo gelesen: „confirm“ muss über eine neue Verbindung kommen.
+const PORT_MODES = ['look', 'keep hosting', 'enable hosting', 'enable other', 'confirm'];
+const PROBE = /^((([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})|(\d{1,3}(\.\d{1,3}){3})):\d{1,5}(,\d{1,5}){0,19}$/;
+export function validatePorts(p) {
+  hostingBase(p, ['mode', 'probe', 'script']);
+  if (!PORT_MODES.includes(p.mode) || (p.probe !== undefined && (p.mode !== 'keep hosting' || typeof p.probe !== 'string' || !PROBE.test(p.probe)))) throw hbad();
+  if (typeof p.script !== 'string' || !p.script.startsWith('#!/usr/bin/env python3\n') || p.script.length > 200_000) throw hbad();
+  return p;
+}
+export const portsScript = (p) => `S="sudo -n"; [ "$(id -u)" = 0 ] && S=; $S python3 -I - ${p.mode} "--ssh=\${SSH_CONNECTION:-}"${p.probe ? ` ${shQuote(`--probe=${p.probe}`)}` : ''}`;
 
 // WebScan (Reiny 24.12.2026): cmx-webscan.py läuft auf einem gewählten Server (z. B. eigener Scanner-VPS). Das Skript kommt
 // über die Standardeingabe, Ziele und Name sind geprüft und einzeln quotiert, das Ergebnis (ZIP) steht als Base64 im Protokoll.

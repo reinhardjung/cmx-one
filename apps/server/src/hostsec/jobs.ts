@@ -13,6 +13,7 @@ import { parseAppVersion, parseContainers, parseHostSecurity, parseWafHits } fro
 import { hostActionTick, ownCaddyStatus, ownServerId } from './actions';
 import { statusFailed, statusWorked } from './check-failed';
 import { evaluateWaf, storeWaf, wafSince } from './waf-watch';
+import { beforePorts, enableFirewall, evaluatePorts, firewallState, readPorts, type PortRead } from './ports';
 import { selfCheckTick } from './self-check';
 import { appVersionTick, evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
 import { hostRebootTick, releaseHeldAlarms, startUpdates } from './reboot';
@@ -46,6 +47,7 @@ const REASON: Record<string, string> = {
   unreachable: 'Server nicht erreichbar.',
   host_busy: 'Auf diesem Server läuft bereits ein ändernder Auftrag.',
   window_expired: 'Das freigegebene Zeitfenster ist abgelaufen.',
+  ports_failed: 'Die Firewall liess sich nicht einschalten (root oder sudo ohne Rückfrage und Python nötig). Nichts geändert.',
   updates_failed: 'Die Installation liess sich nicht starten (root oder sudo ohne Rückfrage nötig).',
   // Termix hat noch das CMX-Plugin der vorigen Version
   invalid_host_action: 'Das CMX-Plugin in Termix passt nicht zu dieser CMX-Version (läuft gerade ein Update?). Nach dem Update erneut versuchen.',
@@ -123,9 +125,11 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
     };
   }
   let r: { exit_code: number | null; timed_out: boolean; stdout: string; stderr: string };
+  let ports: PortRead | null = null;
   try {
     const hostId = await syncServer(db, cfg, s);
     if (job.action === 'updates_reboot') r = await startUpdates(cfg, hostId, s.access_fingerprint ?? null);
+    else if (job.action === 'firewall_enable') r = await enableFirewall(db, cfg, job.server_id, hostId, s.access_fingerprint ?? null);
     else {
       const run = (p: Record<string, unknown>) =>
         withTermix<typeof r>(cfg, (api) => api('POST', `${PLUGIN}/host/run`, { installation: cfg.installation, host_id: hostId, fingerprint: s.access_fingerprint ?? null, action: job.action, ...p }, (job.action === 'security_status' ? 120 : 240) * 1000));
@@ -134,6 +138,7 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
         if (job.action === 'security_status' && (e as { reason?: string }).reason === 'invalid_host_action') return run({});
         throw e;
       });
+      if (job.action === 'security_status' && r.exit_code === 0) ports = await readPorts(db, config, job.server_id, hostId, s.access_fingerprint ?? null);
     }
   } catch (e) {
     const reason = (e as { reason?: string }).reason ?? '';
@@ -167,7 +172,9 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
           const own = await ownCaddyStatus(config);
           if (own && h.caddy === 'not_installed') Object.assign(h, own);
         }
-        const prev = rowToStatus((await tx.query('SELECT * FROM host_security WHERE server_id = $1', [job.server_id])).rows[0]);
+        if (ports) h.firewall = firewallState(ports.report);
+        const row = (await tx.query('SELECT * FROM host_security WHERE server_id = $1', [job.server_id])).rows[0];
+        const prev = beforePorts(rowToStatus(row), !!ports && !row?.ports_read_at, h.firewall);
         alarm = { prev, cur: { ...h, checkedAt: new Date().toISOString(), geoDbAt: null, error: null, effectiveness: 'unverified' } };
         await tx.query(
           `INSERT INTO host_security (server_id, checked_at, caddy, coraza, geoip, cmx_layout, crowdsec, crowdsec_bouncers, wazuh, wazuh_connection, wazuh_fim, firewall, ssh_password_auth, ssh_root_login, security_updates, reboot_required, sudo, geo_db_at, error, error_at)
@@ -204,6 +211,8 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
       } else if (job.action === 'updates_reboot') {
         // nur gestartet; hostRebootTick verfolgt Installation und Neustart
         await finish(tx, job.id, 'succeeded', { exitCode: 0 });
+      } else if (job.action === 'firewall_enable') {
+        await finish(tx, job.id, 'succeeded', { exitCode: 0, output });
       } else if (job.action === 'reboot') {
         // nur ausgelöst; fertig ist der Neustart erst in hostRebootTick
         const ok = r.stdout.includes('CMX_REBOOT:');
@@ -214,7 +223,7 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
         if (ok) await tx.query('UPDATE instance_security_policy SET applied_version = $2, applied_at = now() WHERE instance_id = $1', [job.instance_id, job.policy_version]);
       }
       // nach Änderungen den Sicherheitsstatus neu lesen
-      if (job.action === 'waf_apply') await enqueueServerJob(tx, job.server_id, 'security_status');
+      if (job.action === 'waf_apply' || job.action === 'firewall_enable') await enqueueServerJob(tx, job.server_id, 'security_status');
       if (job.action === 'container_start') await enqueueServerJob(tx, job.server_id, 'containers');
     });
   } catch (e) {
@@ -228,6 +237,8 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   if (a) await evaluateHostAlarms(db, config, job.server_id, a.prev, a.cur).catch((e) => log(`[host] Alarm ${job.server_id}: ${(e as Error).message}`));
   // Alarmregeln S5/S6: Web-Firewall bereit zum Blockieren, Fehlalarme
   if (a) await evaluateWaf(db, config, job.server_id).catch((e) => log(`[host] Web-Firewall ${job.server_id}: ${(e as Error).message}`));
+  // Alarmregel S9: nötige Ports zu, unbekannte offen
+  if (a) await evaluatePorts(db, config, job.server_id, ports).catch((e) => log(`[host] Ports ${job.server_id}: ${(e as Error).message}`));
   log(`[host] ${job.action} ${job.server_id}: erledigt`);
   return true;
 }

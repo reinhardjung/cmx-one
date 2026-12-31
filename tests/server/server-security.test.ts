@@ -159,7 +159,7 @@ describe('Stündlicher Sicherheitsstatus mit System-Ticket (S1/S2)', () => {
       ['[System] Keine aktive Firewall erkannt (Kunde 1)', 'high'],
     ]);
     const id = (await s.db.query("SELECT id FROM ticket WHERE subject LIKE '%Firewall%'")).rows[0].id;
-    expect((await api.tickets.get(id)).description).toContain('Zuerst den Zugang für CMX One erlauben');
+    expect((await api.tickets.get(id)).description).toContain('CMX One kann sich dabei nicht aussperren');
     await s.db.query("UPDATE ticket SET status = 'closed'");
     await evaluateHostAlarms(s.db, s.config, other.id, bad, bad);
     expect(await tickets(s)).toHaveLength(2);

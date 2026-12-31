@@ -35,3 +35,19 @@ CREATE TABLE alarm_reported (
   text_hash    bytea,
   notified_at  timestamptz
 );
+-- Ports der Server-Firewall, letzter Stand: nötig, auf dem Server gesperrt, unbekannt offen (mit Programm), von aussen zu (seit)
+CREATE TABLE host_port (
+  server_id uuid NOT NULL REFERENCES server (id) ON DELETE CASCADE,
+  kind      text NOT NULL CHECK (kind IN ('need','blocked','extra','closed')),
+  port      text NOT NULL,
+  program   text NOT NULL DEFAULT '',
+  since     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (server_id, kind, port)
+);
+-- wann zuletzt gelesen; bis wohin von CMX geöffnete Ports als Notiz am Server stehen (Uhr des Servers)
+ALTER TABLE host_security ADD COLUMN ports_read_at timestamptz, ADD COLUMN ports_noted_at timestamptz;
+-- „Firewall einschalten“ auch auf anderen Servern
+ALTER TABLE server_job DROP CONSTRAINT server_job_action_check;
+ALTER TABLE server_job ADD CONSTRAINT server_job_action_check CHECK (action IN ('security_status','containers','container_start','waf_apply','app_version','reboot','updates_reboot','firewall_enable'));
+DROP INDEX server_job_one_change;
+CREATE UNIQUE INDEX server_job_one_change ON server_job (server_id) WHERE state IN ('queued','running') AND action IN ('container_start','waf_apply','reboot','updates_reboot','firewall_enable');
