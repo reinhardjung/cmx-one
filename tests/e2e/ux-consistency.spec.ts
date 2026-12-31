@@ -42,7 +42,8 @@ test.describe('Ungültiges Datum', () => {
     await boot(page, 'tasks?module=projects');
     await waitList(page);
     await page.getByTestId('row').first().click();
-    const date = page.locator('main input[placeholder="TT.MM.JJJJ"]').first();
+    // erst im Editor suchen: Die Liste hat dieselben Datumsfelder im Tabellenkopf und steht noch einen Moment da
+    const date = page.getByTestId('task-editor').locator('input[placeholder="TT.MM.JJJJ"]').first();
     const before = await date.inputValue();
     await date.fill('31.02.2026');
     await page.getByTestId('task-title').fill('Geändert');
