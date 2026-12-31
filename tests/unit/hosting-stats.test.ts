@@ -94,9 +94,9 @@ describe('cmx-instance stats', () => {
     s.run(`rm ${join(s.dir, '.stats')}; stats_apply wordpress kunde.ch`);
     expect(existsSync(f)).toBe(false);
   });
-  it('läuft nach jeder Auslieferung, Übernahme und Rücknahme erneut und geht nicht in den Export', () => {
-    expect(script.match(/stats_refresh astro "\$domain"/g)).toHaveLength(4);
-    expect(script.match(/stats_refresh wordpress "\$domain"/g)).toHaveLength(2);
+  it('läuft nach jeder Auslieferung, Übernahme, Rücknahme und Zurücksetzen erneut und geht nicht in den Export', () => {
+    expect(script.match(/stats_refresh astro "\$domain"/g)).toHaveLength(5);
+    expect(script.match(/stats_refresh wordpress "\$domain"/g)).toHaveLength(3);
     expect(script).toContain('! -path ./wp-content/mu-plugins/cmx-besucher.php');
     // Rücknahme eines WordPress-Updates: der heutige Schalter gilt
     expect(readFileSync('deploy/hosting/cmx-wp', 'utf8')).toContain('x=wp-content/mu-plugins/cmx-besucher.php; rm -f "$TMP/restore/$x"');

@@ -20,7 +20,7 @@ const sh = (script: string, cwd = mkdtempSync(join(tmpdir(), 'cmx-wieder-'))) =>
 
 describe('Jedes Volume ist gesichert', () => {
   // Bewusst nicht gesichert: baut sich neu auf, ist riesig oder nur ein Zwischenspeicher
-  const ohne = new Set(['backup_state', 'ollama', 'pocketid_cache', 'caddy_data', 'caddy_config', 'caddy_logs', 'beszel_socket', 'beszel_agent_data', 'fleet_redis', 'patchmon_redis', 'gitrunner_data', 'gitrunner_docker', 'whisper_models', 'frigate_media',
+  const ohne = new Set(['backup_state', 'websites', 'ollama', 'pocketid_cache', 'caddy_data', 'caddy_config', 'caddy_logs', 'beszel_socket', 'beszel_agent_data', 'fleet_redis', 'patchmon_redis', 'gitrunner_data', 'gitrunner_docker', 'whisper_models', 'frigate_media',
     'wazuh5_logs', 'wazuh5_var_multigroups', 'wazuh5_data', 'wazuh5_indexer_data', 'wazuh5_dashboard_config', 'wazuh5_dashboard_custom']);
   // Datenbank-Volumes: als Abzug statt als Dateien; Kern: Datenbank, Dateien, Pocket ID und RustDesk über cmx.sh und Kopia
   const abzug: Record<string, string> = { patchmon_db: 'patchmon.dump', fleet_db: 'fleet.sql.gz', umami_db: 'umami.dump', listmonk_db: 'listmonk.dump' };
