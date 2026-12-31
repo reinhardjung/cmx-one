@@ -9,6 +9,7 @@ import { AppProvider, type AppCtx } from './app/context';
 import { errorMessage } from './app/hooks';
 import { Routes } from './Routes';
 import { CmxLogo } from './shell/Logo';
+import { StepUpHost } from './app/StepUpHost';
 import { Shell } from './shell/Shell';
 
 interface Boot {
@@ -115,6 +116,7 @@ export function App() {
               <Routes />
             </Shell>
           </DashboardConfigProvider>
+          <StepUpHost />
           <ToastHost />
         </AppProvider>
       </FormatProvider>

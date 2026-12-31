@@ -29,6 +29,7 @@ const KEEP = new Set([
   'app_user',
   'user_key',
   'user_session',
+  'confirmation_override',
   'user_permission',
   'user_preference',
   'user_hidden_module',
@@ -307,7 +308,7 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
     await audit(db, actor, 'settings', 'system', 'export', `Alle Daten exportiert: ${Object.values(counts).reduce((a, b) => a + b, 0)} Datensätze, ${keys.size - missing} Dateien${missing ? `, ${missing} Dateien fehlen im Speicher` : ''}`);
     const name = `cmx-daten-${zoneFileStamp()}.zip`;
     return new RawResponse(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${name}"`, 'Cache-Control': 'no-store' }, Buffer.from(zip));
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/system/data/delete', async (req) => {
     const actor = actorOf(req);
@@ -321,7 +322,7 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
     });
     await audit(db, actor, 'settings', 'system', 'delete', `Alle Arbeitsdaten gelöscht (${rows} Datensätze)`);
     return { deleted: rows };
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/system/data/import', async (req) => {
     const actor = actorOf(req);
@@ -453,5 +454,5 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
     const rows = Object.values(result.counts).reduce((a, b) => a + b, 0);
     await audit(db, actor, 'settings', 'system', 'import', `Daten eingespielt (${mode === 'replace' ? 'alles ersetzt' : 'ergänzt'}): ${rows} Datensätze, ${filesWritten} Dateien`);
     return { mode, rows, files: filesWritten, errors: result.errors, skippedTables: result.skippedTables };
-  });
+  }, { stepUp: true });
 }

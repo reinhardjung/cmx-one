@@ -367,7 +367,7 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     await request(cur, `cmx ${version}`);
     await audit(db, actor, 'settings', 'system', 'update', `Update von CMX One ${cur.installed} auf ${version} ausgelöst`);
     return overview();
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/system/updates/services/:key', async (req) => {
     const actor = actorOf(req);
@@ -390,7 +390,7 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     await request(cur, `svc ${key} ${tested ? 'tested' : v}`);
     await audit(db, actor, 'settings', 'system', 'update', `Update von ${svc.label} ${svc.installed || '–'} auf ${tested ? svc.tested || 'getestete Version' : v} ausgelöst`);
     return overview();
-  });
+  }, { stepUp: true });
 
   /* ------------------------------------------------------------ System → Pakete (Regel 136) */
   function aiSize(): AiSize | null {
@@ -434,5 +434,5 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     await request(cur, `pakete ${names} ${b.ai}`);
     await audit(db, actor, 'settings', 'system', 'update', `Pakete geändert: ${names}, KI ${b.ai}`);
     return packages();
-  });
+  }, { stepUp: true });
 }

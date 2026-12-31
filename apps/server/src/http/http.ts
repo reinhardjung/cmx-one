@@ -5,6 +5,7 @@ import { mapDbError } from '../db/pool';
 export const STATUS: Record<ApiErrorCode, number> = {
   unauthenticated: 401,
   forbidden: 403,
+  confirmation_required: 403,
   not_found: 404,
   validation: 422,
   conflict: 409,
@@ -25,6 +26,8 @@ export interface Req {
   sessionId: string | null;
   sessionKind: 'oidc' | 'dev' | null;
   sessionExpiresAt: string | null;
+  /** Regel 182: Passkey in den letzten 10 Minuten bestätigt */
+  confirmed: () => Promise<boolean>;
   body: () => Promise<unknown>;
   keys: import('../auth/keys').KeyRing;
 }
@@ -133,6 +136,8 @@ export interface RouteOpts {
   public?: boolean;
   /** Mutation ohne CSRF-Token (nur Anmeldung, Origin wird trotzdem geprüft) */
   noCsrf?: boolean;
+  /** Heikle Aktion (Regel 182): verlangt den Passkey nochmals. Als Funktion, wenn es von der Adresse abhängt */
+  stepUp?: boolean | ((params: Record<string, string>) => boolean);
 }
 interface Route {
   method: string;
@@ -140,6 +145,7 @@ interface Route {
   handler: Handler;
   opts: RouteOpts;
 }
+export const needsStepUp = (o: RouteOpts, params: Record<string, string>) => (typeof o.stepUp === 'function' ? o.stepUp(params) : !!o.stepUp);
 
 export class Router {
   private routes: Route[] = [];
@@ -147,6 +153,8 @@ export class Router {
     this.routes.push({ method, parts: pattern.split('/').filter(Boolean), handler, opts });
     return this;
   }
+  /** Alle Routen mit ihrer Einordnung (Prüfung in tests/server/step-up.test.ts) */
+  list = () => this.routes.map((r) => ({ method: r.method, pattern: `/${r.parts.join('/')}`, stepUp: r.opts.stepUp }));
   get = (p: string, h: Handler, o?: RouteOpts) => this.add('GET', p, h, o);
   post = (p: string, h: Handler, o?: RouteOpts) => this.add('POST', p, h, o);
   put = (p: string, h: Handler, o?: RouteOpts) => this.add('PUT', p, h, o);

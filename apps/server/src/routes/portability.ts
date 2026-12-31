@@ -190,7 +190,7 @@ export function registerPortabilityRoutes(r: Router, { db }: AppDeps): void {
     const res = await importRecords(db, def, actor, listOf(b.records), b.mode, listOf(b.lookups), isRecord(b.origin) ? b.origin : {});
     await audit(db, actor, def.entity, 'import', 'import', `Datensicherung importiert: ${res.created} neu, ${res.updated} überschrieben, ${res.skipped} übersprungen, ${res.errors.length} Fehler`);
     return res;
-  });
+  }, { stepUp: (p) => p.res === 'ssh-keys' });
 }
 
 async function importRecords(db: Db, def: Def, actor: Actor, records: Rec[], mode: 'overwrite' | 'skip', lookupList: Rec[], origin: Rec): Promise<PortableImportResult> {

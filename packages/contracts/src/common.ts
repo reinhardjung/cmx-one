@@ -62,6 +62,8 @@ export interface ListResult<T> {
 export type ApiErrorCode =
   | 'unauthenticated'
   | 'forbidden'
+  /** Regel 182: Passkey nochmals nötig (HTTP-Adapter zeigt das Fenster und wiederholt die Anfrage) */
+  | 'confirmation_required'
   | 'not_found'
   | 'validation'
   | 'conflict'
