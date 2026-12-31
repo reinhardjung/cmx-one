@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zeichnet die Pläne als SVG. Aufruf: python3 plaene.py  -> uebersicht.svg, cmx-server.svg, website-server.svg, vpn.svg"""
+"""Zeichnet die Pläne als SVG. Aufruf: python3 plaene.py  -> uebersicht.svg, schichten.svg, vpn.svg, vpn-gemeinsam.svg, arbeitsplaetze.svg"""
 import html, re
 B, G, O, X, INK, LINE = '#2F7BFF', '#0E8A77', '#B7791F', '#5B6676', '#172033', '#C9D4E2'
 class S:
@@ -31,8 +31,8 @@ top = [('Dein Team', ['Browser, Handy', 'Anmeldung mit Passkey']), ('Administrat
 for i, (t, l) in enumerate(top): s.box(i * 174, 0, 158, 62, t, l, fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff', size=12.5, lsize=10)
 s.rect(0, 86, 680, 22, '#F3F7FC', 'none', 11); s.text(340, 101, 'I N T E R N E T', 10, True, X)
 Y = 160
-s.box(0, Y, 430, 40, 'Firewall beim Anbieter', ['lässt nur die nötigen Ports durch, alles andere bleibt zu'], **FW)
-s.box(510, Y, 170, 40, 'Firewall beim Anbieter', ['80, 443 · 22 nur vom CMX-Server'], size=11.5, lsize=9, **FW)
+s.box(0, Y, 430, 40, 'Anbieter-Firewall', ['lässt nur die nötigen Ports durch, alles andere bleibt zu'], **FW)
+s.box(510, Y, 170, 40, 'Anbieter-Firewall', ['80, 443 · 22 nur vom CMX-Server'], size=11.5, lsize=9, **FW)
 s.path([(60, 62), (60, Y - 2)], B); s.num(60, 134, 1, B)
 s.path([(253, 62), (253, Y - 2)], G); s.num(253, 134, 2, G)
 s.path([(400, 62), (400, Y - 2)], O); s.num(400, 134, 3, O)
@@ -48,10 +48,10 @@ s.box(322, 326, 94, 62, 'NetBird', ['VPN für die', 'Verwaltung'], fill='#E3F5F1
 s.box(14, 396, 402, 74, 'Zusatzdienste je nach Paket', ['Guard: Uptime Kuma, Beszel, PatchMon, Wazuh, FleetDM · Web: Git, Newsletter,', 'Formulare, Statistik · Team: Meetings, Fernwartung · Mail: Mailserver, Webmail', 'Display: Bildschirme, Kameras · Shop · Business: Kundenportal'], size=11.5, lsize=9.2)
 s.box(14, 478, 196, 36, 'Terminal (Termix)', ['einziger SSH-Weg von CMX One'], size=11, lsize=9)
 s.box(220, 478, 196, 36, 'Datenbank und Dateien', ['von aussen nie erreichbar'], size=11, lsize=9)
-s.box(14, 522, 402, 34, 'Sicherungen, täglich', ['heute auf demselben Server'], size=11, lsize=9)
+s.box(14, 522, 402, 34, 'Sicherungen, täglich', ['auf dem Server, dazu Kopie an einem zweiten Standort'], size=11, lsize=9)
 # Website-Server
 s.rect(510, 210, 170, 356, '#F8FAFD', LINE, 9); s.text(522, 230, 'Website-Server', 13.5, True, anchor='start'); s.text(522, 243, '203.0.113.20', 9.6, False, X, 'start')
-s.box(520, 252, 150, 46, 'ufw und CrowdSec', ['80, 443 offen, SSH', 'nur über das VPN'], size=11, lsize=9, **FW)
+s.box(520, 252, 150, 46, 'ufw und CrowdSec', ['80, 443 offen, SSH nur', 'VPN und CMX-Server'], size=11, lsize=9, **FW)
 s.box(520, 306, 150, 46, 'Caddy mit Coraza', ['Web-Firewall je Website', 'einstellbar'], size=11, lsize=9, **WAF)
 s.box(520, 362, 150, 44, 'Astro-Websites', ['fertige Seiten'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff')
 s.box(520, 414, 150, 44, 'WordPress', ['jede für sich abgeschottet'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff')
@@ -61,7 +61,7 @@ s.path([(430, 460), (508, 460)], G); s.num(469, 460, 6, G)
 s.path([(510, 510), (432, 510)], O); s.num(471, 510, 7, O)
 # unten
 Z = 640
-s.box(0, Z, 190, 34, 'Firewall beim Anbieter', ['22 nur vom CMX-Server'], size=11, lsize=9, **FW)
+s.box(0, Z, 190, 34, 'Anbieter-Firewall', ['22 nur vom CMX-Server'], size=11, lsize=9, **FW)
 s.box(0, Z + 40, 190, 62, 'Scanner', ['prüft Anschlüsse von aussen', '203.0.113.30'])
 s.box(270, Z, 160, 102, 'Netz des Kunden', ['Router, Domains', '', 'NetScan läuft dort', 'auf einem Computer'], fill='#F3F7FC')
 s.box(510, Z, 170, 102, 'Dienste im Internet', ['Updates, Zertifikate,', 'Mailversand, DNS'], fill='#F3F7FC')
@@ -71,7 +71,7 @@ s.path([(350, Z), (350, 568)], B); s.num(350, 603, 10, B)
 s.path([(410, 566), (410, 603), (595, 603), (595, Z - 2)], X); s.num(505, 603, 11, X)
 # Legende
 s.o.append(f'<line x1="0" x2="680" y1="760" y2="760" stroke="{LINE}"/>')
-leg = [(1, B, 'CMX One: 443, bei aktiver VPN-Sperre nur durch 2'), (2, G, 'VPN, darin Verwaltung und SSH: 443, UDP 3478'), (3, O, 'Mail, Meetings, Fernwartung, Agenten: eigene Ports'), (4, B, 'Shop, Portal, Links: 80, 443'), (5, B, 'Websites: 80, 443'), (6, G, 'CMX One steuert Server: SSH (22) durch das VPN'),
+leg = [(1, B, 'CMX One: 443, mit Passkey, ohne VPN'), (2, G, 'VPN, darin Verwaltung und SSH: 443, UDP 3478'), (3, O, 'Mail, Meetings, Fernwartung, Agenten: eigene Ports'), (4, B, 'Shop, Portal, Links: 80, 443'), (5, B, 'Websites: 80, 443'), (6, G, 'CMX One steuert Server: SSH (22) durch das VPN'),
        (7, O, 'Agenten melden sich: 443, 1517'), (8, G, 'Scan starten, Bericht holen: SSH (22)'), (9, X, 'Prüfung mit Einverständnis des Kunden'), (10, B, 'NetScan lädt sein Ergebnis hoch: 443'), (11, X, 'Ausgehend: der CMX-Server fragt selbst an')]
 for i, (n, c, t) in enumerate(leg):
     x, y = (10, 780 + i * 16.5) if i < 6 else (370, 780 + (i - 6) * 16.5)
@@ -98,7 +98,7 @@ s = S(680, 300)
 s.rect(196, 0, 484, 300, '#F1FAF8', G, 12, True); s.text(438, 22, 'Verschlüsseltes NetBird-Netz', 11.5, True, G)
 s.box(0, 44, 166, 60, 'Administration', ['Mac, iPhone, PC', 'mit NetBird-App'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff')
 s.box(0, 196, 166, 60, 'Mitglied einer Tool-Gruppe', ['z. B. nur Überwachung,', 'mit NetBird-App'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff', size=11)
-s.box(290, 116, 160, 72, 'CMX-Server', ['CMX One, Terminal,', 'Verwaltung der Dienste'], stroke=B)
+s.box(290, 116, 160, 72, 'CMX-Server', ['Terminal, SSH,', 'Verwaltung der Dienste'], stroke=B)
 s.box(514, 82, 152, 56, 'Website-Server 1', ['SSH'], stroke=B); s.box(514, 188, 152, 56, 'Website-Server 2', ['SSH'], stroke=B)
 s.path([(166, 88), (340, 88), (340, 114)], G); s.text(268, 82, 'alles', 9.6, True, G)
 s.path([(166, 56), (590, 56), (590, 80)], G); s.text(268, 50, 'alles', 9.6, True, G)
@@ -106,3 +106,51 @@ s.path([(166, 226), (370, 226), (370, 190)], O); s.text(268, 241, 'nur Webseiten
 s.path([(450, 140), (480, 140), (480, 110), (512, 110)], G); s.path([(450, 166), (480, 166), (480, 216), (512, 216)], G); s.text(484, 156, 'SSH', 9.6, True, G, 'start')
 s.text(438, 281, 'Nicht erlaubt: Server untereinander, Server zum CMX-Server, Geräte untereinander', 9.6, False, X)
 s.save('vpn.svg')
+
+# ------------------------------------------------------------------ gemeinsamer VPN-Server
+s = S(680, 262)
+s.rect(196, 0, 484, 262, '#F1FAF8', G, 12, True); s.text(438, 20, 'Ein gemeinsames NetBird-Netz, nur eigene Server', 11.5, True, G)
+s.box(0, 96, 166, 72, 'Deine eigenen Geräte', ['Mac, iPhone', 'eine NetBird-App,', 'eine Anmeldung'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff')
+s.box(236, 96, 160, 72, 'VPN-Server', ['kleiner VPS', 'netz.beispiel.ch', '203.0.113.40'], fill='#E3F5F1', stroke=G)
+for i, (a, b) in enumerate([('CMX-Server 1', 'mit Terminal und Diensten'), ('CMX-Server 2', 'mit Terminal und Diensten'), ('Website-Server 1', 'SSH'), ('Website-Server 2', 'SSH')]):
+    y = 34 + i * 54; s.box(494, y, 172, 42, a, [b], stroke=B); s.path([(396, 132), (445, 132), (445, y + 21), (492, y + 21)], G)
+s.path([(166, 132), (234, 132)], G)
+s.text(316, 194, 'regelt, wer wohin darf', 9.6, False, X)
+s.text(316, 208, 'Daten gehen wenn möglich direkt', 9.6, False, X)
+s.save('vpn-gemeinsam.svg')
+
+# ------------------------------------------------------------------ Arbeitsplätze
+s = S(680, 268)
+s.rect(0, 0, 680, 104, '#F8FAFD', LINE, 9); s.text(14, 20, 'PC beim Kunden', 12.5, True, anchor='start')
+s.box(14, 34, 150, 56, 'PC oder Mac', ['Browser mit Passkey', 'kein VPN'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff')
+s.box(290, 34, 170, 56, 'CMX-Server', ['CMX One, Webmail,', 'Kundenportal'], stroke=B)
+s.path([(164, 62), (288, 62)], B); s.text(226, 55, 'https, 443', 9.6, True, B)
+s.rect(0, 118, 680, 150, '#F8FAFD', LINE, 9); s.text(14, 138, 'Thin Client (geplant)', 12.5, True, anchor='start')
+s.box(14, 152, 150, 46, 'Thin Client, Kunde A', ['Browser mit Passkey'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff', size=11.5)
+s.box(14, 208, 150, 46, 'Thin Client, Kunde B', ['Browser mit Passkey'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff', size=11.5)
+s.box(290, 152, 170, 46, 'VPS von Kunde A', ['Arbeitsplatz und Daten'], stroke=B, size=11.5)
+s.box(290, 208, 170, 46, 'VPS von Kunde B', ['Arbeitsplatz und Daten'], stroke=B, size=11.5)
+s.path([(164, 175), (288, 175)], B); s.path([(164, 231), (288, 231)], B)
+s.text(226, 168, 'https, 443', 9.6, True, B); s.text(226, 224, 'https, 443', 9.6, True, B)
+s.box(546, 172, 120, 62, 'Administration', ['Wartung', 'mit NetBird-App'], fill='#E3F5F1', stroke=G)
+s.path([(546, 190), (504, 190), (504, 175), (462, 175)], G); s.path([(546, 216), (504, 216), (504, 231), (462, 231)], G)
+s.text(503, 207, 'nur VPN', 9.6, True, G)
+s.save('arbeitsplaetze.svg')
+
+# ------------------------------------------------------------------ Löschsperre
+s = S(680, 236)
+R, OK = '#B23A48', '#1F8A4C'
+x0, st = 118, 18.4   # 22. Dezember bis 20. Januar, 30 Stände
+xd = lambda i: x0 + i * st
+s.path([(xd(19) + 7, 44), (xd(19) + 7, 74)], O); s.text(xd(19) + 7, 22, '10. Januar', 11, True); s.text(xd(19) + 7, 37, 'Angreifer kommt hinein', 9.6, False, X)
+s.path([(xd(29) + 7, 44), (xd(29) + 7, 74)], O); s.text(680, 22, '20. Januar', 11, True, INK, 'end'); s.text(680, 37, 'löscht und verschlüsselt', 9.6, False, X, 'end')
+s.text(0, 88, 'Ohne', 11.5, True, INK, 'start'); s.text(0, 102, 'Löschsperre', 11.5, True, INK, 'start')
+s.text(0, 146, 'Mit', 11.5, True, INK, 'start'); s.text(0, 160, 'Löschsperre', 11.5, True, INK, 'start')
+for i in range(30):
+    s.rect(xd(i), 78, 14, 28, '#fff', '#B9C6D8', 3, True, 1)
+    good = i < 19
+    s.rect(xd(i), 136, 14, 28, '#DDF3E6' if good else '#FBE3E5', OK if good else R, 3, False, 1.6 if i == 18 else 1)
+s.text(xd(0), 122, '22. Dezember', 9.6, False, X, 'start')
+s.text(xd(9) + 7, 182, 'gute Stände, noch da', 10.5, True, OK); s.text(xd(24) + 7, 182, 'noch da, aber verdächtig', 10.5, True, R)
+s.path([(xd(18) + 7, 206), (xd(18) + 7, 167)], G); s.text(xd(18) + 7, 220, '9. Januar: diesen Stand nimmst du', 11, True, G)
+s.save('loeschsperre.svg')
