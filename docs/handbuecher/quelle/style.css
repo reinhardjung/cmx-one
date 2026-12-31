@@ -1,0 +1,119 @@
+/* ===== CMX One – Design-Tokens (hier anpassen) ===== */
+:root {
+  --brand:        #2F7BFF;   /* Primärblau aus dem Logo */
+  --brand-dark:   #1A4FB8;   /* dunkleres Blau für Überschriften */
+  --brand-light:  #7CCBFF;   /* Himmelblau aus dem Logo */
+  --accent:       #12A08A;   /* Akzent (Empfehlungen) */
+  --ink:          #172033;   /* Fliesstext */
+  --muted:        #5B6676;   /* Sekundärtext */
+  --line:         #E1E7EF;   /* Linien, Tabellenrahmen */
+  --tint:         #F3F7FC;   /* Flächen, Tabellenkopf */
+  --ok:   #1F8A4C;  --plan: #B7791F;  --todo: #B23A48;  /* Status */
+  --grad: linear-gradient(90deg, #7CCBFF 0%, #2F7BFF 100%);   /* Markenverlauf */
+  --font: "Inter", "DejaVu Sans", sans-serif;
+  --mono: "DejaVu Sans Mono", monospace;
+}
+
+/* ===== Seite ===== */
+@page {
+  size: A4;
+  margin: 24mm 20mm 22mm 20mm;
+  @top-left   { font: 500 8pt "Inter", sans-serif; color: #5B6676; }  /* Text setzt build.py */
+  @top-right  { content: "CMX ONE"; font: 700 7.5pt "Inter", sans-serif; letter-spacing: .1em; color: #2F7BFF; }
+  @bottom-left  { content: "CMX One · Technische Dokumentation"; font: 400 7.5pt "Inter", sans-serif; color: #5B6676; }
+  @bottom-right { content: "Seite " counter(page) " / " counter(pages); font: 500 7.5pt "Inter", sans-serif; color: #5B6676; }
+}
+@page cover { margin: 0; @top-left{content:none} @top-right{content:none} @bottom-left{content:none} @bottom-right{content:none} }
+
+html { font: 400 10.5pt/1.55 var(--font); color: var(--ink); }
+body { margin: 0; }
+
+/* ===== Titelseite (hell, mit sanftem Himmelblau-Verlauf) ===== */
+.cover { page: cover; height: 297mm; box-sizing: border-box; padding: 26mm 22mm 22mm; position: relative; overflow: hidden;
+  display: flex; flex-direction: column; break-after: page; color: var(--ink);
+  background: #FFFFFF; }
+/* Verläufe ohne Transparenz (deckend Himmelblau -> Weiss), damit kein PDF-Betrachter Rosa/Lila mischt */
+.cover::before, .cover::after { content: ""; position: absolute; z-index: 0; }
+.cover::before { top: 0; right: 0; width: 150mm; height: 130mm;
+  background: radial-gradient(140mm 115mm at 100% 0%, #C7E8FF 0%, #FFFFFF 70%); }
+.cover::after { left: 0; bottom: 0; width: 160mm; height: 130mm;
+  background: radial-gradient(150mm 120mm at 0% 100%, #D2ECFF 0%, #FFFFFF 70%); }
+.cover > * { position: relative; z-index: 1; }
+.cover > .foot { position: absolute; }
+.cover .top { display: flex; justify-content: space-between; align-items: flex-start; }
+.cover .brandname { font: 700 10pt var(--font); letter-spacing: .16em; color: var(--brand); margin-top: 3mm; }
+.cover .logo img { height: 20mm; display: block; }
+.cover .spacer { flex: 1; }
+.cover .bar { width: 22mm; height: 1.6mm; border-radius: 1mm; background: var(--grad); margin-bottom: 7mm; }
+.cover .kicker { font: 600 9pt var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--brand); }
+.cover h1 { font: 600 30pt/1.15 var(--font); letter-spacing: -.01em; margin: 4mm 0 5mm; color: var(--ink); border: 0; }
+.cover .subtitle { font: 400 13pt var(--font); color: var(--muted); }
+.cover .meta { margin-top: 20mm; border-top: 1px solid var(--line); padding-top: 5mm;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; font-size: 9pt; color: var(--ink); }
+.cover .meta b { display: block; font-size: 7pt; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: .8mm; }
+.cover .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 2.2mm; background: var(--grad); }
+
+/* ===== Inhaltsverzeichnis ===== */
+.toc { break-after: page; }
+.toc ol { list-style: none; padding: 0; margin: 0; counter-reset: t; }
+.toc > ol > li { counter-increment: t; border-bottom: 1px solid var(--line); padding: 2.6mm 0; font-weight: 600; }
+.toc > ol > li::before { content: counter(t, decimal-leading-zero); color: var(--brand); margin-right: 4mm; }
+.toc ol ol { padding-left: 10mm; margin-top: 1.5mm; }
+.toc ol ol li { font-weight: 400; color: var(--muted); padding: .6mm 0; }
+.toc a { color: inherit; text-decoration: none; }
+
+/* ===== Überschriften ===== */
+h1, h2, h3, h4 { font-family: var(--font); color: var(--ink); break-after: avoid; }
+main { counter-reset: h2; }
+main h2 { counter-increment: h2; counter-reset: h3;
+  font: 700 17pt/1.25 var(--font); margin: 0 0 6mm; padding-top: 2mm; break-before: page; }
+main h2::after { content: ""; display: block; width: 14mm; height: 1.2mm; border-radius: 1mm; background: var(--grad); margin-top: 3mm; }
+main h2::before { content: counter(h2, decimal-leading-zero); display: block;
+  font: 700 9pt var(--font); color: var(--brand); letter-spacing: .1em; margin-bottom: 1mm; }
+main h3 { counter-increment: h3; font: 600 12.5pt/1.3 var(--font); margin: 7mm 0 2.5mm; color: var(--brand-dark); }
+main h3::before { content: counter(h2) "." counter(h3) "  "; color: var(--brand); }
+main h4 { font: 600 10.5pt var(--font); margin: 5mm 0 1.5mm; }
+p { margin: 0 0 3mm; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 3mm; padding-left: 5.5mm; }
+li { margin: .8mm 0; }
+a { color: var(--brand); }
+strong { font-weight: 600; }
+
+/* ===== Tabellen ===== */
+table { width: 100%; border-collapse: collapse; margin: 3mm 0 5mm; font-size: 9pt; break-inside: avoid; }
+th { background: var(--tint); text-align: left; font-weight: 600; color: var(--brand-dark);
+  border-bottom: 2px solid var(--brand); padding: 2mm 2.5mm; }
+td { border-bottom: 1px solid var(--line); padding: 2mm 2.5mm; vertical-align: top; }
+
+/* ===== Code ===== */
+code { font: 8.8pt var(--mono); background: var(--tint); padding: .2mm 1mm; border-radius: 1mm; }
+pre { background: #0F1722; color: #E6EDF3; padding: 4mm; border-radius: 2mm; font-size: 8.3pt;
+  line-height: 1.45; break-inside: avoid; white-space: pre-wrap; }
+pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
+
+/* ===== Hinweisboxen: > [!NOTE] / [!WARNING] / [!TIP] ===== */
+.callout { border-left: 3px solid var(--brand); background: var(--tint); padding: 3mm 4mm; margin: 3mm 0 5mm;
+  border-radius: 0 2mm 2mm 0; break-inside: avoid; }
+.callout p:last-child { margin: 0; }
+.callout .ct { font: 700 7.5pt var(--font); letter-spacing: .1em; text-transform: uppercase; color: var(--brand); display: block; margin-bottom: 1mm; }
+.callout.warning { border-color: var(--plan); } .callout.warning .ct { color: var(--plan); }
+.callout.tip { border-color: var(--accent); } .callout.tip .ct { color: var(--accent); }
+
+/* ===== Status-Badges: [IST] [SOLL] [OFFEN] ===== */
+.badge { display: inline-block; font: 700 6.8pt var(--font); letter-spacing: .08em; padding: .5mm 1.8mm;
+  border-radius: 1mm; color: #fff; vertical-align: 1px; }
+.badge.ist { background: var(--ok); } .badge.soll { background: var(--plan); } .badge.offen { background: var(--todo); }
+
+/* ===== Architekturdiagramm (HTML-Blöcke) ===== */
+.diagram { border: 1px solid var(--line); border-radius: 2mm; padding: 5mm; margin: 3mm 0 5mm; break-inside: avoid; }
+.diagram .layer { display: flex; gap: 3mm; margin-bottom: 2mm; }
+.diagram .label { width: 26mm; flex: none; font: 600 7.5pt var(--font); color: var(--muted);
+  text-transform: uppercase; letter-spacing: .06em; align-self: center; }
+.diagram .box { flex: 1; border-radius: 1.5mm; padding: 2.5mm 3mm; font-size: 8.8pt; text-align: center;
+  background: var(--tint); border: 1px solid var(--line); }
+.diagram .box b { display: block; font-size: 9.5pt; }
+.diagram .box.primary { background: var(--grad); color: #fff; border-color: transparent; }
+.diagram .box.accent  { background: #EAF4FF; border-color: var(--brand); }
+.diagram .box.dashed  { border-style: dashed; background: #fff; color: var(--muted); }
+.diagram .arrow { text-align: center; color: var(--muted); font-size: 9pt; margin: -1mm 0 1mm 29mm; }
+.diagram .caption { font-size: 8pt; color: var(--muted); margin-top: 3mm; }

@@ -508,3 +508,8 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - Eine von Hand erfasste Transaktion braucht einen Betrag. Import, Kopien und alte Einträge ohne Betrag bleiben möglich.
     - Zeilenmenü und Editor bieten dasselbe an: Übergaben ohne Duplizieren und Archivieren (Regel 69), SSH-Keys ohne Duplizieren.
     - Geprüft in `tests/e2e/ux-consistency.spec.ts`.
+
+180. **Handbücher in CMX One** (31.12.2026, Reiny: „Verschiebe den Ordner CMX One von Alle in den Bereich Support und nenne ihn Handbücher“): Alle Handbücher für Betreiber und Partner liegen unter Dateien → Support im Ordner „Handbücher“, auf jeder Installation, und kommen mit CMX One mit.
+    - Eine neue Fassung wird beim Update eine neue Version derselben Datei, nie eine zweite Datei. Gelöschte Handbücher kommen nicht wieder (Regel 143). Wer den Ordner umbenennt oder verschiebt, behält das so.
+    - Der frühere Ordner „CMX One“ ist seit Migration 0192 derselbe Ordner unter neuem Namen, samt allem, was jemand dort abgelegt hat.
+    - Nur allgemeine, aktuelle Handbücher: keine Kundendaten, keine Server, keine internen Notizen. Neue kommen nach `docs/handbuecher` (Anleitung dort im README).
