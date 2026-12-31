@@ -160,9 +160,11 @@ write_status() {
   if [[ -s "$db" ]] && tail -c 131072 "$db" | LC_ALL=C grep -a -q 'MaxMind\.com'; then geodb="$(stat -c %Y "$db" 2>/dev/null)"; fi
   printf 'caddy=%s\nmodules=%s\ngeodb=%s\nat=%s\n' "$caddy" "$mods" "$geodb" "$(now)" | put "$HS/status"
   # Ports der Server-Firewall (Regel 179): fehlende nötige nachtragen, unbekannte offene nennen; abschalten mit CMX_NO_PORTS=1
-  local ports
+  # „zu schliessen“ (Regel 184) legt CMX One im Eingang ab; der Inhalt ist nicht vertrauenswürdig, cmx-ports prüft jeden Eintrag
+  local ports zu=() f="$HS/inbox/ports-close"
+  if [[ -f "$f" && ! -L "$f" ]]; then zu=("--close=$(head -c 4000 -- "$f" | tr -cd '0-9a-z/,-')"); fi
   if grep -qE '^CMX_NO_PORTS="?1"?$' "$DEPLOY/.env" 2>/dev/null; then rm -f "$HS/ports"
-  elif ports="$(timeout 120 python3 -I "$DEPLOY/hosting/cmx-ports" keep cmx 2>/dev/null)"; then put "$HS/ports" <<< "$ports"; fi
+  elif ports="$(timeout 120 python3 -I "$DEPLOY/hosting/cmx-ports" keep cmx "${zu[@]}" 2>/dev/null)"; then put "$HS/ports" <<< "$ports"; fi
 }
 
 # ---------------------------------------------------------------------------------------------- Befehle

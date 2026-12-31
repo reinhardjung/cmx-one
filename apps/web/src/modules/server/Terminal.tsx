@@ -9,6 +9,7 @@ import { ActionMenu, Button, Checkbox, Dialog, ExternalLink, IconButton, notify,
 import { useEffect, useRef, useState } from 'react';
 import { href } from '../../app/router';
 import { useApp, useCan } from '../../app/context';
+import { confirmInWindow } from '../../app/step-up';
 import { errorMessage, useLoad } from '../../app/hooks';
 
 const FINAL: SnippetExecutionState[] = ['succeeded', 'failed', 'unknown', 'expired'];
@@ -168,12 +169,13 @@ export function SshButton({
 
   // Externe Apps immer in einem neuen Tab (15.12.2026). Der Tab wird sofort beim Klick geöffnet (sonst blockt der
   // Browser das Fenster nach der Serverabfrage) und erhält die Adresse, sobald sie feststeht.
-  const newTab = () => {
-    const w = window.open('', '_blank');
-    if (w) w.opener = null;
-    return w;
+  // Verlangt der Server den Passkey (Regel 182), läuft die Bestätigung in diesem Tab; danach erhält er die Adresse.
+  const newTab = () => window.open('', '_blank');
+  const go = (w: Window | null, url: string) => {
+    if (!w) return void window.open(url, '_blank', 'noopener,noreferrer');
+    w.opener = null;
+    w.location.replace(url);
   };
-  const go = (w: Window | null, url: string) => (w ? w.location.replace(url) : window.open(url, '_blank', 'noopener,noreferrer'));
 
   /** true = weiter; sonst steht der Hinweis da */
   const reachable = async (force: boolean, again: (force: boolean) => void) => {
@@ -188,6 +190,7 @@ export function SshButton({
   const openTerminal = async (mode: Mode, force = false) => {
     setBusy(true);
     const tab = mode === 'termix' && !simulated ? newTab() : null;
+    const release = confirmInWindow(tab);
     try {
       if (!(await reachable(force, (f) => void openTerminal(mode, f)))) return void tab?.close();
       const t = await api.terminal.open(kind, id);
@@ -198,6 +201,7 @@ export function SshButton({
       tab?.close();
       notify.error('Terminal konnte nicht geöffnet werden', errorMessage(e));
     } finally {
+      release();
       setBusy(false);
     }
   };
@@ -208,6 +212,7 @@ export function SshButton({
     if (!approve) return;
     setBusy(true);
     const tab = approve.mode === 'termix' && !simulated ? newTab() : null;
+    const release = confirmInWindow(tab);
     try {
       if (!(await reachable(force, (f) => void execute(f)))) return void tab?.close();
       const first = await start(approve.items[0]!);
@@ -220,8 +225,10 @@ export function SshButton({
       setPollError('');
       setSession({ url: null, steps: approve.items.map((s, i) => ({ ...s, execution: null, url: null, ...(i === 0 ? first : {}) })), current: 0, view: 0, startError: '' });
     } catch (e) {
+      tab?.close();
       notify.error('Snippet nicht gestartet', errorMessage(e));
     } finally {
+      release();
       setBusy(false);
     }
   };

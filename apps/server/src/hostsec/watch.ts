@@ -33,6 +33,10 @@ export async function hostWatchTick(db: Db, config: Pick<ServerConfig, 'termix'>
          AND ((coalesce(greatest(h.checked_at, h.error_at), 'epoch') < now() - make_interval(mins => $1)
                AND NOT EXISTS (SELECT 1 FROM server_job j WHERE j.server_id = s.id AND j.action = 'security_status' AND j.created_at > now() - make_interval(mins => $1)))
               OR (h.error = $2 AND h.error_at < now() - make_interval(mins => $3))
+              -- am Tag nach dem Verschärfen der Web-Firewall jede Viertelstunde, damit abgewiesene Besucher sofort auffallen (Regel 184)
+              OR (h.checked_at < now() - interval '15 minutes' AND EXISTS (SELECT 1 FROM instance i JOIN instance_security_policy p ON p.instance_id = i.id
+                    WHERE i.server_id = s.id AND i.deleted_at IS NULL AND p.waf_mode = 'auto' AND p.waf_stage > 0 AND p.applied_at > now() - interval '1 day')
+                  AND NOT EXISTS (SELECT 1 FROM server_job j WHERE j.server_id = s.id AND j.action = 'security_status' AND j.created_at > now() - interval '15 minutes'))
               -- nach einem Neustart sofort neu lesen
               OR EXISTS (SELECT 1 FROM host_action a WHERE a.server_id = s.id AND a.job_id IS NOT NULL AND a.state = 'succeeded' AND a.finished_at > now() - interval '1 hour'
                          AND a.finished_at > coalesce(greatest(h.checked_at, h.error_at), 'epoch')))
@@ -105,7 +109,7 @@ export function hostAlarmText(key: string, server: string, own: boolean): { what
     crowdsec: [`CrowdSec läuft ${on} nicht. Es sperrt Adressen, die den Server angreifen, zum Beispiel beim Ausprobieren von Passwörtern.`, fix],
     firewall: [
       `Die Firewall ${on} ist aus. Dienste, die nur für den Server selbst gedacht sind, können damit aus dem Internet erreichbar sein.`,
-      own ? button : `Schützt eine Firewall beim Anbieter den Server, zum Beispiel bei Contabo: Schliesse dieses Ticket, es kommt dafür nicht wieder. Sonst: ${button} Was heute von aussen erreichbar ist, bleibt offen, und CMX One kann sich dabei nicht aussperren.`,
+      own ? button : `Schützt eine Anbieter-Firewall den Server: Schliesse dieses Ticket, es kommt dafür nicht wieder. Sonst: ${button} Was heute von aussen erreichbar ist, bleibt offen, und CMX One kann sich dabei nicht aussperren.`,
     ],
     wazuh: [`Die Überwachung mit Wazuh läuft ${on} nicht. Angriffe und Sicherheitslücken auf diesem Server fallen nicht mehr auf.`, own ? button : care],
     wazuh_connection: [`Wazuh läuft ${on}, meldet sich aber nicht. Angriffe und Sicherheitslücken auf diesem Server fallen nicht mehr auf.`, own ? button : care],

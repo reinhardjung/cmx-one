@@ -28,8 +28,10 @@
 		-Server
 	}
 
-	# Web-Firewall (17.12.2026): Coraza mit OWASP Core Rule Set. Vorerst nur erkennen und protokollieren, nichts sperren;
-	# Anfrage-Inhalte (Uploads, WebDAV) werden nicht gelesen. Sperren übernimmt CrowdSec auf dem Host.
+	# Web-Firewall (17.12.2026): Coraza mit OWASP Core Rule Set. Seit Regel 184 weist sie eindeutige Angriffe ab (15 Punkte, also
+	# mehrere klare Merkmale in einer Anfrage); ein einzelnes Merkmal, etwa ein Hochkomma in der Suche, geht durch. Es betrifft nur
+	# diese eine Anfrage, gesperrt wird niemand. Anfrage-Inhalte (Texte, Uploads, WebDAV) werden nicht gelesen.
+	# Zurück auf „nur beobachten“: CMX_WAF=DetectionOnly in deploy/.env.
 	coraza_waf {
 		load_owasp_crs
 		directives `
@@ -39,8 +41,14 @@
 			SecRule REQUEST_URI "@beginsWith /beleg/" "id:151000,phase:1,pass,nolog,ctl:ruleEngine=Off"
 			Include @coraza.conf-recommended
 			Include @crs-setup.conf.example
+			# API und WebDAV brauchen PUT, DELETE, PROPFIND … und alle Inhaltstypen (Hochladen)
+			SecAction "id:184000,phase:1,pass,nolog,t:none,setvar:tx.inbound_anomaly_score_threshold=15,ctl:ruleRemoveById=911100,ctl:ruleRemoveById=920420"
+			# Suche und Spaltenfilter: Wer IT betreut, sucht auch nach Befehlen und Pfaden. Die App setzt beides nie in Abfragen ein.
+			SecRule REQUEST_FILENAME "@beginsWith /api/v1/" "id:184001,phase:1,pass,nolog,t:none,ctl:ruleRemoveTargetByTag=OWASP_CRS;ARGS:/^(q$|f[.])/"
+			# Netzlaufwerk: Dateien dürfen heissen, wie sie wollen (.env, backup.sql)
+			SecRule REQUEST_URI "@rx ^/dav(?:/|$)" "id:184002,phase:1,pass,nolog,t:none,ctl:ruleRemoveById=920440,ctl:ruleRemoveById=930120,ctl:ruleRemoveById=930130"
 			Include @owasp_crs/*.conf
-			SecRuleEngine DetectionOnly
+			SecRuleEngine {$CMX_WAF:On}
 			SecRequestBodyAccess Off
 			SecResponseBodyAccess Off
 			SecAuditEngine Off

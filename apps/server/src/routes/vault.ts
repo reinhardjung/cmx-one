@@ -193,7 +193,7 @@ export function registerVaultRoutes(r: Router, { db, config }: AppDeps): void {
     if (row.kind !== 'note') throw new ApiError('not_found', 'Notiz nicht gefunden.');
     const k = await keysOf(actor).userKey(db, row.owner_user_id);
     return { ...(await toItem(db, actor, row)), kind: 'note', text: decField(k, 'vault_item', 'body', row.id, row.body_enc) };
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/vault/notes', async (req) => {
     const actor = actorOf(req);
@@ -311,7 +311,7 @@ export function registerVaultRoutes(r: Router, { db, config }: AppDeps): void {
     }
     const name = row.e2e ? 'verschluesselt.cmxe2e' : decField(k, 'vault_item', 'title', row.id, row.title_enc);
     return new RawResponse(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(plain.length), 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'private, no-store' }, plain);
-  });
+  }, { stepUp: true });
 
   r.delete('/api/v1/vault/items/:id', async (req) => {
     const actor = actorOf(req);
@@ -323,7 +323,7 @@ export function registerVaultRoutes(r: Router, { db, config }: AppDeps): void {
       return cur.storage_key;
     });
     if (storageKey) await rm(objectPath(config.storageDir, storageKey), { force: true });
-  });
+  }, { stepUp: true });
 
   /* ------------------------------------------------------------ Ende-zu-Ende: nur eigener Tresor */
   r.get('/api/v1/vault/e2e', async (req) => {
@@ -351,7 +351,7 @@ export function registerVaultRoutes(r: Router, { db, config }: AppDeps): void {
       await audit(tx, actor, 'vault', actor.user.id, 'update', cur ? 'Tresor-Passphrase geändert (Ende-zu-Ende)' : 'Ende-zu-Ende-Tresor eingerichtet');
       return e2eRow(row);
     });
-  });
+  }, { stepUp: true });
 
   /* Passphrase vergessen: E2E-Inhalte sind nicht wiederherstellbar → endgültig löschen und neu beginnen */
   r.delete('/api/v1/vault/e2e', async (req) => {
@@ -365,5 +365,5 @@ export function registerVaultRoutes(r: Router, { db, config }: AppDeps): void {
     });
     for (const k of storageKeys) await rm(objectPath(config.storageDir, k), { force: true });
     return { removed };
-  });
+  }, { stepUp: true });
 }

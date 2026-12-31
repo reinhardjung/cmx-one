@@ -113,7 +113,7 @@ export function registerApiKeyRoutes(r: Router, { db }: AppDeps): void {
     ).rows[0];
     await audit(db, actor, 'api_key', id, 'create', `API-Schlüssel „${label}“ (${scope}) erstellt`);
     return { item: rowToItem(row), token };
-  });
+  }, { stepUp: true });
   r.delete('/api/v1/me/api-keys/:id', async (req) => {
     const actor = actorOf(req);
     const id = req.params.id!;

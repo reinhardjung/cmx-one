@@ -13,6 +13,7 @@ export interface Discovery {
   token_endpoint: string;
   jwks_uri: string;
   end_session_endpoint?: string;
+  pushed_authorization_request_endpoint?: string;
   id_token_signing_alg_values_supported?: string[];
 }
 
@@ -26,6 +27,8 @@ export interface IdClaims {
   azp?: string;
   /** Zeitpunkt der Anmeldung bei Pocket ID (Sekunden) */
   auth_time?: number;
+  /** Art der Anmeldung (RFC 8176), z. B. phr = Passkey */
+  amr?: string[];
   sid?: string;
   email?: string;
   name?: string;
@@ -176,10 +179,13 @@ export class OidcClient {
     return { sub, sid };
   }
 
-  async authorizationUrl(p: { state: string; nonce: string; verifier: string }): Promise<string> {
-    const m = await this.meta();
-    const u = new URL(m.authorization_endpoint);
-    u.search = new URLSearchParams({
+  /** Vertraulicher Client: client_secret_basic */
+  private basic(): string {
+    return `Basic ${Buffer.from(`${encodeURIComponent(this.cfg.clientId)}:${encodeURIComponent(this.cfg.clientSecret)}`).toString('base64')}`;
+  }
+
+  private authorizationParams(p: { state: string; nonce: string; verifier: string }): Record<string, string> {
+    return {
       response_type: 'code',
       client_id: this.cfg.clientId,
       redirect_uri: this.cfg.redirectUri,
@@ -188,16 +194,43 @@ export class OidcClient {
       nonce: p.nonce,
       code_challenge: pkceChallenge(p.verifier),
       code_challenge_method: 'S256',
-    }).toString();
+    };
+  }
+
+  async authorizationUrl(p: { state: string; nonce: string; verifier: string }): Promise<string> {
+    const u = new URL((await this.meta()).authorization_endpoint);
+    u.search = new URLSearchParams(this.authorizationParams(p)).toString();
     return u.toString();
+  }
+
+  /**
+   * Neue Anmeldung mit Passkey verlangen, auch bei bestehender Sitzung (prompt=login). Die Anfrage geht vorab vom Server an
+   * Pocket ID (PAR, RFC 9126): So sieht der Browser weder nonce noch prompt und kann die Pflicht nicht herausnehmen.
+   * pushed=false: Der Anbieter kennt PAR nicht; dann muss das Token den Passkey selbst nennen.
+   */
+  async reauthenticationUrl(p: { state: string; nonce: string; verifier: string }): Promise<{ url: string; pushed: boolean }> {
+    const m = await this.meta();
+    const u = new URL(m.authorization_endpoint);
+    const params = { ...this.authorizationParams(p), prompt: 'login', max_age: '0' };
+    if (!m.pushed_authorization_request_endpoint) {
+      u.search = new URLSearchParams(params).toString();
+      return { url: u.toString(), pushed: false };
+    }
+    const r = await getJson<{ request_uri?: string }>(this.internal(m.pushed_authorization_request_endpoint), {
+      method: 'POST',
+      headers: { Authorization: this.basic(), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams(params).toString(),
+    });
+    if (typeof r.request_uri !== 'string') throw new OidcError('token_exchange', 'Antwort ohne request_uri.');
+    u.search = new URLSearchParams({ client_id: this.cfg.clientId, request_uri: r.request_uri }).toString();
+    return { url: u.toString(), pushed: true };
   }
 
   async exchangeCode(code: string, verifier: string): Promise<{ id_token: string }> {
     const m = await this.meta();
-    const basic = Buffer.from(`${encodeURIComponent(this.cfg.clientId)}:${encodeURIComponent(this.cfg.clientSecret)}`).toString('base64');
     const r = await getJson<{ id_token?: string; token_type?: string }>(this.internal(m.token_endpoint), {
       method: 'POST',
-      headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      headers: { Authorization: this.basic(), 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: this.cfg.redirectUri, code_verifier: verifier }).toString(),
     });
     if (typeof r.id_token !== 'string') throw new OidcError('token_exchange', 'Antwort ohne ID-Token.');

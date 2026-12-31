@@ -36,7 +36,7 @@ export function registerSiteTransferRoutes(r: Router, deps: AppDeps, ops: Hostin
     const issue = sitePasswordIssue(password);
     if (issue) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'password', message: issue }]);
     return startSiteExport(deps, ops, req.keys, actor, idOf(req), password);
-  });
+  }, { stepUp: true });
   r.get('/api/v1/site-exports/:id', async (req) => exportOf(deps, person(req), idOf(req)));
   r.get('/api/v1/site-exports/:id/download', async (req) => {
     const x = await exportOf(deps, person(req), idOf(req));
@@ -74,7 +74,7 @@ export function registerSiteTransferRoutes(r: Router, deps: AppDeps, ops: Hostin
     if (!isRecord(b) || typeof b.password !== 'string' || !b.password || b.password.length > 200) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'password', message: 'Kennwort eingeben.' }]);
     if (typeof b.serverId !== 'string' || !UUID_RE.test(b.serverId)) throw new ApiError('validation', 'Bitte Eingaben prüfen.', [{ field: 'serverId', message: 'Server wählen.' }]);
     return startSiteImport(deps, ops, req.keys, actor, idOf(req), { password: b.password, serverId: b.serverId });
-  });
+  }, { stepUp: true });
 
   // Paket vom und zum Hosting-Server: ohne Sitzung, nur mit dem Einmal-Schlüssel eines gerade laufenden Auftrags
   r.put('/api/v1/websites/hooks/transfer', receiveTransfer, { public: true, noCsrf: true });

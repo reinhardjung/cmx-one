@@ -19,6 +19,7 @@ import { withTx, type Db, type Queryable } from '../db/pool';
 import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
+import { confirmationRequired } from '../auth/confirm';
 import { INSTRUCTIONS, internalCall, TOOLS, type Tool } from '../mcp/mcp';
 import { AiError, ollamaCheck, ollamaToolChat, type OllamaChatMessage, type OllamaToolDef } from './ollama';
 import { aiQueue } from './queue';
@@ -174,7 +175,7 @@ async function run(ctx: RunCtx, chatId: string): Promise<void> {
     const cfg = config.ai;
     if (!cfg) throw new AiError('Die KI ist nicht eingerichtet.');
     await ollamaCheck(cfg, deadline);
-    const call = internalCall(ctx.router, ctx.keys, ctx.user, ctx.ip);
+    const call = internalCall(ctx.router, ctx.keys, ctx.user, ctx.ip, false);
     for (let step = 0; step < ASSISTANT_LIMITS.steps; step++) {
       const chat = (await db.query('SELECT state FROM ai_chat WHERE id = $1', [chatId])).rows[0];
       if (chat?.state !== 'running') return;
@@ -287,6 +288,10 @@ export function registerAssistantRoutes(r: Router, { db, config, log }: AppDeps)
     const actor = actorOf(req);
     const chatId = validId(req.params.id);
     const messageId = validId(req.params.messageId, 'Vorschlag');
+    // Regel 182: Vorschläge, die einen Server verändern, erst nach dem Passkey; der Vorschlag bleibt bis dahin offen
+    const confirmed = await req.confirmed();
+    const name = (await db.query('SELECT m.tool_name FROM ai_chat_message m JOIN ai_chat c ON c.id = m.chat_id WHERE m.id = $1 AND c.id = $2 AND c.user_id = $3', [messageId, chatId, actor.user.id])).rows[0]?.tool_name as string | undefined;
+    if (!confirmed && name && toolByName(name)?.scope === 'deploy') throw confirmationRequired();
     const row = await withTx(db, async (tx) => {
       const chat = (await tx.query('SELECT state FROM ai_chat WHERE id = $1 AND user_id = $2 FOR UPDATE', [chatId, actor.user.id])).rows[0];
       if (!chat) throw new ApiError('not_found', 'Gespräch nicht gefunden.');
@@ -311,7 +316,7 @@ export function registerAssistantRoutes(r: Router, { db, config, log }: AppDeps)
     let content: string;
     try {
       if (!tool) throw new ApiError('validation', 'Unbekanntes Werkzeug.');
-      content = clip(JSON.stringify((await tool.run(args, { call: internalCall(r, req.keys, actor.user, req.ip), auth: null })) ?? { ok: true }), assistantLimits.resultStored);
+      content = clip(JSON.stringify((await tool.run(args, { call: internalCall(r, req.keys, actor.user, req.ip, confirmed), auth: null })) ?? { ok: true }), assistantLimits.resultStored);
       ok = true;
     } catch (e) {
       content = errText(e);

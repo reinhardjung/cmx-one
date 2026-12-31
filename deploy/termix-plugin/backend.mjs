@@ -402,6 +402,10 @@ export function wafSnippet(p) {
       `\t\tSecAction "id:9900001,phase:1,pass,nolog,t:none,setvar:tx.inbound_anomaly_score_threshold=${p.threshold}"`,
       ...p.exclusions.map((x, i) => `\t\tSecRule REQUEST_FILENAME "@streq ${x.path}" "id:${9901000 + i},phase:1,pass,nolog,t:none,ctl:ruleRemoveById=${x.rule_id}"`),
       '\t\tInclude @owasp_crs/*.conf',
+      // unter dem Limit: durchlassen, aber aufschreiben, sonst weiss CMX nicht, ob es das Limit senken darf (Regel 184)
+      ...(p.waf_mode === 'blocking' && p.threshold > 5
+        ? [`\t\tSecRule TX:BLOCKING_INBOUND_ANOMALY_SCORE "@ge 5" "id:9900002,phase:2,pass,nolog,auditlog,t:none,ctl:auditEngine=On,msg:'CMX (Total Score: %{TX.BLOCKING_INBOUND_ANOMALY_SCORE})'"`]
+        : []),
       '\t`',
       '}',
     );
@@ -410,18 +414,19 @@ export function wafSnippet(p) {
 
 /**
  * Treffer der Web-Firewall für die Auswertung in CMX (Regel 179). Zählt nur Anfragen, die im Modus „Blockieren“ abgewiesen
- * würden (Regel 949110). Den Server verlassen je Anfrage: Zeit, IP-Adresse, Pfad ohne Parameter, Regelnummern, ob angemeldet
+ * würden (Regel 949110) oder nur wegen eines höheren Limits durchkamen (9900002). Den Server verlassen je Anfrage: Zeit, IP-Adresse, Pfad ohne Parameter, Regelnummern, Punkte, ob angemeldet
  * bzw. von der Website selbst gekommen, abgewiesen oder nicht, und wie viele Pfade diese Adresse traf. Nie Inhalte,
  * Parameter oder Cookies. Anfragen mit Hinweis auf echte Besucher zuerst, damit ein Scanner sie nicht verdrängt.
  */
 export const WAF_JQ = `[inputs | fromjson? | select(type == "object") | .transaction as $t | select($t != null)
   | (($t.unix_timestamp // 0) / 1e9) as $at | select($at > $since and $at <= $now)
-  | [.messages[]?.data.id | numbers] as $ids | select($ids | index(949110))
+  | [.messages[]?.data.id | numbers] as $ids | select($ids | (index(949110) or index(9900002)))
   | ($t.request.headers // {}) as $h
   | { i: ($t.id // ""), t: ($at | floor), c: ($t.client_ip // ""), u: (($t.request.uri // "") | split("?")[0] | .[0:256]),
       r: ($ids | unique | map(select(. >= 911000 and . < 949000))),
       l: (($h.cookie // []) | any(test("(^|; ?)wordpress_logged_in_"))),
       s: (($h.referer // [""])[0] as $r | (($h.host // [$t.server_id // ""])[0]) as $o | ($o != "" and (($r | startswith("https://" + $o + "/")) or ($r | startswith("http://" + $o + "/"))))),
+      k: ([.messages[]?.data.msg | strings | capture("Total Score: (?<n>[0-9]{1,6})").n | tonumber] | max // 5),
       b: ($t.is_interrupted == true) }]
 | (group_by(.c) | map({ key: .[0].c, value: (map(.u) | unique | length) }) | from_entries) as $p
 | map(. + { p: $p[.c] }) | (map(select(.l or .s)) | .[-500:]) as $real | (map(select((.l or .s) | not)) | .[-100:]) as $rest
@@ -1026,12 +1031,14 @@ export const updatesScript = () => asRoot(detachedInner('updates', `bash ${JOB_D
 const PORT_MODES = ['look', 'keep hosting', 'enable hosting', 'enable other', 'confirm'];
 const PROBE = /^((([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})|(\d{1,3}(\.\d{1,3}){3})):\d{1,5}(,\d{1,5}){0,19}$/;
 export function validatePorts(p) {
-  hostingBase(p, ['mode', 'probe', 'script']);
+  hostingBase(p, ['mode', 'probe', 'close', 'script']);
   if (!PORT_MODES.includes(p.mode) || (p.probe !== undefined && (p.mode !== 'keep hosting' || typeof p.probe !== 'string' || !PROBE.test(p.probe)))) throw hbad();
+  // in CMX One entschieden: diese Ports von aussen schliessen (Regel 184)
+  if (p.close !== undefined && (!['look', 'keep hosting'].includes(p.mode) || !Array.isArray(p.close) || p.close.length > 100 || p.close.some((x) => typeof x !== 'string' || !/^\d{1,5}(-\d{1,5})?\/(tcp|udp)$/.test(x)))) throw hbad();
   if (typeof p.script !== 'string' || !p.script.startsWith('#!/usr/bin/env python3\n') || p.script.length > 200_000) throw hbad();
   return p;
 }
-export const portsScript = (p) => `S="sudo -n"; [ "$(id -u)" = 0 ] && S=; $S python3 -I - ${p.mode} "--ssh=\${SSH_CONNECTION:-}"${p.probe ? ` ${shQuote(`--probe=${p.probe}`)}` : ''}`;
+export const portsScript = (p) => `S="sudo -n"; [ "$(id -u)" = 0 ] && S=; $S python3 -I - ${p.mode} "--ssh=\${SSH_CONNECTION:-}"${p.probe ? ` ${shQuote(`--probe=${p.probe}`)}` : ''}${p.close ? ` ${shQuote(`--close=${p.close.join(',')}`)}` : ''}`;
 
 // WebScan (Reiny 24.12.2026): cmx-webscan.py läuft auf einem gewählten Server (z. B. eigener Scanner-VPS). Das Skript kommt
 // über die Standardeingabe, Ziele und Name sind geprüft und einzeln quotiert, das Ergebnis (ZIP) steht als Base64 im Protokoll.

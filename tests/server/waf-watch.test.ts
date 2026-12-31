@@ -19,15 +19,62 @@ async function setup() {
   await s.db.query('INSERT INTO host_security (server_id, checked_at) VALUES ($1, now())', [server.id]);
   return { s, api, server, a: await site('a.example.ch'), b: await site('b.example.ch') };
 }
-const hit = (tx: string, x: Partial<WafHit> = {}): WafHit => ({ tx, at: new Date(Date.now() - 60_000), client: '198.51.100.7', path: '/kontakt', rules: [942100], loggedIn: true, sameSite: true, blocked: false, paths: 1, ...x });
+const hit = (tx: string, x: Partial<WafHit> = {}): WafHit => ({ tx, at: new Date(Date.now() - 60_000), client: '198.51.100.7', path: '/kontakt', rules: [942100], score: 5, loggedIn: true, sameSite: true, blocked: false, paths: 1, ...x });
 const read = (sites: Record<string, WafHit[] | null>, now = new Date()): WafRead => ({ now, sites: new Map(Object.entries(sites).map(([d, h]) => [d, { count: h?.length ?? null, hits: h ?? [] }])) });
 const dom = (domain: string, wafMode = 'detection', imported = true) => ({ domain, wafMode, imported });
 const tickets = async (s: TestServer) => (await s.db.query("SELECT id, subject, status, priority, description, (SELECT v.label FROM lookup_value v WHERE v.id = group_id) AS grp FROM ticket WHERE subject LIKE '[System]%' ORDER BY created_at, number")).rows;
 const observed = (s: TestServer, days: number) => s.db.query('UPDATE waf_site SET since = now() - make_interval(days => $1)', [days]);
 
+/** Modus von Hand gewählt (Vorgabe ist „Automatisch“) */
+const manual = (s: TestServer, ...ids: string[]) => s.db.query("INSERT INTO instance_security_policy (instance_id, waf_mode, version, applied_version) SELECT unnest($1::uuid[]), 'detection', 1, 1", [ids]);
+
 describe('Web-Firewall auswerten', () => {
-  it('nach 14 ruhigen Tagen ein Ticket je Server in der Gruppe System; nach dem Umstellen schliesst es sich', async () => {
+  it('Automatisch: stellt sich je Stufe selbst schärfer und bei abgewiesenen Besuchern zurück, mit Notiz und Ticket', async () => {
     const { s, server, a } = await setup();
+    const go = async (mode: string, hits: WafHit[]) => {
+      await withTx(s.db, (tx) => storeWaf(tx, s.config, server.id, [dom('a.example.ch', mode)], read({ 'a.example.ch': hits })));
+      await evaluateWaf(s.db, s.config, server.id);
+    };
+    const policy = async () => (await s.db.query('SELECT waf_mode, waf_stage, version, applied_version FROM instance_security_policy WHERE instance_id = $1', [a.id])).rows[0];
+    const jobs = async () => (await s.db.query("SELECT policy_version, state FROM server_job WHERE action = 'waf_apply' ORDER BY created_at")).rows;
+    const applied = async () => {
+      await s.db.query("UPDATE server_job SET state = 'succeeded' WHERE action = 'waf_apply'");
+      await s.db.query("UPDATE instance_security_policy SET applied_version = version, applied_at = now() - interval '1 minute', waf_stage_at = now() - interval '1 minute'");
+    };
+    await go('detection', []);
+    expect(await policy()).toBeUndefined();
+    await observed(s, 4);
+    await go('detection', []);
+    expect(await policy()).toEqual({ waf_mode: 'auto', waf_stage: 1, version: 1, applied_version: null });
+    expect(await jobs()).toEqual([{ policy_version: 1, state: 'queued' }]);
+    // läuft schon: kein zweiter Auftrag; gescheitert: nochmals
+    await go('detection', []);
+    expect(await jobs()).toHaveLength(1);
+    await s.db.query("UPDATE server_job SET state = 'failed'");
+    await go('detection', []);
+    expect((await jobs()).map((j) => j.state)).toEqual(['failed', 'queued']);
+    await applied();
+    expect(await tickets(s)).toEqual([]);
+    // eindeutige Angriffe werden abgewiesen, ein Angemeldeter auch: sofort zurück
+    await go('blocking', [hit('x1', { loggedIn: false, sameSite: false, blocked: true, score: 30 })]);
+    expect(await policy()).toMatchObject({ waf_stage: 1, version: 1 });
+    await go('blocking', [hit('x2', { blocked: true, score: 20, at: new Date() })]);
+    expect(await policy()).toMatchObject({ waf_mode: 'auto', waf_stage: 0, version: 2 });
+    expect((await jobs()).at(-1)).toEqual({ policy_version: 2, state: 'queued' });
+    const t = await tickets(s);
+    expect(t.map((x) => [x.subject, x.status, x.priority])).toEqual([['[System] Web-Firewall weist wahrscheinlich echte Besucher ab (Web 1)', 'open', 'high']]);
+    expect(t[0].description).toContain('stellt sie auf a.example.ch von selbst zurück');
+    expect(t[0].description).not.toContain('Schnellste Hilfe');
+    await applied();
+    // bleibt beobachtend, solange der Fall offen ist
+    await observed(s, 5);
+    await go('detection', []);
+    expect(await policy()).toMatchObject({ waf_stage: 0, version: 2 });
+  });
+
+  it('nach 14 ruhigen Tagen ein Ticket je Server in der Gruppe System; nach dem Umstellen schliesst es sich', async () => {
+    const { s, server, a, b: siteB } = await setup();
+    await manual(s, a.id, siteB.id);
     const store = (d: ReturnType<typeof dom>[], r: WafRead) => withTx(s.db, (tx) => storeWaf(tx, s.config, server.id, d, r));
     const both = [dom('a.example.ch'), dom('b.example.ch'), dom('ohne-instanz.example.ch'), dom('stage.example.ch', 'detection', false)];
     const attack = hit('t1', { sameSite: false, loggedIn: false, client: '203.0.113.9' });
@@ -46,6 +93,7 @@ describe('Web-Firewall auswerten', () => {
     expect(t[0].description).toContain('auf a.example.ch und b.example.ch 14 Tage lang nur beobachtet');
     expect(t[0].description).toContain(`#/instances/${a.id}?module=server`);
     expect(t[0].description).not.toMatch(/ohne-instanz|stage\.|203\.0\.113/);
+    await s.db.query("UPDATE instance_security_policy SET waf_mode = 'blocking'");
     // umgestellt: Beobachtung beginnt neu, Ticket zu
     await store([dom('a.example.ch', 'blocking'), dom('b.example.ch', 'blocking')], read({ 'a.example.ch': [], 'b.example.ch': [] }));
     await evaluateWaf(s.db, s.config, server.id);
@@ -56,8 +104,9 @@ describe('Web-Firewall auswerten', () => {
     await evaluateWaf(s.db, s.config, server.id);
     const b = (await tickets(s))[1];
     expect([b.subject, b.priority]).toEqual(['[System] Web-Firewall weist wahrscheinlich echte Besucher ab (Web 1)', 'high']);
-    expect(b.description).toContain('Erkennungsmodus (nur protokollieren)');
+    expect(b.description).toContain('den Wert «Automatisch (empfohlen)»');
     expect(b.description).toContain('Genauer Pfad /kontakt, CRS-Regel 942100');
+    await s.db.query("UPDATE instance_security_policy SET waf_mode = 'detection'");
     await store([dom('a.example.ch')], read({ 'a.example.ch': [] }));
     await evaluateWaf(s.db, s.config, server.id);
     const after = await tickets(s);

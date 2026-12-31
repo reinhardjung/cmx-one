@@ -54,6 +54,9 @@ const validId = (id: string) => {
 /** Prüfungen gegen fremde Server vor dem Speichern: Sie dürfen keine Transaktion offen halten */
 const BEFORE_SAVE: Record<string, (db: Db, actor: Actor, id: string | null, data: Record<string, unknown>) => Promise<void>> = { mailscans: checkMailscan };
 
+/** Heikel (Regel 182): Passwörter ändern oder löschen, SSH-Keys hinzufügen, ändern oder löschen */
+const STEP_UP: Record<string, { create: boolean; change: boolean }> = { credentials: { create: false, change: true }, 'ssh-keys': { create: true, change: true } };
+
 export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
   /* R16: kontaktgestartete Videokonferenz → nicht verrechenbare Tätigkeit */
   r.post('/api/v1/contacts/:id/video-conference', async (req) => {
@@ -302,28 +305,29 @@ export function registerResourceRoutes(r: Router, { db }: AppDeps): void {
       await audit(tx, actor, 'credential', id, 'access', `Passwort von „${row.title}“ ${purpose === 'copy' ? 'kopiert' : 'angezeigt'}${who}`);
       return { password };
     });
-  });
+  }, { stepUp: true });
 
   for (const def of ENTITIES as EntityDef[]) {
     const base = `/api/v1/${def.resource}`;
     const d = def as EntityDef<never, never>;
     r.get(base, (req) => listRecords(db, d, parseListQuery(req.query), actorOf(req)));
     r.get(`${base}/:id`, (req) => getRecord(db, d, validId(req.params.id!), actorOf(req)));
+    const stepUp = STEP_UP[def.resource];
     const before = BEFORE_SAVE[def.resource];
     r.post(base, async (req) => {
       const body = await saveBody(req);
       await before?.(db, actorOf(req), null, body.data as Record<string, unknown>);
       return saveRecord(db, d, body as never, actorOf(req), { manual: true });
-    });
+    }, { stepUp: stepUp?.create });
     r.put(`${base}/:id`, async (req) => {
       const body = await saveBody(req);
       const expectedVersion = ifMatch(req);
       await before?.(db, actorOf(req), validId(req.params.id!), body.data as Record<string, unknown>);
       return saveRecord(db, d, { id: validId(req.params.id!), expectedVersion, ...body } as never, actorOf(req), { requireVersion: true, manual: true });
-    });
+    }, { stepUp: stepUp?.change });
     r.delete(`${base}/:id`, async (req) => {
       await removeRecord(db, d, validId(req.params.id!), actorOf(req), ifMatch(req));
-    });
+    }, { stepUp: stepUp?.change });
     r.post(`${base}/:id/restore`, (req) => restoreRecord(db, d, validId(req.params.id!), actorOf(req)));
     r.post(`${base}/:id/archive`, async (req) => {
       const body = await req.body();

@@ -156,7 +156,7 @@ export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
       await audit(tx, actor, 'backup', '00000000-0000-0000-0000-000000000003', 'update', `Sicherungseinstellungen gespeichert${input.secretKey ? ' (neuer S3-Schlüssel)' : ''}${input.repositoryPassword ? ' (Repository-Passwort gesetzt)' : ''}${moved ? ' – Repository neu verbinden' : ''}`);
       return settingsDto(row);
     });
-  });
+  }, { stepUp: true });
 
   const enqueue = (kind: BackupJobKind, text: string) =>
     r.post(`/api/v1/backup/${kind === 'backup' ? 'run' : kind}`, async (req) => {
@@ -168,7 +168,7 @@ export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
       const id = await enqueueBackupJob(db, kind, actor.user.id);
       await audit(db, actor, 'backup', id, 'create', `${text} eingeplant`);
       return backupOverview(db);
-    });
+    }, { stepUp: kind === 'connect' });
   enqueue('backup', 'Sicherung');
   enqueue('connect', 'Repository verbinden/erstellen');
   enqueue('verify', 'Prüfung');
@@ -227,7 +227,7 @@ export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
     const id = randomUUID();
     const row = (await db.query("INSERT INTO backup_request (id, kind, state, snapshot_id, object_id, path, requested_by) VALUES ($1, 'browse', 'queued', $2, $3, $4, $5) RETURNING *", [id, snapshotId, objectId, path, actor.user.id])).rows[0];
     return browseDto(row);
-  });
+  }, { stepUp: true });
   r.get('/api/v1/backup/browse/:id', async (req) => {
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');
@@ -245,7 +245,7 @@ export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
     const row = (await db.query("INSERT INTO backup_request (id, kind, state, snapshot_id, parent_id, entry_name, object_id, path, requested_by) VALUES ($1, 'extract', 'queued', $2, $3, $4, $5, $6, $7) RETURNING *", [id, parent.snapshot_id, parent.id, entry.name, entry.object_id, [...(parent.path ?? []), entry.name], actor.user.id])).rows[0];
     await audit(db, actor, 'backup', id, 'export', `Datei „${[...(parent.path ?? []), entry.name].join('/')}“ aus Sicherung ${parent.snapshot_id} angefordert`);
     return extractDto(row);
-  });
+  }, { stepUp: true });
   r.get('/api/v1/backup/extract/:id', async (req) => {
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');

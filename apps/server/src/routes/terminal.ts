@@ -176,7 +176,7 @@ export function registerTerminalRoutes(r: Router, { db, config }: AppDeps): void
     const hostId = await syncServer(db, c, server);
     await audit(db, actor, 'server', server.id, 'access', 'Terminal in Termix geöffnet');
     return { hostId, url: `${c.publicUrl.replace(/\/$/, '')}/?view=terminal&hostId=${hostId}#cmx-server` };
-  });
+  }, { stepUp: true });
 
   r.get('/api/v1/terminal/:kind/:id/snippets', async (req): Promise<Snippet[]> => {
     requirePerm(actorOf(req), 'snippets.read');
@@ -238,7 +238,7 @@ export function registerTerminalRoutes(r: Router, { db, config }: AppDeps): void
     await audit(db, actor, kind, t.objectId, 'update', `Snippet „${sn.name}“ zur Ausführung freigegeben (SHA-256 ${digest.toString('hex').slice(0, 12)}…)`);
     const execution = dto((await db.query(`${SELECT} WHERE e.id = $1`, [id])).rows[0]);
     return { execution, url: `${c.publicUrl.replace(/\/$/, '')}/?view=cmx-server-terminal&hostId=${hostId}#cmx-server&execution=${hex32(id)}&launch=${token}` };
-  });
+  }, { stepUp: true });
 
   r.get('/api/v1/terminal/executions/:id', async (req) => {
     const actor = actorOf(req);

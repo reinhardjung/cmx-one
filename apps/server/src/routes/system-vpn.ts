@@ -140,7 +140,7 @@ export function registerSystemVpnRoutes(r: Router, deps: AppDeps): void {
     await request(cur, `vpn notzugang ${cur.myIp}`);
     await audit(db, actor, 'settings', 'system', 'update', `VPN: Notzugang für 30 Minuten geöffnet, Adresse ${cur.myIp}`);
     return overview(actor.ip ?? null);
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/system/vpn/beitreten', async (req) => {
     const actor = admin(actorOf(req));
@@ -161,7 +161,7 @@ export function registerSystemVpnRoutes(r: Router, deps: AppDeps): void {
     });
     await audit(db, actor, 'settings', 'system', 'update', 'VPN: Beitritt zum gemeinsamen VPN ausgelöst');
     return overview(actor.ip ?? null);
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/system/vpn/zurueck', async (req) => {
     const actor = admin(actorOf(req));
@@ -170,7 +170,7 @@ export function registerSystemVpnRoutes(r: Router, deps: AppDeps): void {
     await request(cur, 'vpn zurueck');
     await audit(db, actor, 'settings', 'system', 'update', 'VPN: zurück zum eigenen NetBird ausgelöst');
     return overview(actor.ip ?? null);
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/system/vpn/website-server', async (req) => {
     const actor = admin(actorOf(req));
@@ -184,5 +184,5 @@ export function registerSystemVpnRoutes(r: Router, deps: AppDeps): void {
     const res = await hostingOps(deps).prepare(actor, id, { username: 'cloudmeister', password: '', publicKeys: '' });
     if (res.state !== 'started') throw new ApiError('conflict', `${site.name}: Öffne den Server und klicke auf «Erneut vorbereiten».`);
     return overview(actor.ip ?? null);
-  });
+  }, { stepUp: true });
 }

@@ -1,11 +1,12 @@
 import { ApiError } from '@cmx/contracts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { KeyRing } from './auth/keys';
+import { CONFIRM_COOKIE, confirmationRequired, isConfirmed } from './auth/confirm';
 import { csrfValid, resolveSession, SESSION_COOKIE } from './auth/session';
 import type { ServerConfig } from './config';
 import type { Db } from './db/pool';
 import type { Actor } from './engine/types';
-import { parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
+import { needsStepUp, parseCookies, RawResponse, readJson, Router, send, sendError, sendRaw, toApiError, type Req } from './http/http';
 import { registerArticlePageRoutes } from './routes/article-pages';
 import { registerBusinessCardRoutes } from './routes/business-cards';
 import { registerSiteLogoRoutes } from './routes/site-logo';
@@ -179,7 +180,7 @@ export function createApp(deps: AppDeps) {
   // KI-Zugang: MCP mit eigenem API-Schlüssel (Bearer), ruft intern dieselben Routen auf
   const mcp = createMcpHandler({ db, config, router, keys, log });
 
-  return async function handle(raw: IncomingMessage, res: ServerResponse): Promise<void> {
+  async function handle(raw: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(raw.url ?? '/', 'http://localhost');
       const method = (raw.method ?? 'GET').toUpperCase();
@@ -213,6 +214,7 @@ export function createApp(deps: AppDeps) {
         sessionId: null,
         sessionKind: null,
         sessionExpiresAt: null,
+        confirmed: async () => false,
         body: () => readJson(raw, config.maxJsonBytes),
         keys,
       };
@@ -236,12 +238,16 @@ export function createApp(deps: AppDeps) {
         req.sessionId = session.id;
         req.sessionKind = session.kind;
         req.sessionExpiresAt = session.expiresAt;
+        req.confirmed = () => isConfirmed(db, session, cookies[CONFIRM_COOKIE]);
       }
       if (!m.route.opts.public && !session) throw new ApiError('unauthenticated', 'Sitzung abgelaufen. Bitte erneut anmelden.');
       if (!SAFE.has(method) && !m.route.opts.noCsrf) {
         const header = raw.headers['x-csrf-token'];
         if (!session || !csrfValid(session.csrfHash, Array.isArray(header) ? header[0] : header)) throw new ApiError('forbidden', 'Sicherheitsprüfung (CSRF) fehlgeschlagen. Bitte Seite neu laden.');
       }
+
+      // Regel 182: heikle Aktion → Passkey nochmals, geprüft bevor die Anfrage gelesen wird
+      if (needsStepUp(m.route.opts, m.params) && !(await req.confirmed())) throw confirmationRequired();
 
       const out = await m.route.handler(req);
       if (out instanceof RawResponse) sendRaw(res, out);
@@ -251,5 +257,6 @@ export function createApp(deps: AppDeps) {
       if (!res.headersSent) sendError(res, err);
       else res.destroy();
     }
-  };
+  }
+  return Object.assign(handle, { routes: router.list() });
 }
