@@ -2,7 +2,7 @@
 title: CMX One – Globaler Netzwerkplan
 subtitle: Aufbau · Firewall · VPN · Arbeitsplätze · Sicherungen
 kicker: Handbuch
-version: 1.3
+version: 1.4
 date: 31.12.2026
 author: CMX One
 ---
@@ -17,7 +17,7 @@ Dieses Handbuch zeigt, wie eine Installation von CMX One im Netz aufgebaut ist u
 - **Server werden über ein VPN verwaltet.** CMX One bringt dafür NetBird mit (Kapitel 6). CMX One selbst öffnest du ohne VPN.
 - **Kunden brauchen kein VPN.** Sie arbeiten im Browser und melden sich mit Passkey an (Kapitel 7).
 
-Das Handbuch gilt ab Version **1.0.83**. Den Plan deiner eigenen Installation siehst du in CMX One unter **System → Netzplan**. Was erst geplant ist, trägt die Marke <span class="badge geplant">GEPLANT</span>. Kapitel 10 zeigt das ganze Sicherheitspaket mit dem Stand jedes Punkts.
+Das Handbuch gilt ab Version **1.0.84**. Den Plan deiner eigenen Installation siehst du in CMX One unter **System → Netzplan**. Was erst geplant ist, trägt die Marke <span class="badge geplant">GEPLANT</span>. Kapitel 10 zeigt das ganze Sicherheitspaket mit dem Stand jedes Punkts.
 
 ### Die Beispiele in diesem Handbuch
 
@@ -109,18 +109,19 @@ Der **NetScan** ist etwas anderes. Er läuft im Netz des Kunden auf einem Comput
 
 | Von | Nach | Port | Wozu |
 |---|---|---|---|
-| Browser | CMX-Server | TCP 80, 443, UDP 443 | CMX One, Shop, Portal, Links |
-| Browser | Website-Server | TCP 80, 443, UDP 443 | Websites |
+| Browser | CMX-Server, Website-Server | TCP 80, 443, UDP 443 | CMX One, Shop, Portal, Links, Websites |
 | CMX-Server | Website-Server | TCP 22 durch das VPN | Einrichten, ausliefern, Updates |
 | CMX-Server | Scanner | TCP 22 | Scan starten, Bericht holen |
 | Website-Server, Scanner | CMX-Server | TCP 443, 1517 | Agenten melden Zustand und Angriffe |
-| Website-Server | CMX-Server | TCP 443, 465 | Fertige Websites holen, Formulare per Mail senden |
+| Website-Server | CMX-Server | TCP 443, 465 | Websites holen, Sicherungen und Formulare senden |
+| Linux-PC eines Kunden | CMX-Server | TCP 443, 1517 | Überwachung mit Wazuh (7.5) |
 | Andere Mailserver | CMX-Server | TCP 25 | E-Mails empfangen |
-| CMX-Server | Internet | ausgehend | Updates, Zertifikate, Mailversand |
+| CMX-Server | S3-Speicher | TCP 443 | Kopie aller Sicherungen |
+| CMX-Server | Internet | ausgehend | Updates, Mailversand, Virensignaturen |
 
 </div>
 
-Alle Agenten melden sich **selbst** beim CMX-Server. Auf den überwachten Servern braucht es dafür keine offene Tür. CMX-Server und Website-Server arbeiten nur mit IPv4.
+Alle Agenten melden sich **selbst**, dafür braucht es dort keine offene Tür. CMX-Server und Website-Server arbeiten nur mit IPv4.
 
 ## Die Schutzschichten
 
@@ -169,6 +170,24 @@ Bei Websites mit der Vorgabe **«Automatisch»** schärft CMX One die Web-Firewa
 
 Ein möglicher Fehlalarm hält die nächste Stufe auf. Werden echte Besucher abgewiesen, stellt CMX One zurück und meldet es im Ticket. **Vor CMX One selbst** weist Coraza nur eindeutige Angriffe ab. Mehr steht im Handbuch «Web-Firewall, Ports und Sicherheits-Tickets».
 
+### Virenschutz mit ClamAV
+
+CMX One prüft, was hereinkommt. Einen Scanner, der dauernd den ganzen Server durchsucht, gibt es bewusst nicht.
+
+| Was wird geprüft? | Was passiert bei einem Fund? |
+|---|---|
+| Uploads in CMX One und Dateien über das Netzlaufwerk | Die Datei wird abgewiesen und nicht gespeichert. |
+| Anhänge aus Ticket-Postfächern und Belegeingang | Der Anhang fehlt, im Ticket steht der Grund. |
+| Alle ein- und ausgehenden Mails des eigenen Mailservers | Der Mailserver lehnt die Mail ab. |
+| WordPress, bei der täglichen Malware-Prüfung | Der Fund steht bei der Website. |
+
+Zu einem Fund in CMX One oder in einer Mail kommt immer ein Ticket der Gruppe «System».
+
+- **Netz:** kein neuer offener Port. Der CMX-Server lädt viermal am Tag neue Signaturen von `database.clamav.net`, ausgehend über Port 443. Ein Website-Server tut das höchstens einmal am Tag. Mails gehen nur intern an ClamAV.
+- **Arbeitsspeicher:** ClamAV braucht dauernd rund 1 GB. Von selbst schaltet er sich nur ein, wenn der Server mindestens 16 GB hat und davon 3 GB frei sind. Sonst schaltest du ihn unter **System → Pakete** ein.
+- **Fällt ClamAV aus,** bleibt nichts stehen: Dateien werden später nachgeprüft, Mails kommen ungeprüft an. Nach 30 Minuten kommt ein Ticket.
+- **Nicht geprüft** werden Dateien von vor dem Einschalten, Dateien über 500 MB, Archive mit Kennwort und Ende-zu-Ende-verschlüsselte Dateien im Tresor.
+
 ## Firewall einstellen
 
 ### CMX-Server: Regeln beim Anbieter
@@ -192,7 +211,7 @@ Dazu je nach Paket:
 | **Team** | TCP und UDP | 40000–40100 | alle | Bild und Ton in Meetings |
 | **Team** | TCP | 21115–21117 | alle | Fernwartung |
 | **Team** | UDP | 21116 | alle | Fernwartung |
-| **Guard** | TCP | 1514, 1517 | alle | Agenten von Wazuh (1514 nur für alte Agenten) |
+| **Guard** | TCP | 1514, 1517 | alle | Agenten von Wazuh, auch auf Linux-PCs von Kunden (1514 nur für alte Agenten) |
 
 **Business, Shop, Web und Display** brauchen keine weiteren Ports. Hast du alle Pakete installiert, brauchst du alle Regeln aus beiden Tabellen.
 
@@ -423,13 +442,34 @@ Den zweiten Passkey fügst du unter `login.beispiel.ch` in deinem Konto hinzu. T
 
 Beim Thin Client gehört nur der **VPS** ins VPN, damit du ihn warten kannst. Der Kunde merkt davon nichts, und sein Gerät hat keinen Zugang zu deinem Netz. Der VPS bekommt wie jeder Server eine Anbieter-Firewall.
 
+<div style="break-before:page"></div>
+
+### Linux-PCs von Kunden überwachen und trennen
+
+Einen Linux-PC kannst du mit Wazuh überwachen und im Notfall per Klick vom Netz nehmen. Das geht mit Ubuntu, Debian und Linux Mint. **Hole vorher das Einverständnis des Kunden:** Wazuh sieht Anmeldungen, installierte Programme und Änderungen an wichtigen Dateien, aber keine Inhalte von Dokumenten.
+
+| Schritt | So geht es |
+|---|---|
+| **Aufnehmen** | Im Inventar das Gerät öffnen, Karte «Überwachung», «PC aufnehmen». Die angezeigte Zeile führst du einmal auf dem PC aus. Sie gilt 24 Stunden. |
+| **Überwachen** | Auffälliges kommt als Ticket beim Kunden an, dem das Gerät zugeordnet ist. |
+| **Gerät trennen** | Ein Klick in CMX One, mit Passkey. Nach etwa einer Minute bleibt nur die Verbindung zu Wazuh offen, auch nach einem Neustart. |
+| **Wieder verbinden** | Ebenfalls ein Klick. Ist CMX One nicht erreichbar, hilft am PC `sudo cmx-geraet verbinden`. |
+
+- **Beim Kunden muss nichts geöffnet werden.** Der PC meldet sich selbst bei `secure.beispiel.ch`, beim Aufnehmen über Port 443, danach über Port 1517. Auf dem CMX-Server braucht es dafür die Regel für das Paket Guard mit Quelle «alle» (5.1).
+- **Kein VPN:** Der PC des Kunden kommt auch hier nicht in dein Netz.
+- **CMX One trennt nie von selbst.** Automatisch gesperrt wird nur eine einzelne Adresse, die sich am PC zehnmal in zehn Minuten falsch anmeldet, und zwar für eine Stunde.
+- **Grenzen:** Wer am PC schon volle Rechte (Root) hat, kann die Trennung umgehen. Virtuelle Maschinen mit eigener Netzbrücke werden nicht mitgetrennt. Einen Virenschutz ersetzt es nicht.
+
+> [!WARNING] Zuerst an einem eigenen PC ausprobieren
+> Das Trennen ist neu und noch nicht an einem echten Kunden-PC geprüft. Teste Trennen und Wiederverbinden darum zuerst an einem eigenen Linux-PC.
+
 ## Sicherungen
 
 | Was | Wann | Wo |
 |---|---|---|
 | CMX One: Datenbank, Dateien, Zusatzdienste | täglich in der Nacht, 14 Tage | auf dem CMX-Server |
 | Websites: Dateien und Datenbank | täglich in der Nacht, 14 Stände | auf dem Website-Server |
-| CMX One, zweite Kopie mit Kopia | täglich um 03:30, 30 Tage und 12 Monatsstände | S3-Speicher an einem zweiten Standort |
+| CMX One und Websites, zweite Kopie mit Kopia | täglich, 30 Tage und 12 Monatsstände | S3-Speicher an einem zweiten Standort |
 
 > [!WARNING] Eine Sicherung auf demselben Server genügt nicht
 > Fällt der Server ganz aus oder verschlüsselt ihn ein Angreifer, ist sie auch weg. Du brauchst eine Kopie an einem anderen Ort.
@@ -446,8 +486,8 @@ Das übernimmt **Kopia**, ein freies Sicherungsprogramm in CMX One. Du richtest 
 |---|---|
 | **Verschlüsselt** | Die Kopie wird vor dem Verschicken verschlüsselt. Der Anbieter des Speichers kann sie nicht lesen. |
 | **Löschsperre** | 30 Tage im strengen Modus **«Compliance»**: Niemand kann die Kopie vorher löschen, auch du nicht. Kapitel 9 erklärt es an einem Beispiel. |
-| **Speicherplatz** | Ein Bucket je CMX One, benannt wie die Adresse: `one.beispiel.ch`, darin der Ordner `cmx-one`. CMX One legt ihn selbst an, gleich mit Löschsperre. |
-| **Websites** <span class="badge geplant">GEPLANT</span> | Kopia holt die Tagessicherungen vom Website-Server ab und legt sie im selben Bucket unter `sites` ab. |
+| **Speicherplatz** | Ein Bucket je CMX One, benannt wie die Adresse: `one.beispiel.ch`, darin die Ordner `cmx-one` und `sites`. CMX One legt ihn selbst an, gleich mit Löschsperre. |
+| **Websites** | Die Website-Server schicken ihre Tagessicherung über Port 443 an CMX One. Nur CMX One spricht mit dem Speicher, der Website-Server kennt keinen Schlüssel dazu. |
 | **Nicht dabei** | der Server selbst. Dafür brauchst du zusätzlich das Backup des VPS, siehe 8.4. |
 
 Eine neue Firewall-Regel braucht es dafür nicht. **Instanzschlüssel, Repository-Passwort und Zugang zum Speicher** gehören in den Passwort-Manager. Ohne sie lässt sich die Kopie auf einem neuen Server nicht zurückholen. Ein früher verbundener Speicher bleibt ohne Löschsperre, bis du einen neuen Bucket einträgst.
@@ -467,7 +507,7 @@ Nimm immer den **kleinsten** Schritt, der das Problem löst.
 | Ein Kontakt, Beleg oder eine Aufgabe wurde gelöscht | **Papierkorb** in CMX One, 90 Tage lang | nur dieser Eintrag |
 | Einträge sind endgültig gelöscht | **Export** von früher einspielen, mit «Ergänzen» | nichts, Fehlendes kommt dazu |
 | Die Daten von CMX One sind beschädigt | **Sicherung von CMX One** zurückspielen | CMX One mit Dateien und Zusatzdiensten |
-| Eine Website ist kaputt | **Sicherung der Website** | nur diese Website |
+| Eine Website ist kaputt | **System → Backup**, bei der Website «Wiederherstellen» | nur einzelne Dateien oder diese Website |
 | Ein Update des Servers ist misslungen | **Snapshot** des VPS | der ganze Server |
 | Der ganze Server ist weg | **Backup des VPS** oder **Gesamtsicherung**, sonst neuer Server und Kopie aus **Kopia** | der ganze Server |
 
@@ -512,7 +552,7 @@ CMX One sichert seine eigenen Daten. **Den VPS selbst schützt du zusätzlich, u
 
 | | Stufe 1: Kopia | Stufe 2: Gesamtsicherung, zum Beispiel Acronis |
 |---|---|---|
-| **Was wird gesichert?** | CMX One mit Datenbank, Dateien und Zusatzdiensten | ganze Server, dazu PCs und Macs der Kunden |
+| **Was wird gesichert?** | CMX One mit Datenbank, Dateien und Zusatzdiensten, dazu die Websites | ganze Server, dazu PCs und Macs der Kunden |
 | **Wohin?** | in deinen S3-Speicher | in den Speicher der Sicherungssoftware |
 | **Lizenz** | keine | eigene Lizenz |
 | **Wo bedienst du es?** | in CMX One unter System → Backup | in der Konsole der Sicherungssoftware |
@@ -591,12 +631,12 @@ Bei CMX One fragt der Installer nach dem Stand und nimmt auch ein Datum. Hat ein
 
 **Was prüft die Probe von CMX One?** Sie läuft auf dem CMX-Server in einer eigenen Umgebung, echte Daten bleiben unberührt. Sie spielt die Datenbank ein, öffnet den Tresor, sucht jede Datei und versucht, eine gesperrte Kopie zu löschen. Wann sie zuletzt gelang, steht unter **System → Backup** bei «Zurückspielen geprobt». Scheitert sie oder fehlt sie über 10 Tage, kommt ein Ticket.
 
-> [!WARNING] Websites und ganze Server probst du selbst
-> Die Probe von CMX One umfasst weder Websites noch ganze Server. Spiele diese regelmässig auf einem Testserver ein und schreibe das Datum auf.
+> [!WARNING] Ganze Server probst du selbst
+> Die Probe holt jede Woche eine andere Website aus dem Speicher zurück, startet sie aber nicht. Ganze Server prüft sie nicht. Spiele beides ab und zu auf einem Testserver ein.
 
 ## Das Sicherheitspaket
 
-Diese fünf Punkte gehören zusammen. Kein Server ist unangreifbar. Das Paket sorgt dafür, dass ein Angriff schwer ist, früh auffällt und wenig Schaden macht.
+Kein Server ist unangreifbar. Das Paket macht Angriffe schwer, zeigt sie früh und begrenzt den Schaden.
 
 <div class="eng" markdown="1">
 
@@ -604,24 +644,24 @@ Diese fünf Punkte gehören zusammen. Kein Server ist unangreifbar. Das Paket so
 |---|---|---|
 | **1 Türen zu** | Anbieter-Firewall vor **jedem** Server | richtest du ein, Kapitel 5 |
 | | CMX One, Webmail, Kundenportal und Websites ohne VPN, Technik nur mit | vorhanden |
-| | Terminal, Zusatzdienste und SSH aller eigenen Server über **ein** gemeinsames VPN | vorhanden |
+| | Terminal, Zusatzdienste und SSH über **ein** gemeinsames VPN | vorhanden |
 | | NetBird-App nur auf eigenen Geräten, nie beim Kunden | gilt immer |
-| | Fällt das VPN aus, bleibt die Technik zu, Notzugang nur mit Passkey | vorhanden |
+| | Fällt das VPN aus, bleibt die Technik zu | vorhanden |
 | | Unbekannte Ports nach 24 Stunden schliessen | vorhanden |
 | **2 CMX One härter machen** | Anmeldung mit Passkey | vorhanden |
-| | Passkey **nochmals** vor heiklen Aktionen: Aufträge an Server, Tresor, Wiederherstellen | vorhanden |
+| | Passkey **nochmals** vor heiklen Aktionen | vorhanden |
 | | Web-Firewall blockiert: Websites in Stufen, vor CMX One eindeutige Angriffe | vorhanden |
+| | Uploads und Mails auf Viren prüfen (4.4) | vorhanden |
 | **3 Früh merken** | Lücken und Angriffe kommen als Ticket der Gruppe «System» | vorhanden |
+| | Linux-PCs von Kunden überwachen und per Klick trennen (7.5) | vorhanden |
 | | Sicherheitsupdates am selben Tag | Website-Server vorhanden, übrige <span class="badge geplant">GEPLANT</span> |
-| **4 Schaden begrenzen** | Verschlüsselte Sicherungen mit Löschsperre an einem zweiten Standort, jede Woche von selbst geprobt | vorhanden, Kapitel 8 |
+| **4 Schaden begrenzen** | Verschlüsselte Sicherungen, auch der Websites, mit Löschsperre an einem zweiten Standort, jede Woche von selbst geprobt | vorhanden, Kapitel 8 |
 | | Den ganzen VPS täglich sichern, Snapshot vor Updates, unabhängig von CMX One | richtest du ein, Kapitel 8 |
-| **5 Fremder Blick** | Eine unabhängige Firma versucht, CMX One zu knacken (Penetrationstest), **bevor** Sicherheit als Leistung verkauft wird. Eigene Fehler übersieht man leicht. | <span class="badge geplant">GEPLANT</span> |
+| **5 Fremder Blick** | Eine unabhängige Firma versucht, CMX One zu knacken (Penetrationstest), **bevor** du Sicherheit als Leistung verkaufst. | <span class="badge geplant">GEPLANT</span> |
 
 </div>
 
-### Warum der Passkey nochmals gefragt wird
-
-Sonst könnte jemand an deinem offenen Computer Befehle an Server schicken oder den Tresor öffnen. Eine Bestätigung gilt 10 Minuten.
+**Warum wird der Passkey nochmals gefragt?** Sonst könnte jemand an deinem offenen Computer Befehle an Server schicken oder den Tresor öffnen. Eine Bestätigung gilt 10 Minuten.
 
 ## Checkliste für eine neue Installation
 

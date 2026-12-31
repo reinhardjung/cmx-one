@@ -56,15 +56,15 @@ s.box(520, 306, 150, 46, 'Caddy mit Coraza', ['Web-Firewall je Website', 'einste
 s.box(520, 362, 150, 44, 'Astro-Websites', ['fertige Seiten'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff')
 s.box(520, 414, 150, 44, 'WordPress', ['jede für sich abgeschottet'], fill='url(#gr)', stroke='none', tfill='#fff', lfill='#fff')
 s.box(520, 466, 150, 38, 'Datenbank', ['nur intern'], size=11, lsize=9)
-s.box(520, 512, 150, 44, 'Sicherungen, täglich', ['auf demselben Server'], size=11, lsize=9)
+s.box(520, 512, 150, 44, 'Sicherungen, täglich', ['dazu Kopie über CMX One'], size=11, lsize=9)
 s.path([(430, 460), (508, 460)], G); s.num(469, 460, 6, G)
 s.path([(510, 510), (432, 510)], O); s.num(471, 510, 7, O)
 # unten
 Z = 640
 s.box(0, Z, 190, 34, 'Anbieter-Firewall', ['22 nur vom CMX-Server'], size=11, lsize=9, **FW)
 s.box(0, Z + 40, 190, 62, 'Scanner', ['prüft Anschlüsse von aussen', '203.0.113.30'])
-s.box(270, Z, 160, 102, 'Netz des Kunden', ['Router, Domains', '', 'NetScan läuft dort', 'auf einem Computer'], fill='#F3F7FC')
-s.box(510, Z, 170, 102, 'Dienste im Internet', ['Updates, Zertifikate,', 'Mailversand, DNS'], fill='#F3F7FC')
+s.box(270, Z, 160, 102, 'Netz des Kunden', ['Router, Domains', '', 'NetScan, Linux-PCs', 'mit Überwachung'], fill='#F3F7FC')
+s.box(510, Z, 170, 102, 'Dienste im Internet', ['Updates, Zertifikate,', 'Mailversand, DNS,', 'Virensignaturen,', 'S3-Speicher'], fill='#F3F7FC')
 s.path([(95, 566), (95, Z - 2)], G); s.num(95, 603, 8, G)
 s.path([(190, Z + 72), (268, Z + 72)], X); s.num(229, Z + 72, 9, X)
 s.path([(350, Z), (350, 568)], B); s.num(350, 603, 10, B)
@@ -72,7 +72,7 @@ s.path([(410, 566), (410, 603), (595, 603), (595, Z - 2)], X); s.num(505, 603, 1
 # Legende
 s.o.append(f'<line x1="0" x2="680" y1="760" y2="760" stroke="{LINE}"/>')
 leg = [(1, B, 'CMX One: 443, mit Passkey, ohne VPN'), (2, G, 'VPN, darin Verwaltung und SSH: 443, UDP 3478'), (3, O, 'Mail, Meetings, Fernwartung, Agenten: eigene Ports'), (4, B, 'Shop, Portal, Links: 80, 443'), (5, B, 'Websites: 80, 443'), (6, G, 'CMX One steuert Server: SSH (22) durch das VPN'),
-       (7, O, 'Agenten melden sich: 443, 1517'), (8, G, 'Scan starten, Bericht holen: SSH (22)'), (9, X, 'Prüfung mit Einverständnis des Kunden'), (10, B, 'NetScan lädt sein Ergebnis hoch: 443'), (11, X, 'Ausgehend: der CMX-Server fragt selbst an')]
+       (7, O, 'Agenten und Tagessicherungen: 443, 1517'), (8, G, 'Scan starten, Bericht holen: SSH (22)'), (9, X, 'Prüfung mit Einverständnis des Kunden'), (10, B, 'NetScan und Linux-PCs melden sich: 443, 1517'), (11, X, 'Ausgehend: der CMX-Server fragt selbst an')]
 for i, (n, c, t) in enumerate(leg):
     x, y = (10, 780 + i * 16.5) if i < 6 else (370, 780 + (i - 6) * 16.5)
     s.o.append(f'<circle cx="{x}" cy="{y}" r="7" fill="{c}"/>'); s.text(x, y + 2.9, str(n), 8.2, True, '#fff'); s.text(x + 13, y + 3.4, t, 9.8, anchor='start')
