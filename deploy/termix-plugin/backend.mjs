@@ -618,8 +618,8 @@ export const uploadScript = (p) =>
   ['set -eu', `mkdir -p ${UP_DIR}; chmod 700 ${UP_DIR}`, `printf %s ${shQuote(gzipSync(Buffer.from(p.content, 'base64'), { level: 9 }).toString('base64'))} | base64 -d | gzip -dc > ${UP_DIR}/${p.file}.new`, `chmod 700 ${UP_DIR}/${p.file}.new; mv -f ${UP_DIR}/${p.file}.new ${UP_DIR}/${p.file}`, `sha256sum ${UP_DIR}/${p.file} | cut -c1-64`].join('\n');
 
 /** Aufträge: lange laufen losgelöst (Fortschritt über /hosting/poll), kurze direkt */
-export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'helpers', 'create', 'export', 'deploy', 'promote', 'rollback', 'stats', 'status', 'dns', 'backup', 'backups', 'remove'];
-export const LONG_ACTIONS = ['bootstrap', 'create', 'export', 'deploy', 'promote', 'backup', 'remove'];
+export const HOSTING_ACTIONS = ['bootstrap', 'harden', 'state', 'test', 'helpers', 'create', 'export', 'deploy', 'promote', 'rollback', 'stats', 'status', 'dns', 'backup', 'backups', 'send', 'restore', 'remove'];
+export const LONG_ACTIONS = ['bootstrap', 'create', 'export', 'deploy', 'promote', 'backup', 'send', 'restore', 'remove'];
 /** Rücknahme bei WordPress sichert vorher und prüft danach, läuft darum auch losgelöst */
 export const isLong = (p) => LONG_ACTIONS.includes(p.action) || (p.action === 'rollback' && p.type === 'wordpress');
 const MONITOR_ANY = /^[A-Z][A-Z0-9_]{0,40}=[^\x00-\x1f\x7f'"`$\\]{1,500}$/;
@@ -627,21 +627,24 @@ const MONITOR_LINE = /^(BESZEL_URL|BESZEL_KEY|BESZEL_TOKEN|WAZUH_ENROLLMENT_TOKE
 const STATS_SCRIPT = /^https:\/\/([a-z0-9-]+\.)+[a-z0-9-]+\/script\.js$/;
 const STATS_SITE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export function validateJob(p) {
-  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup', 'overwrite_pages', 'content', 'transfer', 'script', 'website']);
+  hostingBase(p, ['action', 'name', 'hostname', 'monitor', 'type', 'domain', 'aliases', 'php', 'artifact', 'token', 'confirm', 'stage', 'setup', 'overwrite_pages', 'content', 'transfer', 'script', 'website', 'stamp']);
   if (!HOSTING_ACTIONS.includes(p.action)) throw hbad();
   // WordPress gleich beim Anlegen einrichten, bevor die Website online geht (23.12.2026)
   if (p.setup !== undefined && (p.action !== 'create' || p.type !== 'wordpress' || !setupOk(p.setup))) throw hbad();
   const dom = (d) => typeof d === 'string' && d.length <= 253 && DOMAIN.test(d);
   // Website exportieren und importieren (Regel 134): Einmal-Schlüssel und Adresse der Übertragung zwischen Server und CMX
   if (p.action === 'export' && (p.type !== 'wordpress' || !transferOk(p.transfer, false))) throw hbad();
-  if (p.transfer !== undefined && p.action !== 'export' && (p.action !== 'create' || p.type !== 'wordpress' || !p.setup || !p.stage || !transferOk(p.transfer, true))) throw hbad();
+  // Tagessicherung abholen und früheren Stand zurückspielen (Regel 186)
+  if (p.action === 'send' ? !/^\d{14}$/.test(p.stamp || '') || !transferOk(p.transfer, false) : p.stamp !== undefined) throw hbad();
+  if (p.action === 'restore' && !transferOk(p.transfer, true)) throw hbad();
+  if (p.transfer !== undefined && !['export', 'send', 'restore'].includes(p.action) && (p.action !== 'create' || p.type !== 'wordpress' || !p.setup || !p.stage || !transferOk(p.transfer, true))) throw hbad();
   if (p.action === 'bootstrap') {
     if (!NAME_RE.test(p.name || '') || !dom(p.hostname)) throw hbad();
     if (p.monitor !== undefined && (!Array.isArray(p.monitor) || p.monitor.length > 24 || p.monitor.some((x) => typeof x !== 'string' || !MONITOR_ANY.test(x)))) throw hbad();
     // unbekannte Namen (neuere CMX-Version, Plugin noch nicht übernommen) weglassen statt den Auftrag abzulehnen (21.12.2026)
     if (p.monitor !== undefined) p.monitor = p.monitor.filter((x) => MONITOR_LINE.test(x));
   }
-  if (['create', 'export', 'deploy', 'promote', 'rollback', 'stats', 'backup', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
+  if (['create', 'export', 'deploy', 'promote', 'rollback', 'stats', 'backup', 'send', 'restore', 'remove'].includes(p.action) && !dom(p.domain)) throw hbad('invalid_domain');
   // Besucher zählen (Regel 153): Adresse des Zählskripts und Kennung der Website; ohne beide = ausschalten
   if (p.action === 'stats' && (!['astro', 'wordpress'].includes(p.type) || (p.script === undefined) !== (p.website === undefined))) throw hbad();
   if (p.script !== undefined && (p.action !== 'stats' || !STATS_SCRIPT.test(p.script) || !STATS_SITE.test(p.website))) throw hbad();
@@ -725,6 +728,10 @@ export function jobBody(p) {
         `unlink "$a/${file}"; rmdir "$a"; exit $rc`,
       ].join('\n');
     }
+    case 'send':
+      return `${bin} send ${shQuote(p.domain)} ${p.stamp} ${JOB_DIR}/${jobId(p)}.in`;
+    case 'restore':
+      return `${bin} restore ${shQuote(p.domain)} ${JOB_DIR}/${jobId(p)}.in`;
     case 'backup':
       return `${bin} backup ${shQuote(p.domain)}`;
     case 'backups': {
@@ -774,7 +781,7 @@ export function jobScript(p) {
 }
 export function validatePoll(p) {
   hostingBase(p, ['job', 'offset']);
-  if (!/^(bootstrap|(create|export|deploy|promote|rollback|backup|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
+  if (!/^(bootstrap|(create|export|deploy|promote|rollback|backup|send|restore|remove)-[a-z0-9_-]{1,253})$/.test(p.job || '') || !Number.isSafeInteger(p.offset) || p.offset < 0 || p.offset > 1e9) throw hbad();
   return p;
 }
 export const pollScript = (p) => `sudo -n bash -c ${shQuote(pollInner(p))}`;

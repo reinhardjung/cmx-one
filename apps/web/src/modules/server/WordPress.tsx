@@ -258,7 +258,7 @@ function WordPressChecksCard({ site: s, reload, onSite }: { site: WpSite; reload
         <div className={row} data-testid="wp-scan">
           <span className="w-40 font-medium">Malware-Prüfung</span>
           {s.scan ? <StatusChip tone={scanN ? 'danger' : 'success'}>{scanN ? `${scanN} Funde` : 'ohne Funde'}</StatusChip> : <StatusChip>noch nicht geprüft</StatusChip>}
-          <span className="flex-1 text-xs text-[var(--muted)]">{s.scan ? `${fmt.dateTime(s.scan.checkedAt)} · täglich automatisch${s.scan.clamav === null ? ' · ClamAV nicht installiert' : ''}` : 'täglich automatisch'}</span>
+          <span className="flex-1 text-xs text-[var(--muted)]">{s.scan ? `${fmt.dateTime(s.scan.checkedAt)} · täglich automatisch${s.scan.clamav === null ? ` · ${s.scan.clamavNote || 'noch ohne Virenscan'}` : ''}` : 'täglich automatisch'}</span>
           {admin ? (
             <Button size="sm" variant="ghost" isPending={busy === 'scan'} isDisabled={running} onPress={() => void act('scan', () => api.wordpress.scan(s.instanceId), 'Prüfung gestartet')} data-testid="wp-scan-run">
               Jetzt prüfen

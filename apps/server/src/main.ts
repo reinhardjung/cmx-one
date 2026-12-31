@@ -1,5 +1,6 @@
 import { startPlatformWorker } from './platform/worker';
 import { startServerJobWorker } from './hostsec/jobs';
+import { startSiteStore } from './site-backups/store';
 import { startWordPressWorker } from './wordpress/worker';
 import { startContactReportWorker } from './reports/contact-report';
 import { hostingOps } from './routes/hosting';
@@ -31,12 +32,14 @@ import { startDisplayHistory } from './display/history';
 import { startDisplayWatch } from './display/watch';
 import { startFleetWorker } from './fleet/hosts';
 import { startReceiptInboxWorker } from './mail/receipt-inbox';
+import { startVirusWorker } from './virus/guard';
 import { startSpamWorker } from './mail/spam';
 import { startNoticeWorker } from './notices';
 import { startTicketMailWorker } from './mail/ticket-mail';
 import { startGeoWorker } from './routes/geo';
 import { startTermixAutoSync } from './routes/terminal';
 import { startAgentWorker } from './monitoring/agents';
+import { startDeviceWatchWorker } from './device-watch/watch';
 import { startAddressSyncWorker } from './dav/address-sync';
 import { startNewsletterSyncWorker } from './newsletter/sync';
 import { startCalendarSyncWorker } from './dav/calendar-sync';
@@ -83,7 +86,7 @@ async function main(): Promise<void> {
   const ring = new KeyRing(config.instanceKey);
   const stopWorker = config.env === 'test' ? () => undefined : startDeliveryWorker(db, ring, (m) => console.log(m), { storageDir: config.storageDir, config });
   // E-Mail-Eingänge (IMAP-Abruf) und Ticket-Antworten
-  const stopInbox = config.env === 'test' ? () => undefined : startTicketMailWorker(db, ring, { storageDir: config.storageDir, maxUploadBytes: config.maxUploadBytes }, (m) => console.log(m));
+  const stopInbox = config.env === 'test' ? () => undefined : startTicketMailWorker(db, ring, { storageDir: config.storageDir, maxUploadBytes: config.maxUploadBytes, config }, (m) => console.log(m));
   // Adressverzeichnis (swisstopo) monatlich aktualisieren
   const stopGeo = config.env === 'test' ? () => undefined : startGeoWorker(db, (m) => console.log(m));
   // 1.12 Adressbücher mit Stalwart abgleichen (CardDAV)
@@ -102,6 +105,8 @@ async function main(): Promise<void> {
   const stopHost = config.env === 'test' || process.env.CMX_HOST_WORKER === '0' ? () => undefined : startServerJobWorker(db, config, (m) => console.log(m));
   // WordPress-Wartung: Zustand, Sicherheitslücken, Malware-Prüfung, Monatsbericht (20.12.2026)
   const stopWp = config.env === 'test' || process.env.CMX_WORDPRESS_WORKER === '0' ? () => undefined : startWordPressWorker(db, config, (m) => console.log(m));
+  // Websites in den Speicher unter System → Backup (Regel 186)
+  const stopStore = config.env === 'test' ? () => undefined : startSiteStore(db, config, (m) => console.log(m));
   // Kundenbericht pro Kontakt: am 25. für den Zeitraum 25. Vormonat bis 24. (Reiny 20.12.2026)
   const stopReports = config.env === 'test' || process.env.CMX_REPORT_WORKER === '0' ? () => undefined : startContactReportWorker(db, config, (m) => console.log(m));
   // Besucherstatistik (Regel 153): jede gehostete Website von selbst zählen
@@ -131,6 +136,8 @@ async function main(): Promise<void> {
   const stopSpam = config.env === 'test' || process.env.CMX_SPAM_WORKER === '0' ? () => undefined : startSpamWorker(db, config, (m) => console.log(m));
   // Belegeingang (Regel 133): PDF-Belege aus ausgewählten Postfächern, alle zwei Minuten
   const stopReceipts = config.env === 'test' || process.env.CMX_RECEIPT_INBOX_WORKER === '0' ? () => undefined : startReceiptInboxWorker(db, config, (m) => console.log(m));
+  // Virenschutz (Regel 188): vorgemerkte Dateien nachprüfen, Erreichbarkeit und Signaturen, im Minutentakt
+  const stopVirus = config.env === 'test' || !config.clamav ? () => undefined : startVirusWorker(db, config, (m) => console.log(m));
   // Aktuelle Warnungen des BACS (Regel 126): einmal am Tag Titel, Datum und Link
   const stopNotices = config.env === 'test' || process.env.CMX_NOTICE_WORKER === '0' ? () => undefined : startNoticeWorker(db, (m) => console.log(m));
   // G33: Papierkorb nach 90 Tagen automatisch leeren
@@ -145,11 +152,14 @@ async function main(): Promise<void> {
   const stopHistory = config.env === 'test' ? () => undefined : startDisplayHistory(db, config, (m) => console.log(m));
   // Geräte pro Kunde: FleetDM alle 15 Minuten abgleichen (nur wenn angebunden)
   const stopFleet = config.env === 'test' ? () => undefined : startFleetWorker(db, config.monitoring, (m) => console.log(m));
+  // Linux-PCs von Kunden (Regel 189): Zustand lesen, offene Aufträge wiederholen, eindeutige Angriffe sperren
+  const stopDevices = config.env === 'test' ? () => undefined : startDeviceWatchWorker(db, config, (m) => console.log(m));
   // Logo der Hauptdomain für CMX One und Hilfeseite: beim Start, dann stündlich (Regel 120)
   const stopLogo = config.env === 'test' ? () => undefined : startSiteLogoWorker(db, config.publicOrigin, (m) => console.log(m));
   const stop = () => {
     stopLogo();
     stopFleet();
+    stopDevices();
     stopDisplay();
     stopHistory();
     stopCal();
@@ -161,12 +171,14 @@ async function main(): Promise<void> {
     stopEmployee();
     stopSpam();
     stopReceipts();
+    stopVirus();
     stopNotices();
     stopTrash();
     stopTransfer();
     stopMonitoring();
     stopHost();
     stopWp();
+    stopStore();
     stopReports();
     stopStats();
     stopTranscript();

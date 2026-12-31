@@ -146,6 +146,8 @@ Kurz gesagt:
 - Wenn du CMX One verändert über ein Netzwerk anbietest (zum Beispiel als gehosteten Dienst), musst du den veränderten Quellcode deinen Nutzerinnen und Nutzern ebenfalls unter der AGPL zur Verfügung stellen.
 - Die Software wird ohne jede Gewährleistung bereitgestellt.
 
+Programme anderer Hersteller, die CMX One als eigene Dienste startet, behalten ihre Lizenz: siehe [Programme anderer Hersteller](docs/DRITTPROGRAMME.md).
+
 Die Namen „CMX One“ und „CLOUD Meister“ sind nicht Teil dieser Lizenz.
 
 Für andere Lizenzbedingungen (z. B. für Hoster oder OEM-Partner) melde dich bei hallo@cloudmeister.ch.

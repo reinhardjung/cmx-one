@@ -5,6 +5,7 @@ Aufruf aus deploy/ (als root, durch services/mail/bootstrap.sh):
   python3 services/mail/stalwart.py setup     Ersteinrichtung (Bootstrap) und Abgleich: CORS, Client-IP, Zertifikat,
                                               Domain, Postfach des Administrators, Systemkonto cmx@, DNS-Vorgaben
   python3 services/mail/stalwart.py cert      Zertifikat von Caddy übernehmen (wöchentlich per Cron), bei Änderung Neustart
+  python3 services/mail/stalwart.py virus     Virenprüfung der Mails nach CMX_VIRUS eintragen oder entfernen (Regel 188)
   python3 services/mail/stalwart.py migrate   Konten und Mails aus dem alten Stalwart 0.13 (Volume stalwart_data) übernehmen
 
 Stalwart 1.x hat keine Konfigurationsdatei und keine REST-Verwaltung mehr: alles sind JMAP-Objekte (urn:stalwart:jmap,
@@ -438,7 +439,7 @@ def setup():
             'domain': BASE, 'imapHost': E.get('CMX_MAIL_HOST', f'mail.{BASE}'), 'imapPort': 993,
             'webmailUrl': f"https://{E.get('CMX_WEBMAIL_HOST', f'webmail.{BASE}')}",
             'scheme': E.get('CMX_MAIL_ADDRESS_SCHEME', 'vorname') or 'vorname', 'adopt': adopt,
-            'webmailSso': {'secret': sso, 'issuer': SSO_ISSUER},
+            'webmailSso': {'secret': sso, 'issuer': SSO_ISSUER}, 'virusToken': virus_token(),
         }
         f = S / 'stalwart_provision.json'
         f.write_text(json.dumps(prov))
@@ -446,6 +447,11 @@ def setup():
         ok(f'Automatische Postfächer für CMX-Benutzer ({prov["scheme"]}@{BASE})')
     except OSError as e:
         fail(f'Zugang für automatische Postfächer nicht geschrieben: {e}'); errors += 1
+
+    try:
+        restart |= virus_hook(j)
+    except JmapError as e:
+        fail(f'Virenprüfung der Mails nicht eingetragen: {e}'); errors += 1
 
     # DNS-Einträge, die Stalwart für die Domain erwartet (MX, SPF, DKIM, DMARC, SRV …)
     try:
@@ -461,6 +467,57 @@ def setup():
         sh('docker', 'restart', f'{P}-stalwart-1')
         wait_http(LOCAL + '/')
     return 1 if errors else 0
+
+
+# ------------------------------------------------------------------ Virenschutz (Regel 188)
+VIRUS_URL = 'http://app:8080/api/v1/mail/virus-check'
+
+
+def virus_token():
+    if not read('stalwart_virus_token'):
+        write('stalwart_virus_token', password() + password())
+    return read('stalwart_virus_token')
+
+
+def virus_hook(j):
+    """Stalwart legt jede Mail vor der Annahme CMX One vor (dort ClamAV). Antwortet CMX One nicht, kommt die Mail trotzdem
+    an (tempFailOnError aus). Liefert True, wenn sich etwas geändert hat."""
+    mine = [h for h in j.all('MtaHook', ['url']) if h.get('url') == VIRUS_URL]
+    want = E.get('CMX_VIRUS') == '1'
+    if want == bool(mine):
+        return False
+    if want:
+        j.call('x:MtaHook/set', {'create': {'v': {
+            'url': VIRUS_URL, 'stages': {'data': True}, 'enable': {'else': 'true'}, 'timeout': 30000, 'tempFailOnError': False,
+            'httpAuth': {'@type': 'Bearer', 'bearerToken': {'@type': 'Value', 'secret': virus_token()}},
+        }}})
+        ok('Mails werden auf Viren geprüft')
+    else:
+        j.call('x:MtaHook/set', {'destroy': [h['id'] for h in mine]})
+        ok('Virenprüfung der Mails ausgeschaltet')
+    return True
+
+
+def virus():
+    if not read('stalwart_admin_password') or (S / 'stalwart_restart_open').exists():
+        return 0
+    # Installationen von vorher: Schlüssel im Zugang der App nachtragen (gleiche Datei, sie ist in den Container eingehängt)
+    f = S / 'stalwart_provision.json'
+    if f.is_file() and f.stat().st_size:
+        prov = json.loads(f.read_text())
+        if prov.get('virusToken') != virus_token():
+            f.write_text(json.dumps({**prov, 'virusToken': virus_token()}))
+    if not wait_http(LOCAL + '/', 60):
+        fail('antwortet nicht, Virenprüfung der Mails nicht abgeglichen')
+        return 1
+    try:
+        if virus_hook(admin()):
+            sh('docker', 'restart', f'{P}-stalwart-1')
+            wait_http(LOCAL + '/')
+    except (JmapError, RuntimeError) as e:
+        fail(f'Virenprüfung der Mails nicht abgeglichen: {e}')
+        return 1
+    return 0
 
 
 def cert():
@@ -577,9 +634,9 @@ def migrate():
 
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
-    if cmd not in ('setup', 'cert', 'migrate'):
+    if cmd not in ('setup', 'cert', 'migrate', 'virus'):
         print(__doc__); sys.exit(2)
     try:
-        sys.exit({'setup': setup, 'cert': cert, 'migrate': migrate}[cmd]())
+        sys.exit({'setup': setup, 'cert': cert, 'migrate': migrate, 'virus': virus}[cmd]())
     except (JmapError, RuntimeError, URLError, OSError) as e:
         fail(str(e)); sys.exit(1)

@@ -832,6 +832,8 @@ export interface FileProcessing {
   updatedAt: IsoDateTime | null;
   /** Anzahl erkannter Zeichen (0 = kein Text) */
   chars: number;
+  /** Virenschutz (Regel 188): Prüfung folgt noch bzw. Datei gesperrt; fehlt = nichts zu melden */
+  virus?: { state: 'pending' | 'infected'; signature: string } | null;
 }
 export type FileInput = Omit<FileRecord, keyof RecordMeta>;
 
@@ -1388,6 +1390,8 @@ export interface BackupOverview {
   jobs?: import('./backup').BackupJob[];
   /** Löschsperre: aus, eingeschaltet (noch nicht geprüft) oder zuletzt mit einem Löschversuch geprüft */
   lock?: { enabled: boolean; provedAt: IsoDateTime | null };
+  /** Websites im selben Speicher (Regel 186) */
+  sites?: import('./backup').SiteInStore[];
   /** letzte bestandene Prüfung mit Probe des Zurückspielens */
   verifiedAt?: IsoDateTime | null;
 }

@@ -3,7 +3,8 @@
  * Termix-Plugins und die Schranken von cmx-instance. Der ganze Weg steht in tests/server/site-transfer.test.ts.
  */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -96,6 +97,18 @@ describe('Aufträge des Termix-Plugins', () => {
     expect(jobScript(validateJob(imp))).toMatch(/ --setup \S+\.in --import \S+\.in/);
     expect(() => validatePoll({ ...base, job: 'export-kunde_ch', offset: 0 })).not.toThrow();
   });
+  it('Tagessicherung holen und Stand zurückspielen (Regel 186)', () => {
+    const send = { ...base, action: 'send', domain: 'kunde.ch', stamp: '20261231031700', transfer: OUT };
+    const back = { ...base, action: 'restore', domain: 'kunde.ch', transfer: IN };
+    for (const j of [send, back]) {
+      const s = jobScript(validateJob(j)) as string;
+      expect(spawnSync('bash', ['-n'], { input: s }).status).toBe(0);
+      expect(s).not.toContain(TOKEN);
+      expect(jobStdin(j)).toContain(`TRANSFER_TOKEN=${TOKEN}\n`);
+    }
+    for (const job of ['send-kunde_ch', 'restore-kunde_ch']) expect(() => validatePoll({ ...base, job, offset: 0 })).not.toThrow();
+    for (const x of [{ ...send, stamp: undefined }, { ...send, stamp: '../../etc' }, { ...send, transfer: IN }, { ...send, domain: 'a;id' }, { ...back, stamp: '20261231031700' }, { ...back, transfer: OUT }, { ...back, transfer: undefined }]) expect(() => validateJob(x)).toThrow();
+  });
   it('alles Unerwartete wird abgelehnt', () => {
     for (const x of [
       { ...exp, type: 'astro' },
@@ -156,5 +169,33 @@ describe('cmx-instance: Schranken beim Importieren', () => {
     mark(`laeuft ${'ab'.repeat(32)}\n`);
     expect(create(null).result.error).toContain('ist nicht fertig');
     expect(readFileSync(join(R, 'wordpress/kunde.ch/html/index.php'), 'utf8')).toBe('bestehend');
+  });
+  it('früherer Stand: Astro wird als neue Fassung aktiv; Beschädigtes oder Links ändern nichts (Regel 186)', () => {
+    const site = join(R, 'astro/seite.ch');
+    mkdirSync(join(site, 'releases/alt'), { recursive: true });
+    writeFileSync(join(site, 'releases/alt/index.html'), 'heute');
+    symlinkSync('releases/alt', join(site, 'current'));
+    writeFileSync(join(site, '.live'), '');
+    const now = () => readFileSync(join(site, 'current/index.html'), 'utf8');
+    const pack = (link: boolean) => {
+      const src = mkdtempSync(join(root, 'p-'));
+      mkdirSync(join(src, 'current'));
+      writeFileSync(join(src, 'current/index.html'), 'früher');
+      if (link) symlinkSync('index.html', join(src, 'current/link'));
+      spawnSync('tar', ['--zstd', '-cf', join(root, 'paket'), '-C', src, 'current']);
+      const b = readFileSync(join(root, 'paket'));
+      return { ...IN, TRANSFER_SHA256: createHash('sha256').update(b).digest('hex'), TRANSFER_SIZE: String(b.length) };
+    };
+    put(join(P, 'curl'), `#!/bin/bash\ncat >/dev/null\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && cp ${root}/paket "$2"; shift; done\n`);
+    expect(run('restore', 'seite.ch', env(OUT)).result.error).toBe('Prüfsumme der Sicherung fehlt.');
+    expect(run('restore', 'fehlt.ch', env(IN)).result.error).toContain('fehlt');
+    expect(run('restore', 'seite.ch', env({ ...pack(false), TRANSFER_SHA256: 'ab'.repeat(32) })).result.error).toContain('nichts geändert');
+    expect(run('restore', 'seite.ch', env(pack(true))).result.error).toContain('Links');
+    expect(now()).toBe('heute');
+    expect(run('restore', 'seite.ch', env(pack(false))).result).toMatchObject({ ok: true, type: 'astro', target: 'current' });
+    expect(now()).toBe('früher');
+    expect(readFileSync(join(site, 'releases/alt/index.html'), 'utf8')).toBe('heute');
+    expect(run('send', 'seite.ch', '20261231031700', env(OUT)).result.error).toContain('gibt es auf dem Server nicht mehr');
+    expect(run('send', 'seite.ch', '../../etc', env(OUT)).result.error).toBe('Ungültiger Stand.');
   });
 });

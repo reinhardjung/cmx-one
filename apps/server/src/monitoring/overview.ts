@@ -219,10 +219,10 @@ async function beszel(cfg: Cfg): Promise<Built> {
 const MAX_BYTES = 5 * 1024 * 1024;
 /** Testersatz für den Indexer und die Wazuh-API (Agentenliste) */
 export const wazuhHooks: { search?: (index: string, body: unknown) => Promise<unknown>; agents?: () => Promise<unknown> } = {};
-type WazuhCfg = NonNullable<ServerConfig['monitoring']['wazuh']>;
+export type WazuhCfg = NonNullable<ServerConfig['monitoring']['wazuh']>;
 
 /** Ein HTTPS-Aufruf an Indexer oder API: Zeit- und Grössengrenze, CA der Installation, feste Fehlercodes */
-function wazuhCall(c: WazuhCfg, url: URL, method: string, auth: { basic?: string; bearer?: string }, body?: string): Promise<{ status: number; text: string }> {
+export function wazuhCall(c: WazuhCfg, url: URL, method: string, auth: { basic?: string; bearer?: string }, body?: string): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const opts = {
       method,
@@ -252,7 +252,7 @@ function wazuhCall(c: WazuhCfg, url: URL, method: string, auth: { basic?: string
   });
 }
 
-async function search(c: WazuhCfg, index: string, body: unknown): Promise<unknown> {
+export async function search(c: WazuhCfg, index: string, body: unknown): Promise<unknown> {
   if (wazuhHooks.search) return wazuhHooks.search(index, body);
   const r = await wazuhCall(c, new URL(`/${index}/_search?ignore_unavailable=true&allow_no_indices=true`, c.url), 'POST', { basic: `${c.user}:${c.password}` }, JSON.stringify(body));
   try {

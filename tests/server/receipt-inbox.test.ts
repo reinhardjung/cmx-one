@@ -7,6 +7,7 @@ import { KeyRing } from '../../apps/server/src/auth/keys';
 import { ImapSession } from '../../apps/server/src/mail/imap';
 import { pollReceiptInbox, receiptInboxHooks } from '../../apps/server/src/mail/receipt-inbox';
 import { fileSentReceipts } from '../../apps/server/src/mail/sent-receipts';
+import { EICAR, fakeClamd } from './fake-clamd';
 import { fakeImap as fakeImapServer, testCert } from './fake-imap';
 import { Client, startServer } from './helpers';
 
@@ -104,6 +105,22 @@ describe('Belegeingang (Regel 133)', () => {
       expect((await user.req('GET', '/api/v1/receipt-inboxes')).status).toBe(403);
       expect(imap.box.commands.some((x) => x.startsWith('SELECT') || x.startsWith('UID STORE'))).toBe(false);
     } finally {
+      await imap.close();
+    }
+  });
+
+  it('Virenschutz (Regel 188): PDF mit Virus wird nicht übernommen, andere schon', async () => {
+    const { imap, srv, save, poll } = await setup();
+    const clamd = await fakeClamd();
+    srv.config.clamav = clamd.target;
+    try {
+      const { body } = await save();
+      imap.add(mail([{ name: 'boese.pdf', data: `%PDF-1.4 ${EICAR}` }, { name: 'gut.pdf', data: samplePdf() }]));
+      expect(await poll(body.id)).toMatchObject({ drafts: 1, review: 0 });
+      expect((await srv.db.query("SELECT 1 FROM file WHERE name = 'boese.pdf'")).rowCount).toBe(0);
+      expect((await srv.db.query("SELECT summary FROM alarm_incident WHERE incident_key = 'virus:upload:Belegeingang Belege'")).rows[0].summary).toContain('boese.pdf');
+    } finally {
+      await clamd.close();
       await imap.close();
     }
   });

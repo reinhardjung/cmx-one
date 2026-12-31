@@ -65,6 +65,8 @@ const KEEP = new Set([
   'backup_request_entry',
   'backup_snapshot',
   'backup_worker',
+  'site_store',
+  'site_copy',
   'accounting_bexio',
   'accounting_bexio_login',
   'alarm_key',
@@ -87,7 +89,7 @@ const KEEP = new Set([
   'notification',
 ]);
 /** werden beim Ersetzen geleert, aber nicht gesichert (Laufzeitdaten) */
-const RUNTIME = new Set(['dav_lock', 'site_transfer', 'file_view']);
+const RUNTIME = new Set(['dav_lock', 'site_transfer', 'file_view', 'site_restore', 'virus_scan']);
 /**
  * Vorgaben: Tabelle → Bedingung, welche bestehenden Zeilen nach dem Leeren stehen bleiben (k = gemerkte Zeile;
  * die Zeilen der ZIP-Datei sind dann schon eingespielt). Reihenfolge: Eltern zuerst.
@@ -351,6 +353,7 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
       throw new ApiError('validation', 'Die Datei stammt aus einer neueren Version von CMX One. Bitte zuerst CMX One aktualisieren, dann importieren.');
     // Dateien zuerst ablegen (bestehende Objekte bleiben unverändert)
     let filesWritten = 0;
+    const unchecked: string[] = [];
     for (const e of entries) {
       const m = /^files\/([0-9a-f-]{36})$/i.exec(e.name);
       if (!m || !UUID_RE.test(m[1]!)) continue;
@@ -359,6 +362,7 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
       await mkdir(join(config.storageDir, 'objects', m[1]!.slice(0, 2)), { recursive: true });
       await writeFile(path, e.data, { mode: 0o600 });
       filesWritten++;
+      unchecked.push(m[1]!);
     }
     const result = await withTx(db, async (tx) => {
       await allowLong(tx);
@@ -451,6 +455,9 @@ export function registerDataTransferRoutes(r: Router, { db, config }: AppDeps): 
       await advanceSequences(tx, tables);
       return { counts, errors, skippedTables: skipped };
     });
+    // Virenschutz (Regel 188): Eingespieltes in Ruhe nachprüfen, der Import wartet nicht darauf
+    if (config.clamav)
+      await db.query("INSERT INTO virus_scan (storage_key, source, state) SELECT k, 'Datenimport', 'pending' FROM unnest($1::text[]) k ON CONFLICT (storage_key) DO UPDATE SET state = 'pending' WHERE virus_scan.state = 'infected'", [unchecked]);
     const rows = Object.values(result.counts).reduce((a, b) => a + b, 0);
     await audit(db, actor, 'settings', 'system', 'import', `Daten eingespielt (${mode === 'replace' ? 'alles ersetzt' : 'ergänzt'}): ${rows} Datensätze, ${filesWritten} Dateien`);
     return { mode, rows, files: filesWritten, errors: result.errors, skippedTables: result.skippedTables };

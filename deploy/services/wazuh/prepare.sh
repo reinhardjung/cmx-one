@@ -16,7 +16,7 @@ fi
 # eine Ziffer und ein Sonderzeichen
 pw() { [[ -s "$S/$1" ]] || (umask 077; printf 'Cmx%s.Wz9-' "$(openssl rand -hex 18)" > "$S/$1"); }
 pw admin_password; pw kibanaserver_password; pw manager_indexer_password; pw api_password; pw wui_password
-pw cmx_reader_password; pw cmx_api_reader_password
+pw cmx_reader_password; pw cmx_api_reader_password; pw cmx_devices_password
 v() { cat "$S/$1"; }
 # Die Komponenten übernehmen die Werte nur beim ersten Start (danach gelten ihre eigenen Speicher, siehe Wazuh-Doku
 # „Credentials“); die Dateien werden darum nur einmal geschrieben.
@@ -31,7 +31,7 @@ printf 'CMX_WAZUH_BASIC=%s\n' "$(printf 'admin:%s' "$(v admin_password)" | base6
 )
 chmod 600 $S/credentials/*.env
 # Lesezugänge für CMX (Docker-Secrets, im App-Container lesbar); Anmeldetoken für Hosting-Server füllt services/setup.sh
-chmod 644 "$S/cmx_reader_password" "$S/cmx_api_reader_password"
+chmod 644 "$S/cmx_reader_password" "$S/cmx_api_reader_password" "$S/cmx_devices_password"
 [[ -e "$S/hosting_enrollment_token" ]] || : > "$S/hosting_enrollment_token"; chmod 644 "$S/hosting_enrollment_token"
 
 # ------------------------------------------------------------------ Zertifikate

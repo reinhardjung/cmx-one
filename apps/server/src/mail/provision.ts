@@ -25,6 +25,8 @@ export interface MailProvisionConfig {
   adopt: Record<string, string>;
   /** Anmeldung im Webmail ohne Passwort (16.12.2026): gemeinsamer Schlüssel mit Bulwark (BULWARK_JWT_AUTH_SECRET) */
   webmailSso: { secret: string; issuer: string } | null;
+  /** Virenschutz (Regel 188): Schlüssel, mit dem Stalwart die Prüfung der Mails anfragt */
+  virusToken?: string;
 }
 
 const INTERNAL = /^http:\/\/[a-z0-9.-]+(:\d{1,5})?$/i;
@@ -59,6 +61,7 @@ export async function loadMailProvision(file: string | undefined): Promise<MailP
     webmailUrl: c.webmailUrl!,
     scheme: MAIL_ADDRESS_SCHEMES.includes(c.scheme as MailAddressScheme) ? (c.scheme as MailAddressScheme) : 'vorname',
     adopt: c.adopt && typeof c.adopt === 'object' ? (c.adopt as Record<string, string>) : {},
+    virusToken: typeof c.virusToken === 'string' && c.virusToken.length >= 32 ? c.virusToken : '',
     webmailSso:
       c.webmailSso && typeof c.webmailSso.secret === 'string' && c.webmailSso.secret.length >= 32 && typeof c.webmailSso.issuer === 'string' && c.webmailSso.issuer
         ? { secret: c.webmailSso.secret, issuer: c.webmailSso.issuer }

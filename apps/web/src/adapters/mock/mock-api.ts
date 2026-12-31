@@ -47,6 +47,8 @@ import {
   INSTANCE_HOSTED_TEXT,
   isWordPress,
   wpUpdateCount,
+  DEVICE_LINK_HOURS,
+  type DeviceWatch,
   type FleetHost,
   type WpRun,
   type WpSite,
@@ -566,6 +568,22 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const owners = new Set(db.state.collections.inventory.filter((i) => !i.deletedAt && i.contactId && key && i.serialNumber.trim().toUpperCase() === key).map((i) => i.contactId!));
       return owners.size === 1 ? { ...h, contactId: [...owners][0]!, assignment: 'serial' as const } : h;
     });
+  const simDevices = new Map<Id, DeviceWatch>();
+  /** Antwort des PCs etwas später */
+  const deviceLater = (id: Id, w: DeviceWatch, ms: number, change: Partial<DeviceWatch>) => {
+    simDevices.set(id, w);
+    setTimeout(() => simDevices.get(id) === w && Object.assign(w, change, { lastSeen: now() }), ms);
+  };
+  const deviceGate = async (id: Id, kind: 'read' | 'write') => {
+    await gate('inventory.write', kind);
+    if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
+    if (!db.state.collections.inventory.some((i) => i.id === id && !i.deletedAt)) throw new ApiError('not_found', 'Gerät nicht gefunden.');
+  };
+  const deviceState = (id: Id): DeviceWatch => {
+    const w = simDevices.get(id);
+    if (!w) return { configured: false, simulated: true, state: 'off', command: null, commandUntil: null, online: null, lastSeen: null, net: 'connected', netAt: null, netBy: null, netFailed: false, blocked: [] };
+    return structuredClone(w);
+  };
   const nlSubs = new Map<string, { lists: { id: number; name: string; status: 'unconfirmed' | 'confirmed' | 'unsubscribed' }[] }>();
   const nlState = (id: string) => {
     const c = db.state.collections.contacts.find((x) => x.id === id && !x.deletedAt);
@@ -946,6 +964,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     b.workerSeenAt = now();
     b.lock = { enabled: s.objectLock, provedAt: s.connected && s.objectLock ? (b.lock?.provedAt ?? now()) : null };
     b.jobs ??= [];
+    // Regel 186: je eine WordPress- und Astro-Website der Beispieldaten mit zwei Ständen
+    b.sites ??= ['WordPress', 'Astro']
+      .flatMap((a) => db.state.collections.instances.filter((i) => !i.deletedAt && i.application === a && i.domain).slice(0, 1))
+      .map((i) => ({
+        domain: i.domain,
+        type: i.application === 'Astro' ? ('astro' as const) : ('wordpress' as const),
+        instanceId: i.id,
+        stands: ['2026-11-26T03:17:00.000Z', '2026-11-25T03:17:00.000Z'].map((at) => ({ id: uuid(), at, sizeBytes: 96 * 1024 ** 2, files: 4120 })),
+        error: null,
+        restore: null,
+      }));
     return b;
   };
   const mockBackupJob = async (kind: 'backup' | 'connect' | 'verify') => {
@@ -970,6 +999,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
   };
   // G01: simulierter Dateibaum je Snapshot-Quelle (Auflistung und Bereitstellung sofort fertig)
   const MOCK_TREE: Record<string, Record<string, { kind: 'dir' | 'file'; size: number }>> = {
+    wordpress: { 'wp-content': { kind: 'dir', size: 0 }, 'wp-content/uploads': { kind: 'dir', size: 0 }, 'wp-content/uploads/titelbild.jpg': { kind: 'file', size: 240_120 }, 'db.sql': { kind: 'file', size: 3_200_410 } },
+    astro: { current: { kind: 'dir', size: 0 }, 'current/index.html': { kind: 'file', size: 18_220 } },
     Datenbank: { 'cmx.dump': { kind: 'file', size: 12 * 1024 ** 2 } },
     Dateiablage: { objects: { kind: 'dir', size: 0 }, 'objects/3f': { kind: 'dir', size: 0 }, 'objects/3f/3fa9c1e2.bin': { kind: 'file', size: 48_211 }, 'objects/a7': { kind: 'dir', size: 0 }, 'objects/a7/a71b0d44.bin': { kind: 'file', size: 1_204_331 }, 'LIESMICH.txt': { kind: 'file', size: 412 } },
   };
@@ -3710,6 +3741,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.persist();
         return mockProcessing(f);
       },
+      /** Ohne Server gibt es keinen Virenschutz */
+      async releaseVirus() {
+        await gate('files.write', 'write');
+        throw new ApiError('conflict', 'Diese Datei ist nicht gesperrt.');
+      },
     },
     /* Claude für Websites (simuliert): Anthropic wird nie angesprochen */
     claude: {
@@ -4173,7 +4209,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         },
         async scan(id) {
           await hsAdmin('instances.write');
-          wpOf(id).scan = { checkedAt: now(), coreModified: [], pluginModified: [], uploadsPhp: [], patterns: [], clamav: null };
+          wpOf(id).scan = { checkedAt: now(), coreModified: [], pluginModified: [], uploadsPhp: [], patterns: [], clamav: [], clamavNote: '' };
           const r = run(id, 'scan', 'Malware-Prüfung: nichts gefunden', [{ step: 'core', state: 'ok', msg: 'Alle Core-Dateien unverändert' }]);
           db.persist();
           return r;
@@ -5759,16 +5795,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (w && mockUpdateRun?.state === 'requested') {
           db.state.settings.packages = w.packages.length === PACKAGE_KEYS.length ? null : w.packages;
           mockAi = w.ai;
+          mockVirus = w.virus;
           mockUpdateRun = { ...mockUpdateRun, state: 'succeeded', finishedAt: now(), log: 'Fertig.\n' };
           mockPackages = null;
           db.persist();
         }
         return mockPackagesOverview(db.state.settings.packages);
       },
-      async change(packages: PackageKey[], ai: AiSize) {
+      async change(packages: PackageKey[], ai: AiSize, virus: boolean) {
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         if (mockUpdateRun?.state === 'requested') throw new ApiError('conflict', `Es läuft bereits ein Auftrag (${mockUpdateRun.targetLabel}).`);
-        mockPackages = { packages: withRequired(packages), ai };
+        mockPackages = { packages: withRequired(packages), ai, virus };
         mockUpdateRun = { state: 'requested', target: 'pakete', targetLabel: 'Pakete', action: 'update', version: '', from: null, startedAt: null, finishedAt: null, log: '' };
         return mockPackagesOverview(db.state.settings.packages);
       },
@@ -6867,6 +6904,32 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     // Newsletter (Listmonk, 16.12.2026) – Testdaten: drei Listen, Abonnements je E-Mail im Speicher
+    // Linux-PC überwachen (Regel 189): Der nachgebildete PC meldet sich nach vier Sekunden und bestätigt Aufträge nach zwei
+    deviceWatch: {
+      async get(id) {
+        await deviceGate(id, 'read');
+        return deviceState(id);
+      },
+      async link(id) {
+        await deviceGate(id, 'write');
+        if (deviceState(id).net !== 'connected') throw new ApiError('conflict', 'Der PC ist vom Netz getrennt. Bitte zuerst wieder verbinden.');
+        deviceLater(id, { ...deviceState(id), state: 'link', command: `wget -qO- https://one.example.invalid/pc/${crypto.randomUUID()} | sudo bash`, commandUntil: new Date(Date.now() + DEVICE_LINK_HOURS * 3600_000).toISOString() }, 4_000, { state: 'active', command: null, commandUntil: null, online: true });
+        return deviceState(id);
+      },
+      async separate(id, separated) {
+        await deviceGate(id, 'write');
+        const w = deviceState(id);
+        if (w.state !== 'active') throw new ApiError('conflict', 'Dieses Gerät wird nicht überwacht.');
+        deviceLater(id, { ...w, net: separated ? 'separating' : 'reconnecting', netAt: now(), netBy: user().displayName }, 2_000, { net: separated ? 'separated' : 'connected' });
+        return deviceState(id);
+      },
+      async end(id) {
+        await deviceGate(id, 'write');
+        if (deviceState(id).net !== 'connected') throw new ApiError('conflict', 'Der PC ist vom Netz getrennt. Bitte zuerst wieder verbinden.');
+        simDevices.delete(id);
+        return deviceState(id);
+      },
+    },
     fleet: {
       async contactHosts(contactId) {
         await gate('contacts.read', 'read');
@@ -6974,14 +7037,19 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     backup: {
       async browse(snapshotId, from) {
         await gate('settings.manage', 'write');
-        let snap = mockBackup().snapshots.find((x) => x.id === snapshotId);
+        const find = (sid: string): { id: string; source: string } | undefined => {
+          const b = mockBackup();
+          const w = b.sites?.find((x) => x.stands.some((y) => y.id === sid));
+          return w ? { id: sid, source: w.type } : b.snapshots.find((x) => x.id === sid);
+        };
+        let snap = find(snapshotId);
         let path: string[] = [];
         if (from) {
           const parent = ownBackupRequest(from.requestId, 'browse');
           const e = parent.entries.find((x) => x.name === from.name);
           if (!e) throw new ApiError('not_found', 'Eintrag nicht gefunden.');
           if (e.kind !== 'dir') throw new ApiError('validation', 'Nur Ordner lassen sich öffnen.');
-          snap = mockBackup().snapshots.find((x) => x.id === parent.snapshotId);
+          snap = find(parent.snapshotId);
           path = [...parent.path, e.name];
         }
         if (!snap) throw new ApiError('not_found', 'Snapshot nicht gefunden.');
@@ -7023,6 +7091,16 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         await gate('backup.read', 'read');
         if (db.controls.servicesDown) throw new ApiError('unavailable', 'Der Sicherungsdienst (Kopia) ist nicht erreichbar.');
         return structuredClone(mockBackup());
+      },
+      async restoreSite(snapshotId) {
+        await gate('settings.manage', 'write');
+        const w = mockBackup().sites?.find((x) => x.stands.some((y) => y.id === snapshotId));
+        if (!w) throw new ApiError('not_found', 'Diesen Stand gibt es nicht mehr.');
+        return db.transaction(() => {
+          w.restore = { state: 'succeeded', error: null, at: now() };
+          audit('instance', w.instanceId!, 'update', `Website zurückgesetzt (${w.domain}, simuliert)`);
+          return structuredClone(mockBackup());
+        });
       },
       async runNow() {
         await gate('backup.manage', 'write');
@@ -7103,7 +7181,8 @@ function mockHandbookUrl(id: string, title: string): string {
   return mockHandbookUrls.get(id)!;
 }
 let mockUpdateRun: import('@cmx/contracts').SystemUpdateRun | null = null;
-let mockPackages: { packages: PackageKey[]; ai: AiSize } | null = null;
+let mockPackages: { packages: PackageKey[]; ai: AiSize; virus: boolean } | null = null;
+let mockVirus = true;
 let mockAi: AiSize = 'gross';
 const mockVpn: import('@cmx/contracts').SystemVpnOverview = { installed: true, available: true, unavailableReason: null, shared: false, confirmed: false, url: 'https://vpn.example.ch', connected: true, downSince: null, locked: true, off: false, emergency: null, myIp: '203.0.113.7', websites: [], run: null };
 let mockVpnNext: Partial<typeof mockVpn> = {};
@@ -7113,7 +7192,7 @@ async function mockVpnOrder(next: Partial<typeof mockVpn>) {
   return { ...mockVpn, run: mockUpdateRun };
 }
 const mockPackagesOverview = (packages: PackageKey[] | null | undefined): SystemPackagesOverview => ({
-  packages: packages ?? PACKAGE_KEYS, ai: mockAi, available: true, unavailableReason: null, server: { memMb: 24_000, cpus: 8, diskFreeGb: 240 }, run: mockUpdateRun?.target === 'pakete' ? mockUpdateRun : null,
+  packages: packages ?? PACKAGE_KEYS, ai: mockAi, virus: mockVirus, available: true, unavailableReason: null, server: { memMb: 24_000, cpus: 8, diskFreeGb: 240 }, run: mockUpdateRun?.target === 'pakete' ? mockUpdateRun : null,
 });
 function mockUpdates(): import('@cmx/contracts').SystemUpdateOverview {
   const installed = String(__CMX_VERSION__);

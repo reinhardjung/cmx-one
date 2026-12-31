@@ -58,8 +58,9 @@ export interface WpScan {
   pluginModified: { plugin: string; file: string; message: string }[];
   uploadsPhp: string[];
   patterns: string[];
-  /** null = ClamAV auf dem Server nicht installiert */
+  /** null = Virenscan ausgelassen, Grund in clamavNote */
   clamav: string[] | null;
+  clamavNote: string;
 }
 export const wpScanFindings = (s: WpScan) => s.coreModified.length + s.pluginModified.length + s.uploadsPhp.length + s.patterns.length + (s.clamav?.length ?? 0);
 

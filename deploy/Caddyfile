@@ -37,6 +37,8 @@
 		directives `
 			# Netzscans: sonst schriebe ein Treffer IP-Adresse und Link ins Protokoll (Regel 150)
 			SecRule REQUEST_URI "@beginsWith /netscan/" "id:150000,phase:1,pass,nolog,ctl:ruleEngine=Off"
+			# Linux-PC aufnehmen: Link und IP-Adresse nicht ins Protokoll (Regel 189)
+			SecRule REQUEST_URI "@beginsWith /pc/" "id:189000,phase:1,pass,nolog,ctl:ruleEngine=Off"
 			# Rechnungsseite: sonst schriebe ein Treffer IP-Adresse und Link ins Protokoll (Regel 151)
 			SecRule REQUEST_URI "@beginsWith /beleg/" "id:151000,phase:1,pass,nolog,ctl:ruleEngine=Off"
 			Include @coraza.conf-recommended
@@ -131,6 +133,32 @@
 		reverse_proxy app:8080
 	}
 	handle @netscanAlle {
+		respond 404
+	}
+
+	# Linux-PC aufnehmen (Regel 189, 31.12.2026): Skript zum einmaligen Link und die Anmeldung. Gleiche Bauweise, ohne Zugriffsprotokoll.
+	@pcAlle path /pc/*
+	log_skip @pcAlle
+	@pc {
+		method GET HEAD
+		path_regexp pc ^/pc/([0-9a-f-]{36})$
+	}
+	handle @pc {
+		rewrite * /pc/{re.pc.1}
+		reverse_proxy app:8080
+	}
+	@pcStart {
+		method POST
+		path_regexp pcStart ^/pc/([0-9a-f-]{36})/start$
+	}
+	handle @pcStart {
+		request_body {
+			max_size 1KB
+		}
+		rewrite * /pc/{re.pcStart.1}/start
+		reverse_proxy app:8080
+	}
+	handle @pcAlle {
 		respond 404
 	}
 

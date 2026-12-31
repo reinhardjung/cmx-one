@@ -5,6 +5,7 @@ import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput 
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
 import type { Sitescan, SitescanConfirm, SitescanInput, SitescanStatus } from './sitescan';
+import type { DeviceWatch } from './device-watch';
 import type { Netscan, NetscanDocResult, NetscanInput, NetscanOverview, NetscanStatus, NetscanTargets, NetscanVia } from './netscan';
 import type { Webscan, WebscanInput, WebscanScannerInput, WebscanScannerResult, WebscanSetup, WebscanStatus } from './webscan';
 import type { MonitorDetail, MonitorOverview, MonitorSourceKey } from './monitor';
@@ -457,6 +458,16 @@ export interface CmxApi {
     remove(id: Id): Promise<void>;
   };
   inventory: ResourceService<InventoryItem, InventoryItemInput>;
+  /** Linux-PC überwachen und vom Netz trennen (Regel 189), am Gerät im Inventar; nur Administration */
+  deviceWatch: {
+    get(itemId: Id): Promise<DeviceWatch>;
+    /** Befehl zum Aufnehmen; ein früherer gilt sofort nicht mehr */
+    link(itemId: Id): Promise<DeviceWatch>;
+    /** true = trennen, false = wieder verbinden; der PC bestätigt meist innert einer Minute */
+    separate(itemId: Id, separated: boolean): Promise<DeviceWatch>;
+    /** Überwachung beenden: Der PC räumt Wazuh und das Programm selbst weg */
+    end(itemId: Id): Promise<DeviceWatch>;
+  };
   devices: ResourceService<InventoryDevice, InventoryDeviceInput>;
   handovers: ResourceService<InventoryHandover, InventoryHandoverInput>;
   files: ResourceService<FileRecord, FileInput> & {
@@ -478,6 +489,8 @@ export interface CmxApi {
     processing(id: Id): Promise<FileProcessing>;
     /** 6.4 Erneut verarbeiten; forceOcr: Texterkennung auch für PDFs mit vorhandenem Text */
     reprocess(id: Id, forceOcr?: boolean): Promise<FileProcessing>;
+    /** Virenschutz (Regel 188): Sperre nach einem Fehlalarm aufheben, nur Administration */
+    releaseVirus(id: Id): Promise<FileProcessing>;
   };
   /** Website mit Claude generieren: Beschreibung an der Instanz, Läufe (starten nur Administration) */
   siteGeneration: {
@@ -886,7 +899,7 @@ export interface CmxApi {
   systemPackages: {
     overview(): Promise<SystemPackagesOverview>;
     /** Auftrag an den Server: sichern, Dienste einrichten bzw. anhalten (Daten bleiben), Menüs anpassen */
-    change(packages: PackageKey[], ai: AiSize): Promise<SystemPackagesOverview>;
+    change(packages: PackageKey[], ai: AiSize, virus: boolean): Promise<SystemPackagesOverview>;
   };
   /** System → VPN (Regel 181, nur Administration): Zustand der Sperre, Notzugang, gemeinsames VPN */
   systemVpn: {
@@ -1056,6 +1069,8 @@ export interface CmxApi {
     extract(requestId: Id, name: string): Promise<BackupExtract>;
     extractStatus(id: Id): Promise<BackupExtract>;
     download(id: Id): Promise<Blob>;
+    /** Website auf einen Stand aus dem Speicher zurücksetzen (Regel 186) */
+    restoreSite(snapshotId: string): Promise<BackupOverview>;
   };
 }
 
@@ -1106,6 +1121,8 @@ export interface SystemPackagesOverview {
   packages: PackageKey[];
   /** null = eigene KI ausserhalb dieses Servers oder keine: nicht umschaltbar */
   ai: AiSize | null;
+  /** Virenschutz (Regel 188) eingeschaltet */
+  virus: boolean;
   available: boolean;
   unavailableReason: string | null;
   /** dieser Server; freier Platz unbekannt = null */

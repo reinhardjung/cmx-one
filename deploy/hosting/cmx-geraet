@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""CMX One – Linux-PC vom Netz trennen und wieder verbinden (Regel 189, 31.12.2026).
+
+Läuft AUF DEM PC eines Kunden als root, nie auf einem Server (cmx-geraet-aufnahme richtet es ein und weist Server ab).
+Aufrufe:
+  ohne Angabe               von Wazuh (wazuh-execd): Auftrag aus CMX One als JSON auf der Standardeingabe
+  pruefen                   jede Minute (cmx-geraet-pruefen.timer): Sperre aufrechterhalten, Adresse von Wazuh nachführen
+  start                     beim Einschalten, bevor das Netz da ist
+  sudo cmx-geraet verbinden Notweg vor Ort: Trennung aufheben, ohne Netz und ohne CMX One
+  sudo cmx-geraet stand     zeigt, ob der PC getrennt ist
+  sudo cmx-geraet entfernen Überwachung ganz vom PC nehmen
+
+Getrennt heisst: eigene nftables-Tabelle, die alles verwirft ausser dem PC selbst (lo), der Verbindung zu Wazuh (TCP 1517,
+nur zu dessen Adresse) und was die Netzwerkkarte für ihre Adresse braucht (DHCP, IPv6-Nachbarn). Andere Firewall-Regeln
+bleiben unberührt. Der Stand liegt auf der Platte und gilt darum auch nach einem Neustart.
+Rückmeldung: Eine Datei «stand/<Zustand>-<Nummer>», die Wazuh überwacht; CMX One liest den Namen. Jeder Auftrag hat eine
+Nummer. Ein alter oder doppelter Auftrag ändert nichts, er wird nur nochmals gemeldet.
+"""
+import fcntl
+import ipaddress
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+BASE = os.environ.get('CMX_GERAET_BASE', '')  # nur für Tests
+DIR = f'{BASE}/var/lib/cmx-geraet'
+STATE = f'{DIR}/zustand.json'
+REPORT = f'{DIR}/stand'
+CONF = f'{BASE}/etc/cmx/geraet.json'
+OSSEC = f'{BASE}/var/ossec'
+PORT = 1517
+TABLE, BLOCK = 'cmx_geraet', 'cmx_sperre'
+BLOCK_TIME = '1h'
+# So lange darf Wazuh ohne Verbindung sein, bevor der getrennte PC kurz nach der neuen Adresse fragt, und Abstand der Fragen
+LOST, ASK_EVERY = 120, 300
+ORDER_MAX = 65535
+NAME_RE = re.compile(r'pc-[a-z0-9-]{1,60}')
+
+
+def log(text):
+    line = f"{time.strftime('%Y/%m/%d %H:%M:%S')} cmx-geraet: {text}\n"
+    try:
+        with open(f'{OSSEC}/logs/active-responses.log', 'a') as f:
+            f.write(line)
+    except OSError:
+        pass
+    if sys.stderr.isatty():
+        sys.stderr.write(text + '\n')
+
+
+def run(*cmd, data=None, limit=20):
+    try:
+        return subprocess.run(cmd, input=data, capture_output=True, text=True, timeout=limit)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return subprocess.CompletedProcess(cmd, 1, '', str(e))
+
+
+def load():
+    try:
+        with open(STATE) as f:
+            s = json.load(f)
+    except (OSError, ValueError):
+        s = {}
+    return {'getrennt': s.get('getrennt') is True, 'nr': s.get('nr') if isinstance(s.get('nr'), int) else 0, 'adressen': [a for a in s.get('adressen') or [] if ip(a)],
+            'weg_seit': s.get('weg_seit'), 'gefragt': s.get('gefragt') or 0}
+
+
+def save(s):
+    os.makedirs(DIR, mode=0o755, exist_ok=True)
+    tmp = STATE + '.neu'
+    with open(tmp, 'w') as f:
+        json.dump(s, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, STATE)
+    fd = os.open(DIR, os.O_RDONLY)
+    os.fsync(fd)
+    os.close(fd)
+
+
+def ip(v):
+    try:
+        return ipaddress.ip_address(str(v).split('%')[0])
+    except ValueError:
+        return None
+
+
+def report(s, word=None):
+    """Datei für Wazuh: Der Name trägt den Zustand, der Inhalt ändert sich bei jeder Meldung"""
+    os.makedirs(REPORT, mode=0o755, exist_ok=True)
+    name = f"{word or ('getrennt' if s['getrennt'] else 'verbunden')}-{s['nr']}"
+    with open(f'{REPORT}/{name}', 'w') as f:
+        f.write(f'{time.time()}\n')
+    for x in os.listdir(REPORT):
+        if x != name:
+            os.unlink(f'{REPORT}/{x}')
+
+
+def manager():
+    try:
+        with open(f'{OSSEC}/etc/ossec.conf') as f:
+            m = re.search(r'<endpoint>\s*(?:https://)?\[?([^\s<\]/]+?)\]?(?::\d+)?(?:/[^<]*)?\s*</endpoint>', f.read())
+    except OSError:
+        return None
+    return m and m.group(1)
+
+
+def resolve():
+    """Adressen von Wazuh; höchstens 6 Sekunden, auch wenn der Namensdienst nicht antwortet"""
+    host = manager()
+    if not host:
+        return []
+    if ip(host):
+        return [str(ip(host))]
+    r = run('timeout', '6', 'getent', 'ahosts', host)
+    found = [ip(line.split()[0]) for line in r.stdout.splitlines() if line.split()]
+    return sorted({str(a) for a in found if a and not a.is_loopback and not a.is_unspecified})[:8]
+
+
+def nft(text):
+    r = run('nft', '-f', '-', data=text)
+    if r.returncode:
+        log(f"nft: {(r.stderr or 'Fehler').strip()[:300]}")
+    return r.returncode == 0
+
+
+def rules(addresses, dns=()):
+    """Ganze Tabelle in einem Schritt ersetzen: Es gibt keinen Moment ohne Sperre und keine halbe Sperre"""
+    def pick(v):
+        return [a for a in addresses if ip(a).version == v]
+    out, inn = [], []
+    for v, fam in ((4, 'ip'), (6, 'ip6')):
+        if pick(v):
+            these = '{ ' + ', '.join(pick(v)) + ' }'
+            out.append(f'{fam} daddr {these} tcp dport {PORT} accept')
+            inn.append(f'{fam} saddr {these} tcp sport {PORT} accept')
+    for d in dns:
+        fam = 'ip' if ip(d).version == 4 else 'ip6'
+        for p in ('udp', 'tcp'):
+            out.append(f'{fam} daddr {d} {p} dport 53 accept')
+            inn.append(f'{fam} saddr {d} {p} sport 53 accept')
+    nd = 'icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept'
+    nl = '\n    '
+    return f'''table inet {TABLE}
+delete table inet {TABLE}
+table inet {TABLE} {{
+  chain ein {{
+    type filter hook input priority -350; policy drop;
+    iif lo accept
+    {nl.join(inn)}
+    udp sport 67 udp dport 68 accept
+    udp sport 547 udp dport 546 accept
+    {nd}
+  }}
+  chain aus {{
+    type filter hook output priority -350; policy drop;
+    oif lo accept
+    {nl.join(out)}
+    udp sport 68 udp dport 67 accept
+    udp sport 546 udp dport 547 accept
+    {nd}
+  }}
+  chain weiter {{
+    type filter hook forward priority -350; policy drop;
+  }}
+}}
+'''
+
+
+def active():
+    return run('nft', 'list', 'table', 'inet', TABLE).returncode == 0
+
+
+def name():
+    try:
+        with open(CONF) as f:
+            n = json.load(f).get('name')
+        return n if isinstance(n, str) and NAME_RE.fullmatch(n) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def isolate(s):
+    # Ohne Adresse von Wazuh käme der PC von aussen nie mehr zurück: dann lieber gar nicht trennen
+    addresses = resolve() or s['adressen']
+    if not addresses:
+        log('nicht getrennt: Adresse von Wazuh unbekannt')
+        report(s, 'fehler')
+        return False
+    if not nft(rules(addresses)):
+        report(s, 'fehler')
+        return False
+    s.update(getrennt=True, adressen=addresses, weg_seit=None, gefragt=0)
+    save(s)
+    log(f"PC vom Netz getrennt (Auftrag {s['nr']}), frei bleibt Wazuh: {', '.join(addresses)}")
+    return True
+
+
+def connect(s, why):
+    # zuerst merken, dann öffnen: Bricht es dazwischen ab, öffnet die Prüfung jede Minute
+    s.update(getrennt=False, weg_seit=None, gefragt=0)
+    save(s)
+    if active() and not nft(f'delete table inet {TABLE}\n'):
+        return False
+    log(f'PC wieder verbunden ({why})')
+    return True
+
+
+def protected():
+    """Adressen, die nie gesperrt werden: Wazuh, Router, Namensdienst und der PC selbst"""
+    keep = set(load()['adressen']) | set(resolve()) | set(nameservers())
+    for fam in ('-4', '-6'):
+        for line in run('ip', fam, 'route', 'show', 'default').stdout.splitlines():
+            keep |= set(re.findall(r'via (\S+)', line))
+    for a in run('ip', '-o', 'addr', 'show').stdout.splitlines():
+        keep |= set(re.findall(r'inet6? ([^/\s]+)', a))
+    return {str(ip(a)) for a in keep if ip(a)}
+
+
+def block(value):
+    a = ip(value)
+    if not a or a.is_loopback or a.is_unspecified or a.is_multicast or a.is_link_local or str(a) in protected():
+        log(f'Adresse nicht gesperrt: {value}')
+        return False
+    kind = 'v4' if a.version == 4 else 'v6'
+    # add: legt nur an, was fehlt; laufende Sperren anderer Adressen bleiben
+    done = nft(f'''add table inet {BLOCK}
+add set inet {BLOCK} v4 {{ type ipv4_addr; flags timeout; size 1000; }}
+add set inet {BLOCK} v6 {{ type ipv6_addr; flags timeout; size 1000; }}
+add chain inet {BLOCK} ein {{ type filter hook input priority -340; policy accept; }}
+add chain inet {BLOCK} weiter {{ type filter hook forward priority -340; policy accept; }}
+flush chain inet {BLOCK} ein
+flush chain inet {BLOCK} weiter
+add rule inet {BLOCK} ein ip saddr @v4 drop
+add rule inet {BLOCK} ein ip6 saddr @v6 drop
+add rule inet {BLOCK} weiter ip saddr @v4 drop
+add rule inet {BLOCK} weiter ip6 saddr @v6 drop
+add element inet {BLOCK} {kind} {{ {a} timeout {BLOCK_TIME} }}
+''')
+    if done:
+        log(f'Adresse {a} für 1 Stunde gesperrt')
+    return done
+
+
+def nameservers():
+    found = []
+    for p in ('/run/systemd/resolve/resolv.conf', '/etc/resolv.conf'):
+        try:
+            with open(BASE + p) as f:
+                found += re.findall(r'^\s*nameserver\s+(\S+)', f.read(), re.M)
+        except OSError:
+            pass
+    return [str(ip(a)) for a in dict.fromkeys(found) if ip(a) and not ip(a).is_loopback][:3]
+
+
+def connected():
+    try:
+        with open(f'{OSSEC}/var/run/wazuh-agentd.state') as f:
+            return re.search(r"^status='connected'", f.read(), re.M) is not None
+    except OSError:
+        return False
+
+
+def check(s, boot=False):
+    if not s['getrennt']:
+        if active():
+            nft(f'delete table inet {TABLE}\n')
+        if boot:
+            report(s)
+        return
+    if boot or not active():
+        nft(rules(s['adressen']))
+        if boot:
+            report(s)
+            return
+    if connected():
+        if s['weg_seit']:
+            s['weg_seit'] = None
+            save(s)
+        return
+    now = int(time.time())
+    if not s['weg_seit'] or s['weg_seit'] > now:
+        s['weg_seit'] = now
+        save(s)
+        return
+    if now - s['weg_seit'] < LOST or 0 <= now - s['gefragt'] < ASK_EVERY:
+        return
+    # Hat der Server eine neue Adresse? Dafür ist der Namensdienst wenige Sekunden erreichbar, sonst nichts
+    s['gefragt'] = now
+    save(s)
+    try:
+        nft(rules(s['adressen'], nameservers()))
+        run('resolvectl', 'flush-caches', limit=5)
+        fresh = resolve()
+    finally:
+        nft(rules(s['adressen']))
+    if fresh and fresh != s['adressen']:
+        s['adressen'] = fresh
+        save(s)
+        nft(rules(fresh))
+        log(f"neue Adresse von Wazuh: {', '.join(fresh)}")
+    if run('systemctl', 'is-active', '-q', 'wazuh-agent').returncode:
+        run('systemctl', 'restart', 'wazuh-agent', limit=60)
+
+
+def order(s):
+    """Auftrag aus CMX One, geprüft: nur für diesen PC, nur bekannte Befehle"""
+    line = sys.stdin.readline(ORDER_MAX + 1)
+    try:
+        d = json.loads(line)
+        if d.get('command') != 'enable':
+            return 0
+        ar = d['wazuh']['active_response']
+        words = str(ar.get('extra_arguments') or '').split()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        log('Auftrag nicht lesbar')
+        return 1
+    if len(words) != 3 or not name() or words[0] != name():
+        log('Auftrag abgelehnt: nicht für diesen PC')
+        return 1
+    what, value = words[1:]
+    if what == 'sperren':
+        return 0 if block(value) else 1
+    if what not in ('trennen', 'verbinden', 'entfernen') or not re.fullmatch(r'[1-9]\d{0,8}', value):
+        log('Auftrag abgelehnt: unbekannt')
+        return 1
+    nr = int(value)
+    if nr <= s['nr']:
+        report(s)
+        return 0
+    if what == 'trennen':
+        s['nr'] = nr
+        if not isolate(s):
+            # Nummer nicht verbraucht: CMX One versucht es mit derselben nochmals
+            return 1
+        report(s)
+        return 0
+    s['nr'] = nr
+    if not connect(s, f'Auftrag {nr}'):
+        return 1
+    if what == 'entfernen':
+        report(s, 'entfernt')
+        # Wazuh soll die Meldung noch senden können; danach räumt sich alles selbst weg
+        run('systemd-run', '--collect', '--on-active=60', f'{BASE}/usr/local/lib/cmx/cmx-geraet', 'entfernen')
+        return 0
+    report(s)
+    return 0
+
+
+def remove(s):
+    connect(s, 'Überwachung entfernt')
+    run('nft', 'delete', 'table', 'inet', BLOCK)
+    for u in ('cmx-geraet-pruefen.timer', 'cmx-geraet-pruefen.service', 'cmx-geraet.service'):
+        run('systemctl', 'disable', '--now' if u.endswith('timer') else '-q', u)
+        try:
+            os.unlink(f'{BASE}/etc/systemd/system/{u}')
+        except OSError:
+            pass
+    run('systemctl', 'daemon-reload')
+    run('systemctl', 'disable', '--now', 'wazuh-agent', limit=60)
+    run('apt-mark', 'unhold', 'wazuh-agent')
+    env = {**os.environ, 'DEBIAN_FRONTEND': 'noninteractive'}
+    try:
+        subprocess.run(['apt-get', '-o', 'DPkg::Lock::Timeout=300', 'purge', '-y', '-qq', 'wazuh-agent'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    for p in (OSSEC, DIR):
+        shutil.rmtree(p, ignore_errors=True)
+    for p in (CONF, f'{BASE}/etc/apt/sources.list.d/wazuh.list', f'{BASE}/usr/share/keyrings/wazuh.gpg', f'{BASE}/usr/local/sbin/cmx-geraet', f'{BASE}/usr/local/lib/cmx/cmx-geraet'):
+        try:
+            os.unlink(p)
+        except OSError:
+            pass
+
+
+def main(argv):
+    what = argv[1] if len(argv) > 1 else ''
+    if what not in ('', 'pruefen', 'start', 'verbinden', 'stand', 'entfernen'):
+        print('Aufruf: sudo cmx-geraet stand | verbinden | entfernen', file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print('Bitte mit sudo aufrufen.', file=sys.stderr)
+        return 1
+    os.makedirs(DIR, mode=0o755, exist_ok=True)
+    with open(f'{DIR}/sperre', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        s = load()
+        if what == '':
+            return order(s)
+        if what == 'verbinden':
+            ok = connect(s, 'vor Ort aufgehoben')
+            report(s)
+            print('Dieser PC ist wieder mit dem Netz verbunden.' if ok else 'Die Sperre liess sich nicht aufheben: sudo nft delete table inet cmx_geraet')
+            return 0 if ok else 1
+        if what == 'stand':
+            print('Dieser PC ist vom Netz getrennt. Aufheben: sudo cmx-geraet verbinden' if s['getrennt'] else 'Dieser PC ist mit dem Netz verbunden.')
+            return 0
+        if what == 'entfernen':
+            remove(s)
+            print('Die Überwachung ist von diesem PC entfernt.')
+            return 0
+        check(s, what == 'start')
+        return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

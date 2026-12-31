@@ -321,7 +321,7 @@ const LOAD: Record<string, (db: Db, cfg: FactsConfig, o: FactsOptions) => Promis
     return { subjects: [], incidents: list.map((x) => ({ summary: str(x.summary), source: str(x.source), severity: str(x.severity), open: x.state === 'firing', createdAt: iso(x.created_at) })) };
   },
   async backups(db) {
-    const [o, snaps, sites] = await Promise.all([backupOverview(db), rows(db, 'SELECT source FROM backup_snapshot'), siteBackups(db)]);
+    const [o, snaps, sites] = await Promise.all([backupOverview(db), rows(db, "SELECT source FROM backup_snapshot WHERE source <> 'website'"), siteBackups(db)]);
     return { subjects: [], backups: { lastAt: o.lastRunAt, snapshots: snaps.map((x) => ({ source: str(x.source) })), websites: sites.map((x) => ({ name: x.domain, health: x.health, text: x.text })) } };
   },
   async devices(db) {

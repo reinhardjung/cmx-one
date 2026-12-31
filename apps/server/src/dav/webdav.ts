@@ -20,6 +20,7 @@ import { notifyText } from '../documents/worker';
 import type { Actor } from '../engine/types';
 import { BLOCKED_EXT, insertFile, newFileRevision, objectPath, placeObject, receiveObject, sanitizeFileName, serveObject } from '../routes/files';
 import { readBody, sendRaw } from '../http/http';
+import { guardBuffer, isQuarantined, VirusFound } from '../virus/guard';
 import { authenticateAppPassword, davBlocked } from './app-passwords';
 
 const AREA_BY_NAME = new Map(DAV_FOLDERS.map(([a, n]) => [n.toLowerCase(), a]));
@@ -420,6 +421,7 @@ export function createDavHandler({ db, config, log }: DavDeps) {
   }
 
   async function copyObject(key: string): Promise<string> {
+    if (await isQuarantined(config.storageDir, key)) throw new DavError(403, 'Diese Datei ist gesperrt: Der Virenschutz hat darin einen Virus gefunden.');
     const next = randomUUID();
     await mkdir(join(config.storageDir, 'objects', next.slice(0, 2)), { recursive: true });
     await copyFile(objectPath(config.storageDir, key), objectPath(config.storageDir, next));
@@ -436,6 +438,9 @@ export function createDavHandler({ db, config, log }: DavDeps) {
       const body = await readBody(req, MAX_HIDDEN_BYTES).catch(() => {
         throw new DavError(413, 'Systemdatei ist zu gross.');
       });
+      await guardBuffer({ db, config, source: 'WebDAV', by: actor.user.displayName }, body, name).catch((e) => {
+        throw e instanceof VirusFound ? new DavError(403, e.message) : e;
+      });
       await db.query(
         `INSERT INTO dav_hidden_file (id, user_id, area, folder_id, name, content) VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (user_id, area, coalesce(folder_id, '${NIL}'::uuid), name) DO UPDATE SET content = EXCLUDED.content, modified_at = now()`,
@@ -448,8 +453,8 @@ export function createDavHandler({ db, config, log }: DavDeps) {
       const ifMatch = req.headers['if-match'];
       if (ifMatch && ifMatch !== '*' && !String(ifMatch).split(',').map((s) => s.trim()).includes(etag)) throw new DavError(412, 'Die Datei wurde inzwischen geändert.');
       if (req.headers['if-none-match'] === '*') throw new DavError(412, 'Die Datei existiert bereits.');
-      const obj = await receiveObject(req, r.file.name, config).catch((e) => {
-        throw e instanceof ApiError && e.code === 'validation' ? new DavError(413, e.message) : e;
+      const obj = await receiveObject(req, r.file.name, config, { db, config, source: 'WebDAV', by: actor.user.displayName }).catch((e) => {
+        throw e instanceof VirusFound ? new DavError(403, e.message) : e instanceof ApiError && e.code === 'validation' ? new DavError(413, e.message) : e;
       });
       let placed = false;
       try {
@@ -471,8 +476,8 @@ export function createDavHandler({ db, config, log }: DavDeps) {
     const clean = sanitizeFileName(name);
     if (clean !== name) throw new DavError(400, 'Ungültiger Dateiname.');
     if (BLOCKED_EXT.test(name)) throw new DavError(403, `${name}: Dateityp ist aus Sicherheitsgründen nicht erlaubt.`);
-    const obj = await receiveObject(req, name, config).catch((e) => {
-      throw e instanceof ApiError && e.code === 'validation' ? new DavError(413, e.message) : e;
+    const obj = await receiveObject(req, name, config, { db, config, source: 'WebDAV', by: actor.user.displayName }).catch((e) => {
+      throw e instanceof VirusFound ? new DavError(403, e.message) : e instanceof ApiError && e.code === 'validation' ? new DavError(413, e.message) : e;
     });
     let id = '';
     try {

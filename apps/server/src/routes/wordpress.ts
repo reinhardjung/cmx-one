@@ -79,7 +79,7 @@ export async function wpSite(q: Queryable, instanceId: string, domain: string): 
     errors24h: { fatal: s.fatal_24h ?? 0, total: s.errors_24h ?? 0, recent: errs },
     health: s.health_home === null || s.health_home === undefined ? null : { home: s.health_home, login: s.health_login ?? 0, ms: s.health_ms ?? 0, errorPage: !!s.health_error_page, php: !!s.health_php },
     vulnerabilities: vulns.map((v) => ({ kind: v.kind, slug: v.slug, version: v.version, title: v.title, cve: v.cve ?? null, cvss: v.cvss === null ? null : Number(v.cvss), severity: v.severity, fixedIn: v.fixed_in ?? null, link: v.link ?? null, firstSeenAt: iso(v.first_seen_at)! })),
-    scan: scan ? { checkedAt: iso(scan.checked_at)!, coreModified: scan.core_modified, pluginModified: plugMod(scan.plugin_modified), uploadsPhp: scan.uploads_php, patterns: scan.patterns, clamav: scan.clamav ?? null } : null,
+    scan: scan ? { checkedAt: iso(scan.checked_at)!, coreModified: scan.core_modified, pluginModified: plugMod(scan.plugin_modified), uploadsPhp: scan.uploads_php, patterns: scan.patterns, clamav: scan.clamav ?? null, clamavNote: scan.clamav_note } : null,
     runs: await wpRuns(q, instanceId),
     reportEmail: s.report_email ?? '',
     visual: visual.map((v) => ({ path: v.path, diff: v.diff === null ? null : Number(v.diff) })),

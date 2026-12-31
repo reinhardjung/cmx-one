@@ -183,6 +183,8 @@ describe('Heikle Aktionen mit Passkey bestätigen', () => {
 
 /** Neue Route zu Servern, Sicherungen, Schlüsseln …: entweder `{ stepUp: true }` oder hier mit gutem Grund ausnehmen. */
 const PROTECTED = [
+  'POST /api/v1/inventory/:id/watch/network',
+  'POST /api/v1/inventory/:id/watch/end',
   'POST /api/v1/terminal/:kind/:id/open',
   'POST /api/v1/terminal/:kind/:id/executions',
   'POST /api/v1/servers/:id/cmx-access/verify',
@@ -206,6 +208,7 @@ const PROTECTED = [
   'POST /api/v1/system/updates',
   'POST /api/v1/system/updates/services/:key',
   'POST /api/v1/system/packages',
+  'POST /api/v1/files/:id/release-virus',
   'POST /api/v1/system/vpn/notzugang',
   'POST /api/v1/system/vpn/beitreten',
   'POST /api/v1/system/vpn/zurueck',
@@ -217,6 +220,7 @@ const PROTECTED = [
   'POST /api/v1/backup/connect',
   'POST /api/v1/backup/browse',
   'POST /api/v1/backup/extract',
+  'POST /api/v1/backup/sites/restore',
   'POST /api/v1/credentials/:id/reveal',
   'PUT /api/v1/credentials/:id',
   'DELETE /api/v1/credentials/:id',
@@ -237,6 +241,7 @@ const PROTECTED = [
 ];
 /** Bewusst ohne Passkey: liest nur, bereitet vor, macht nichts Bleibendes oder nimmt Rechte weg */
 const FREE = [
+  'POST /api/v1/inventory/:id/watch/link',
   'POST /api/v1/servers/:id/containers/refresh',
   'POST /api/v1/servers/:id/security/refresh',
   'POST /api/v1/servers/:id/repair/preview',

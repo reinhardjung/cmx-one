@@ -13,6 +13,8 @@ import {
   type BackupBrowse,
   type BackupEntry,
   type BackupSnapshot,
+  siteRestoreActive,
+  type SiteInStore,
 } from '@cmx/contracts';
 import { useLiveErrors } from '../../app/live-errors';
 import { Archive, Button, Checkbox, Copy, Dialog, Download, ErrorState, FolderOpen, RotateCcw, FileText, FormGrid, formatBytes, LoadingState, notify, PageHeader, RefreshCw, SectionCard, SelectField, Settings, ShieldCheck, SimulatedBadge, StatusChip, TextField, useFormat } from '@cmx/core';
@@ -44,13 +46,15 @@ export function BackupPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [browse, setBrowse] = useState<BackupSnapshot | null>(null);
   const [restore, setRestore] = useState<BackupSnapshot | null>(null);
+  const [site, setSite] = useState<SiteInStore | null>(null);
   // laufende Aufträge alle 5 s nachladen
   const active = value?.jobs?.some((j) => j.state === 'queued' || j.state === 'running');
+  const refresh = active || value?.sites?.some(siteRestoreActive);
   useEffect(() => {
-    if (!active) return;
+    if (!refresh) return;
     const t = setInterval(() => void api.backup.overview().then(setValue, () => undefined), 5000);
     return () => clearInterval(t);
-  }, [api, active, setValue]);
+  }, [api, refresh, setValue]);
   // Einstellungen liegen im Einstellungsdialog: nach Speichern/Verbinden dort die Übersicht hier nachladen
   useEffect(() => {
     const onChanged = () => void api.backup.overview().then(setValue, () => undefined);
@@ -175,11 +179,123 @@ export function BackupPage() {
               </tbody>
             </table>
           </div>
+          {value.sites?.length ? <SitesTable sites={value.sites} admin={admin} onRestore={setSite} /> : null}
+          {site ? <SiteRestoreDialog site={site} onClose={() => setSite(null)} onFiles={(b) => (setBrowse(b), setSite(null))} onStarted={(o) => (setValue(o), setSite(null))} /> : null}
           {browse ? <BackupBrowser snapshot={browse} onClose={() => setBrowse(null)} /> : null}
           {restore ? <RestoreDialog snapshot={restore} onClose={() => setRestore(null)} onFiles={() => (setBrowse(restore), setRestore(null))} /> : null}
         </>
       ) : null}
     </div>
+  );
+}
+
+const SITE_TYPE = { wordpress: 'WordPress', astro: 'Astro' } as const;
+const RESTORE_TEXT = { queued: 'Wird zurückgesetzt', packing: 'Wird zurückgesetzt', packed: 'Wird zurückgesetzt', running: 'Wird zurückgesetzt', succeeded: 'Zurückgesetzt', failed: 'Nicht zurückgesetzt' } as const;
+
+/** Websites im selben Speicher (Regel 186): eine Zeile je Website, den Stand wählt man beim Wiederherstellen */
+function SitesTable({ sites, admin, onRestore }: { sites: SiteInStore[]; admin: boolean; onRestore: (s: SiteInStore) => void }) {
+  const fmt = useFormat();
+  return (
+    <div className="cmx-card overflow-x-auto">
+      <table className="cmx-table" aria-label="Websites" data-testid="backup-sites">
+        <thead>
+          <tr>
+            <th>Website</th>
+            <th>Typ</th>
+            <th>Letzte Sicherung</th>
+            <th>Stände</th>
+            <th>Status</th>
+            {admin ? <th className="cmx-sticky-actions" aria-label="Wiederherstellen" /> : null}
+          </tr>
+        </thead>
+        <tbody>
+          {sites.map((s) => {
+            const last = s.stands[0];
+            const r = s.restore;
+            return (
+              <tr key={s.domain} data-testid="backup-site">
+                <td className="cmx-primary-cell">{s.instanceId ? <a className="hover:underline" href={`#/instances/${s.instanceId}?module=server`}>{s.domain}</a> : s.domain}</td>
+                <td>{SITE_TYPE[s.type]}</td>
+                <td>{last ? `${fmt.dateTime(last.at)} · ${formatBytes(last.sizeBytes)}` : '–'}</td>
+                <td>{s.stands.length}</td>
+                <td>
+                  {r && r.state !== 'succeeded' && (siteRestoreActive(s) || !last || r.at > last.at) ? (
+                    <>
+                      <StatusChip tone={r.state === 'failed' ? 'danger' : 'accent'}>{RESTORE_TEXT[r.state]}</StatusChip>
+                      {r.error ? <div className="mt-1 text-xs text-[var(--danger)]">{r.error}</div> : null}
+                    </>
+                  ) : s.error ? (
+                    <>
+                      <StatusChip tone="danger">Fehlgeschlagen</StatusChip>
+                      <div className="mt-1 text-xs text-[var(--danger)]">{s.error}</div>
+                    </>
+                  ) : last ? (
+                    <StatusChip tone="success">Erfolgreich</StatusChip>
+                  ) : (
+                    <StatusChip tone="neutral">Folgt</StatusChip>
+                  )}
+                </td>
+                {admin ? (
+                  <td className="cmx-sticky-actions text-right">
+                    {last ? (
+                      <Button size="sm" variant="ghost" icon={RotateCcw} isDisabled={siteRestoreActive(s)} onPress={() => onRestore(s)} data-testid="backup-site-restore">
+                        Wiederherstellen
+                      </Button>
+                    ) : null}
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Stand einer Website wählen: einzelne Dateien herunterladen oder die ganze Website zurücksetzen */
+function SiteRestoreDialog({ site, onClose, onFiles, onStarted }: { site: SiteInStore; onClose: () => void; onFiles: (b: BackupSnapshot) => void; onStarted: (o: BackupOverview) => void }) {
+  const { api } = useApp();
+  const fmt = useFormat();
+  const [id, setId] = useState(site.stands[0]!.id);
+  const [busy, setBusy] = useState(false);
+  const stand = site.stands.find((x) => x.id === id) ?? site.stands[0]!;
+  const start = async () => {
+    setBusy(true);
+    try {
+      onStarted(await api.backup.restoreSite(stand.id));
+      notify.success('Zurücksetzen gestartet', 'Die einzelnen Schritte stehen in der Instanz.');
+    } catch (e) {
+      notify.error('Zurücksetzen nicht möglich', errorMessage(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onClose={onClose} title={`Wiederherstellen · ${site.domain}`} size="half" testId="backup-site-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
+      <SelectField label="Stand" allowEmpty={false} value={stand.id} onChange={(v) => v && setId(v)} options={site.stands.map((x) => ({ value: x.id, label: `${fmt.dateTime(x.at)} · ${formatBytes(x.sizeBytes)}` }))} data-testid="backup-site-stand" />
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <div className="cmx-card p-5 flex flex-col gap-2.5">
+          <strong className="text-sm font-semibold">Einzelne Dateien</strong>
+          <p className="text-sm text-[var(--muted)] flex-1">Ordner dieses Stands durchsuchen und einzelne Dateien herunterladen. An der Website ändert sich nichts.</p>
+          <Button variant="primary" icon={FolderOpen} className="self-start" onPress={() => onFiles({ id: stand.id, at: stand.at, sizeBytes: stand.sizeBytes, source: site.domain, status: 'ok', files: stand.files })} data-testid="backup-site-files">
+            Dateien durchsuchen
+          </Button>
+        </div>
+        <div className="cmx-card p-5 flex flex-col gap-2.5">
+          <strong className="text-sm font-semibold">Ganze Website</strong>
+          <p className="text-sm text-[var(--muted)] flex-1">
+            {site.instanceId
+              ? site.type === 'wordpress'
+                ? 'Setzt Datenbank und Dateien auf diesen Stand. Was seither dazukam, z. B. Beiträge, Kommentare oder Bestellungen, ist danach nicht mehr da. Der jetzige Stand wird vorher gesichert.'
+                : 'Zeigt wieder die Website von diesem Stand. Die nächste Änderung an der Website ersetzt sie wieder.'
+              : 'Diese Website gibt es auf keinem Server mehr. Lege die Instanz zuerst wieder an, dann kannst Du den Stand hier einspielen.'}
+          </p>
+          <Button variant="danger" icon={RotateCcw} className="self-start" isPending={busy} isDisabled={!site.instanceId} onPress={() => void start()} data-testid="backup-site-start">
+            Website zurücksetzen
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -214,7 +330,7 @@ function RestoreDialog({ snapshot, onClose, onFiles }: { snapshot: BackupSnapsho
   const fmt = useFormat();
   const cmd = `sudo /opt/cmx-one/deploy/cmx.sh kopia-restore ${snapshot.runId ?? 'latest'}`;
   return (
-    <Dialog open onClose={onClose} title={`Wiederherstellen · ${fmt.dateTime(snapshot.at)}`} size="md" testId="backup-restore-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
+    <Dialog open onClose={onClose} title={`Wiederherstellen · ${fmt.dateTime(snapshot.at)}`} size="half" testId="backup-restore-dialog" footer={<Button onPress={onClose}>Schliessen</Button>}>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="cmx-card p-5 flex flex-col gap-2.5">
           <strong className="text-sm font-semibold">Einzelne Dateien</strong>
@@ -430,7 +546,7 @@ function BackupBrowser({ snapshot, onClose }: { snapshot: BackupSnapshot; onClos
   return (
     <Dialog open onClose={onClose} title="Dateien der Sicherung" size="lg" testId="backup-browser" footer={<Button onPress={onClose}>Schliessen</Button>}>
       <p className="text-sm text-[var(--muted)] mb-3">
-        {snapshot.source} · {fmt.dateTime(snapshot.at)} · einzelne Dateien bis 50 MB herunterladen. Ganze Bestände: <code>deploy/cmx.sh kopia-restore</code>.
+        {snapshot.source} · {fmt.dateTime(snapshot.at)} · einzelne Dateien bis 50 MB herunterladen.{snapshot.runId ? <> Ganze Bestände: <code>deploy/cmx.sh kopia-restore</code>.</> : null}
       </p>
       <nav aria-label="Pfad" className="flex flex-wrap items-center gap-1 text-sm mb-2" data-testid="backup-path">
         <button type="button" className="text-[var(--accent)] hover:underline disabled:text-[var(--foreground)]" disabled={stack.length <= 1} onClick={() => setStack((s) => s.slice(0, 1))}>

@@ -234,3 +234,21 @@ test('Artikel (16.12.2026): Kategorien je Art, Abrechnung statt Typen, Marke nur
   await selectOption(page, 'field-article-billing', 'Nach Aufwand');
   await expect(page.getByTestId('field-article-billing-unit')).toContainText('Stunde');
 });
+
+test('Websites im Speicher: Stand wählen, einzelne Dateien ansehen, Website zurücksetzen (Regel 186)', async ({ page }) => {
+  mockOnly(); // der Ablauf mit echtem Kopia steht in tests/server/site-store.test.ts
+  await boot(page, 'backup?module=system');
+  const rows = page.getByTestId('backup-site');
+  await expect(rows.first()).toBeVisible();
+  const name = (await rows.first().locator('td').first().innerText()).trim();
+  await rows.first().getByTestId('backup-site-restore').click();
+  const dlg = page.getByTestId('backup-site-dialog');
+  await expect(dlg.getByText(`Wiederherstellen · ${name}`)).toBeVisible();
+  await dlg.getByTestId('backup-site-files').click();
+  await expect(page.getByText('wp-content').or(page.getByText('current')).first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await rows.first().getByTestId('backup-site-restore').click();
+  await dlg.getByTestId('backup-site-start').click();
+  await expect(page.getByText('Zurücksetzen gestartet')).toBeVisible();
+  await expect(dlg).toBeHidden();
+});

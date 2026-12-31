@@ -134,6 +134,25 @@ Termix-Plugin ab 3.9.0; „Server vorbereiten“ nutzt dasselbe Skript). Die Anm
 `secrets/*_hosting_*` (Fleet: `services/fleet/hosting.sh`). Der Server braucht Ubuntu oder Debian, root oder sudo ohne Passwort und
 Zugriff auf GitHub-Releases, den Wazuh-Paketserver und `updates.fleetdm.com`.
 
+### Linux-PCs von Kunden (Regel 189)
+
+Am Gerät im Inventar gibt es die Karte «Überwachung» (nur Administration, nur mit Wazuh). «PC aufnehmen» zeigt eine Zeile, die einmal
+**auf dem PC des Kunden** läuft (Ubuntu, Debian, Linux Mint; gilt 24 Stunden). Vorher braucht es das Einverständnis des Kunden:
+Wazuh sieht Anmeldungen, installierte Programme und Änderungen an wichtigen Dateien, aber keine Inhalte von Dokumenten.
+
+- **Port:** Der PC verbindet sich nur ausgehend zu `secure.<Domain>`, TCP 1517, beim Aufnehmen dazu 443. Beim Kunden muss nichts geöffnet
+  werden, beim CMX-Server muss TCP 1517 auch in der Anbieter-Firewall offen sein.
+- **«Gerät trennen»** (mit Passkey): Der PC verliert innert etwa einer Minute jede Verbindung ausser der zu Wazuh. Das gilt auch nach einem
+  Neustart. «Wieder verbinden» hebt es auf. CMX One trennt nie von selbst.
+- **Notweg am PC**, wenn CMX One nicht erreichbar ist: `sudo cmx-geraet verbinden`, Zustand: `sudo cmx-geraet stand`.
+- **Vor «System → Daten → Löschen»** getrennte PCs zuerst wieder verbinden, danach kennt CMX One sie nicht mehr und es bleibt nur der Notweg.
+- **Neue Adresse des CMX-Servers:** Der getrennte PC findet sie selbst (nach rund fünf Minuten), solange `secure.<Domain>` gleich bleibt.
+- **Von selbst gesperrt** wird nur eine einzelne Adresse, die sich am PC zehnmal in zehn Minuten falsch anmeldet, für eine Stunde.
+- **Server** lassen sich nicht aufnehmen: Das Skript bricht auf Servern von CMX One und auf Geräten ohne Arbeitsoberfläche ab, und Aufträge
+  gehen nur an Agenten der Gruppe `cmx-geraete`.
+- **Grenzen:** Wer auf dem PC schon Root-Rechte hat, kann die Trennung umgehen. Virtuelle Maschinen mit eigener Netzbrücke auf dem PC sind
+  nicht mitgetrennt. Es ersetzt keinen Virenschutz.
+
 Footer-Symbole in CMX: alle Dienste mit gesetztem `CMX_*_HOST` als Link mit Erreichbarkeit (60 s zwischengespeichert).
 Pocket-ID-Administratoren kommen bei `pocket-setup` und nächtlich (`cmx-admin-sync.timer`, `deploy/cmx.sh admin-sync`,
 Pocket ID startet dafür kurz neu) in die Gruppe `cmx_admin`; entfernt wird niemand.
@@ -364,6 +383,17 @@ WebDAV ist unter `https://<domain>/dav/` erreichbar (alle Ablagen als Ordner). A
 einem Anwendungspasswort aus „WebDAV-Zugang“ (Werkzeugleiste der Dateiseiten); Pocket-ID-Zugänge und Sitzungen gelten
 dort nicht. Ein vorgeschalteter Proxy muss die Methoden PROPFIND, PROPPATCH, MKCOL, COPY, MOVE, LOCK und UNLOCK
 durchlassen und den Header `Authorization` weitergeben.
+
+## Virenschutz (ClamAV)
+
+Regel 188. `services/clamav` prüft Uploads und die Mails des eigenen Mailservers, er durchsucht nie den Server.
+
+- `CMX_VIRUS` in `.env`: `1` an, `0` aus, leer = von selbst an, sobald der Server mindestens 16 GB Arbeitsspeicher hat und 3 GB davon frei sind (mit noch nicht geladener lokaler KI entsprechend mehr). Umschalten unter System → Pakete.
+- Braucht dauernd rund 1 GB Arbeitsspeicher (Grenze 2 GB) und 1 GB Platz. Beim Laden neuer Signaturen warten Prüfungen 10 bis 20 Sekunden.
+- Signaturen: `freshclam` im selben Container, viermal täglich von `database.clamav.net` (ausgehend, Port 443).
+- Zustand: `./cmx.sh doctor`. Fällt ClamAV aus, startet er von selbst neu; nach 30 Minuten Ausfall kommt ein System-Ticket.
+- Mails: `services/mail/stalwart.py virus` trägt die Prüfung in Stalwart ein oder entfernt sie.
+- Hosting-Server: kein dauernder Dienst. Die Malware-Prüfung von WordPress startet ClamAV für die Dauer der Prüfung (Volume `cmx-clamav`), braucht dafür 2 GB freien Arbeitsspeicher und lässt sie sonst aus.
 
 ## Alarmierung
 
@@ -730,6 +760,11 @@ die Dateiablage (ohne `tmp/`), Pocket ID (SQLite online), der RustDesk-Schlüsse
 Jede Woche spielt der Dienst den neusten Stand zur Probe zurück, ohne echte Daten zu berühren; scheitert das, kommt ein
 System-Ticket (Regel 183). **Repository-Passwort und Instanzschlüssel ausserhalb des Servers aufbewahren**: ohne sie
 sind die Sicherungen nicht lesbar.
+
+**Websites** (Regel 186): CMX One holt jede Nacht den neusten Stand jeder Website von den Website-Servern ab und legt ihn im
+selben Bucket ab, im Ordner `sites/` neben `cmx-one/`. Einzurichten ist nichts, auf dem Website-Server liegen keine
+Zugangsdaten zum Speicher. Vorübergehend braucht der CMX-Server dafür freien Platz: rund das Vierfache der grössten
+gepackten Website und 2 GB Reserve. Zurückholen unter **Backup** → Website → „Wiederherstellen“.
 
 Wiederherstellung auf demselben Server: `deploy/cmx.sh kopia-runs` listet die Läufe, `deploy/cmx.sh kopia-restore
 <lauf|latest>` stoppt App, Sicherungsdienst, Pocket ID und RustDesk, spielt alles zurück und startet die Dienste wieder.

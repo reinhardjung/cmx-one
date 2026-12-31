@@ -118,9 +118,9 @@ export async function saveContactReportSettings(db: Queryable, contactId: string
   );
 }
 
-/** Tickets des Kunden: direkt zugeordnet oder an einem seiner Server */
+/** Tickets des Kunden: direkt zugeordnet oder an einem seiner Server; Alarme seiner PCs (Regel 189) sind intern und stehen nicht im Bericht */
 const TICKETS_OF = `SELECT t.* FROM ticket t LEFT JOIN server s ON s.id = t.server_id
-  WHERE t.deleted_at IS NULL AND (t.contact_id = $1 OR s.contact_id = $1)`;
+  WHERE t.deleted_at IS NULL AND ((t.contact_id = $1 AND NOT starts_with(t.subject, '[System]')) OR s.contact_id = $1)`;
 
 export async function contactReportData(db: Queryable, config: Pick<ServerConfig, 'publicOrigin' | 'umami'>, contactId: string, period: Period, sections: readonly ContactReportSection[] = CONTACT_REPORT_DEFAULT_SECTIONS): Promise<ContactReportData> {
   const c = (await db.query('SELECT display_name, customer_number FROM contact WHERE id = $1 AND deleted_at IS NULL', [contactId])).rows[0];

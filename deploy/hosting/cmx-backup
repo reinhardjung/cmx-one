@@ -32,13 +32,16 @@ one() {
     if ! (. "$w/.env" && MYSQL_PWD="$WORDPRESS_DB_PASSWORD" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick -u"$WORDPRESS_DB_USER" "$WORDPRESS_DB_NAME" | zstd -q -o "$t/db.sql.zst"); then
       rm -rf "$t"; mark "$d" false "Datenbank-Sicherung fehlgeschlagen"; echo "Backup $d: Datenbank fehlgeschlagen." >&2; return 1
     fi
-    if ! tar --zstd -cf "$t/wp-content.tar.zst" -C "$w/html" wp-content; then
+    # u+rwX: Der Sicherungsdienst von CMX One packt ohne Sonderrechte aus, schreibgeschützte Ordner hielten ihn auf (Regel 186)
+    if ! tar --zstd --mode=u+rwX -cf "$t/wp-content.tar.zst" -C "$w/html" wp-content; then
       rm -rf "$t"; mark "$d" false "Sicherung der Dateien fehlgeschlagen"; echo "Backup $d: Dateien fehlgeschlagen." >&2; return 1
     fi
     out="$CMX/backups/$d/$ts"; mv "$t" "$out"
   elif [ -d "$CMX/astro/$d" ]; then
     out="$CMX/backups/$d/$ts.tar.zst"
-    if ! tar --zstd -chf "$out.tmp" -C "$CMX/astro/$d" current; then
+    # vor dem ersten Livegang zeigt „current“ auf eine leere Seite, der Inhalt liegt auf Stage (Regel 186)
+    local link=current; [ -s "$CMX/astro/$d/.stage" ] && [ ! -e "$CMX/astro/$d/.live" ] && [ -e "$CMX/astro/$d/stage" ] && link=stage
+    if ! tar --zstd --mode=u+rwX -chf "$out.tmp" --transform "s|^$link|current|" -C "$CMX/astro/$d" "$link"; then
       rm -f "$out.tmp"; mark "$d" false "Sicherung der Website fehlgeschlagen"; echo "Backup $d: Website fehlgeschlagen." >&2; return 1
     fi
     mv "$out.tmp" "$out"

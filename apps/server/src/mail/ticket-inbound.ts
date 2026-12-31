@@ -9,6 +9,8 @@ import { statusColumns } from '../entities';
 import { enqueueText } from '../documents/worker';
 import { BLOCKED_EXT, objectPath, sanitizeFileName } from '../routes/files';
 import { ImapError, ImapSession, type ImapConfig } from './imap';
+import type { ServerConfig } from '../config';
+import { guardBuffer, queueScan, VirusFound } from '../virus/guard';
 import { parseMail, stripQuoted, type ParsedMail } from './mime';
 
 /**
@@ -50,6 +52,26 @@ export interface InboxRow {
 export interface InboundCtx {
   storageDir: string;
   maxUploadBytes: number;
+  config: ServerConfig;
+}
+
+/** Anhänge vor der Transaktion auf Viren prüfen: 'found' = nicht übernehmen, 'later' = übernehmen und vormerken */
+export async function scanAttachments(db: Db, ctx: InboundCtx, raw: Buffer | null, inbox: Pick<InboxRow, 'label'>): Promise<('ok' | 'found' | 'later')[]> {
+  if (!raw || !ctx.config.clamav) return [];
+  const mail = parseMail(raw);
+  const out: ('ok' | 'found' | 'later')[] = [];
+  for (const a of mail.attachments.slice(0, MAX_ATTACHMENTS)) {
+    out.push(
+      await guardBuffer({ db, config: ctx.config, source: `E-Mail-Eingang ${inbox.label}`, by: mail.from[0]?.address }, a.content, a.name || 'Anhang').then(
+        (checked) => (checked ? ('ok' as const) : ('later' as const)),
+        (e) => {
+          if (e instanceof VirusFound) return 'found' as const;
+          throw e;
+        },
+      ),
+    );
+  }
+  return out;
 }
 
 export const inboxPassword = (keys: KeyRing, inbox: Pick<InboxRow, 'id' | 'password'>) => (inbox.password ? decField(keys.sharedKey(), 'ticket_inbox', 'password', inbox.id, inbox.password) : '');
@@ -110,7 +132,7 @@ export async function processMessage(
   inbox: InboxRow,
   raw: Buffer | null,
   meta: MessageMeta,
-  opts: { existingId?: string; force?: boolean; actor?: import('../engine/types').Actor; written: string[] },
+  opts: { existingId?: string; force?: boolean; actor?: import('../engine/types').Actor; written: string[]; viruses?: ('ok' | 'found' | 'later')[] },
 ): Promise<Outcome> {
   const parsed: ParsedMail | null = raw ? parseMail(raw) : null;
   const sender = parsed?.from.length === 1 ? parsed.from[0]!.address : '';
@@ -194,6 +216,10 @@ export async function processMessage(
         notes.push(`Anhang „${name}“ aus Sicherheitsgründen nicht übernommen.`);
         continue;
       }
+      if (opts.viruses?.[i] === 'found') {
+        notes.push(`Anhang „${name}“ enthält einen Virus, nicht übernommen.`);
+        continue;
+      }
       if (a.content.length > ctx.maxUploadBytes || total + a.content.length > MAX_ATTACHMENT_TOTAL) {
         notes.push(`Anhang „${name}“ zu gross, nicht übernommen.`);
         continue;
@@ -209,6 +235,7 @@ export async function processMessage(
         `INSERT INTO file (id, name, mime_type, size_bytes, sha256, storage_key, area, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, 'support', $7, $7)`,
         [fid, name, a.mime, a.content.length, createHash('sha256').update(a.content).digest(), key, opts.actor?.user.id ?? null],
       );
+      if (opts.viruses?.[i] === 'later') await queueScan(tx, key, name, `E-Mail-Eingang ${inbox.label}`);
       await enqueueText(tx, fid, 1); // 6.4 Volltextsuche auch für Anhänge (Verarbeitung im Hintergrund)
       await tx.query(
         "INSERT INTO file_link (file_id, entity_type, entity_id, position) VALUES ($1, 'ticket', $2, (SELECT coalesce(max(position) + 1, 0) FROM file_link WHERE entity_type = 'ticket' AND entity_id = $2))",
@@ -348,9 +375,10 @@ export async function pollInbox(db: Db, keys: KeyRing, ctx: InboundCtx, inboxId:
         const meta: MessageMeta = { uidValidity: box.uidValidity, uid, size: size || raw?.length || 0, headerOnly: headerOnly || !raw };
         let out: Outcome;
         try {
+          const viruses = await scanAttachments(db, ctx, headerOnly ? null : raw, inbox);
           out = await inTx(db, async (tx, written) => {
             const seen = await tx.query('SELECT 1 FROM inbound_mail WHERE inbox_id = $1 AND uid_validity = $2 AND uid = $3', [inbox.id, box.uidValidity, uid]);
-            const o = seen.rowCount ? { state: 'discarded' as const, reason: '', ticketId: null } : await processMessage(tx, ctx, inbox, raw, meta, { written });
+            const o = seen.rowCount ? { state: 'discarded' as const, reason: '', ticketId: null } : await processMessage(tx, ctx, inbox, raw, meta, { written, viruses });
             await tx.query('UPDATE ticket_inbox SET last_uid = greatest(last_uid, $2) WHERE id = $1', [inbox.id, uid]);
             return o;
           });
@@ -386,12 +414,14 @@ export async function pollInbox(db: Db, keys: KeyRing, ctx: InboundCtx, inboxId:
 
 /** Zurückgestellte Nachricht erneut verarbeiten bzw. als neues Ticket übernehmen */
 export async function reprocessInbound(db: Db, ctx: InboundCtx, inboundId: string, force: boolean, actor: import('../engine/types').Actor): Promise<Outcome> {
+  const src = (await db.query("SELECT m.raw, b.label FROM inbound_mail m JOIN ticket_inbox b ON b.id = m.inbox_id WHERE m.id = $1 AND m.state = 'quarantined'", [inboundId])).rows[0];
+  const viruses = src ? await scanAttachments(db, ctx, src.raw, src) : [];
   return inTx(db, async (tx, written) => {
     const m = (await tx.query("SELECT * FROM inbound_mail WHERE id = $1 AND state = 'quarantined' FOR UPDATE", [inboundId])).rows[0];
     if (!m) throw new ApiError('not_found', 'Zurückgestellte Nachricht nicht gefunden.');
     if (!m.raw) throw new ApiError('validation', 'Das Original liegt nur im Postfach vor (zu gross). Bitte dort bearbeiten und hier verwerfen.');
     const inbox = (await tx.query('SELECT * FROM ticket_inbox WHERE id = $1', [m.inbox_id])).rows[0] as InboxRow;
-    const o = await processMessage(tx, ctx, inbox, m.raw, { uidValidity: Number(m.uid_validity), uid: Number(m.uid), size: m.size_bytes, headerOnly: false }, { existingId: m.id, force, actor, written });
+    const o = await processMessage(tx, ctx, inbox, m.raw, { uidValidity: Number(m.uid_validity), uid: Number(m.uid), size: m.size_bytes, headerOnly: false }, { existingId: m.id, force, actor, written, viruses });
     await audit(tx, actor, 'settings', m.id, 'update', `Zurückgestellte E-Mail ${force ? 'als neues Ticket übernommen' : 'erneut verarbeitet'}: ${o.state === 'processed' ? o.reason : `weiterhin zurückgestellt (${o.reason})`}`);
     return o;
   });

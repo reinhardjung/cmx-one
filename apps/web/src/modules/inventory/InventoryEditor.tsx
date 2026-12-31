@@ -36,6 +36,7 @@ import { RecordFiles } from '../shared/RecordFiles';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
+import { DeviceWatchCard } from './DeviceWatchCard';
 import { LabelSheet, QrSvg, itemUrl } from './InventoryLabels';
 import { PART_STATUS, KIND_TONE, itemLabel, warrantyState, handoverHref } from './inventoryCommon';
 import { NotesCard } from '../shared/NotesCard';
@@ -250,6 +251,7 @@ export function InventoryEditor({ id }: { id: string }) {
           </AsideCard>
           {/* G21: Kaufbeleg, Fotos, Handbücher */}
           {ed.record ? <ItemLabelCard item={ed.record} articleId={d.articleId ?? null} onArticle={(articleId) => set({ articleId })} error={ed.fieldErrors.articleId} disabled={ro} /> : null}
+          {ed.record && !ro && session.user.role === 'admin' ? <DeviceWatchCard itemId={ed.record.id} /> : null}
           <RecordFiles fileIds={d.fileIds ?? []} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `inventory:${ed.record.id}` : undefined} disabled={ro} />
       </EditorAside>
       </div>

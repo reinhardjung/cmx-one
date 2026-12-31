@@ -9,6 +9,9 @@ kanonische Ereignisse (schema 1):
   W4 Agent seit mehr als 10 Minuten ohne Verbindung                    → Warnung, je Server ein Vorfall
   W5 Sicherheitslücken der Stufe „Critical“ oder „High“               → Warnung, ein Ticket je Server mit allen Lücken
   W7 neue Sicherheitslücke „Critical“ (im Ticket von W5)            → kritisch, E-Mail und SMS, je Lücke einmal
+Linux-PCs von Kunden (Regel 189) melden sparsamer: je PC höchstens ein kritisches und ein normales Ticket, dem Kunden
+zugeordnet; kein W4 (ein ausgeschalteter PC ist normal), W2 nur für SSH und sudo, W5 als ein Ticket je Kunde und nur für
+Lücken, deren Update seit sieben Tagen fehlt. Welche Agenten PCs sind, sagt CMX.
 Texte nach Regel 163: was ist los, was tun, Einzelheiten; die Rohdaten gehen getrennt mit (raw).
 Beim ersten Lauf (und für neue Server bei den Benutzern) wird nur der Stand gemerkt, nichts gemeldet. Ausnahme W5: Dort
 zählt der Bestand, und gemeldet wird, sobald er sich zwischen zwei Abfragen nicht mehr ändert.
@@ -163,6 +166,71 @@ def critical_file(h):
                  'Hast du gerade etwas am Server eingerichtet oder ein Update installiert? Dann ist das normal, und du kannst das Ticket schliessen. '
                  'Wenn nicht, prüfe sofort, wer zuletzt angemeldet war.',
                  [f'Datei: {path}'], s, doc('wazuh-events-v5', h))
+
+
+PC_NAME = re.compile(r'pc-inv-\d')
+PC_FILES = ('/etc/ssh/', '/etc/sudoers')
+PC_DAYS = 7  # so lange darf ein vorhandenes Update auf einem PC fehlen, bis es ein Ticket gibt
+PC_TODO = 'Frag den Kunden, ob das von ihm kommt. Wenn ja, kannst du das Ticket schliessen. Wenn nicht, trenne den PC in CMX One mit «Gerät trennen» vom Netz und prüfe ihn.'
+
+
+def for_pc(ev, pcs):
+    """Meldung zu einem PC: ein Ticket je PC und Schwere statt je Regel. None = PC, den CMX nicht (mehr) überwacht"""
+    agent = ev['resource']
+    pc = pcs.get(agent)
+    if not pc:
+        return None if PC_NAME.match(agent) else ev
+    label = text(pc.get('label'), 120) or agent
+    guess = 'Kennwörter' in ev['summary']
+    todo = 'Von welcher Adresse die Versuche kommen, steht unten. Nach vielen Versuchen sperrt CMX One sie am PC von selbst für eine Stunde. Du musst nichts weiter tun.' if guess else PC_TODO
+    what = ev['what'].replace(f'dem Server «{agent}»', f'dem PC «{label}»')
+    return {**ev, 'incident_key': f"pc:{agent}:{'critical' if ev['severity'] == 'critical' else 'warning'}", 'summary': ev['summary'].replace(f'({agent})', f'({label})')[:200],
+            'what': what, 'todo': todo, 'message': f'{what}\n\n{todo}'[:5000], 'item_id': pc.get('item'), 'contact_id': pc.get('contact')}
+
+
+def pc_updates(state, by_agent, pcs):
+    """W5 für PCs: je Kunde ein Ticket mit allen PCs, auf denen ein vorhandenes Update seit PC_DAYS Tagen fehlt"""
+    at = NOW.isoformat()
+    seen, sent = state.setdefault('seen', {}), state.setdefault('sent', {})
+    for agent in [a for a in seen if a not in pcs]:
+        del seen[agent]
+    late = {}
+    for agent, pc in sorted(pcs.items()):
+        cves = summarize(by_agent.get(agent, []))
+        mine = seen.setdefault(agent, {})
+        for c, v in cves.items():
+            if v['fix'] == 'ja':
+                mine[c] = {'first': mine.get(c, {}).get('first', at), 'last': at, 'crit': v['crit'], 'pkgs': sorted(program(p) for p in v['pkgs'])}
+        # während einer Prüfung fehlen Einträge kurz, darum gilt eine Lücke erst nach einer Stunde als behoben
+        for c in [c for c in mine if NOW - when(mine[c]['last']) > dt.timedelta(hours=1)]:
+            del mine[c]
+        old = [v for v in mine.values() if NOW - when(v['first']) >= dt.timedelta(days=PC_DAYS)]
+        if old:
+            late.setdefault(pc.get('contact') or '', {})[agent] = old
+    out = []
+    for customer in sorted(set(late) | set(sent)):
+        now, last = late.get(customer, {}), sent.get(customer)
+        fp = json.dumps([[a, len(v), sum(x['crit'] for x in v)] for a, v in sorted(now.items())])
+        if last and (last['fp'] == fp or last['day'] == at[:10]):
+            continue
+        base = {'event_id': f"wazuh:pc-vulns:{hashlib.sha256(json.dumps([customer, fp, last]).encode()).hexdigest()[:40]}", 'incident_key': f"pc-vulns:{customer or 'ohne-kunde'}", 'contact_id': customer or None}
+        if not now:
+            out.append({**event('', '', 'Linux-PCs', 'Keine fehlenden Sicherheitsupdates mehr', 'info', NOW, '', ''), **base, 'message': 'Auf den PCs dieses Kunden fehlt kein Sicherheitsupdate mehr.', 'state': 'resolved', 'channels': ['email'], 'close_ticket': True})
+            del sent[customer]
+            continue
+        details = []
+        for a, v in sorted(now.items()):
+            crit = sum(x['crit'] for x in v)
+            details.append(f"{text(pcs[a].get('label'), 120) or a}: {number(len(v))}{f', {crit} davon kritisch' if crit else ''} ({listing(sorted({p for x in v for p in x['pkgs']}), 5)})")
+        new = [text(pcs[a].get('label'), 120) or a for a in sorted(now) if last and a not in last['agents']]
+        n = number(len(now), 'PC', 'PCs')
+        out.append({**event('', '', 'Linux-PCs', f'Fehlende Sicherheitsupdates auf {n}', 'warning', NOW,
+                            f"Auf {n} dieses Kunden {'fehlt' if len(now) == 1 else 'fehlen'} seit mehr als {PC_DAYS} Tagen Sicherheitsupdates, die es schon gibt.",
+                            'Installiere die Updates auf den PCs und starte sie neu. Das Ticket schliesst sich von selbst, sobald alles aktuell ist.',
+                            details[:38] + ([f'{len(details) - 38} weitere PCs: siehe Wazuh'] if len(details) > 38 else []),
+                            replace=True, news=f"Neu dazugekommen: {listing(new, 5)}." if new else '', notify_again=bool(new), channels=['email']), **base})
+        sent[customer] = {'fp': fp, 'day': at[:10], 'agents': sorted(now)}
+    return out
 
 
 def program(pkg):
@@ -336,6 +404,24 @@ def main():
     since = state.get('since') or NOW.isoformat()
     events = []
     newest = when(since)
+    try:
+        pcs = get(http('GET', f'{CMX}/devices', None, {'Authorization': f'Bearer {key}'}), 'pcs', {})
+    except urllib.error.HTTPError as e:
+        if e.code >= 500:
+            print(f'✗ CMX-Fehler {e.code}, später erneut', file=sys.stderr)
+            return 1
+        pcs = {}  # CMX-Version ohne PCs (kurz während eines Updates)
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        print(f'✗ CMX nicht erreichbar: {e}', file=sys.stderr)
+        return 1
+
+    def pc(name):
+        return name in pcs or bool(PC_NAME.match(name))
+
+    def add(ev):
+        ev = for_pc(ev, pcs)
+        if ev:
+            events.append(ev)
 
     # 5 Minuten Überlappung: Meldungen werden teils mit Verzögerung indexiert; doppelte Ereignis-IDs verwirft CMX
     overlap = (when(since) - dt.timedelta(minutes=5)).isoformat()
@@ -346,7 +432,7 @@ def main():
     # W1/W3 – Meldungen (findings) critical/high; Sicherheitslücken (Datensatz wazuh.vd) stehen alle im Ticket von W5
     found = {'bool': {'filter': [rng(), {'terms': {'wazuh.rule.level': ['critical', 'high']}}], 'must_not': [{'term': {'event.dataset': 'wazuh.vd'}}]}}
     for h in [] if first_run else search(reader, 'wazuh-findings-v5-*', found):
-        events.append(finding(h))
+        add(finding(h))
         newest = max(newest, when(h['_source'].get('@timestamp')))
     # W2 – sicherheitskritische Dateien (Dateiüberwachung)
     files = {'bool': {'filter': [rng(), {'term': {'event.dataset': 'wazuh.fim'}}],
@@ -355,7 +441,10 @@ def main():
         s = h['_source']
         if (text(get(s, 'file.path'), 300), get(s, 'file.hash.sha256')) == HAERTUNG and get(s, 'event.action') in ('added', 'modified'):
             continue
-        events.append(critical_file(h))
+        if not pc(text(get(s, 'wazuh.agent.name'), 150)):
+            add(critical_file(h))
+        elif text(get(s, 'file.path'), 300).startswith(PC_FILES):
+            add({**critical_file(h), 'severity': 'warning'})
         newest = max(newest, when(s.get('@timestamp')))
     # W5 – Bestand an kritischen und hohen Sicherheitslücken
     if NOW - when(state.get('vulns_at') or '2000-01-01T00:00:00Z') >= dt.timedelta(minutes=VULN_MIN, seconds=-30):
@@ -366,7 +455,9 @@ def main():
                             ['wazuh.agent.id', 'wazuh.agent.name', 'vulnerability', 'package'], strict=True):
                 by_agent.setdefault(text(get(h['_source'], 'wazuh.agent.name'), 150) or 'unbekannt', []).append(h)
             known = http('POST', f'{IDX}/wazuh-states-inventory-packages-*/_search', {'size': 0, 'aggs': {'a': {'terms': {'field': 'wazuh.agent.name', 'size': 1000}}}}, reader)
-            events += vuln_events(state.setdefault('vulns', {}), by_agent, [text(b['key'], 150) for b in get(known, 'aggregations.a.buckets', [])])
+            scanned = [text(b['key'], 150) for b in get(known, 'aggregations.a.buckets', [])]
+            events += vuln_events(state.setdefault('vulns', {}), {a: h for a, h in by_agent.items() if not pc(a)}, [a for a in scanned if not pc(a)])
+            events += pc_updates(state.setdefault('pc_updates', {}), by_agent, pcs)
         except (urllib.error.URLError, OSError, ValueError) as e:
             print(f'✗ Sicherheitslücken nicht lesbar: {e}', file=sys.stderr)
     # W3 – neue Benutzer (Inventar); je Server zuerst nur den Stand merken
@@ -381,7 +472,7 @@ def main():
     for agent, names in current.items():
         if agent in known:
             for n in sorted(set(names) - set(known[agent])):
-                events.append(event(f'wazuh:user:{agent}:{n}', f'rule:cmx-new-user:{agent}', agent, f'Neuer Benutzer ({agent})', 'warning', NOW,
+                add(event(f'wazuh:user:{agent}:{n}', f'rule:cmx-new-user:{agent}', agent, f'Neuer Benutzer ({agent})', 'warning', NOW,
                                     f'Auf dem Server «{agent}» gibt es neu den Benutzer «{n}».',
                                     CHECK_YOU + 'Auch ein neu installiertes Programm kann einen Benutzer anlegen. Kennst du ihn nicht, sperre ihn und ändere die Zugangsdaten des Servers.',
                                     [f'Benutzer: {n}'], {'server': agent, 'user': n}, names[n]))
@@ -396,7 +487,7 @@ def main():
         agents = http('GET', f'{API}/agents?select=id,name,status,lastKeepAlive&limit=500', None, {'Authorization': f'Bearer {tok}'})
         for a in get(agents, 'data.affected_items', []) or []:
             name = text(a.get('name'), 150)
-            if not name or a.get('status') == 'never_connected':
+            if not name or pc(name) or a.get('status') == 'never_connected':
                 continue
             last = when(a.get('lastKeepAlive')) if a.get('lastKeepAlive') else None
             gone = a.get('status') == 'disconnected' or (last is not None and NOW - last > dt.timedelta(minutes=DISCONNECTED_MIN))

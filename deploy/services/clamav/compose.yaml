@@ -1,0 +1,49 @@
+# Virenschutz (31.12.2026, Regel 188): ClamAV prüft, was in CMX One hochgeladen wird, und die Mails des eigenen Mailservers.
+# Eingeschaltet mit CMX_VIRUS=1 (deploy/cmx.sh virus_enable, System → Pakete). Er durchsucht nie von selbst den Server.
+# Braucht dauernd rund 1 GB Arbeitsspeicher (gemessen: 960 MB, beim Laden neuer Signaturen 971 MB).
+services:
+  clamav:
+    image: ${CMX_CLAMAV_IMAGE:-clamav/clamav:1.5.5}
+    restart: unless-stopped
+    command: ["/bin/sh", "/cmx/start.sh"]
+    environment:
+      TZ: ${CMX_TZ:-Europe/Zurich}
+      # Neue Signaturen ersetzen die alten, statt kurz doppelt im Speicher zu liegen (sonst fast 2 GB); so lange warten Prüfungen
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      CLAMD_CONF_EnableShutdownCommand: "no"
+      # Nur bekannte Viren melden: Vermutungen (z. B. zu Links in Mails) träfen auch erwünschte Newsletter
+      CLAMD_CONF_HeuristicAlerts: "no"
+      CLAMD_CONF_PhishingScanURLs: "no"
+      # Grenzen gegen Archive, die sich beim Entpacken aufblähen
+      CLAMD_CONF_StreamMaxLength: 500M
+      CLAMD_CONF_MaxFileSize: 500M
+      CLAMD_CONF_MaxScanSize: 1000M
+      CLAMD_CONF_MaxScanTime: "300000"
+      CLAMD_CONF_MaxThreads: "4"
+      CLAMD_CONF_ExitOnOOM: "yes"
+    # Nie mehr als das, auch wenn eine Datei ClamAV aus dem Tritt bringt; kein Auslagern
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 2
+    pids_limit: 100
+    # Wird der Speicher des Servers knapp, trifft es zuerst den Virenschutz und nie CMX One oder die Datenbank
+    oom_score_adj: 900
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER, KILL]
+    security_opt: ["no-new-privileges:true"]
+    # Ein Fehler hier darf nie ein Update aufhalten: ob ClamAV antwortet, prüft CMX One selbst (System-Ticket). Darum eine Prüfung,
+    # die immer gelingt. Nie „disable: true“: Damit bricht „docker compose up --wait“ ab, und das Update ginge zurück.
+    healthcheck: { test: ["CMD", "true"], interval: 30s, timeout: 5s }
+    volumes:
+      - clamav_db:/var/lib/clamav
+      - ./services/clamav/start.sh:/cmx/start.sh:ro
+    networks: [clamav]
+  app:
+    environment:
+      CMX_CLAMAV: clamav:3310
+    networks: [clamav]
+volumes:
+  clamav_db:
+networks:
+  # eigenes Netz nur mit der App; mit Internet für neue Signaturen (database.clamav.net)
+  clamav:

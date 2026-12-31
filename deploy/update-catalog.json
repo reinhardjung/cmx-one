@@ -5,6 +5,7 @@
     { "key": "stalwart", "label": "Stalwart (Mailserver)", "images": [{ "service": "stalwart", "env": "CMX_STALWART_IMAGE" }], "data": ["stalwart"] },
     { "key": "webmail", "label": "Bulwark (Webmail)", "images": [{ "service": "webmail", "env": "CMX_WEBMAIL_IMAGE" }], "data": ["webmail"] },
     { "key": "listmonk", "label": "Listmonk (Newsletter)", "images": [{ "service": "listmonk", "env": "CMX_LISTMONK_IMAGE" }], "data": ["listmonk", "listmonk-db"] },
+    { "key": "clamav", "label": "ClamAV (Virenschutz)", "images": [{ "service": "clamav", "env": "CMX_CLAMAV_IMAGE" }], "data": [] },
     { "key": "umami", "label": "Umami (Besucherstatistik)", "images": [{ "service": "umami", "env": "CMX_UMAMI_IMAGE" }], "data": ["umami", "umami-db"] },
     { "key": "uptime", "label": "Uptimes", "images": [{ "service": "uptime-kuma", "env": "CMX_UPTIME_IMAGE" }], "data": ["uptime-kuma"] },
     { "key": "beszel", "label": "Beszel", "images": [{ "service": "beszel", "env": "CMX_BESZEL_IMAGE" }, { "service": "beszel-agent", "env": "CMX_BESZEL_AGENT_IMAGE" }], "data": ["beszel", "beszel-agent"], "skip": ["beszel_socket"] },

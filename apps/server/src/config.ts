@@ -20,6 +20,8 @@ export interface ServerConfig {
   cookieSecure: boolean;
   /** Ablage hochgeladener Dateien (Objektschlüssel, nie Benutzerpfade). */
   storageDir: string;
+  /** Austausch der Website-Sicherungen mit dem Sicherungsdienst (Regel 186, CMX_SITES_DIR); null = nicht eingerichtet */
+  sitesDir: string | null;
   maxUploadBytes: number;
   maxJsonBytes: number;
   /** Nur Entwicklung/Test: Anmeldung ohne Identitätsanbieter. In Produktion verboten. */
@@ -46,6 +48,8 @@ export interface ServerConfig {
   ai: AiServerConfig | null;
   /** SiteScan (Regel 160): abgeschotteter Dienst, der fremde Websites öffnet; null = nicht eingerichtet (CMX_SITESCAN_URL) */
   sitescanUrl: string | null;
+  /** Regel 188: ClamAV im eigenen Docker-Netz; null = Virenschutz ausgeschaltet */
+  clamav: { host: string; port: number } | null;
   /** externer KI-Zugang (MCP unter /mcp) für fremde Clients; Standard aus – Hauptclient ist die lokale KI (CMX_MCP_EXTERNAL) */
   mcpExternal: boolean;
   /** 6.4 Texterkennung (Poppler/Tesseract im App-Abbild) */
@@ -140,8 +144,10 @@ export interface MonitoringConfig {
   /**
    * Bereich Monitoring: Wazuh-Indexer (OpenSearch) nur lesend, Benutzer cmx-reader; ca = PEM der Wazuh-Stammzertifizierung.
    * api: Wazuh-API (Wazuh 5, Agentenstatus), Benutzer cmx-reader mit der Rolle agents_readonly; gleiche CA.
+   * devices: Linux-PCs von Kunden (Regel 189), Benutzer cmx-geraete in Indexer und API: darf nur Aufträge an Agenten
+   * schreiben, Anmeldetoken erstellen und Agenten der Gruppe cmx-geraete lesen und löschen.
    */
-  wazuh?: { url: string; user: string; password: string; ca: string | null; api?: { url: string; user: string; password: string } | null } | null;
+  wazuh?: { url: string; user: string; password: string; ca: string | null; api?: { url: string; user: string; password: string } | null; devices?: { user: string; password: string } | null } | null;
   /** FleetDM: Geräte pro Kunde (20.12.2026), API-Benutzer mit Rolle „observer“ (Token aus services/fleet/bootstrap.sh) */
   fleet?: { url: string; token: string } | null;
 }
@@ -318,6 +324,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   }
   const sitescanUrl = (e.CMX_SITESCAN_URL ?? '').trim().replace(/\/+$/, '') || null;
   if (sitescanUrl && !/^http:\/\/[a-z0-9.-]+(:\d+)?$/i.test(sitescanUrl)) throw new ConfigError('CMX_SITESCAN_URL muss ein interner Ursprung sein (z. B. http://sitescan:8090).');
+  const clamav = /^([a-z0-9.-]+):(\d{1,5})$/i.exec((e.CMX_CLAMAV ?? '').trim());
+  if (e.CMX_CLAMAV?.trim() && !clamav) throw new ConfigError('CMX_CLAMAV muss «Host:Port» sein (z. B. clamav:3310).');
   const ocrLanguages = (e.CMX_OCR_LANGUAGES ?? 'deu+eng').trim();
   if (!/^[a-z]{3}(?:_[a-z]{3,4})?(?:\+[a-z]{3}(?:_[a-z]{3,4})?){0,9}$/.test(ocrLanguages)) throw new ConfigError('CMX_OCR_LANGUAGES: Tesseract-Sprachen wie deu+eng.');
   const ocrTimeout = int(e.CMX_OCR_TIMEOUT_SECONDS, 900, 'CMX_OCR_TIMEOUT_SECONDS');
@@ -348,6 +356,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   const wazuhApiUser = (e.CMX_WAZUH_API_USER ?? '').trim();
   const wazuhApiPassword = secret(e, 'CMX_WAZUH_API_PASSWORD') ?? '';
   if (wazuhApiUrl && (!wazuhApiUser || !wazuhApiPassword)) throw new ConfigError('Für die Wazuh-API sind CMX_WAZUH_API_USER und CMX_WAZUH_API_PASSWORD(_FILE) erforderlich.');
+  // Linux-PCs (Regel 189): ohne Kennwort (Einrichtung noch nicht gelaufen) gibt es die Karte am Gerät nicht, kein Startfehler
+  const devicesPassword = (secret(e, 'CMX_WAZUH_DEVICES_PASSWORD') ?? '').trim();
   // FleetDM: ohne Token (Einrichtung noch nicht gelaufen) nur Erreichbarkeit wie bisher, kein Startfehler
   const fleetUrl = serviceOrigin(e.CMX_FLEET_URL, env === 'production');
   if (fleetUrl === null) throw new ConfigError('CMX_FLEET_URL muss ein https-Ursprung sein (http nur für interne Dienstnamen, z. B. http://fleet:8080).');
@@ -357,7 +367,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     beszel: beszelUrl ? { url: beszelUrl, email: beszelEmail, password: beszelPassword } : null,
     uptimeKuma: kumaUrl ? { url: kumaUrl, apiKey: kumaKey } : null,
     wazuh: wazuhUrl
-      ? { url: wazuhUrl, user: wazuhUser, password: wazuhPassword, ca: wazuhCaFile ? readFileSync(wazuhCaFile, 'utf8') : null, api: wazuhApiUrl ? { url: wazuhApiUrl, user: wazuhApiUser, password: wazuhApiPassword } : null }
+      ? { url: wazuhUrl, user: wazuhUser, password: wazuhPassword, ca: wazuhCaFile ? readFileSync(wazuhCaFile, 'utf8') : null, api: wazuhApiUrl ? { url: wazuhApiUrl, user: wazuhApiUser, password: wazuhApiPassword } : null, devices: wazuhApiUrl && devicesPassword ? { user: 'cmx-geraete', password: devicesPassword } : null }
       : null,
     fleet: fleetUrl && fleetToken ? { url: fleetUrl, token: fleetToken } : null,
   };
@@ -416,6 +426,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     sessionHours: int(e.CMX_SESSION_HOURS, 8, 'CMX_SESSION_HOURS'),
     cookieSecure,
     storageDir: e.CMX_STORAGE_DIR ?? './var/storage',
+    sitesDir: e.CMX_SITES_DIR || null,
     maxUploadBytes: int(e.CMX_MAX_UPLOAD_BYTES, 50 * 1024 * 1024, 'CMX_MAX_UPLOAD_BYTES'),
     maxJsonBytes: int(e.CMX_MAX_JSON_BYTES, 2 * 1024 * 1024, 'CMX_MAX_JSON_BYTES'),
     devLogin,
@@ -442,6 +453,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     serviceVersions: installedVersions(e.CMX_SERVICE_IMAGES),
     ai,
     sitescanUrl,
+    clamav: clamav ? { host: clamav[1]!, port: Number(clamav[2]) } : null,
     mcpExternal: ['1', 'true', 'yes'].includes((e.CMX_MCP_EXTERNAL ?? '').trim().toLowerCase()),
     ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },
     smslyUrl,

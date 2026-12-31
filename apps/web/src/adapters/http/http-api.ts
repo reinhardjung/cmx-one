@@ -260,6 +260,12 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       remove: async (id) => void (await call('DELETE', `/receipt-inboxes/${encodeURIComponent(id)}`)),
     },
     inventory: resource('inventory'),
+    deviceWatch: {
+      get: (id) => call('GET', `/inventory/${encodeURIComponent(id)}/watch`),
+      link: (id) => call('POST', `/inventory/${encodeURIComponent(id)}/watch/link`),
+      separate: (id, separated) => call('POST', `/inventory/${encodeURIComponent(id)}/watch/network`, { separated }),
+      end: (id) => call('POST', `/inventory/${encodeURIComponent(id)}/watch/end`),
+    },
     devices: resource('inventory-devices'),
     handovers: resource('inventory-handovers'),
     files: {
@@ -290,6 +296,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       },
       restoreRevision: (id, revision, expectedVersion) => call('POST', `/files/${encodeURIComponent(id)}/revisions/${revision}/restore`, { expectedVersion }),
       processing: (id) => call('GET', `/files/${encodeURIComponent(id)}/processing`),
+      releaseVirus: (id) => call('POST', `/files/${encodeURIComponent(id)}/release-virus`),
       reprocess: (id, forceOcr) => call('POST', `/files/${encodeURIComponent(id)}/processing`, { forceOcr: !!forceOcr }),
     },
     siteGeneration: {
@@ -583,7 +590,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     },
     systemPackages: {
       overview: () => call('GET', '/system/packages'),
-      change: (packages, ai) => call('POST', '/system/packages', { packages, ai }),
+      change: (packages, ai, virus) => call('POST', '/system/packages', { packages, ai, virus }),
     },
     systemVpn: {
       overview: () => call('GET', '/system/vpn'),
@@ -788,6 +795,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       saveSettings: (input) => call('PUT', '/backup/settings', input),
       connect: () => call('POST', '/backup/connect'),
       verify: () => call('POST', '/backup/verify'),
+      restoreSite: (snapshotId) => call('POST', '/backup/sites/restore', { snapshotId }),
       browse: (snapshotId, from) => call('POST', '/backup/browse', { snapshotId, from }),
       browseStatus: (id) => call('GET', `/backup/browse/${encodeURIComponent(id)}`),
       extract: (requestId, name) => call('POST', '/backup/extract', { requestId, name }),

@@ -19,6 +19,8 @@
 #   cmx-instance status [<domain>]
 #   cmx-instance dns <domain> [--aliases a.ch,b.ch]      (DNS-Prüfung beim zuständigen Nameserver, ändert nichts)
 #   cmx-instance backup <domain>
+#   cmx-instance send <domain> <stand> <datei>           (fertige Tagessicherung an CMX übertragen, ändert nichts, Regel 186)
+#   cmx-instance restore <domain> <datei>                (Website auf einen früheren Stand setzen; sichert zuerst den jetzigen)
 #   cmx-instance remove <domain> --confirm
 #   cmx-instance wp <domain> -- <wp-cli-argumente …>
 set -uo pipefail
@@ -532,12 +534,12 @@ wp_activate() { # ordner slug host fassung mode force – setzt WP_PAGES
 }
 wp_current() { basename "$(readlink "$1/cmx/current" 2>/dev/null)" 2>/dev/null; } # ordner
 # Ziel einer Fassung: mit Temp-Domain immer Stage, sonst Live. Setzt W_DIR, W_SLUG, W_HOST, W_TARGET
-wp_target() { # domain stage|live
+wp_target() { # domain stage|live [auch-kaputt]
   W_DIR="$CMX/wordpress/$1" W_HOST=$1 W_TARGET=live
   if [ "$2" = stage ]; then W_HOST=$(stage_of wordpress "$1"); W_DIR+="/stage"; W_TARGET=stage; valid_domain "$W_HOST" || fail "Ungültige Temp-Domain."; fi
   W_SLUG=$(slug "$W_HOST")
   [ -s "$W_DIR/.env" ] || fail "WordPress für $W_HOST fehlt (zuerst create)."
-  need_installed "$W_SLUG" "$W_HOST"
+  [ -n "${3:-}" ] || need_installed "$W_SLUG" "$W_HOST"
 }
 wp_save() { # domain – Sicherung vor jeder Änderung; Stage neben Live sichert cmx-backup nicht, darum dort die Datenbank
   local bk n u p f
@@ -608,10 +610,33 @@ wp_pack() { # packt W_DIR/W_SLUG nach T_DIR/paket.tar.zst
   T_SHA=$(sha256sum "$T_DIR/paket.tar.zst" | cut -d' ' -f1)
   emit pack ok "$(($(stat -c %s "$T_DIR/paket.tar.zst") / 1048576 + 1)) MB"
 }
+# Datenbank der Instanz durch einen Abzug ersetzen; eingespielt wird mit dem Benutzer der Instanz im geschützten Modus
+# (keine Client-Befehle)
+wp_db_load() { # ordner sql-datei
+  local n u p
+  read -r n u p <<<"$(wp_db "$1")"
+  (
+    . "$CMX/db/.env"
+    MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -uroot -e "DROP DATABASE IF EXISTS \`$n\`; CREATE DATABASE \`$n\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+  ) >/dev/null 2>&1 && { printf '/*M!999999\\- enable the sandbox mode */\n'; sed -E '/^\/\*!50/s/DEFINER=`[^`]*`@`[^`]*`//g' "$2"; } \
+    | MYSQL_PWD="$p" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -u"$u" "$n" >/dev/null 2>&1
+}
+# Adressen nur als Webadresse ersetzen (auch in JSON und in Links): E-Mail-Adressen mit derselben Domain bleiben
+wp_readdress() { # slug host alte-hosts …
+  local s=$1 host=$2 old pair; shift 2
+  for old in "$@"; do
+    valid_domain "$old" || return 1
+    [ "$old" = "$host" ] && continue
+    for pair in '//' '\/\/' '%2F%2F'; do
+      docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp search-replace "$pair$old" "$pair$host" --all-tables --skip-columns=guid --skip-plugins --skip-themes --quiet >/dev/null 2>&1 || return 1
+    done
+  done
+  [ "$(url_host "$(wp_opt "$s" home)")" = "$host" ]
+}
 # Website aus dem Paket in eine eigene, noch nicht veröffentlichte Stage einspielen. Alles bisher Vorhandene in diesem
 # Ordner stammt aus wp_setup oder einem abgebrochenen Import (prüft create), darum darf es ersetzt werden.
 wp_unpack() { # ordner slug host
-  local dir=$1 s=$2 host=$3 n u p old hosts h pair
+  local dir=$1 s=$2 host=$3 hosts
   for _ in $(seq 1 60); do [ -f "$dir/html/wp-config.php" ] && break; sleep 2; done
   [ -f "$dir/html/wp-config.php" ] || fail "WordPress-Container hat WordPress nicht angelegt (wp-config.php fehlt)."
   transfer_dir import
@@ -634,30 +659,63 @@ wp_unpack() { # ordner slug host
   chown -R 33:33 "$dir/html"
   emit unpack ok "Dateien eingespielt"
   emit db running "Datenbank einspielen"
-  read -r n u p <<<"$(wp_db "$dir")"
-  # leere Datenbank; das Einspielen läuft mit dem Benutzer der Instanz im geschützten Modus (keine Client-Befehle)
-  (
-    . "$CMX/db/.env"
-    MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -uroot -e "DROP DATABASE IF EXISTS \`$n\`; CREATE DATABASE \`$n\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-  ) >/dev/null 2>&1 && { printf '/*M!999999\\- enable the sandbox mode */\n'; sed -E '/^\/\*!50/s/DEFINER=`[^`]*`@`[^`]*`//g' "$dir/.neu/db.sql"; } \
-    | MYSQL_PWD="$p" docker exec -i -e MYSQL_PWD cmx-mariadb mariadb -u"$u" "$n" >/dev/null 2>&1 || { emit db fail "Datenbank nicht eingespielt"; fail "Datenbank der Website liess sich nicht einspielen."; }
+  wp_db_load "$dir" "$dir/.neu/db.sql" || { emit db fail "Datenbank nicht eingespielt"; fail "Datenbank der Website liess sich nicht einspielen."; }
   need_installed "$s" "$host"
-  # Adressen nur als Webadresse ersetzen (auch in JSON und in Links): E-Mail-Adressen mit derselben Domain bleiben
   hosts=$(jq -r '[.host, .home, .siteurl] | map(select(type == "string" and length > 0)) | unique | .[]' "$dir/.neu/meta.json")
-  for old in $hosts; do
-    valid_domain "$old" || fail "Ungültige Adresse in der Datei."
-    [ "$old" = "$host" ] && continue
-    for pair in '//' '\/\/' '%2F%2F'; do
-      docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp search-replace "$pair$old" "$pair$host" --all-tables --skip-columns=guid --skip-plugins --skip-themes --quiet >/dev/null 2>&1 \
-        || { emit db fail "Adressen nicht ersetzt"; fail "Adressen liessen sich nicht auf $host umstellen."; }
-    done
-  done
-  h=$(url_host "$(wp_opt "$s" home)"); [ "$h" = "$host" ] || { emit db fail "Adressen nicht ersetzt"; fail "Adressen liessen sich nicht auf $host umstellen."; }
+  wp_readdress "$s" "$host" $hosts || { emit db fail "Adressen nicht ersetzt"; fail "Adressen liessen sich nicht auf $host umstellen."; }
   # Mailzugang des alten Servers nie weiterverwenden; cmx-wp setup richtet ihn gleich neu ein
   docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp option delete cmx_smtp --skip-plugins --skip-themes >/dev/null 2>&1
   docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp cache flush --skip-plugins --skip-themes >/dev/null 2>&1
   rm -rf "$dir/.neu"
   emit db ok "Datenbank eingespielt, Adressen auf $host"
+}
+
+# ------------------------------------------------------------------- Tagessicherungen in den Speicher von CMX (Regel 186)
+# Früheren Stand einer WordPress-Website einspielen: Datenbank und wp-content. WordPress selbst, wp-config.php und der
+# Mailzugang bleiben. Geht etwas schief, ist der bisherige Stand wieder da. Erwartet W_DIR, W_SLUG, W_HOST und T_DIR/paket.tar.zst
+wp_back_undo() { # grund
+  local dir=$W_DIR
+  if [ -d "$dir/.vorher/wp-content" ]; then rm -rf "${dir:?}/html/wp-content"; mv "$dir/.vorher/wp-content" "$dir/html/wp-content"; fi
+  if wp_db_load "$dir" "$dir/.vorher/db.sql"; then
+    docker exec -u 33 -w /var/www/html "cmx-wp-$W_SLUG" wp cache flush --skip-plugins --skip-themes >/dev/null 2>&1
+    rm -rf "$dir/.vorher" "$dir/.neu"; rm -f "$dir/html/.maintenance"
+    emit undo ok "Bisheriger Stand ist wieder aktiv"; fail "$1 Der bisherige Stand ist wieder aktiv."
+  fi
+  rm -f "$dir/html/.maintenance"
+  emit undo fail "Bisheriger Stand liegt in $dir/.vorher"; fail "$1 Der bisherige Stand liess sich nicht zurückholen, er liegt auf dem Server in der letzten Sicherung."
+}
+wp_back() {
+  local dir=$W_DIR s=$W_SLUG n u p smtp home
+  emit unpack running "Dateien auspacken"
+  rm -rf "${dir:?}/.neu" "${dir:?}/.vorher"; install -d -m 700 "$dir/.neu" "$dir/.vorher"
+  tar --zstd -xf "$T_DIR/paket.tar.zst" -C "$dir/.neu" --no-same-owner --no-same-permissions 2>/dev/null \
+    && grep -q 'CREATE TABLE' "$dir/.neu/db.sql" 2>/dev/null && [ -d "$dir/.neu/wp-content" ] \
+    || { rm -rf "$dir/.neu" "$dir/.vorher"; emit unpack fail "Sicherung unvollständig"; fail "Die Sicherung ist unvollständig, nichts geändert."; }
+  rm -f "$T_DIR/paket.tar.zst"
+  find "$dir/.neu/wp-content" \( -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} + \)
+  chown -R 33:33 "$dir/.neu/wp-content"
+  emit unpack ok "Dateien bereit"
+  emit db running "Datenbank und Dateien einspielen"
+  read -r n u p <<<"$(wp_db "$dir")"
+  # Der Mailzugang gehört zu diesem Server und ist im alten Stand womöglich nicht mehr gültig
+  smtp=$(docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp option get cmx_smtp --format=json --skip-plugins --skip-themes 2>/dev/null)
+  printf '<?php $upgrading = time();' >"$dir/html/.maintenance"
+  (umask 077; MYSQL_PWD="$p" docker exec -e MYSQL_PWD cmx-mariadb mariadb-dump --single-transaction --quick -u"$u" "$n" >"$dir/.vorher/db.sql" 2>/dev/null) && grep -q 'Dump completed' "$dir/.vorher/db.sql" \
+    || { rm -rf "$dir/.neu" "$dir/.vorher"; rm -f "$dir/html/.maintenance"; emit db fail "Jetziger Stand nicht gesichert"; fail "Der jetzige Stand liess sich nicht sichern, nichts geändert."; }
+  { mv "$dir/html/wp-content" "$dir/.vorher/wp-content" && mv "$dir/.neu/wp-content" "$dir/html/wp-content"; } || { emit db fail "Dateien nicht getauscht"; wp_back_undo "Die Dateien liessen sich nicht einspielen."; }
+  wp_db_load "$dir" "$dir/.neu/db.sql" || { emit db fail "Datenbank nicht eingespielt"; wp_back_undo "Die Datenbank liess sich nicht einspielen."; }
+  rm -f "$dir/html/.maintenance"
+  # Stand aus der Zeit unter der Temp-Domain: Adressen auf die heutige stellen
+  home=$(url_host "$(wp_opt "$s" home)")
+  { [ -n "$home" ] && wp_readdress "$s" "$W_HOST" "$home"; } || { emit db fail "Adressen nicht ersetzt"; wp_back_undo "Die Adressen liessen sich nicht auf $W_HOST umstellen."; }
+  if [ -n "$smtp" ]; then printf '%s' "$smtp" | docker exec -i -u 33 -w /var/www/html "cmx-wp-$s" wp option update cmx_smtp --format=json --skip-plugins --skip-themes >/dev/null 2>&1; fi
+  docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp core update-db --quiet --skip-plugins --skip-themes >/dev/null 2>&1
+  docker exec -u 33 -w /var/www/html "cmx-wp-$s" wp cache flush --skip-plugins --skip-themes >/dev/null 2>&1
+  emit db ok "Datenbank und Dateien eingespielt"
+  emit check running "Website prüfen"
+  wp_answers "$s" "$W_HOST" || { emit check fail "Die Website antwortet mit diesem Stand nicht"; wp_back_undo "Die Website antwortet mit diesem Stand nicht."; }
+  emit check ok "Website antwortet"
+  rm -rf "$dir/.neu" "$dir/.vorher"
 }
 
 # ------------------------------------------------------------------- Besucher zählen (Umami, Regel 153, 28.12.2026)
@@ -874,6 +932,61 @@ export)
   transfer_curl -o /dev/null -H "X-CMX-SHA256: $T_SHA" -T "$T_DIR/paket.tar.zst" "$T_URL" || { emit send fail "Übertragung fehlgeschlagen"; fail "Die Website liess sich nicht an CMX übertragen."; }
   emit send ok "Übertragen"
   ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"target\":\"$W_TARGET\",\"host\":\"$W_HOST\",\"sha256\":\"$T_SHA\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ send
+send)
+  domain=${1:-}; stamp=${2:-}
+  valid_domain "$domain" || fail "Ungültige Domain."
+  [[ "$stamp" =~ ^[0-9]{14}$ ]] || fail "Ungültiger Stand."
+  transfer_read "${3:-}"
+  b="$CMX/backups/$domain"; item=""
+  for f in "$stamp" "$stamp.tar.zst"; do [ -e "$b/$f" ] && item=$f; done
+  [ -n "$item" ] || fail "Diese Sicherung gibt es auf dem Server nicht mehr."
+  emit send running "An CMX One übertragen"
+  # schon gepackt: ohne Zwischendatei als ein Strom, darum zuerst die Prüfsumme
+  sum=$(tar -cf - -C "$b" "$item" | sha256sum | cut -d' ' -f1) || fail "Die Sicherung ist nicht lesbar."
+  size=$(du -sb "$b/$item" | cut -f1)
+  tar -cf - -C "$b" "$item" | curl -4 -fsS --proto "=${CMX_TRANSFER_PROTO:-https}" --connect-timeout 30 --speed-limit 1000 --speed-time 120 \
+    -K <(printf 'header = "Authorization: Bearer %s"\n' "$T_TOKEN") -H "X-CMX-SHA256: $sum" -H "X-CMX-Size: $size" -o /dev/null -T - "$T_URL" 2>/dev/null \
+    || { emit send fail "Übertragung fehlgeschlagen"; fail "Die Sicherung liess sich nicht an CMX One übertragen."; }
+  emit send ok "Übertragen"
+  ok "\"domain\":\"$domain\",\"stamp\":\"$stamp\",\"sha256\":\"$sum\""
+  ;;
+# ------------------------------------------------------------------------------------------------------ restore
+restore)
+  domain=${1:-}; valid_domain "$domain" || fail "Ungültige Domain."
+  transfer_read "${2:-}"; [ -n "$T_SHA" ] || fail "Prüfsumme der Sicherung fehlt."
+  type=$(type_of "$domain"); [ -n "$type" ] || fail "Instanz $domain fehlt (zuerst create)."
+  lock "$domain"
+  if [ "$type" = wordpress ]; then
+    # dieselbe Seite wie die Tagessicherung: Live, vor dem ersten Livegang die Temp-Domain
+    # auch wenn sie heute abstürzt oder Tabellen fehlen: gerade dann braucht es den früheren Stand
+    if [ -s "$CMX/wordpress/$domain/.env" ]; then wp_target "$domain" live auch-kaputt; else wp_target "$domain" stage auch-kaputt; fi
+  fi
+  transfer_dir restore
+  emit fetch running "Stand von CMX One holen"
+  transfer_room $((T_SIZE / 1024 * 3))
+  transfer_curl -o "$T_DIR/paket.tar.zst" "$T_URL" || { emit fetch fail "Übertragung abgebrochen"; fail "Der Stand liess sich nicht von CMX One holen, nichts geändert."; }
+  [ "$(sha256sum "$T_DIR/paket.tar.zst" | cut -d' ' -f1)" = "$T_SHA" ] || { emit fetch fail "Prüfsumme falsch"; fail "Der übertragene Stand ist beschädigt, nichts geändert."; }
+  check_archive "$T_DIR/paket.tar.zst"
+  emit fetch ok "$((T_SIZE / 1048576 + 1)) MB"
+  if [ "$type" = wordpress ]; then
+    wp_save "$domain"
+    wp_back
+    stats_refresh wordpress "$domain"
+    ok "\"domain\":\"$domain\",\"type\":\"wordpress\",\"target\":\"$W_TARGET\""
+  fi
+  emit unpack running "Auspacken"
+  base="$CMX/astro/$domain/releases"; rel="$(date -u +%Y%m%d%H%M%S)-$(cut -c1-12 <<<"$T_SHA")"
+  tar --zstd -xf "$T_DIR/paket.tar.zst" -C "$T_DIR" --no-same-owner --no-same-permissions 2>/dev/null && [ -f "$T_DIR/current/index.html" ] \
+    || { emit unpack fail "Sicherung unvollständig"; fail "Die Sicherung ist unvollständig, nichts geändert."; }
+  chmod -R u=rwX,go=rX "$T_DIR/current"
+  mv "$T_DIR/current" "$base/$rel" || fail "Stand nicht eingespielt, nichts geändert."
+  emit unpack ok "Release $rel"
+  link=current; [ -n "$(stage_of astro "$domain")" ] && [ ! -e "$CMX/astro/$domain/.live" ] && link=stage
+  ln -sfn "releases/$rel" "$CMX/astro/$domain/$link.new" && mv -Tf "$CMX/astro/$domain/$link.new" "$CMX/astro/$domain/$link"
+  if [ "$link" = stage ]; then emit switch ok "Auf Stage aktiv"; else stats_refresh astro "$domain"; emit switch ok "Aktiv"; fi
+  ok "\"domain\":\"$domain\",\"type\":\"astro\",\"target\":\"$link\",\"release\":\"$rel\""
   ;;
 # ------------------------------------------------------------------------------------------------------ deploy
 deploy)
