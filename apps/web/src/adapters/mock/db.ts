@@ -122,6 +122,8 @@ export interface DbState {
   groupMembers?: Record<string, string[]>;
   /** Ordner (Altversion CMX Files) */
   folders?: Folder[];
+  /** zuletzt geöffnete Handbücher (Regel 185) */
+  handbookViews?: Record<string, string>;
   /** 8.5 SMS (simuliert, ohne Schlüssel und ohne Versand) */
   /** Claude für Websites (simuliert): Schlüssel wird nie behalten */
   claude?: Omit<import('@cmx/contracts').ClaudeSettings, 'monthUsedUsd'>;

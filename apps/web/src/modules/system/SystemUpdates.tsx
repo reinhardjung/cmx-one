@@ -176,12 +176,19 @@ function cmxLatestTile(v: SystemUpdateOverview, free: boolean, onAsk: (a: Ask) =
   };
 }
 
+/** Zahl der verfügbaren Updates, schlechtester Zustand und nicht laufende Dienste (auch für das Dashboard, Regel 185) */
+export function updateFigures(v: SystemUpdateOverview) {
+  const cmxNewer = !!v.latest && older(v.installed, v.latest);
+  return {
+    newer: v.services.filter(hasNewer).length + (cmxNewer ? 1 : 0),
+    tone: worst([cmxNewer ? 'accent' : 'success', ...v.services.map((s) => zustand(s)[1])]),
+    broken: v.services.filter((s) => HEALTH[s.health][1] === 'danger').length,
+  };
+}
+
 function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; onAsk: (a: Ask) => void }) {
   const fmt = useFormat();
-  const cmxNewer = !!v.latest && older(v.installed, v.latest);
-  const newer = v.services.filter(hasNewer).length + (cmxNewer ? 1 : 0);
-  const tones = [cmxNewer ? 'accent' : 'success', ...v.services.map((s) => zustand(s)[1])] as Tone[];
-  const broken = v.services.filter((s) => HEALTH[s.health][1] === 'danger').length;
+  const { newer, tone, broken } = updateFigures(v);
   return (
     <KpiTiles
       scope="system-updates"
@@ -190,7 +197,7 @@ function Overview({ v, free, onAsk }: { v: SystemUpdateOverview; free: boolean; 
       items={[
         { key: 'installed', label: 'CMX One', value: v.installed, hint: 'installiert auf diesem Server', onPress: () => navigate(href('system-updates/cmx', 'system')) },
         cmxLatestTile(v, free, onAsk),
-        { key: 'available', label: 'Updates verfügbar', value: newer, hint: `bei ${v.services.length + 1} Diensten${broken ? ` · ${broken} ${broken === 1 ? 'läuft' : 'laufen'} nicht` : ''}`, tone: worst(tones), onPress: () => document.querySelector('[data-testid=updates-services]')?.scrollIntoView({ block: 'start' }) },
+        { key: 'available', label: 'Updates verfügbar', value: newer, hint: `bei ${v.services.length + 1} Diensten${broken ? ` · ${broken} ${broken === 1 ? 'läuft' : 'laufen'} nicht` : ''}`, tone, onPress: () => document.querySelector('[data-testid=updates-services]')?.scrollIntoView({ block: 'start' }) },
         {
           key: 'last',
           label: 'Letztes Update',

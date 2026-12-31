@@ -86,6 +86,7 @@ export * from './shop';
 export * from './portal';
 export * from './contact-report';
 export * from './security-notices';
+export * from './handbooks';
 export * from './knowledge';
 export * from './business-dashboard';
 export * from './budget';

@@ -3242,6 +3242,21 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     agreements,
     budgetItems,
     budgetBookings,
+    /* Regel 185: vier der mitgelieferten Handbücher; ohne Server gibt es den Ordner und die PDF nicht */
+    handbooks: {
+      async list() {
+        await gate('files.read', 'read');
+        const seen = db.state.handbookViews ?? {};
+        const items = MOCK_HANDBOOKS.map(([id, title]) => ({ id, title, url: mockHandbookUrl(id, title), viewedAt: seen[id] ?? null }));
+        return { folder: null, items: items.sort((a, b) => (b.viewedAt ?? '').localeCompare(a.viewedAt ?? '') || a.title.localeCompare(b.title, 'de-CH')) };
+      },
+      async viewed(id) {
+        await gate('files.read', 'read');
+        if (!MOCK_HANDBOOKS.some(([x]) => x === id)) return;
+        (db.state.handbookViews ??= {})[id] = new Date().toISOString();
+        db.persist();
+      },
+    },
     knowledge: { ...knowledge, info: async () => (await gate('tickets.read', 'read'), { helpUrl: `${window.location.origin}/help` }) },
     slaTimes: {
       list: async () => structuredClone(slaTimesOf()),
@@ -7070,6 +7085,18 @@ async function sha256(s: string): Promise<string> {
 
 declare const __CMX_VERSION__: string;
 /** Vorschau für System → Updates: installierte Version plus zwei fiktive neuere und zwei ältere */
+const MOCK_HANDBOOKS: [id: string, title: string][] = [
+  ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0001', 'Alarmregeln CMX One'],
+  ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0002', 'CMX One installieren'],
+  ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0003', 'Netzwerkplan und Firewall'],
+  ['5b1f0c52-6d0e-4a53-9a55-3f1f5a6f0004', 'Web-Firewall, Ports und Sicherheits-Tickets'],
+];
+const mockHandbookUrls = new Map<string, string>();
+/** Platzhalter statt PDF: ohne Server gibt es keinen Dateiinhalt */
+function mockHandbookUrl(id: string, title: string): string {
+  if (!mockHandbookUrls.has(id)) mockHandbookUrls.set(id, URL.createObjectURL(new Blob([`${title} (Vorschau ohne Server)`], { type: 'text/plain;charset=utf-8' })));
+  return mockHandbookUrls.get(id)!;
+}
 let mockUpdateRun: import('@cmx/contracts').SystemUpdateRun | null = null;
 let mockPackages: { packages: PackageKey[]; ai: AiSize } | null = null;
 let mockAi: AiSize = 'gross';

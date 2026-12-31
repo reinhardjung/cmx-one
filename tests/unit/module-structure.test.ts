@@ -15,7 +15,7 @@ const NO_LIST: Record<string, string> = {
   Dashboard: 'Dashboard (112)', KiDashboard: 'Dashboard', MailPage: 'Dashboard des eigenen Postfachs', SupportOverview: 'Dashboard Tickets', MonitorDashboard: 'Dashboard', MonitorDetailPage: 'Dashboard', VisitorsPage: 'Dashboard (153)',
   CalendarPage: 'Kalender', InventoryUsagePage: 'Im Einsatz (61)', InventoryScanPage: 'Scanner', RemoteSupportPage: 'Fernwartung', NewsletterPage: 'Übersicht von Listmonk', VideoPage: 'Kamerabilder (59)',
   VaultPage: 'Tresor: verschlüsselt, eigene Sichtbarkeit (111)', MeetingCall: 'Videogespräch', AssistantPage: 'Gespräch mit der KI', TrashPage: 'Papierkorb aller Module',
-  BackupPage: 'Datensicherung (57)', SystemDataPage: 'Export und Import', SystemUpdatesPage: 'Updates', SystemPackagesPage: 'Pakete (136)', SystemVpnPage: 'VPN (181)',
+  SystemDashboard: 'Dashboard (185)', BackupPage: 'Datensicherung (57)', SystemDataPage: 'Export und Import', SystemUpdatesPage: 'Updates', SystemPackagesPage: 'Pakete (136)', SystemVpnPage: 'VPN (181)',
   TaskViewRedirect: 'leitet alte Adressen weiter', WebmailLogin: 'leitet ins Webmail weiter',
 };
 const HEADER = '<EditorHeader';

@@ -11,14 +11,15 @@ import { statTile, useModuleOverview, type OverviewTileDef } from '../shared/Mod
 import { EMPLOYEE_ICON, useEmployee } from './avatar';
 import { whenText } from './when';
 
-interface Line {
+export interface Line {
   key: string;
   title: string;
   detail: string;
   value: ReactNode;
   to?: string;
 }
-function Lines({ items, empty }: { items: Line[]; empty: string }) {
+/** Zeilen einer Kachel: Titel und Angabe links, Wert rechts, auf Wunsch mit Link */
+export function Lines({ items, empty }: { items: Line[]; empty: string }) {
   if (!items.length) return <EmptyBox>{empty}</EmptyBox>;
   return (
     <ul className="divide-y divide-[var(--t-line)]">

@@ -25,6 +25,8 @@ function host(env = '') {
   tool('systemctl', `echo "$*" >> "${dir}/systemctl"`);
   tool('ufw', 'echo "Status: inactive"');
   tool('curl', 'exit 7');
+  // sonst wartet netbird.py eine Minute auf einen NetBird-Server, den es hier nicht gibt
+  writeFileSync(join(dir, 'services/vpn/netbird.py'), `print('{"ok": true, "devices": 0}')\n`);
   writeFileSync(join(dir, 'cmx.sh'), '#!/bin/bash\nexit 0\n');
   chmodSync(join(dir, 'cmx.sh'), 0o755);
   const netbird = (up: boolean) => tool('netbird', up ? `[[ "$1" == status ]] && echo '{"management":{"connected":true},"netbirdIp":"100.92.1.1/16"}'` : `[[ "$1" == status ]] && echo '{"management":{"connected":false}}'`);
