@@ -137,18 +137,20 @@ bei ihm leer lassen. Dann muss er seinen Instanzschlüssel selbst sichern (Insta
 
 ## D. Ernstfall: Server weg, aus Sicherung wiederherstellen
 
-1. Neuen Server mit `install.sh` aufsetzen (gleiche Domains), **noch keine Sicherung einspielen**.
-2. `instance_key.age` holen: aus der Betreiber-Mail oder aus der Sicherung (liegt dort mit drin).
-3. Auf dem Mac entschlüsseln und direkt auf den Server schreiben – der Schlüssel landet nie in einer Datei
-   auf dem Mac (Mac, Terminal):
+Ab CMX One 1.0.83 spielt der Installer die Sicherung selbst zurück. Ausführlich steht es im Handbuch
+„Sicherung und Wiederherstellung“ (Dateien → Support → Handbücher).
+
+1. `instance_key.age` holen (aus der Betreiber-Mail) und auf dem Mac entschlüsseln. Die Ausgabe direkt in den
+   Passwort-Manager legen, nicht in eine Datei (Mac, Terminal):
 
    ```sh
-   age -d -i /tmp/k.txt instance_key.age | \
-     ssh -i ~/.ssh/cmx-one <benutzer>@<server> 'sudo tee /opt/cmx-one/deploy/secrets/instance_key >/dev/null && sudo chmod 600 /opt/cmx-one/deploy/secrets/instance_key'
+   age -d -i /tmp/k.txt instance_key.age | pbcopy
    rm -P /tmp/k.txt
    ```
-4. Sicherung einspielen (Server): `deploy/cmx.sh restore <datei>` bzw. `deploy/cmx.sh kopia-restore latest`.
-5. In CMX anmelden, Tresor öffnen: Die Einträge müssen lesbar sein.
+2. Auf dem neuen, leeren Server den Installer starten und **Aus einer Sicherung wiederherstellen** wählen. Er fragt nach
+   dem Zugang zum S3-Speicher, dem Repository-Passwort, dem gewünschten Stand und dem Instanzschlüssel. Dieselbe Domain
+   verwenden, sonst gelten die Passkeys nicht mehr.
+3. In CMX anmelden, Tresor öffnen: Die Einträge müssen lesbar sein.
 
 ---
 

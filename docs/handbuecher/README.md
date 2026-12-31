@@ -15,5 +15,6 @@ PDF erzeugen (Python-Paket `markdown` und Chrome/Chromium nötig, Pfad steht in 
 cd docs/handbuecher/quelle
 python3 build.py installation.md ../installation.pdf --logo cmx-logo.png
 python3 build.py web-firewall/web-firewall.md ../web-firewall.pdf --logo cmx-logo.png
+(cd backup && python3 build.py backup.md ../../backup.pdf --logo ../cmx-logo.png)
 cd netzwerkplan && python3 plaene.py && python3 build.py netzwerkplan.md ../../netzwerkplan.pdf --logo ../cmx-logo.png
 ```

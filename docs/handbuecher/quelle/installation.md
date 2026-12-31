@@ -2,7 +2,7 @@
 title: CMX One – Installation für Partner
 subtitle: Neuer VPS · ein Befehl · alle Dienste
 kicker: Installationsanleitung
-version: 1.2
+version: 1.3 (ab CMX One 1.0.83)
 date: 31.12.2026
 author: CLOUD Meister OÜ
 ---
@@ -38,6 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/reinhardjung/cmx-one/main/install.s
 | Betriebssystem | Ubuntu 22.04 oder 24.04, Debian 12 |
 | Architektur | amd64 (x86_64) |
 | Zugang | Anmeldung als root mit Passwort (wie vom Anbieter geliefert) |
+| Anbieter-Firewall | falls vorhanden: 80 und 443 offen, Port 22 mindestens für dich. Alles Weitere steht im Handbuch «Globaler Netzwerkplan» |
 
 Die Grösse richtet sich nach den gewählten Paketen. Das Skript zeigt bei der Auswahl sofort, ob der Server reicht:
 
@@ -71,7 +72,7 @@ CMX One läuft unter einer **Hauptdomain** des Partners bzw. Kunden. In dieser A
 | `fleet.beispiel.ch` | Geräte (FleetDM) |
 | `meet.beispiel.ch` | Videokonferenz (MiroTalk) |
 | `video.beispiel.ch` | Videoüberwachung (Frigate) |
-| `vpn.beispiel.ch` | VPN für Verwaltung und SSH (NetBird) |
+| `vpn.beispiel.ch` | VPN für Terminal, Verwaltung der Zusatzdienste und SSH (NetBird) |
 | `display.beispiel.ch` | Bildschirme (in CMX One enthalten) |
 | `mail.beispiel.ch` | Mail und Kalender (Stalwart) |
 | `webmail.beispiel.ch` | Webmail (Mails im Browser) |
@@ -146,6 +147,8 @@ Das Skript zeigt oben eine Leiste mit 11 Schritten. **Zuerst stellt es alle Frag
 
 | Frage | Was eingeben |
 |---|---|
+| Was wird eingerichtet? | auf einem leeren Server: `1` für CMX One. Den gemeinsamen VPN-Server brauchst du nur, wenn du mehrere eigene Server mit CMX One betreibst; er kommt auf einen eigenen kleinen Server |
+| Was möchtest du tun? | `1` für eine neue Installation, `2` um einen alten Server aus einer Sicherung zurückzuholen |
 | Pakete | Alles ist vorgewählt. Buchstabe oder Leertaste schaltet ein Paket an oder aus, `K` wechselt zwischen grosser und kleiner KI, Enter weiter, `Q` beendet. Später änderbar unter **System → Pakete** |
 | Womit verschickst du deine Rechnungen? | nur bei Business ohne Mail: bestehendes Postfach oder eigener Mailserver |
 | Hostname | am besten gleich die Hauptdomain, z. B. `beispiel.ch` |
@@ -157,7 +160,7 @@ Das Skript zeigt oben eine Leiste mit 11 Schritten. **Zuerst stellt es alle Frag
 | Vorname, Nachname, E-Mail, Benutzername | dein Administratorkonto; an die E-Mail (bei einem anderen Anbieter) geht nach der Installation auch die Übersicht, ohne Passwörter |
 | Adressschema | nur mit Mail: wie die Postfächer der Benutzer heissen: `1` vorname@, `2` vorname.nachname@, `3` nachname@ |
 | Betreiber-Schlüssel (age1…) | in der Regel leer lassen, dann wird der Instanzschlüssel am Schluss angezeigt |
-| Notzugang (IPv4) | feste IP-Adressen, die ohne VPN auf Verwaltung und SSH dürfen; `-` für keine |
+| Notzugang (IPv4) | feste IP-Adressen, die ohne VPN auf Terminal, Verwaltung der Zusatzdienste und SSH dürfen; `-` für keine |
 
 Nach der Hauptdomain prüft das Skript sofort **alle** Adressen und nennt genau, welche noch nicht auf den Server zeigen. Ohne App und Anmeldung geht es nicht weiter; fehlen nur Zusatzdienste, lassen sie sich mit `w` auf später verschieben.
 
@@ -268,77 +271,46 @@ cd /opt/cmx-one/deploy && sudo services/setup.sh
 
 Der Befehl kann gefahrlos mehrfach ausgeführt werden. Was schon eingerichtet ist, bleibt erhalten.
 
+## VPN und Passkey
+
+### Was ohne VPN geht und was nicht
+
+| Ohne VPN, von überall | Nur mit VPN |
+|---|---|
+| CMX One, Anmeldung, Webmail, Kundenportal, Meetings, Shop, Websites | Terminal, Verwaltung der Zusatzdienste, SSH |
+
+Das VPN gilt erst, wenn dein erstes Gerät damit verbunden ist. Installiere dafür die NetBird-App und melde dich mit der Adresse `https://vpn.beispiel.ch` an. Kunden und ihre Computer brauchen das VPN nie.
+
+> [!NOTE] VPN ausgefallen?
+> In CMX One unter **System → VPN** auf **Notzugang öffnen** klicken. Damit kommst du 30 Minuten lang ohne VPN hin, nur von deiner Internet-Adresse aus.
+
+### Passkey vor heiklen Aktionen
+
+Vor Aufträgen an Server, Updates, Sicherungen und beim Öffnen von Passwörtern fragt CMX One nochmals nach deinem Passkey. Die Bestätigung gilt 10 Minuten.
+
 ## Sicherung (Backup)
 
 CMX One sichert auf zwei Arten. Für den Ernstfall zählt die zweite, denn nur sie liegt ausserhalb des Servers.
 
 - **Lokale Sicherung:** täglich um 02:15 Uhr automatisch, auf dem Server selbst, 14 Tage aufbewahrt.
-- **Kopia (verschlüsselt):** nach eigenem Zeitplan auf einem eigenen **S3-Speicher** ausserhalb des Servers.
+- **Sicherung im S3-Speicher:** jede Nacht um 03:30 Uhr, verschlüsselt, ausserhalb des Servers. Eine Löschsperre schützt jede Sicherung 30 Tage lang, und einmal pro Woche probt CMX One das Zurückspielen.
 
-> [!WARNING] Ohne S3 keine echte Sicherung
-> Die lokale Sicherung hilft bei einem Bedienfehler, aber nicht, wenn der Server ausfällt oder gelöscht wird. Für eine echte Sicherung braucht es einen S3-Speicher bei einem anderen Anbieter.
-
-### Was man braucht
-
-Einen **S3-kompatiblen Objektspeicher** mit einem leeren Bucket, z. B. Exoscale Object Storage (Schweiz), Infomaniak Swiss Backup oder hosttech Storage. Vom Anbieter braucht man:
-
-| Angabe | Beispiel |
-|---|---|
-| S3-Endpunkt (nur https) | `https://sos-ch-dk-2.exo.io` |
-| Region (optional) | `ch-dk-2` |
-| Bucket | `cmx-backup-beispiel` |
-| Präfix (optional) | `cmx-one/` |
-| Access Key ID | vom Anbieter erzeugt |
-| Secret Access Key | vom Anbieter erzeugt |
-
-Dazu legt man selbst ein **Repository-Passwort** fest. Damit verschlüsselt Kopia alle Sicherungen, bevor sie den Server verlassen.
-
-> [!WARNING] Repository-Passwort und Instanzschlüssel aufbewahren
-> Ohne Repository-Passwort sind die Sicherungen nicht lesbar, ohne Instanzschlüssel nicht die darin gespeicherten Zugangsdaten. Beide gehören in den Passwort-Manager, nie nur auf den Server.
+> [!WARNING] Ohne S3-Speicher keine echte Sicherung
+> Die lokale Sicherung hilft bei einem Bedienfehler, aber nicht, wenn der Server ausfällt oder gelöscht wird. Richte den S3-Speicher deshalb gleich nach der Installation ein.
 
 ### Einrichten
 
-1. In CMX One links **Backup** öffnen.
-2. S3-Endpunkt, Region, Bucket, Präfix, Access Key ID und Secret Access Key eintragen.
-3. Ein Repository-Passwort festlegen und wiederholen.
-4. **„Repository verbinden/erstellen“** klicken.
-5. **„Täglich automatisch sichern“** einschalten, Uhrzeit und Aufbewahrung wählen.
-6. Einmal **„Jetzt sichern“** klicken und prüfen, ob die Sicherung erscheint.
+1. Bei einem Speicher-Anbieter einen S3-Speicher mit Löschsperre («Object Lock») und einen Zugang dafür bestellen. Den Bucket legt CMX One selbst an.
+2. In CMX One **System → Backup** öffnen, auf das **Zahnrad** klicken und die Angaben eintragen.
+3. Alle Angaben und das selbst gewählte Repository-Passwort in den Passwort-Manager legen, zusammen mit dem Instanzschlüssel.
+4. **Speichern**, dann **Repository verbinden/erstellen** und **Jetzt sichern** klicken.
 
-Gesichert werden die Datenbank, die Dateiablage, die Anmeldung (Pocket ID), der Fernwartungs-Schlüssel und die Daten der Zusatzdienste.
-
-### Zurückspielen auf demselben Server
-
-```
-sudo /opt/cmx-one/deploy/cmx.sh kopia-runs
-sudo /opt/cmx-one/deploy/cmx.sh kopia-restore latest
-```
-
-Der erste Befehl listet die vorhandenen Sicherungen. Der zweite spielt die neueste zurück (statt `latest` geht auch die Nummer einer bestimmten Sicherung). Er fragt vorher nach, weil Datenbank und Dateiablage ersetzt werden.
+> [!TIP] Schritt für Schritt
+> Das Handbuch **«Sicherung und Wiederherstellung»** erklärt jedes Feld, die Kontrolle am nächsten Tag, das Zurückspielen und den Umzug auf einen neuen Server. Es liegt in CMX One unter **Dateien → Support → Handbücher**.
 
 ### Umzug auf einen neuen Server
 
-So kommen die Daten eines alten Servers auf einen neuen:
-
-1. Den neuen Server ganz normal installieren (Kapitel 3).
-2. Den **Instanzschlüssel des alten Servers** aus dem Passwort-Manager einspielen:
-
-```
-sudo nano /opt/cmx-one/deploy/secrets/instance_key
-sudo /opt/cmx-one/deploy/cmx.sh up
-```
-
-3. In CMX One unter **Backup** **dieselben** S3-Angaben und **dasselbe** Repository-Passwort wie beim alten Server eintragen und **„Repository verbinden/erstellen“** klicken.
-4. Die Sicherung zurückspielen:
-
-```
-sudo /opt/cmx-one/deploy/cmx.sh kopia-restore latest
-```
-
-5. Mit `sudo /opt/cmx-one/deploy/cmx.sh doctor` prüfen.
-
-> [!NOTE] Neue IP-Adresse
-> Hat der neue Server eine andere IP-Adresse, den Wildcard-Eintrag `*.beispiel.ch` beim Domain-Anbieter auf die neue IP umstellen.
+Der Instanzschlüssel allein genügt dafür nicht. Starte auf dem neuen Server denselben Installationsbefehl und wähle **«Aus einer Sicherung wiederherstellen»**. Die Domain muss gleich bleiben, sonst funktionieren die Passkeys nicht mehr. Die genauen Schritte stehen im Handbuch **«Sicherung und Wiederherstellung»**, Kapitel 5.
 
 ## Betrieb
 
@@ -351,14 +323,14 @@ sudo /opt/cmx-one/deploy/cmx.sh kopia-restore latest
 | Neue Version einspielen | `sudo /opt/cmx-one/deploy/cmx.sh update <version>` |
 | Protokolle der App | `sudo /opt/cmx-one/deploy/cmx.sh logs app` |
 | Sofort sichern | `sudo /opt/cmx-one/deploy/cmx.sh backup` |
-| Sicherung zurückspielen | `sudo /opt/cmx-one/deploy/cmx.sh restore <datei>` |
+| Lokale Sicherung zurückspielen | `sudo /opt/cmx-one/deploy/cmx.sh restore <datei>` |
 
 ### Update
 
-`update` sichert zuerst den laufenden Stand, lädt dann die neue Version und startet sie. Startet die neue Version nicht sauber, geht CMX One automatisch auf die alte Version zurück.
+Am einfachsten geht es in CMX One unter **System → Updates**. Auf dem Server macht `update` dasselbe: Es sichert zuerst den laufenden Stand, lädt dann die neue Version und startet sie. Startet die neue Version nicht sauber, geht CMX One automatisch auf die alte Version zurück.
 
 ```
-sudo /opt/cmx-one/deploy/cmx.sh update 1.0.4
+sudo /opt/cmx-one/deploy/cmx.sh update <version>
 cd /opt/cmx-one/deploy && sudo services/setup.sh
 sudo /opt/cmx-one/deploy/cmx.sh doctor
 ```
