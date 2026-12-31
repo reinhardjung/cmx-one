@@ -200,7 +200,7 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
     }
     await audit(db, actor, 'server', s.id, 'update', `${HOST_ACTIONS[action].label}${st.kinds ? '' : ' auf dem eigenen Server'} ausgelöst`);
     return (await hostActions(db, config, s.id)).runs.find((x) => x.id === id)!;
-  });
+  }, { stepUp: true });
 
   /* ------------------------------------------------------------ Host-Reparatur */
   r.get('/api/v1/servers/:id/containers', async (req): Promise<HostContainer[]> => {
@@ -264,7 +264,7 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
       await audit(tx, actor, 'server', s.id, 'update', `Host-Reparatur freigegeben: Container ${c.name} (${c.container_id.slice(0, 12)}) im Fenster bis ${new Date(end).toISOString()}`);
       return jobDto((await tx.query(`${JOB_SELECT} WHERE j.id = $1`, [id])).rows[0]);
     });
-  });
+  }, { stepUp: true });
 
   /* ------------------------------------------------------------ WAF/GeoBlocking je Instanz-Domain */
   r.get('/api/v1/instances/:id/security', async (req): Promise<SiteSecurityState> => {
@@ -345,5 +345,5 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
       await audit(tx, actor, 'instance', inst.id, 'update', `WAF/GeoBlocking-Richtlinie (Fassung ${p.version}) für ${inst.domain} zur Anwendung freigegeben`);
       return jobDto((await tx.query(`${JOB_SELECT} WHERE j.id = $1`, [id])).rows[0]);
     });
-  });
+  }, { stepUp: true });
 }

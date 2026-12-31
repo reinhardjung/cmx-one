@@ -443,7 +443,7 @@ export function registerWebsiteRoutes(r: Router, { db, config }: AppDeps): void 
       await audit(tx, actor, 'instance', id, 'update', `Auslieferung freigegeben: ${DEPLOY_TRIGGER_TEXT[trigger]} (${(b.commit as string).slice(0, 8)})`);
       return deployDto((await tx.query(`${DEPLOY_SELECT} WHERE d.id = $1`, [did])).rows[0]);
     });
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/website-deploys/:id/cancel', async (req) => {
     const actor = actorOf(req);

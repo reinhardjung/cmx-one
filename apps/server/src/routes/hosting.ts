@@ -705,7 +705,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
     await audit(db, actor, 'server', server.id, 'update', `Server vorbereiten gestartet (Host-Schlüssel ${fingerprint})`);
     void runBootstrap(db, config, cfg, actor, { ...server, access_fingerprint: fingerprint }, hostId, fingerprint, runId);
     return { state: 'started', hosting: await hostingOf(server.id) };
-  });
+  }, { stepUp: true });
 
   r.get('/api/v1/hosting/servers', async (req): Promise<HostingServerOption[]> => {
     requirePerm(actorOf(req), 'servers.read');
@@ -805,7 +805,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
     const actor = actorOf(req);
     requireAdmin(actor, 'instances.write');
     return provision(actor, req.keys, req.params.id!, { aliases, php, wpChoice });
-  });
+  }, { stepUp: true });
   async function provision(actor: Actor, keys: KeyRing, instanceId: string, { aliases, php, wpChoice }: { aliases: string[]; php?: string; wpChoice: WpSetupChoice }): Promise<InstanceHosting> {
     const i = await instanceRow(instanceId);
     const t = await target(i);
@@ -825,7 +825,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
     if (!(await db.query('SELECT 1 FROM instance_stage WHERE instance_id = $1', [i.id])).rowCount) throw new ApiError('validation', 'Diese Instanz hat keine Temp-Domain (Stage).');
     const aliases = await websiteAliases(i);
     return startInstance(req, 'promote', (x, type) => ({ action: 'promote', type, domain: x.domain, ...(aliases.length ? { aliases } : {}) }));
-  });
+  }, { stepUp: true });
 
   /** Astro-Auslieferung: Push → Forgejo-Build → CMX holt das Artefakt → cmx-instance deploy */
   r.post('/api/v1/instances/:id/hosting/deploy', async (req) => {
@@ -845,7 +845,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
       if (type !== 'astro') throw new ApiError('validation', 'Ausliefern nur für Astro-Instanzen.');
       return { action: 'deploy', domain: i.domain, artifact, token: fg.packageToken };
     });
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/instances/:id/hosting/rollback', async (req) => {
     const actor = actorOf(req);
@@ -872,7 +872,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
       active.delete(runId);
     }
     return instanceHosting(i.id);
-  });
+  }, { stepUp: true });
 
   /** DNS beim zuständigen Nameserver (cmx-dns-check auf dem Server); ändert nichts */
   r.get('/api/v1/instances/:id/hosting/dns', async (req) => {
@@ -915,7 +915,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
     const i = await instanceRow(req.params.id!);
     if (!isRecord(b) || b.confirm !== i.domain) throw new ApiError('validation', `Zum Bestätigen die Domain „${i.domain}“ eingeben.`, [{ field: 'confirm', message: 'Domain eingeben.' }]);
     return startInstance(req, 'remove', (x) => ({ action: 'remove', domain: x.domain, confirm: true }));
-  });
+  }, { stepUp: true });
 
   return {
     target,

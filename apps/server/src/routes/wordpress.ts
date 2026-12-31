@@ -108,7 +108,7 @@ export function registerWordPressRoutes(r: Router, { db, config }: AppDeps): voi
     const i = await wpInstance(db, req.params.id!);
     const runId = await startUpdate(db, config, actor, i.id, updateIssues(await req.body()));
     return { runId };
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/instances/:id/wordpress/restore', async (req) => {
     const actor = actorOf(req);
@@ -117,7 +117,7 @@ export function registerWordPressRoutes(r: Router, { db, config }: AppDeps): voi
     const b = await req.body();
     const runId = await startRestore(db, config, actor, i.id, isRecord(b) ? String(b.snapshot ?? '') : '');
     return { runId };
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/instances/:id/wordpress/scan', async (req) => {
     const actor = actorOf(req);
@@ -132,7 +132,7 @@ export function registerWordPressRoutes(r: Router, { db, config }: AppDeps): voi
     const i = await wpInstance(db, req.params.id!);
     const b = await req.body();
     return wpLogin(db, config, actor, i.id, isRecord(b) && b.renew === true);
-  });
+  }, { stepUp: true });
 
   r.put('/api/v1/instances/:id/wordpress/report-email', async (req) => {
     const actor = actorOf(req);

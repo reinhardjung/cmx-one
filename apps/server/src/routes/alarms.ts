@@ -409,7 +409,7 @@ export function registerAlarmRoutes(r: Router, { db, config }: AppDeps): void {
     const row = (await db.query('INSERT INTO alarm_key (id, label, source, token_hash, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING *', [id, label, source, sha(key), actor.user.id])).rows[0];
     await audit(db, actor, 'alarm_key', id, 'create', `Alarm-Schlüssel „${label}“ (${source}) erstellt`);
     return { item: keyDto(row), key };
-  });
+  }, { stepUp: true });
   r.delete('/api/v1/alarms/keys/:id', async (req) => {
     const actor = actorOf(req);
     requirePerm(actor, 'settings.manage');

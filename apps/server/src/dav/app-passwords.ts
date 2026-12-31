@@ -89,7 +89,7 @@ export function registerAppPasswordRoutes(r: Router, { db }: AppDeps): void {
     const row = (await db.query('INSERT INTO app_password (id, user_id, label, token_hash) VALUES ($1, $2, $3, $4) RETURNING *', [id, actor.user.id, label, sha(password)])).rows[0];
     await audit(db, actor, 'app_password', id, 'create', `Anwendungspasswort „${label}“ erstellt`);
     return { item: rowToItem(row), password, username: actor.user.email };
-  });
+  }, { stepUp: true });
   r.delete('/api/v1/me/app-passwords/:id', async (req) => {
     const actor = actorOf(req);
     const id = req.params.id!;
