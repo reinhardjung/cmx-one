@@ -68,17 +68,17 @@ describe('System → Pakete (Regel 136)', () => {
     expect(o.server.memMb).toBeGreaterThan(0);
     expect(o.server.diskFreeGb).not.toBeNull();
     expect((await api.settings.get()).packages).toEqual(['business']);
-    await expect(api.systemPackages.change(['business'], 'gross')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(api.systemPackages.change(['business'], 'gross', false)).rejects.toMatchObject({ code: 'conflict' });
     // nach einem gescheiterten Lauf geht dieselbe Auswahl nochmals
     await writeFile(join(dir, 'state'), 'state=failed\ntarget=pakete\naction=update\n');
-    expect((await api.systemPackages.change(['business'], 'gross')).run?.state).toBe('requested');
+    expect((await api.systemPackages.change(['business'], 'gross', false)).run?.state).toBe('requested');
     await rm(join(dir, 'inbox', 'request'));
-    await expect(api.systemPackages.change(['x; id'] as never, 'gross')).rejects.toMatchObject({ code: 'validation' });
-    await expect(api.systemPackages.change(['mail'], 'mittel' as never)).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.systemPackages.change(['x; id'] as never, 'gross', false)).rejects.toMatchObject({ code: 'validation' });
+    await expect(api.systemPackages.change(['mail'], 'mittel' as never, false)).rejects.toMatchObject({ code: 'validation' });
     // der Shop nimmt Business mit
-    expect((await api.systemPackages.change(['shop', 'web'], 'klein')).run).toMatchObject({ state: 'requested', target: 'pakete', targetLabel: 'Pakete' });
+    expect((await api.systemPackages.change(['shop', 'web'], 'klein', false)).run).toMatchObject({ state: 'requested', target: 'pakete', targetLabel: 'Pakete' });
     expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('pakete kern,business,shop,web klein\n');
-    await expect(api.systemPackages.change(['mail'], 'klein')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(api.systemPackages.change(['mail'], 'klein', false)).rejects.toMatchObject({ code: 'conflict' });
     await expect(api.systemUpdates.start('1.0.24')).rejects.toMatchObject({ code: 'conflict' });
     expect((await api.systemUpdates.overview()).run).toMatchObject({ targetLabel: 'Pakete' });
   });
@@ -93,12 +93,12 @@ describe('System → Pakete (Regel 136)', () => {
     expect(o.packages).toHaveLength(7);
     expect(o.ai).toBe('klein');
     expect((await admin.api().settings.get()).packages).toBeNull();
-    await admin.api().systemPackages.change([], 'klein');
+    await admin.api().systemPackages.change([], 'klein', false);
     expect(await readFile(join(dir, 'inbox', 'request'), 'utf8')).toBe('pakete kern klein\n');
     const member = new Client(srv.url);
     await member.login('member');
     await expect(member.api().systemPackages.overview()).rejects.toMatchObject({ code: 'forbidden' });
-    await expect(member.api().systemPackages.change([], 'klein')).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(member.api().systemPackages.change([], 'klein', false)).rejects.toMatchObject({ code: 'forbidden' });
   });
 });
 

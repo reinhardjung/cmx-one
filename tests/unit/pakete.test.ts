@@ -112,13 +112,14 @@ stty cols 80 rows 40 </dev/tty; ask_pakete; echo WEITER
 
 /** Auftrag aus der App: nur feste Wörter kommen durch (cmx.sh update-run läuft als root) */
 linux('Pakete: Auftrag prüfen', () => {
-  const re = /"\$\{w1:-\}" == pakete && "\$\{w2:-\}" =~ (\S+) && "\$\{w3:-\}" =~ (\S+) /.exec(read('deploy/cmx.sh'))!;
-  const ok = (line: string) => bash(`read -r w1 w2 w3 w4 <<<'${line}'; [[ "\${w2:-}" =~ ${re[1]} && "\${w3:-}" =~ ${re[2]} && -z "\${w4:-}" ]] && echo ja || echo nein`).out;
+  const re = /"\$\{w1:-\}" == pakete && "\$\{w2:-\}" =~ (\S+) && "\$\{w3:-\}" =~ (\S+) && "\$\{w4:-\}" =~ (\S+) /.exec(read('deploy/cmx.sh'))!;
+  const ok = (line: string) => bash(`read -r w1 w2 w3 w4 <<<'${line}'; [[ "\${w2:-}" =~ ${re[1]} && "\${w3:-}" =~ ${re[2]} && "\${w4:-}" =~ ${re[3]} ]] && echo ja || echo nein`).out;
   it('lässt jede mögliche Auswahl durch und sonst nichts', () => {
     for (const k of PACKAGE_KEYS) expect(ok(`pakete kern,${k} klein`), k).toBe('ja');
     expect(ok('pakete alles gross')).toBe('ja');
+    for (const v of ['an', 'aus']) expect(ok(`pakete alles gross ${v}`), v).toBe('ja');
     expect(ok(`pakete kern,${PACKAGE_KEYS.slice(1).join(',')} gross`)).toBe('ja');
-    for (const l of ['pakete kern', 'pakete kern mittel', 'pakete kern gross mehr', 'pakete ../x gross', 'pakete $(id) gross', 'pakete KERN gross', 'pakete kern, gross']) expect(ok(l), l).toBe('nein');
+    for (const l of ['pakete kern', 'pakete kern mittel', 'pakete kern gross mehr', 'pakete kern gross an aus', 'pakete kern gross $(id)', 'pakete ../x gross', 'pakete $(id) gross', 'pakete KERN gross', 'pakete kern, gross']) expect(ok(l), l).toBe('nein');
   });
 });
 

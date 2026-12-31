@@ -20,6 +20,7 @@ export function SystemPackagesPage() {
   const [offline, setOffline] = useState(false);
   const [picked, setPicked] = useState<PackageKey[] | null>(null);
   const [pickedAi, setPickedAi] = useState<AiSize | null>(null);
+  const [pickedVirus, setPickedVirus] = useState<boolean | null>(null);
   const [ask, setAsk] = useState(false);
   const [sending, setSending] = useState(false);
   const running = busyRun(o);
@@ -51,7 +52,9 @@ export function SystemPackagesPage() {
   const on = sel.filter((k) => !o.packages.includes(k));
   const off = o.packages.filter((k) => !sel.includes(k));
   const aiChanged = !!o.ai && ai !== o.ai;
-  const changed = on.length > 0 || off.length > 0 || aiChanged;
+  const virus = pickedVirus ?? o.virus;
+  const virusChanged = virus !== o.virus;
+  const changed = on.length > 0 || off.length > 0 || aiChanged || virusChanged;
   // Nach einem Fehler lässt sich dieselbe Auswahl nochmals einrichten
   const retry = !changed && (o.run?.state === 'failed' || o.run?.state === 'unclear');
   const locked = !o.available || running || sending;
@@ -71,9 +74,10 @@ export function SystemPackagesPage() {
   const apply = async () => {
     setSending(true);
     try {
-      setValue(await api.systemPackages.change(sel, ai));
+      setValue(await api.systemPackages.change(sel, ai, virus));
       setPicked(null);
       setPickedAi(null);
+      setPickedVirus(null);
       setAsk(false);
       notify.success('Umstellung ausgelöst', 'Der Server beginnt in wenigen Sekunden.');
     } catch (e) {
@@ -121,6 +125,7 @@ export function SystemPackagesPage() {
               </div>
             ) : null}
           </li>
+          {row('virus', 'Virenschutz', 'Prüft hochgeladene Dateien und E-Mails', 'braucht 1 GB RAM', virus, locked, setPickedVirus)}
           {PACKAGES.map((p) =>
             row(p.key, p.label, p.key === 'business' && sel.includes('shop') ? `${p.text} (gehört zum Shop)` : p.text, `ab ${p.ram[ai]} GB RAM`, sel.includes(p.key), locked || (p.key === 'business' && sel.includes('shop')), (v) => toggle(p.key, v)),
           )}
@@ -176,6 +181,12 @@ export function SystemPackagesPage() {
               <b>Lokale KI:</b> {ai === 'gross' ? 'Grosse KI' : 'Kleine KI'}. Das Modell wird neu geladen.
             </p>
           ) : null}
+          {virusChanged ? (
+            <p>
+              <b>Virenschutz:</b> {virus ? 'Neue Dateien und E-Mails werden geprüft.' : 'Neue Dateien und E-Mails werden nicht mehr geprüft.'}
+            </p>
+          ) : null}
+          {virusChanged && virus && !ramFits(o.server.memMb, 16) ? <Warn>Der Virenschutz belegt dauernd 1 GB RAM. Auf diesem Server kann er andere Dienste bremsen.</Warn> : null}
           {risk ? <Warn>{risk}. {small} KI kann langsam sein, Dienste können abstürzen.</Warn> : null}
           {off.includes('mail') ? (
             <Warn>Ohne Mail nimmt dieser Server keine E-Mails mehr an: Alles an deine Adressen kommt beim Absender zurück. Stelle den Empfang zuerst beim neuen Anbieter um{sel.includes('business') ? ' und trage dessen Postfach in den Einstellungen ein, damit deine Rechnungen weiter verschickt werden' : ''}.</Warn>

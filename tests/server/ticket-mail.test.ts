@@ -4,6 +4,8 @@ import { KeyRing } from '../../apps/server/src/auth/keys';
 import { ImapSession } from '../../apps/server/src/mail/imap';
 import { buildMime, type MailMessage } from '../../apps/server/src/mail/smtp';
 import { runTicketMailOutTick, ticketMailHooks, type Transport } from '../../apps/server/src/mail/ticket-mail';
+import { virusHooks } from '../../apps/server/src/virus/guard';
+import { EICAR, fakeClamd } from './fake-clamd';
 import { fakeImap as fakeImapServer, testCert } from './fake-imap';
 import { Client, startServer } from './helpers';
 
@@ -183,6 +185,29 @@ describe('E-Mail-Eingang für Tickets (API + Abruf + Ausgang)', () => {
       await expect(api.ticketMail.removeInbox(inbox.id)).rejects.toMatchObject({ code: 'not_found' });
       expect((await api.ticketMail.saveInbox(null, input)).id).not.toBe(inbox.id);
     } finally {
+      await imap.close();
+    }
+  });
+
+  it('Virenschutz (Regel 188): Anhang mit Virus wird weggelassen, das Ticket entsteht trotzdem', async () => {
+    const { srv, imap, api, inbox } = await setup();
+    const clamd = await fakeClamd();
+    srv.config.clamav = clamd.target;
+    virusHooks.uploadTimeoutMs = 300;
+    try {
+      imap.add(mail({ attachment: { name: 'rechnung.pdf', data: EICAR } }).raw);
+      expect(await api.ticketMail.poll(inbox.id)).toMatchObject({ processed: 1 });
+      const t = await api.tickets.get((await api.ticketMail.inbound())[0]!.ticketId!);
+      expect(t.fileIds).toEqual([]);
+      expect(t.description).toContain('rechnung.pdf“ enthält einen Virus, nicht übernommen');
+      // ClamAV antwortet nicht: übernommen und vorgemerkt
+      clamd.state.down = true;
+      imap.add(mail({ attachment: { name: 'plan.pdf', data: 'Plan' } }).raw);
+      await api.ticketMail.poll(inbox.id);
+      expect((await srv.db.query("SELECT name, state FROM virus_scan")).rows).toEqual([{ name: 'plan.pdf', state: 'pending' }]);
+    } finally {
+      delete virusHooks.uploadTimeoutMs;
+      await clamd.close();
       await imap.close();
     }
   });

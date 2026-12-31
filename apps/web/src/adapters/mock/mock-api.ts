@@ -3708,6 +3708,11 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.persist();
         return mockProcessing(f);
       },
+      /** Ohne Server gibt es keinen Virenschutz */
+      async releaseVirus() {
+        await gate('files.write', 'write');
+        throw new ApiError('conflict', 'Diese Datei ist nicht gesperrt.');
+      },
     },
     /* Claude für Websites (simuliert): Anthropic wird nie angesprochen */
     claude: {
@@ -4171,7 +4176,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         },
         async scan(id) {
           await hsAdmin('instances.write');
-          wpOf(id).scan = { checkedAt: now(), coreModified: [], pluginModified: [], uploadsPhp: [], patterns: [], clamav: null };
+          wpOf(id).scan = { checkedAt: now(), coreModified: [], pluginModified: [], uploadsPhp: [], patterns: [], clamav: [], clamavNote: '' };
           const r = run(id, 'scan', 'Malware-Prüfung: nichts gefunden', [{ step: 'core', state: 'ok', msg: 'Alle Core-Dateien unverändert' }]);
           db.persist();
           return r;
@@ -5757,16 +5762,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (w && mockUpdateRun?.state === 'requested') {
           db.state.settings.packages = w.packages.length === PACKAGE_KEYS.length ? null : w.packages;
           mockAi = w.ai;
+          mockVirus = w.virus;
           mockUpdateRun = { ...mockUpdateRun, state: 'succeeded', finishedAt: now(), log: 'Fertig.\n' };
           mockPackages = null;
           db.persist();
         }
         return mockPackagesOverview(db.state.settings.packages);
       },
-      async change(packages: PackageKey[], ai: AiSize) {
+      async change(packages: PackageKey[], ai: AiSize, virus: boolean) {
         if (user().role !== 'admin') throw new ApiError('forbidden', 'Nur für die Administration.');
         if (mockUpdateRun?.state === 'requested') throw new ApiError('conflict', `Es läuft bereits ein Auftrag (${mockUpdateRun.targetLabel}).`);
-        mockPackages = { packages: withRequired(packages), ai };
+        mockPackages = { packages: withRequired(packages), ai, virus };
         mockUpdateRun = { state: 'requested', target: 'pakete', targetLabel: 'Pakete', action: 'update', version: '', from: null, startedAt: null, finishedAt: null, log: '' };
         return mockPackagesOverview(db.state.settings.packages);
       },
@@ -7098,7 +7104,8 @@ function mockHandbookUrl(id: string, title: string): string {
   return mockHandbookUrls.get(id)!;
 }
 let mockUpdateRun: import('@cmx/contracts').SystemUpdateRun | null = null;
-let mockPackages: { packages: PackageKey[]; ai: AiSize } | null = null;
+let mockPackages: { packages: PackageKey[]; ai: AiSize; virus: boolean } | null = null;
+let mockVirus = true;
 let mockAi: AiSize = 'gross';
 const mockVpn: import('@cmx/contracts').SystemVpnOverview = { installed: true, available: true, unavailableReason: null, shared: false, confirmed: false, url: 'https://vpn.example.ch', connected: true, downSince: null, locked: true, off: false, emergency: null, myIp: '203.0.113.7', websites: [], run: null };
 let mockVpnNext: Partial<typeof mockVpn> = {};
@@ -7108,7 +7115,7 @@ async function mockVpnOrder(next: Partial<typeof mockVpn>) {
   return { ...mockVpn, run: mockUpdateRun };
 }
 const mockPackagesOverview = (packages: PackageKey[] | null | undefined): SystemPackagesOverview => ({
-  packages: packages ?? PACKAGE_KEYS, ai: mockAi, available: true, unavailableReason: null, server: { memMb: 24_000, cpus: 8, diskFreeGb: 240 }, run: mockUpdateRun?.target === 'pakete' ? mockUpdateRun : null,
+  packages: packages ?? PACKAGE_KEYS, ai: mockAi, virus: mockVirus, available: true, unavailableReason: null, server: { memMb: 24_000, cpus: 8, diskFreeGb: 240 }, run: mockUpdateRun?.target === 'pakete' ? mockUpdateRun : null,
 });
 function mockUpdates(): import('@cmx/contracts').SystemUpdateOverview {
   const installed = String(__CMX_VERSION__);

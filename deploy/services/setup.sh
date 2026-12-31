@@ -16,6 +16,7 @@ CMX_PACKAGES="$(pakete_norm "${CMX_PACKAGES:-}")" || { echo "✗ CMX_PACKAGES in
 if [[ -n "$CMX_PACKAGES" ]]; then SERVICES="$(pakete_dienste)"; pakete_env; fi
 rnd() { openssl rand -hex "${1:-24}"; }
 set_env() { if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi; }
+export CMX_VIRUS_SPAETER=1   # Virenschutz erst am Schluss: dann ist klar, wie viel Arbeitsspeicher noch frei ist
 SKIPPED=""   # Dienste, deren Abbild fehlt: werden in diesem Lauf nicht eingerichtet
 DOWN=""      # Dienste, deren Container nicht laufen: werden nicht weiter eingerichtet
 has() { [[ " $SERVICES " == *" $1 "* && " $SKIPPED " != *" $1 "* && " $DOWN " != *" $1 "* ]]; }
@@ -490,6 +491,9 @@ UNIT
   systemctl daemon-reload; systemctl enable --now cmx-admin-sync.timer >/dev/null 2>&1
   ok "Admin-Gruppe: täglicher Abgleich mit den Pocket-ID-Administratoren (cmx-admin-sync.timer)"
 fi
+
+# ------------------------------------------------------------------ Virenschutz (Regel 188): nur, wenn genug Arbeitsspeicher frei ist
+CMX_VIRUS_SPAETER=0 ./cmx.sh virus </dev/null || { echo "✗ Virenschutz nicht eingerichtet (erneut: ./cmx.sh virus)"; FAILED+=" clamav"; }
 
 # ------------------------------------------------------------------ Export der Zusatzdienste für die Sicherung (nächtlich)
 mkdir -p backups/services backups/restore-services

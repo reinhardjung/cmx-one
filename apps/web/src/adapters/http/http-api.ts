@@ -290,6 +290,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       },
       restoreRevision: (id, revision, expectedVersion) => call('POST', `/files/${encodeURIComponent(id)}/revisions/${revision}/restore`, { expectedVersion }),
       processing: (id) => call('GET', `/files/${encodeURIComponent(id)}/processing`),
+      releaseVirus: (id) => call('POST', `/files/${encodeURIComponent(id)}/release-virus`),
       reprocess: (id, forceOcr) => call('POST', `/files/${encodeURIComponent(id)}/processing`, { forceOcr: !!forceOcr }),
     },
     siteGeneration: {
@@ -583,7 +584,7 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     },
     systemPackages: {
       overview: () => call('GET', '/system/packages'),
-      change: (packages, ai) => call('POST', '/system/packages', { packages, ai }),
+      change: (packages, ai, virus) => call('POST', '/system/packages', { packages, ai, virus }),
     },
     systemVpn: {
       overview: () => call('GET', '/system/vpn'),

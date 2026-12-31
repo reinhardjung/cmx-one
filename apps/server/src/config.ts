@@ -46,6 +46,8 @@ export interface ServerConfig {
   ai: AiServerConfig | null;
   /** SiteScan (Regel 160): abgeschotteter Dienst, der fremde Websites öffnet; null = nicht eingerichtet (CMX_SITESCAN_URL) */
   sitescanUrl: string | null;
+  /** Regel 188: ClamAV im eigenen Docker-Netz; null = Virenschutz ausgeschaltet */
+  clamav: { host: string; port: number } | null;
   /** externer KI-Zugang (MCP unter /mcp) für fremde Clients; Standard aus – Hauptclient ist die lokale KI (CMX_MCP_EXTERNAL) */
   mcpExternal: boolean;
   /** 6.4 Texterkennung (Poppler/Tesseract im App-Abbild) */
@@ -318,6 +320,8 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
   }
   const sitescanUrl = (e.CMX_SITESCAN_URL ?? '').trim().replace(/\/+$/, '') || null;
   if (sitescanUrl && !/^http:\/\/[a-z0-9.-]+(:\d+)?$/i.test(sitescanUrl)) throw new ConfigError('CMX_SITESCAN_URL muss ein interner Ursprung sein (z. B. http://sitescan:8090).');
+  const clamav = /^([a-z0-9.-]+):(\d{1,5})$/i.exec((e.CMX_CLAMAV ?? '').trim());
+  if (e.CMX_CLAMAV?.trim() && !clamav) throw new ConfigError('CMX_CLAMAV muss «Host:Port» sein (z. B. clamav:3310).');
   const ocrLanguages = (e.CMX_OCR_LANGUAGES ?? 'deu+eng').trim();
   if (!/^[a-z]{3}(?:_[a-z]{3,4})?(?:\+[a-z]{3}(?:_[a-z]{3,4})?){0,9}$/.test(ocrLanguages)) throw new ConfigError('CMX_OCR_LANGUAGES: Tesseract-Sprachen wie deu+eng.');
   const ocrTimeout = int(e.CMX_OCR_TIMEOUT_SECONDS, 900, 'CMX_OCR_TIMEOUT_SECONDS');
@@ -442,6 +446,7 @@ export function loadConfig(e: NodeJS.ProcessEnv = process.env): ServerConfig {
     serviceVersions: installedVersions(e.CMX_SERVICE_IMAGES),
     ai,
     sitescanUrl,
+    clamav: clamav ? { host: clamav[1]!, port: Number(clamav[2]) } : null,
     mcpExternal: ['1', 'true', 'yes'].includes((e.CMX_MCP_EXTERNAL ?? '').trim().toLowerCase()),
     ocr: { binDir: ocrBinDir, languages: ocrLanguages, timeoutSeconds: ocrTimeout },
     smslyUrl,

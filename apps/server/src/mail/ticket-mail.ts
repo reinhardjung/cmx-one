@@ -133,7 +133,7 @@ function readInput(b: unknown): TicketInboxInput {
 }
 
 export function registerTicketMailRoutes(r: Router, { db, config }: AppDeps): void {
-  const ctx: InboundCtx = { storageDir: config.storageDir, maxUploadBytes: config.maxUploadBytes };
+  const ctx: InboundCtx = { storageDir: config.storageDir, maxUploadBytes: config.maxUploadBytes, config };
 
   /* ------------------------------------------------------------------ Eingänge (Administration) */
   r.get('/api/v1/ticket-inboxes', async (req) => {
