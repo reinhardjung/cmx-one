@@ -25,9 +25,9 @@ function run(logs: Record<string, object[] | null>, since: number) {
   const part = s.slice(from, s.lastIndexOf('printf', s.indexOf("'crowdsec_active'"))).replaceAll('/etc/caddy/cmx/', `${dir}/etc/`).replaceAll('/var/log/caddy/', `${dir}/`);
   return execFileSync('sh', ['-c', part], { encoding: 'utf8' });
 }
-const entry = (id: string, secondsAgo: number, x: { ip?: string; uri?: string; headers?: Record<string, string[]>; rules?: number[]; blocked?: boolean } = {}) => ({
+const entry = (id: string, secondsAgo: number, x: { ip?: string; uri?: string; headers?: Record<string, string[]>; rules?: number[]; blocked?: boolean; score?: number } = {}) => ({
   transaction: { id, unix_timestamp: (Math.floor(Date.now() / 1000) - secondsAgo) * 1e9, client_ip: x.ip ?? '198.51.100.7', is_interrupted: x.blocked ?? false, request: { method: 'POST', uri: x.uri ?? '/kontakt?token=geheim', headers: { host: ['a.ch'], ...x.headers }, body: 'privat' } },
-  messages: [...(x.rules ?? [942100, 949110]), 980170].map((r) => ({ data: { id: r, msg: 'm', data: 'Matched Data: privat' } })),
+  messages: [...(x.rules ?? [942100, 949110]), 980170].map((r) => ({ data: { id: r, msg: r === 9900002 || r === 949110 ? `Inbound (Total Score: ${x.score ?? 15})` : 'm', data: 'Matched Data: privat' } })),
 });
 
 describe('Abfrage der Web-Firewall auf dem Server', () => {
@@ -46,7 +46,7 @@ describe('Abfrage der Web-Firewall auf dem Server', () => {
         'a.ch': [
           entry('alt', 7200),
           entry('unter-limit', 60, { rules: [942100] }),
-          entry('besuch', 60, { headers: { referer: ['https://a.ch/kontakt'], cookie: ['x=1; wordpress_logged_in_abc=geheim'] } }),
+          entry('besuch', 60, { headers: { referer: ['https://a.ch/kontakt'], cookie: ['x=1; wordpress_logged_in_abc=geheim'] }, rules: [942100, 9900002], score: 10 }),
           entry('fremd', 50, { ip: '203.0.113.9', headers: { referer: ['https://a.ch.boese.example/'], cookie: ['notwordpress_logged_in_x=1'] }, blocked: true }),
           entry('fremd2', 40, { ip: '203.0.113.9', uri: '/.env' }),
           entry('gerade-eben', 0),
@@ -62,10 +62,10 @@ describe('Abfrage der Web-Firewall auf dem Server', () => {
     expect(r.sites.get('a.ch')!.count).toBe(3);
     expect(r.sites.get('b.ch')).toEqual({ count: 0, hits: [] });
     expect(r.sites.get('c.ch')).toEqual({ count: null, hits: [] });
-    expect(r.sites.get('a.ch')!.hits.map(({ tx, client, path, rules, loggedIn, sameSite, blocked, paths }) => ({ tx, client, path, rules, loggedIn, sameSite, blocked, paths }))).toEqual([
-      { tx: 'besuch', client: '198.51.100.7', path: '/kontakt', rules: [942100], loggedIn: true, sameSite: true, blocked: false, paths: 1 },
-      { tx: 'fremd', client: '203.0.113.9', path: '/kontakt', rules: [942100], loggedIn: false, sameSite: false, blocked: true, paths: 2 },
-      { tx: 'fremd2', client: '203.0.113.9', path: '/.env', rules: [942100], loggedIn: false, sameSite: false, blocked: false, paths: 2 },
+    expect(r.sites.get('a.ch')!.hits.map(({ tx, client, path, rules, score, loggedIn, sameSite, blocked, paths }) => ({ tx, client, path, rules, score, loggedIn, sameSite, blocked, paths }))).toEqual([
+      { tx: 'besuch', client: '198.51.100.7', path: '/kontakt', rules: [942100], score: 10, loggedIn: true, sameSite: true, blocked: false, paths: 1 },
+      { tx: 'fremd', client: '203.0.113.9', path: '/kontakt', rules: [942100], score: 15, loggedIn: false, sameSite: false, blocked: true, paths: 2 },
+      { tx: 'fremd2', client: '203.0.113.9', path: '/.env', rules: [942100], score: 15, loggedIn: false, sameSite: false, blocked: false, paths: 2 },
     ]);
   });
 
@@ -76,8 +76,8 @@ describe('Abfrage der Web-Firewall auf dem Server', () => {
 
 describe('Angriff oder Fehlalarm', () => {
   const now = Date.now();
-  const site = (x: Partial<WafSite> = {}): WafSite => ({ domain: 'a.ch', mode: 'detection', since: new Date(now - 20 * DAY), unreadSince: null, hits: 3, instanceId: 'i', unapplied: false, overdue: false, appliedAt: null, exclusions: [], ...x });
-  const hit = (x: Partial<WafHitRow> = {}): WafHitRow => ({ domain: 'a.ch', at: new Date(now - DAY), client: 'x', path: '/kontakt', rules: [942100], loggedIn: false, sameSite: true, blocked: false, paths: 1, ...x });
+  const site = (x: Partial<WafSite> = {}): WafSite => ({ domain: 'a.ch', mode: 'detection', since: new Date(now - 20 * DAY), unreadSince: null, hits: 3, instanceId: 'i', unapplied: false, overdue: false, appliedAt: null, exclusions: [], policy: 'detection', stage: 0, stageAt: new Date(now - 20 * DAY), limit: 5, version: 1, retry: false, ...x });
+  const hit = (x: Partial<WafHitRow> = {}): WafHitRow => ({ domain: 'a.ch', at: new Date(now - DAY), client: 'x', path: '/kontakt', rules: [942100], loggedIn: false, sameSite: true, blocked: false, paths: 1, score: 5, ...x });
   const judge = (s: Partial<WafSite>, hits: WafHitRow[]) => judgeWaf([site(s)], hits, now)[0]!;
 
   it('nur Angriffe in 14 Tagen: bereit; Angriffe sind fremde Herkunft, Scanner und viele Adressen', () => {
@@ -110,6 +110,32 @@ describe('Angriff oder Fehlalarm', () => {
     expect(judge(s, [hit({ loggedIn: true })]).findings).toEqual([]);
     expect(judge(s, [hit({ loggedIn: true, blocked: true, at: new Date(now - 3 * DAY) })]).findings).toEqual([]);
     expect(judge(s, [hit({ loggedIn: true, blocked: true })]).findings).toHaveLength(1);
+  });
+
+  it('Automatisch: stufenweise schärfer, nie mit offenem Befund, bei abgewiesenen Besuchern sofort zurück', () => {
+    const auto = (x: Partial<WafSite> = {}) => ({ policy: 'auto' as const, ...x });
+    const on = (stage: number, days: number, x: Partial<WafSite> = {}) => auto({ stage, mode: 'blocking', stageAt: new Date(now - days * DAY), ...x });
+    // Beobachten: nach 3 Tagen eindeutige Angriffe; schwache Einzelfälle halten diese Stufe nicht auf, starke schon
+    expect(judge(auto({ since: new Date(now - 2 * DAY) }), []).stage).toBeNull();
+    expect(judge(auto({ since: new Date(now - 4 * DAY) }), [hit(), hit({ client: 'y', score: 10 }), hit({ sameSite: false, score: 40 })]).stage).toBe(1);
+    expect(judge(auto(), [hit({ score: 15 })]).stage).toBeNull();
+    expect(judge(auto({ exclusions: [{ ruleId: 942100, path: '/kontakt' }] }), [hit({ score: 15 })]).stage).toBe(1);
+    // danach je 14 Tage
+    expect(judge(on(1, 13), []).stage).toBeNull();
+    expect(judge(on(1, 15), [hit()]).stage).toBe(2);
+    expect(judge(on(2, 15), [hit()]).stage).toBeNull();
+    expect(judge(on(2, 15), []).stage).toBe(3);
+    expect(judge(on(3, 90), []).stage).toBeNull();
+    expect(judge(on(2, 90, { limit: 10 }), []).stage).toBeNull();
+    // zurück: bis über den Wert der abgewiesenen Anfrage, ein Einzelfall reicht nicht, Altes zählt nicht
+    const bad = (x: Partial<WafHitRow> = {}) => hit({ loggedIn: true, blocked: true, at: new Date(now - 3600_000), ...x });
+    expect(judge(on(3, 1), [bad()]).stage).toBe(2);
+    expect(judge(on(3, 1), [bad({ score: 10 })]).stage).toBe(1);
+    expect(judge(on(3, 1), [bad({ score: 20 })]).stage).toBe(0);
+    expect(judge(on(3, 1), [bad({ loggedIn: false })]).stage).toBeNull();
+    expect(judge(on(2, 0), [bad()]).stage).toBeNull();
+    // nicht angewendet, nicht lesbar, von Hand gewählt: nichts
+    for (const x of <Partial<WafSite>[]>[{ unapplied: true }, { unreadSince: new Date() }, { mode: 'off' as const }, { policy: 'blocking' as const }]) expect(judge(auto(x), []).stage).toBeNull();
   });
 
   it('Regeln in einfachen Worten', () => {

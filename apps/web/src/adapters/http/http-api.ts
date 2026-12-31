@@ -3,7 +3,7 @@
  * Backend: apps/server (Phase 4). Anmeldung über Pocket ID/OIDC folgt in Phase 5.
  * Sicherheit: Cookies (HttpOnly, SameSite=Strict) für die Sitzung, CSRF-Token im Header, If-Match für Versionen.
  */
-import { ApiError, type AiAnalysis, type ArticlePageCode, type ApiErrorCode, type BusinessCard, type CmxApi, type DeliveryRule, type FileRecord, type ListQuery, type ResourceService, type TicketPrep, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
+import { ApiError, type AiAnalysis, type ArticlePageCode, type ApiErrorCode, type BusinessCard, type CmxApi, type DeliveryRule, type FileRecord, type ListQuery, type ResourceService, type ServerPorts, type TicketPrep, base64ToBytes, bytesToBase64 } from '@cmx/contracts';
 
 export interface HttpApiOptions {
   /** Basis-URL ohne /api/v1 (Browser: gleiche Herkunft → ''). */
@@ -362,6 +362,9 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       applyPolicy: (id, intentHash, requestKey) => call('POST', `/instances/${encodeURIComponent(id)}/security/apply`, { intentHash, requestKey }),
       actions: (id) => call('GET', `/servers/${encodeURIComponent(id)}/host-actions`),
       runAction: (id, action) => call('POST', `/servers/${encodeURIComponent(id)}/host-actions`, { action }),
+      ports: (id) => call('GET', `/servers/${encodeURIComponent(id)}/ports`),
+      decidePort: (id, port, allow) => call('POST', `/servers/${encodeURIComponent(id)}/ports`, { port, allow }),
+      ticketPorts: async (id) => (await call<{ item: ServerPorts | null }>('GET', `/tickets/${encodeURIComponent(id)}/ports`)).item,
     },
     wordpress: {
       site: (id) => call('GET', `/instances/${encodeURIComponent(id)}/wordpress`),

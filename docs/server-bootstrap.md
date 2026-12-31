@@ -63,7 +63,7 @@ CMX-Schlüssel eingetragen ist. Läuft auf dem VPS noch ein Lauf, startet kein z
   `cmx/caddy:2.11.9-waf1` baut der Server selbst (Caddy 2.11.9 mit coraza-caddy 2.7.1 und caddy-maxmind-geolocation,
   wie das Abbild des CMX-Servers); die neue Konfiguration wird vor dem Austausch mit `caddy validate` geprüft.
 - **WAF und GeoBlocking** (20.12.2026): Layout wie `deploy/host-security` – je Site `import /etc/caddy/cmx/<domain>.caddy`
-  (Vorgabe Coraza mit OWASP CRS nur im Erkennungsmodus, kein GeoBlocking), `cloudmeister` darf die Snippets schreiben,
+  (zu Beginn Coraza mit OWASP CRS nur im Erkennungsmodus, danach stufenweise schärfer nach Regel 184, kein GeoBlocking), `cloudmeister` darf die Snippets schreiben,
   CMX ersetzt sie über die Karte „WAF und GeoBlocking“ der Instanz. GeoIP-Datenbank `/etc/caddy/cmx/geoip/country.mmdb`
   (DB-IP Lite, monatlich), Coraza-Protokolle `/var/log/caddy/cmx-coraza-<domain>.log`. Bestehende Sites erhalten die
   Einbindung bei „Erneut vorbereiten“ (`cmx-instance waf-init`).

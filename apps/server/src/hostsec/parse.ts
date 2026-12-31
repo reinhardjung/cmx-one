@@ -142,6 +142,8 @@ export interface WafHit {
   client: string;
   path: string;
   rules: number[];
+  /** Punkte des OWASP-Regelwerks */
+  score: number;
   loggedIn: boolean;
   sameSite: boolean;
   blocked: boolean;
@@ -169,7 +171,7 @@ export function parseWafHits(stdout: string): WafRead | null {
     else if (typeof o.n === 'number') sites.set(domain, { count: Math.max(0, Math.floor(o.n)), hits: [] });
     else if (Number.isSafeInteger(o.t)) {
       const rules = (Array.isArray(o.r) ? o.r : []).filter((r): r is number => Number.isInteger(r) && r >= 900_000 && r <= 999_999).slice(0, 60);
-      sites.get(domain)?.hits.push({ tx: clean(o.i, 64) || `${o.t}-${sites.get(domain)!.hits.length}`, at: new Date((o.t as number) * 1000), client: clean(o.c, 60), path: clean(o.u, 256) || '/', rules, loggedIn: o.l === true, sameSite: o.s === true, blocked: o.b === true, paths: Number.isInteger(o.p) ? (o.p as number) : 1 });
+      sites.get(domain)?.hits.push({ tx: clean(o.i, 64) || `${o.t}-${sites.get(domain)!.hits.length}`, at: new Date((o.t as number) * 1000), client: clean(o.c, 60), path: clean(o.u, 256) || '/', rules, score: Number.isSafeInteger(o.k) ? Math.min(o.k as number, 100_000) : 5, loggedIn: o.l === true, sameSite: o.s === true, blocked: o.b === true, paths: Number.isInteger(o.p) ? (o.p as number) : 1 });
     }
   }
   return { now: new Date(now * 1000), sites };
