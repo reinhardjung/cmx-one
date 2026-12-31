@@ -22,6 +22,7 @@ import { InventorySetEditor, InventorySetsPage } from './modules/inventory/Inven
 import { InventoryUsagePage } from './modules/inventory/InventoryUsage';
 import { InventoryScanPage } from './modules/inventory/InventoryScan';
 import { BackupPage } from './modules/misc/Backup';
+import { SystemDashboard } from './modules/system/SystemDashboard';
 import { SystemDataPage } from './modules/system/SystemData';
 import { NetscanPage } from './modules/server/Netscan';
 import { SitescanPage } from './modules/server/Sitescan';
@@ -133,6 +134,8 @@ const ROUTES: Record<string, RouteDef> = {
   senders: { adminOnly: true, render: (id) => <SenderEditor id={id ?? 'new'} key={id} /> },
   'receipt-inboxes': { perm: 'receipts', adminOnly: true, render: (id) => <ReceiptInboxEditor id={id ?? 'new'} key={id} /> },
   backup: { perm: 'backup', adminOnly: true, render: () => <BackupPage /> },
+  // Dashboard im Bereich System (31.12.2026, Regel 185)
+  system: { adminOnly: true, render: () => <SystemDashboard /> },
   'system-data': { adminOnly: true, render: () => <SystemDataPage /> },
   'system-updates': { adminOnly: true, render: (id) => <SystemUpdatesPage id={id} key={id ?? 'all'} /> },
   'system-packages': { adminOnly: true, render: () => <SystemPackagesPage /> },

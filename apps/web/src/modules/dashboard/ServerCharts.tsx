@@ -8,6 +8,7 @@ import { href, navigate } from '../../app/router';
 import { openTile } from '../../app/tile-filters';
 import { StateRow } from './Business';
 import { EmptyBox } from './DashboardParts';
+import { lastBackup } from './last-backup';
 import type { StartData } from './startData';
 
 const DISK_WARN = 80;
@@ -42,9 +43,7 @@ export function ServerCharts({ d }: { d: StartData }) {
   const patch = monitor.value?.tiles.find((t) => t.key === 'patchmon' && t.health !== 'off');
   const services = (monitor.value?.tiles ?? []).filter((t) => t.health !== 'off');
   const rank: Record<MonitorHealth, number> = { critical: 0, warning: 1, unknown: 2, ok: 3, off: 4 };
-  const last = backup.value ? ([...backup.value.snapshots].sort((a, b) => b.at.localeCompare(a.at))[0] ?? null) : null;
-  const lastAt = last?.at ?? backup.value?.lastRunAt ?? null;
-  const hours = lastAt ? Math.max(0, Math.floor((Date.now() - Date.parse(lastAt)) / 3_600_000)) : null;
+  const last = backup.value ? lastBackup(backup.value) : null;
   const disks = d.servers.filter((s) => s.diskUsagePercent != null).sort((a, b) => b.diskUsagePercent! - a.diskUsagePercent!).slice(0, 6);
   const days = perDay((incidents.value ?? []).map((i) => i.lastEventAt), today);
   return (
@@ -70,11 +69,11 @@ export function ServerCharts({ d }: { d: StartData }) {
             <StatTile
               testId="kpi-backup"
               label="Letzte Sicherung"
-              sub={lastAt ? fmt.dateTime(lastAt) : 'noch keine gelaufen'}
+              sub={last?.at ? fmt.dateTime(last.at) : 'noch keine gelaufen'}
               icon={ShieldCheck}
               color="teal"
-              value={hours == null ? 'keine' : hours < 48 ? `${hours} Std.` : `${Math.floor(hours / 24)} Tage`}
-              badge={last && last.status !== 'ok' ? <TileBadge state="crit">Fehlgeschlagen</TileBadge> : hours == null || hours >= 48 ? <TileBadge state="warn">Prüfen</TileBadge> : <TileBadge state="ok">In Ordnung</TileBadge>}
+              value={last?.age}
+              badge={last?.badge}
               onPress={() => navigate(href('backup', 'system'))}
             />
           </DashTile>

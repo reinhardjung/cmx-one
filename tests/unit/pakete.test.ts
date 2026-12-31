@@ -143,7 +143,7 @@ describe('Pakete: Bedarf und Menüs', () => {
     const items = (k: string) => mods.find((m) => m.key === k)!.items.map((i) => i.key);
     expect(items('business')).toEqual(['dashboard', 'contacts', 'articles', 'receipts', 'agreements', 'payments', 'budget', 'files']);
     expect(items('meeting')).toEqual(['dashboard', 'calendar', 'files', 'vault', 'credentials', 'contacts']);
-    expect(items('system')).toEqual(['system-data', 'backup', 'system-updates', 'system-packages']);
+    expect(items('system')).toEqual(['system', 'system-data', 'backup', 'system-updates', 'system-packages']);
     for (const id of ['start:general:metric-servers', 'start:tickets', 'start:general:unreadMail', 'server', 'monitoring:mail']) expect(tileInstalled(id, ['business']), id).toBe(false);
     for (const id of ['start', 'start:general:metric-receipts', 'business:kpi-income', 'contacts:events']) expect(tileInstalled(id, ['business']), id).toBe(true);
     expect(serviceInstalled('uptime', ['business'])).toBe(false);

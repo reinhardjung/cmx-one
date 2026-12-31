@@ -21,7 +21,7 @@ import { MAX_FILE_REVISIONS, objectPath } from '../routes/files';
 import { alertRulesHash, ALERT_RULES_FILE_NAME, buildAlertRulesPdf } from './alert-rules-pdf';
 
 export const SYSTEM_FOLDER = 'Handbücher';
-const FOLDER_KEY = 'handbooks';
+export const HANDBOOK_FOLDER_KEY = 'handbooks';
 const MIME = 'application/pdf';
 
 interface SystemDoc {
@@ -61,15 +61,15 @@ export const SYSTEM_DOCS: SystemDoc[] = [
 /** Ordner „Handbücher“ im Bereich Support; ein gleichnamiger von Hand wird weiterverwendet */
 async function handbookFolder(tx: Tx): Promise<{ id: string; area: string }> {
   await tx.query("SELECT pg_advisory_xact_lock(hashtext('cmx.handbooks_folder'))");
-  const known = (await tx.query('SELECT id, area FROM folder WHERE auto_key = $1', [FOLDER_KEY])).rows[0];
+  const known = (await tx.query('SELECT id, area FROM folder WHERE auto_key = $1', [HANDBOOK_FOLDER_KEY])).rows[0];
   if (known) return known;
   const same = (await tx.query("SELECT id, area FROM folder WHERE area = 'support' AND parent_id IS NULL AND lower(normalize(name, NFC)) = lower($1) LIMIT 1", [SYSTEM_FOLDER])).rows[0];
   if (same) {
-    await tx.query('UPDATE folder SET auto_key = $2 WHERE id = $1 AND auto_key IS NULL', [same.id, FOLDER_KEY]);
+    await tx.query('UPDATE folder SET auto_key = $2 WHERE id = $1 AND auto_key IS NULL', [same.id, HANDBOOK_FOLDER_KEY]);
     return same;
   }
   const id = randomUUID();
-  await tx.query("INSERT INTO folder (id, name, parent_id, area, auto_key) VALUES ($1, $2, NULL, 'support', $3)", [id, SYSTEM_FOLDER, FOLDER_KEY]);
+  await tx.query("INSERT INTO folder (id, name, parent_id, area, auto_key) VALUES ($1, $2, NULL, 'support', $3)", [id, SYSTEM_FOLDER, HANDBOOK_FOLDER_KEY]);
   return { id, area: 'support' };
 }
 

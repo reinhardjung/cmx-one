@@ -257,7 +257,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   // System (15.12.2026): unten bündig in der Bereichsliste, nur Administration; Updates seit 17.12.2026
-  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'system-packages', label: 'Pakete', icon: Blocks, path: 'system-packages' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files', group: 2 }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'files', group: 2 }, { key: 'sitescan', label: 'SiteScan', icon: Gauge, path: 'sitescan', perm: 'files', group: 2 }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan', group: 2 }] },
+  { key: 'system', label: 'System', heading: 'System', icon: SlidersHorizontal, group: 3, adminOnly: true, items: [{ key: 'system', label: 'Dashboard', icon: LayoutDashboard, path: 'system' }, { key: 'system-data', label: 'Daten', icon: Database, path: 'system-data' }, { key: 'backup', label: 'Backup', icon: Archive, path: 'backup', perm: 'backup' }, { key: 'video', label: 'Video', icon: Cctv, path: 'video' }, { key: 'system-updates', label: 'Updates', icon: CircleArrowUp, path: 'system-updates' }, { key: 'system-packages', label: 'Pakete', icon: Blocks, path: 'system-packages' }, { key: 'netscan', label: 'NetScan', icon: Network, path: 'netscan', perm: 'files', group: 2 }, { key: 'webscan', label: 'WebScan', icon: Radar, path: 'webscan', perm: 'files', group: 2 }, { key: 'sitescan', label: 'SiteScan', icon: Gauge, path: 'sitescan', perm: 'files', group: 2 }, { key: 'mailscan', label: 'MailScan', icon: Mail, path: 'mailscan', group: 2 }] },
 ];
 
 /**
@@ -373,6 +373,7 @@ export const PAGE_TEXT: Record<string, { title: string; subtitle: string }> = {
   displays: { title: 'Displays', subtitle: 'Bildschirme im Büro: Gerät mit Code anmelden, Vorlage wählen.' },
   'display-templates': { title: 'Vorlagen', subtitle: 'Kacheln zu einem Bildschirm zusammenstellen.' },
   'display-tiles': { title: 'Kacheln', subtitle: 'Datenquelle wählen, Darstellung wählen, fertig.' },
+  system: { title: 'Dashboard', subtitle: 'Updates, Sicherung, Handbücher und Dateien auf einen Blick.' },
   ki: { title: 'Dashboard', subtitle: 'Was für dich vorbereitet ist und wie die KI läuft.' },
   assistant: { title: 'KI-Assistent', subtitle: 'Deine lokale KI schlägt nach und bereitet vor. Ausgeführt wird erst nach deiner Freigabe.' },
   trash: { title: 'Papierkorb', subtitle: 'Gelöschte Einträge wiederherstellen oder endgültig entfernen.' },
