@@ -1,8 +1,8 @@
 ---
-title: CMX One – Web-Firewall und Sicherheits-Tickets
+title: CMX One – Web-Firewall, Ports und Sicherheits-Tickets
 subtitle: Was CMX One selbst übernimmt · was du tust · was bei einem Fehlalarm hilft
 kicker: Anleitung
-version: 1.0
+version: 1.1
 date: 31.12.2026
 author: CMX One
 ---
@@ -131,6 +131,48 @@ Bist du sicher, dass die Ausnahme stimmt, trage sie gleich ein. Dann kann «Bloc
 > [!NOTE] Ein Kunde ruft an, und es gibt kein Ticket?
 > CMX One schaut jede Stunde nach. Stelle in diesem Fall einfach zurück, ohne auf das Ticket zu warten.
 
+## Ports: Welche Türen sind offen?
+
+Ein Server hat viele nummerierte Türen, die **Ports**. Port 443 muss für alle offen sein, sonst lässt sich keine Website öffnen. Türen, die niemand braucht, gehören zu.
+
+Es kann zwei Firewalls geben, die Türen schliessen:
+
+| Firewall | Wo ist sie? | Wer stellt sie ein? |
+|---|---|---|
+| **Auf dem Server** | Im Server selbst | CMX One, von selbst |
+| **Beim Anbieter** | Im Kundenportal, zum Beispiel bei Contabo | Du. CMX One prüft, ob sie etwas sperrt |
+
+### Das macht CMX One selbst
+
+- **Nötige Ports öffnen:** Fehlt in der Firewall auf dem CMX-Server oder einem Website-Server ein nötiger Port, öffnet ihn CMX One und schreibt eine Notiz an den Server.
+- **Von aussen nachsehen:** Der CMX-Server prüft die Website-Server, und ein Website-Server prüft den CMX-Server. Ist ein Port zweimal hintereinander zu, kommt ein Ticket.
+- **Unbekanntes melden:** Ist ein Programm aus dem Internet erreichbar, das nicht zu CMX One gehört, kommt ein Ticket.
+
+CMX One schliesst nie von selbst einen Port und ändert keine Sperre, die jemand selbst eingetragen hat. Dein Zugang zum Server bleibt immer offen.
+
+<div style="break-before:page"></div>
+
+### Diese Ports braucht es
+
+Stelle eine Firewall beim Anbieter so ein:
+
+| Port | Wofür? | CMX-Server | Website-Server |
+|---|---|---|---|
+| TCP 80, TCP 443, UDP 443 | Websites und CMX One | für alle | für alle |
+| TCP 22 | Zugang zum Server (SSH) | nur für dich | nur für deinen CMX-Server |
+| TCP 25, 465, 993, 4190 | E-Mail | für alle, wenn eingeschaltet | – |
+| TCP und UDP 40000 bis 40100 | Videotreffen | für alle, wenn eingeschaltet | – |
+| TCP 21115 bis 21117, UDP 21116 | Fernwartung | für alle, wenn eingeschaltet | – |
+| TCP 1514 und 1517 | Überwachung mit Wazuh | für alle, wenn eingeschaltet | – |
+| UDP 3478 | VPN | für alle, wenn eingeschaltet | – |
+
+> [!WARNING] Zuerst die Regeln, dann der Server
+> Lege beim Anbieter zuerst alle Regeln an und weise die Firewall erst danach dem Server zu. Sonst sind die Websites in der Zwischenzeit weg.
+
+### Andere Server
+
+Auf Servern, die nicht von CMX One eingerichtet wurden, ändert CMX One nichts von selbst. Fehlt dort eine Firewall, kommt einmal ein Ticket. Öffne dann den Server und klicke in der Karte **«Sicherheit»** auf **«Firewall einschalten»**. Was heute von aussen erreichbar ist, bleibt offen. Kommt CMX One danach nicht mehr auf den Server, schaltet er die Firewall nach 3 Minuten selbst wieder aus.
+
 ## Alle Sicherheits-Tickets
 
 Alles, was an der Sicherheit zu tun ist, kommt als Ticket in die Gruppe **«System»**. Jedes Ticket sagt zuerst, was los ist, dann, was zu tun ist. Ist in den Einstellungen eine E-Mail-Adresse für Alarme eingetragen, bekommst du auch eine E-Mail.
@@ -145,6 +187,8 @@ Alles, was an der Sicherheit zu tun ist, kommt als Ticket in die Gruppe **«Syst
 | Keine, gescheiterte oder zu alte Sicherung | Ausserhalb des Servers liegt keine Sicherung, die jünger als 36 Stunden ist | Anweisung im Ticket |
 | Ist der Instanzschlüssel sicher aufbewahrt? | Einmal je Installation | Im Passwort-Manager nachsehen, Ticket schliessen |
 | Firewall oder CrowdSec fehlt | Auf einem Server fehlt dieser Schutz | Anweisung im Ticket |
+| Nötige Ports sind zu | Ein Port ist von aussen nicht erreichbar oder auf dem Server gesperrt | Beim Anbieter öffnen, Kapitel 5 |
+| Unbekannte Ports sind offen | Ein fremdes Programm ist aus dem Internet erreichbar | Gewollt: Ticket schliessen. Sonst weitergeben |
 | Sicherheitsupdates überfällig, Neustart nötig | Updates warten über 7 Tage oder brauchen einen Neustart | Anweisung im Ticket |
 
 Wie Sicherung und Instanzschlüssel genau funktionieren, steht in der eigenen Anleitung zu Backup und Wiederherstellung.
@@ -152,7 +196,7 @@ Wie Sicherung und Instanzschlüssel genau funktionieren, steht in der eigenen An
 ### Gut zu wissen
 
 - **Ein Ticket je Thema und Server.** Es wird nachgeführt, statt dass immer neue kommen.
-- **Die Tickets zu Web-Firewall und Sicherung schliessen sich selbst**, sobald alles erledigt ist.
+- **Die Tickets zu Web-Firewall, Ports und Sicherung schliessen sich selbst**, sobald alles erledigt ist.
 - **Du schliesst eines davon von Hand?** Dann kommt es erst wieder, wenn etwas Neues dazukommt.
 - **Schützt eine Firewall beim Anbieter deinen Server**, zum Beispiel bei Contabo? Schliesse das Ticket zur fehlenden Firewall. Es kommt dafür nicht wieder.
 
@@ -161,6 +205,7 @@ Wie Sicherung und Instanzschlüssel genau funktionieren, steht in der eigenen An
 - **CMX One selbst:** Die Web-Firewall vor der Adresse von CMX One beobachtet nur. Sie führt kein eigenes Protokoll und lässt sich nicht umstellen. Ein Fehlalarm könnte dich sonst aus deiner eigenen Verwaltung aussperren.
 - **Nur Websites aus CMX One:** Ausgewertet werden Websites, die in CMX One unter «Instanzen» stehen und über die Web-Firewall laufen.
 - **WordPress:** Wer im Verwaltungsbereich Seiten mit Code bearbeitet, löst eher Fehlalarme aus. Hier sind anfangs mehrere Ausnahmen möglich.
-- **Fehlende Firewall:** CMX One meldet sie nur, wenn der Server das eindeutig sagt. Laufen dort Docker-Container, kann eine fehlende Firewall unbemerkt bleiben.
+- **Firewall beim Anbieter:** CMX One sieht nur, ob ein Port zu ist, und kann dort nichts ändern. Ob UDP-Ports, Port 25 und die Ports für Videotreffen von aussen offen sind, prüft es nicht.
+- **CMX-Server von aussen:** Diese Prüfung braucht mindestens einen Website-Server.
 - **Passkeys:** CMX One kann nicht zuverlässig sehen, ob alle Administratoren einen Passkey eingerichtet haben. Dafür gibt es kein Ticket.
 - **Kein Ersatz für Updates:** Die Web-Firewall hält viele Angriffe auf, aber nicht alle. Updates und Sicherungen bleiben nötig.
