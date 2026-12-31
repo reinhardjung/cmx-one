@@ -145,7 +145,7 @@ export function planNodes(d: NetplanData): PlanNode[] {
     const w = (548 - (cols - 1) * 8) / cols;
     n(`p_${k}`, 36 + (i % 4) * (w + 8), 440 + Math.floor(i / 4) * 50, w, 42, title, line, 'plain', info);
   });
-  n('backup', 36, 542, 548, 38, 'Sicherungen, täglich', '14 Tage auf dem Server', 'plain', ['CMX One sichert Datenbank, Dateien und Zusatzdienste jede Nacht.', 'Das genügt nicht allein: Es braucht eine Kopie bei einem zweiten Anbieter und eine Sicherung des ganzen Servers.']);
+  n('backup', 36, 542, 548, 38, 'Sicherungen, täglich', '14 Tage auf dem Server', 'plain', ['CMX One sichert Datenbank, Dateien und Zusatzdienste jede Nacht.', 'Das genügt nicht allein: Es braucht eine Kopie an einem zweiten Standort und eine Sicherung des ganzen Servers.']);
 
   if (d.webs.length) {
     const many = d.webs.length > 1;
@@ -163,7 +163,7 @@ export function planNodes(d: NetplanData): PlanNode[] {
     n('astro', 696, 324, 158, 54, 'Astro', 'fertige Seiten', 'main', ['Fertige Seiten ohne Datenbank. Dadurch gibt es wenig Angriffsfläche.']);
     n('wp', 866, 324, 158, 54, 'WordPress', 'je Website abgeschottet', 'main', ['Jede Website hat einen eigenen Bereich und eine eigene Datenbank.', 'Wird eine gehackt, kommt der Angreifer nicht direkt zur nächsten.']);
     n('dbw', 696, 388, 328, 36, 'Datenbank', 'nur intern', 'plain', ['Von aussen nie erreichbar.']);
-    n('backupw', 696, 434, 328, 36, 'Sicherungen, täglich', 'auf dem Website-Server', 'plain', ['Dateien und Datenbank jeder Website, jede Nacht.']);
+    n('backupw', 696, 434, 328, 36, 'Sicherungen, täglich', 'auf dem Website-Server', 'plain', ['Dateien und Datenbank jeder Website, jede Nacht.', 'Ist unter System → Backup ein Speicher verbunden, schickt der Server den neusten Stand über Port 443 an CMX One. Nur CMX One spricht mit dem Speicher.']);
     boxes.forEach((w, i) => n(`web_${i}`, 696 + (i % 2) * 170, 480 + Math.floor(i / 2) * 46, 158, 38, w.name, w.ip, 'plain', ['Einer deiner Website-Server. Er ist gleich aufgebaut und bekommt dieselben Firewall-Regeln wie die anderen.'], 'web'));
     if (rest) n('web_rest', 866, 526, 158, 38, `und ${rest} weitere`, 'gleich aufgebaut', 'plain', [`${d.webs.slice(boxes.length).map((w) => `${w.name} (${w.ip || 'ohne Adresse'})`).join(', ')}.`], 'web');
   }
@@ -176,7 +176,7 @@ export function planNodes(d: NetplanData): PlanNode[] {
     n('fwvpn', 500, 668, 170, 40, 'Anbieter-Firewall', '443 und UDP 3478', 'firewall', ['Auch der kleine VPN-Server bekommt seine eigene Firewall.', unseen], 'vpn');
     n('vpn', 500, 718, 170, 60, 'VPN-Server', d.vpnHost, 'vpn', ['Ein kleiner eigener Server für Betreiber mit mehreren Servern: eine App, eine Anmeldung für alle.', 'Fällt ein CMX-Server aus, kommst du trotzdem noch an die anderen. Partner und Kunden gehören nicht hinein.'], 'vpn');
   }
-  n('s3', 730, 718, 150, 60, 'Zweiter Anbieter', 'Kopie im S3-Speicher', 'plain', ['Kopia, das Sicherungsprogramm in CMX One, schickt verschlüsselte Kopien an einen S3-Speicher.', 'Nimm einen anderen Anbieter als für den Server. Dann hilft die Kopie auch, wenn dein Konto dort gehackt oder gesperrt wird.']);
+  n('s3', 730, 718, 150, 60, 'Zweiter Standort', 'Kopie im S3-Speicher', 'plain', ['Kopia, das Sicherungsprogramm in CMX One, schickt verschlüsselte Kopien von CMX One und den Websites an einen S3-Speicher.', 'Er steht in einem anderen Rechenzentrum, beim gleichen oder bei einem anderen Anbieter, immer mit eigenem Konto und Löschsperre. Ein anderer Anbieter schützt auch, wenn der erste ganz ausfällt.']);
   n('inet', 890, 718, 150, 60, 'Internet', 'Updates, Mailversand', 'plain', ['Updates, Zertifikate und Mailversand gehen vom Server aus nach aussen. Dafür braucht es keine eingehende Regel.']);
   return N;
 }
