@@ -182,10 +182,41 @@ export const HOST_ALARM_KEYS: Record<string, { severity: 'warning' | 'critical';
   reboot: { severity: 'warning', email: false },
 };
 
+/* ---------------------------------------------------------------------------------- Offene Ports (Regel 184) */
+export interface ServerPort {
+  /** z. B. 8080/tcp oder 9000-9005/udp */
+  port: string;
+  label: string;
+  program: string;
+  /** open = noch nicht entschieden, close = schliessen */
+  state: 'open' | 'allowed' | 'close';
+  /** vom Server bestätigt geschlossen */
+  applied: boolean;
+  failed: boolean;
+  /** ohne Antwort schliesst CMX One dann selbst; leer = bleibt offen */
+  closeAt: IsoDateTime | null;
+  decidedAt: IsoDateTime | null;
+  decidedBy: string | null;
+}
+export interface ServerPorts {
+  serverId: Id;
+  ports: ServerPort[];
+}
+
 /* ---------------------------------------------------------------------------------- WAF und GeoBlocking */
-export type WafMode = 'off' | 'detection' | 'blocking';
+export type WafMode = 'auto' | 'detection' | 'blocking' | 'off';
 export type GeoMode = 'off' | 'allow' | 'block';
-export const WAF_MODE_TEXT: Record<WafMode, string> = { off: 'Aus', detection: 'Erkennungsmodus (nur protokollieren)', blocking: 'Blockieren' };
+export const WAF_MODE_TEXT: Record<WafMode, string> = { auto: 'Automatisch (empfohlen)', detection: 'Erkennungsmodus (nur protokollieren)', blocking: 'Blockieren', off: 'Aus' };
+/** „Automatisch“ (Regel 184): ab so vielen Punkten weist die Web-Firewall je Stufe ab (Stufe 0 beobachtet nur) */
+export const WAF_STAGE_LIMITS = [null, 15, 10, 5] as const;
+export const WAF_STAGE_TEXT = ['beobachtet nur', 'blockiert eindeutige Angriffe', 'blockiert auch wahrscheinliche Angriffe', 'blockiert alle verdächtigen Anfragen'] as const;
+/** was auf dem Server gilt */
+export function wafEffective(p: Pick<SiteSecurityPolicy, 'wafMode' | 'anomalyThreshold'>, stage: number): { mode: 'off' | 'detection' | 'blocking'; threshold: number } {
+  if (p.wafMode !== 'auto') return { mode: p.wafMode, threshold: p.anomalyThreshold };
+  const limit = WAF_STAGE_LIMITS[stage] ?? null;
+  // beobachten: ab 5 Punkten aufschreiben, sonst fehlt die Grundlage für die nächste Stufe
+  return limit === null ? { mode: 'detection', threshold: 5 } : { mode: 'blocking', threshold: Math.max(limit, p.anomalyThreshold) };
+}
 export const GEO_MODE_TEXT: Record<GeoMode, string> = { off: 'Aus', allow: 'Nur diese Länder erlauben', block: 'Diese Länder sperren' };
 
 export interface WafExclusion {
@@ -206,6 +237,8 @@ export interface SiteSecurityPolicy {
 
 export interface SiteSecurityState {
   policy: SiteSecurityPolicy;
+  /** Stufe im Modus „Automatisch“ (0 bis 3) */
+  wafStage: number;
   version: number;
   appliedVersion: number | null;
   appliedAt: IsoDateTime | null;
@@ -214,13 +247,13 @@ export interface SiteSecurityState {
   observed: HostSecurityDomain | null;
 }
 
-export const DEFAULT_SITE_POLICY: SiteSecurityPolicy = { wafMode: 'detection', anomalyThreshold: 5, geoMode: 'off', geoCountries: [], exclusions: [] };
+export const DEFAULT_SITE_POLICY: SiteSecurityPolicy = { wafMode: 'auto', anomalyThreshold: 5, geoMode: 'off', geoCountries: [], exclusions: [] };
 export const COUNTRY_RE = /^[A-Z]{2}$/;
 export const EXACT_PATH_RE = /^\/[A-Za-z0-9._~/%-]{0,255}$/;
 
 export function sitePolicyIssues(p: SiteSecurityPolicy): { field: string; message: string }[] {
   const e: { field: string; message: string }[] = [];
-  if (!['off', 'detection', 'blocking'].includes(p.wafMode)) e.push({ field: 'wafMode', message: 'WAF-Modus wählen.' });
+  if (!(p.wafMode in WAF_MODE_TEXT)) e.push({ field: 'wafMode', message: 'WAF-Modus wählen.' });
   if (!Number.isInteger(p.anomalyThreshold) || p.anomalyThreshold < 5 || p.anomalyThreshold > 100) e.push({ field: 'anomalyThreshold', message: 'Anomalielimit 5–100.' });
   if (!['off', 'allow', 'block'].includes(p.geoMode)) e.push({ field: 'geoMode', message: 'GeoBlocking-Modus wählen.' });
   if (p.geoCountries.length > 100 || p.geoCountries.some((c) => !COUNTRY_RE.test(c)) || new Set(p.geoCountries).size !== p.geoCountries.length) e.push({ field: 'geoCountries', message: 'Eindeutige Ländercodes mit zwei Grossbuchstaben (z. B. CH, DE).' });

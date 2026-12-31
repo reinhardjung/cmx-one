@@ -117,7 +117,7 @@ import type {
   Folder,
 } from './domain';
 import type { Session } from './identity';
-import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostIntent, HostSecurity, ServerJob, SiteSecurityPolicy, SiteSecurityState } from './host-security';
+import type { HostActionKind, HostActionRun, HostActions, HostContainer, HostIntent, HostSecurity, ServerJob, ServerPorts, SiteSecurityPolicy, SiteSecurityState } from './host-security';
 import type { WpOverview, WpPluginHit, WpSetupChoice, WpSite, WpTemplate, WpUpdateInput } from './wordpress';
 import type { ServerSiteBackups } from './site-backups';
 import type { ServerAccess, ServerAccessCheck } from './server-access';
@@ -547,12 +547,17 @@ export interface CmxApi {
     previewRepair(serverId: Id, containerId: string): Promise<HostIntent>;
     repair(serverId: Id, containerId: string, window: { start: string; end: string }, intentHash: string, requestKey: string): Promise<ServerJob>;
     site(instanceId: Id): Promise<SiteSecurityState>;
-    savePolicy(instanceId: Id, policy: SiteSecurityPolicy, expectedVersion: number): Promise<{ policy: SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
+    savePolicy(instanceId: Id, policy: SiteSecurityPolicy, expectedVersion: number): Promise<{ policy: SiteSecurityPolicy; wafStage: number; version: number; appliedVersion: number | null; appliedAt: string | null }>;
     previewPolicy(instanceId: Id): Promise<HostIntent>;
     applyPolicy(instanceId: Id, intentHash: string, requestKey: string): Promise<ServerJob>;
     /** Reparaturen auf dem eigenen CMX-Server (Reparatur-Dienst, 17.12.2026); Hosting-Server: Neustart (22.12.2026) */
     actions(serverId: Id): Promise<HostActions>;
     runAction(serverId: Id, action: HostActionKind): Promise<HostActionRun>;
+    /** Offene Ports je Server (Regel 184) und Entscheid „Erlauben“ oder „Schliessen“ */
+    ports(serverId: Id): Promise<ServerPorts>;
+    decidePort(serverId: Id, port: string, allow: boolean): Promise<ServerPorts>;
+    /** Server, dessen Ports ein Ticket betrifft; null = kein solches Ticket */
+    ticketPorts(ticketId: Id): Promise<ServerPorts | null>;
   };
   /** WordPress-Wartung (20.12.2026, Ersatz für WP Remote); Ändern nur Administration */
   wordpress: {

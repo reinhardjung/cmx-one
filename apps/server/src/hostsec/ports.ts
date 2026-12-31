@@ -13,6 +13,7 @@ import { withTx, type Db } from '../db/pool';
 import { hostingFile } from '../routes/hosting';
 import { withTermix, type TermixConfig } from '../termix/client';
 import { addServerNote, ownServerId } from './actions';
+import { closeList, isManaged, ruleTexts, syncRules, type PortRule } from './port-rules';
 import { reportState } from './state-ticket';
 
 /** Testersatz: Erreichbarkeit vom CMX-Server aus */
@@ -27,6 +28,9 @@ export interface PortReport {
   blocked: string[];
   extra: { port: string; by: string }[];
   opened: { port: string; at: number }[];
+  /** auf Wunsch geschlossen bzw. nicht möglich (Regel 184) */
+  shut: string[];
+  failed: string[];
   /** von diesem Server aus nicht erreichbare Ports des CMX-Servers */
   closed: number[] | null;
 }
@@ -53,6 +57,8 @@ export function parsePorts(text: string): PortReport | null {
     blocked: list(o.blocked, port),
     extra: list(o.extra, (x: { port?: unknown; by?: unknown }) => (port(x?.port) ? { port: x.port as string, by: String(x.by ?? '').replace(/[^\w .:@-]/g, '').slice(0, 60) } : null)),
     opened: list(o.opened, (x: { port?: unknown; at?: unknown }) => (port(x?.port) && Number.isSafeInteger(x.at) ? { port: x.port as string, at: x.at as number } : null)),
+    shut: list(o.shut, port),
+    failed: list(o.failed, port),
     closed: Array.isArray(o.closed) ? o.closed.filter((x): x is number => Number.isInteger(x)) : null,
   };
 }
@@ -85,14 +91,15 @@ export function publicHost(ip: string | null, hostname: string): string | null {
 export const probePorts = (need: string[]) => need.flatMap((p) => (/^(\d+)\/tcp$/.exec(p)?.[1] ? [Number(p.split('/')[0])] : [])).filter((p) => p !== 25 && p !== 1514).slice(0, 20);
 
 type Mode = 'look' | 'keep hosting' | 'enable hosting' | 'enable other' | 'confirm';
-async function runPorts(cfg: TermixConfig, hostId: number, fingerprint: string | null, mode: Mode, probe?: string): Promise<string> {
+async function runPorts(cfg: TermixConfig, hostId: number, fingerprint: string | null, mode: Mode, x: { probe?: string; close?: string[] } = {}): Promise<string> {
   const r = await withTermix(cfg, (api) =>
-    api<{ stdout: string }>('POST', '/plugin-api/cmx-one/ports/run', { installation: cfg.installation, host_id: hostId, fingerprint, mode, ...(probe ? { probe } : {}), script: hostingFile('cmx-ports').toString('utf8') }, mode.startsWith('enable') ? 250_000 : 120_000),
+    api<{ stdout: string }>('POST', '/plugin-api/cmx-one/ports/run', { installation: cfg.installation, host_id: hostId, fingerprint, mode, ...(x.probe ? { probe: x.probe } : {}), ...(x.close ? { close: x.close } : {}), script: hostingFile('cmx-ports').toString('utf8') }, mode.startsWith('enable') ? 250_000 : 120_000),
   );
   return r.stdout;
 }
 
-const isHosting = async (db: Db, serverId: string) => !!(await db.query("SELECT 1 FROM server_hosting WHERE server_id = $1 AND state = 'ready'", [serverId])).rowCount;
+/** nur ausserhalb des eigenen Servers gefragt */
+const isHosting = (db: Db, serverId: string) => isManaged(db, serverId);
 
 export interface PortRead {
   report: PortReport;
@@ -112,7 +119,7 @@ export async function readPorts(db: Db, config: ServerConfig, serverId: string, 
       return report && { report, own: true, hosting: false };
     }
     const hosting = await isHosting(db, serverId);
-    const report = parsePorts(await runPorts(config.termix!, hostId, fingerprint, hosting ? 'keep hosting' : 'look', hosting ? await probeTarget(db, serverId) : undefined));
+    const report = parsePorts(await runPorts(config.termix!, hostId, fingerprint, hosting ? 'keep hosting' : 'look', { probe: hosting ? await probeTarget(db, serverId) : undefined, close: await closeList(db, serverId) }));
     return report && { report, own: false, hosting };
   } catch {
     return null;
@@ -143,7 +150,7 @@ const PURPOSE: [RegExp, string][] = [
   [/^(1514|1517)\//, 'Überwachung mit Wazuh'],
   [/^2111[5-9]/, 'Fernwartung'],
 ];
-const label = (p: string) => {
+export const label = (p: string) => {
   const m = PORT.exec(p)!;
   const use = PURPOSE.find(([re]) => re.test(p))?.[1];
   return `${m[3]!.toUpperCase()} ${m[1]}${m[2] ? ` bis ${m[2]}` : ''}${use ? ` (${use})` : ''}`;
@@ -172,8 +179,9 @@ const saveState = (db: Db, serverId: string, s: PortState) =>
 /** seit wann ist ein Port zu; geprüfte Ports, die wieder antworten, fallen weg */
 const mergeClosed = (old: Record<string, string>, bad: number[]) => Object.fromEntries(bad.map((p) => [`${p}/tcp`, old[`${p}/tcp`] ?? new Date().toISOString()]));
 
-export async function evaluatePorts(db: Db, config: ServerConfig, serverId: string, read: PortRead | null): Promise<void> {
-  if (!read) return;
+/** true = gleich nochmals lesen: Eine Frist ist abgelaufen, der Port ist zu schliessen */
+export async function evaluatePorts(db: Db, config: ServerConfig, serverId: string, read: PortRead | null): Promise<boolean> {
+  if (!read) return false;
   const { report: r, own, hosting } = read;
   const st = await loadState(db, serverId);
   const fresh = r.opened.filter((x) => x.at > st.seen);
@@ -191,32 +199,37 @@ export async function evaluatePorts(db: Db, config: ServerConfig, serverId: stri
     st.closed = mergeClosed(st.closed, bad);
   }
   await saveState(db, serverId, st);
-  if (own || hosting) await report(db, config, serverId, own, st);
+  const { rules, due } = await syncRules(db, config, serverId, r, own || hosting);
+  await report(db, config, serverId, own, own || hosting, st, rules);
   // Ergebnis für den CMX-Server, von hier aus geprüft
   const ownId = r.closed ? await ownServerId(db) : null;
   if (r.closed && ownId) {
     const o = await loadState(db, ownId);
     o.closed = mergeClosed(o.closed, r.closed);
     await saveState(db, ownId, o);
-    if (o.report) await report(db, config, ownId, true, o);
+    if (o.report) await report(db, config, ownId, true, true, o, await seenRules(db, ownId, o));
   }
+  return due;
 }
+const seenRules = async (db: Db, serverId: string, st: PortState) =>
+  (await db.query('SELECT port, program, state, known, close_at, failed, applied, port = ANY($2) AS seen FROM host_port_rule WHERE server_id = $1 ORDER BY split_part(port, \'/\', 2), length(port), port', [serverId, st.report!.extra.map((x) => x.port)])).rows as PortRule[];
 
-async function report(db: Db, config: ServerConfig, serverId: string, own: boolean, st: PortState) {
+async function report(db: Db, config: ServerConfig, serverId: string, own: boolean, managed: boolean, st: PortState, rules: PortRule[]) {
   const name = (await db.query('SELECT name FROM server WHERE id = $1', [serverId])).rows[0]?.name as string;
   // eigene Regel auf dem Server sperrt: das erklärt auch, warum der Port von aussen zu ist
   const closed = Object.entries(st.closed).filter(([p, since]) => Date.now() - Date.parse(since) > CONFIRM_MS && !st.report!.blocked.includes(p)).map(([p]) => p);
-  const { blocked, extra } = st.report!;
+  const { blocked } = st.report!;
+  const extra = ruleTexts(rules, name, managed);
   const shut = closed.length + blocked.length > 0;
   const what = [
     ...(closed.length ? [`Von aussen nicht erreichbar: ${closed.map(label).join(', ')}. ${own ? 'CMX One oder ein Zusatzdienst lässt sich' : 'Die Websites auf diesem Server lassen sich'} damit vielleicht nicht öffnen. Der Server selbst lässt die Verbindung zu.`] : []),
     ...(blocked.length ? [`Eine Regel auf dem Server «${name}» sperrt: ${blocked.map(label).join(', ')}. CMX One überschreibt Regeln nicht, die jemand selbst eingetragen hat.`] : []),
-    ...(extra.length ? [`Auf dem Server «${name}» ${extra.length === 1 ? 'ist ein Port' : 'sind Ports'} aus dem Internet erreichbar, ${extra.length === 1 ? 'der' : 'die'} nicht zu CMX One ${extra.length === 1 ? 'gehört' : 'gehören'}: ${extra.map((x) => label(x.port) + (x.by ? `, Programm «${x.by}»` : '')).join('; ')}.`] : []),
+    ...extra.what,
   ];
   const todo = [
-    ...(closed.length ? [`Öffne beim Anbieter des Servers (zum Beispiel Contabo, Infomaniak) die Einstellungen der Firewall und erlaube diese Ports für alle Absender (Any): ${closed.map((p) => label(p)).join(', ')}. Gibt es dort keine Firewall, läuft auf dem Server der Webserver oder der Dienst nicht.`] : []),
+    ...(closed.length ? [`Öffne im Kundenportal deines Anbieters die Anbieter-Firewall und erlaube diese Ports für alle Absender: ${closed.map((p) => label(p)).join(', ')}. Gibt es dort keine Firewall, läuft auf dem Server der Webserver oder der Dienst nicht.`] : []),
     ...(blocked.length ? ['Gib das Ticket an die Person weiter, die den Server betreut: Die Sperre für diese Ports entfernen.'] : []),
-    ...(extra.length ? ['Kennst du das Programm und soll es erreichbar sein: Schliesse das Ticket, es kommt dafür nicht wieder. Sonst: Gib es an die Person weiter, die den Server betreut. CMX One schliesst nichts von selbst, damit nichts ausfällt, das du brauchst.'] : []),
+    ...extra.todo,
   ];
   await reportState(db, config, {
     key: `ports:${serverId}`,
@@ -225,15 +238,15 @@ async function report(db: Db, config: ServerConfig, serverId: string, own: boole
     items: [
       ...closed.map((p) => ({ key: `closed:${p}`, news: `${label(p)} ist von aussen nicht erreichbar.` })),
       ...blocked.map((p) => ({ key: `blocked:${p}`, news: `${label(p)} ist auf dem Server gesperrt.` })),
-      ...extra.map((x) => ({ key: `extra:${x.port}`, news: `${label(x.port)} ist aus dem Internet erreichbar.` })),
+      ...extra.items,
     ],
-    summary: `${shut ? 'Nötige Ports sind zu' : 'Unbekannte Ports sind offen'} (${name})`,
+    summary: `${shut ? 'Nötige Ports sind zu' : 'Unbekannte offene Ports'} (${name})`,
     what: what.join('\n'),
     todo: `${todo.join('\n')}\nDas Ticket schliesst sich von selbst, sobald alles stimmt.`,
     details: [],
-    severity: shut ? 'warning' : 'info',
-    priority: shut ? 'high' : 'normal',
-    closed: { summary: `Ports wieder in Ordnung (${name})`, message: `Auf dem Server «${name}» sind die nötigen Ports offen und keine unbekannten.` },
+    severity: shut || extra.items.some((x) => 'urgent' in x && x.urgent) ? 'warning' : 'info',
+    priority: shut || extra.items.some((x) => 'urgent' in x && x.urgent) ? 'high' : 'normal',
+    closed: { summary: `Ports wieder in Ordnung (${name})`, message: `Auf dem Server «${name}» ist bei den Ports nichts mehr zu entscheiden.` },
   });
 }
 

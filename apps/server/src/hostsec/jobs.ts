@@ -3,7 +3,7 @@
  * Ändernde Aufträge höchstens einer je Server; Host-Reparatur nur im freigegebenen 5-Minuten-Fenster (sonst
  * „Fenster abgelaufen“); Lease abgelaufen = „Ergebnis unklar“.
  */
-import { ApiError, type ServerJobAction } from '@cmx/contracts';
+import { ApiError, wafEffective, type ServerJobAction } from '@cmx/contracts';
 import { randomUUID } from 'node:crypto';
 import type { ServerConfig } from '../config';
 import { withTx, type Db, type Queryable } from '../db/pool';
@@ -12,7 +12,7 @@ import { withTermix } from '../termix/client';
 import { parseAppVersion, parseContainers, parseHostSecurity, parseWafHits } from './parse';
 import { hostActionTick, ownCaddyStatus, ownServerId } from './actions';
 import { statusFailed, statusWorked } from './check-failed';
-import { evaluateWaf, storeWaf, wafSince } from './waf-watch';
+import { evaluateWaf, storeWaf, wafSince, wafStageNote } from './waf-watch';
 import { beforePorts, enableFirewall, evaluatePorts, firewallState, readPorts, type PortRead } from './ports';
 import { selfCheckTick } from './self-check';
 import { appVersionTick, evaluateHostAlarms, hostWatchTick, rowToStatus } from './watch';
@@ -115,10 +115,11 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
     const p = (await db.query('SELECT i.domain, p.* FROM instance_security_policy p JOIN instance i ON i.id = p.instance_id WHERE p.instance_id = $1', [job.instance_id])).rows[0];
     if (!p || p.version !== job.policy_version) return fail('Die Richtlinie wurde inzwischen geändert. Bitte neu freigeben.');
     const ex = (await db.query('SELECT rule_id, exact_path FROM instance_waf_exclusion WHERE instance_id = $1 ORDER BY position', [job.instance_id])).rows;
+    const waf = wafEffective({ wafMode: p.waf_mode, anomalyThreshold: p.anomaly_threshold }, p.waf_stage);
     params = {
       domain: String(p.domain).trim().toLowerCase(),
-      waf_mode: p.waf_mode,
-      threshold: p.anomaly_threshold,
+      waf_mode: waf.mode,
+      threshold: waf.threshold,
       geo_mode: p.geo_mode,
       countries: p.geo_countries ? String(p.geo_countries).split(',') : [],
       exclusions: ex.map((x) => ({ rule_id: x.rule_id, path: x.exact_path })),
@@ -221,6 +222,7 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
         const ok = r.stdout.includes('CMX_WAF_APPLIED:');
         await finish(tx, job.id, ok ? 'succeeded' : 'failed', { exitCode: 0, output, error: ok ? null : 'Anwendung nicht bestätigt.' });
         if (ok) await tx.query('UPDATE instance_security_policy SET applied_version = $2, applied_at = now() WHERE instance_id = $1', [job.instance_id, job.policy_version]);
+        if (ok && !job.actor_id) await wafStageNote(tx, job.server_id, job.instance_id);
       }
       // nach Änderungen den Sicherheitsstatus neu lesen
       if (job.action === 'waf_apply' || job.action === 'firewall_enable') await enqueueServerJob(tx, job.server_id, 'security_status');
@@ -238,7 +240,8 @@ export async function serverJobTick(db: Db, config: ServerConfig, log: (m: strin
   // Alarmregeln S5/S6: Web-Firewall bereit zum Blockieren, Fehlalarme
   if (a) await evaluateWaf(db, config, job.server_id).catch((e) => log(`[host] Web-Firewall ${job.server_id}: ${(e as Error).message}`));
   // Alarmregel S9: nötige Ports zu, unbekannte offen
-  if (a) await evaluatePorts(db, config, job.server_id, ports).catch((e) => log(`[host] Ports ${job.server_id}: ${(e as Error).message}`));
+  const again = a ? await evaluatePorts(db, config, job.server_id, ports).catch((e) => (log(`[host] Ports ${job.server_id}: ${(e as Error).message}`), false)) : false;
+  if (again) await enqueueServerJob(db, job.server_id, 'security_status');
   log(`[host] ${job.action} ${job.server_id}: erledigt`);
   return true;
 }
