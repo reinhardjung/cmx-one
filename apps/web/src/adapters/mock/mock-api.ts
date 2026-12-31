@@ -935,7 +935,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     return { server };
   };
   const backupSettingsState = () =>
-    (db.state.backupSettings ??= { endpoint: '', region: '', bucket: '', prefix: '', accessKeyId: '', secretKeyConfigured: false, passwordConfigured: false, scheduleEnabled: false, scheduleTime: '02:30', retention: 'keep_all', connected: false, version: 0 });
+    (db.state.backupSettings ??= { endpoint: '', region: '', bucket: '', prefix: '', accessKeyId: '', secretKeyConfigured: false, passwordConfigured: false, scheduleEnabled: true, scheduleTime: '03:30', retention: 'protected', objectLock: true, connected: false, version: 0 });
   const mockBackup = () => {
     const b = db.state.backup;
     const s = backupSettingsState();
@@ -943,6 +943,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     if (s.bucket) b.repository = `s3://${s.bucket}/${s.prefix}${s.endpoint ? ` · ${s.endpoint}` : ''}`;
     b.schedule = s.scheduleEnabled ? `täglich ${s.scheduleTime} Uhr` : 'aus';
     b.workerSeenAt = now();
+    b.lock = { enabled: s.objectLock, provedAt: s.connected && s.objectLock ? (b.lock?.provedAt ?? now()) : null };
     b.jobs ??= [];
     return b;
   };
@@ -955,12 +956,13 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       const b = mockBackup();
       const at = now();
       const id = uuid();
-      const message = kind === 'backup' ? '2 Snapshots (database, storage), simuliert' : kind === 'connect' ? 'Repository verbunden (simuliert)' : 'Snapshots geprüft (simuliert)';
+      const message = kind === 'backup' ? '2 Snapshots (database, storage), simuliert' : kind === 'connect' ? 'Repository verbunden (simuliert)' : 'Zurückspielen geprobt (simuliert)';
       b.jobs!.unshift({ id, kind, state: 'succeeded', scheduled: false, createdAt: at, startedAt: at, finishedAt: at, message, error: null, requestedByName: user().displayName });
       if (kind === 'backup') {
         b.snapshots.unshift({ id: uuid(), at, sizeBytes: 815 * 1024 ** 2, source: 'Dateiablage', status: 'ok', runId: id, files: 1240 }, { id: uuid(), at, sizeBytes: 12 * 1024 ** 2, source: 'Datenbank', status: 'ok', runId: id, files: 1 });
         b.lastRunAt = at;
       }
+      if (kind === 'verify') b.verifiedAt = at;
       audit('backup', id, 'create', `${kind === 'backup' ? 'Sicherung' : kind === 'connect' ? 'Repository verbinden' : 'Prüfung'} (simuliert)`);
       return structuredClone(b);
     });
@@ -6993,7 +6995,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         const errs = backupSettingsIssues(input, cur);
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         const endpoint = backupEndpoint(input.endpoint)!;
-        const moved = cur.connected && (endpoint !== cur.endpoint || input.bucket !== cur.bucket || input.prefix !== cur.prefix);
+        const moved = cur.connected && (endpoint !== cur.endpoint || input.bucket !== cur.bucket || input.prefix !== cur.prefix || input.objectLock !== cur.objectLock);
         db.state.backupSettings = {
           endpoint,
           region: input.region.trim(),
@@ -7005,6 +7007,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
           scheduleEnabled: input.scheduleEnabled,
           scheduleTime: input.scheduleTime,
           retention: input.retention,
+          objectLock: input.objectLock,
           connected: cur.connected && !moved,
           version: cur.version + 1,
         };

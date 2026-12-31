@@ -1,9 +1,9 @@
 /**
  * Eigene Aufgaben dieser Installation als System-Ticket (31.12.2026, Reiny, Regel 179):
- * S7 – keine, gescheiterte oder zu alte Sicherung ausserhalb des Servers (schliesst sich selbst),
+ * S7 – keine, gescheiterte oder zu alte Sicherung ausserhalb des Servers, oder das Zurückspielen klappt nicht (Regel 183; schliesst sich selbst),
  * S8 – Instanzschlüssel sicher abgelegt? CMX One kann das nicht prüfen, darum einmal ein Ticket zum Abhaken.
  */
-import { BACKUP_STALE_HOURS, regionTimeZone } from '@cmx/contracts';
+import { BACKUP_STALE_HOURS, BACKUP_VERIFY_STALE_DAYS, regionTimeZone } from '@cmx/contracts';
 import { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import type { Db } from '../db/pool';
@@ -22,27 +22,36 @@ async function checkBackup(db: Db, config: ServerConfig) {
       `SELECT s.connected, s.updated_at < now() - make_interval(hours => $1) AS settled,
               (SELECT seen_at FROM backup_worker WHERE id = 1) > now() - interval '10 minutes' AS worker,
               ok.finished_at AS ok_at, coalesce(ok.finished_at < now() - make_interval(hours => $1), true) AS old,
-              bad.finished_at AS bad_at, bad.error
+              bad.finished_at AS bad_at, bad.error, ver.ok_at AS ver_ok, ver.bad_at AS ver_bad, ver.error AS ver_error,
+              ver.ok_at < now() - make_interval(days => $2)
+                OR (ver.ok_at IS NULL AND (SELECT min(finished_at) FROM backup_job WHERE kind = 'backup' AND state = 'succeeded') < now() - make_interval(days => $2)) AS ver_old
          FROM backup_settings s
          LEFT JOIN LATERAL (SELECT finished_at FROM backup_job WHERE kind = 'backup' AND state = 'succeeded' ORDER BY finished_at DESC LIMIT 1) ok ON true
          LEFT JOIN LATERAL (SELECT finished_at, error FROM backup_job WHERE kind = 'backup' AND state = 'failed' AND finished_at > coalesce(ok.finished_at, 'epoch') ORDER BY finished_at DESC LIMIT 1) bad ON true
+         -- jüngste Prüfung mit Probe des Zurückspielens: letzter Erfolg und ein Fehlschlag danach
+         LEFT JOIN LATERAL (
+           SELECT o.finished_at AS ok_at, b.finished_at AS bad_at, b.error
+             FROM (SELECT max(finished_at) AS finished_at FROM backup_job WHERE kind = 'verify' AND state = 'succeeded') o
+             LEFT JOIN LATERAL (SELECT finished_at, error FROM backup_job WHERE kind = 'verify' AND state = 'failed' AND finished_at > coalesce(o.finished_at, 'epoch') ORDER BY finished_at DESC LIMIT 1) b ON true) ver ON true
         WHERE s.id = 1`,
-      [BACKUP_STALE_HOURS],
+      [BACKUP_STALE_HOURS, BACKUP_VERIFY_STALE_DAYS],
     )
   ).rows[0];
   if (!r) return;
   const time = (d: Date) => new Date(d).toLocaleString('de-CH', { timeZone: regionTimeZone(), dateStyle: 'medium', timeStyle: 'short' });
-  const kind = !r.connected ? 'none' : r.bad_at ? 'failed' : r.old && (r.ok_at || r.settled) ? 'old' : null;
+  const kind = !r.connected ? 'none' : r.bad_at ? 'failed' : r.old && (r.ok_at || r.settled) ? 'old' : r.ver_bad ? 'verify' : r.ver_old ? 'unverified' : null;
   const T = {
     none: {
       summary: 'Es gibt keine Sicherung ausserhalb des Servers',
       what: 'CMX One legt im Moment keine Sicherung an einem anderen Ort ab. Geht dieser Server kaputt oder wird er übernommen, sind die Daten verloren.',
       todo: r.worker
-        ? 'Öffne System → Backup, klicke auf das Zahnrad oben und trage den Speicher und ein Repository-Passwort ein. Bewahre das Passwort im Passwort-Manager auf, ohne es ist die Sicherung nicht lesbar. Klicke danach auf «Repository verbinden/erstellen» und schalte den Zeitplan ein.'
+        ? 'Öffne System → Backup, klicke auf das Zahnrad oben und trage den Speicher und ein Repository-Passwort ein. Bewahre das Passwort im Passwort-Manager auf, ohne es ist die Sicherung nicht lesbar. Klicke danach auf «Repository verbinden/erstellen». Danach sichert CMX One jede Nacht von selbst.'
         : 'Der Sicherungsdienst ist auf diesem Server nicht eingeschaltet. Das geht noch nicht per Klick, darum kümmert sich, wer deinen Server betreut. Bis dahin: Öffne System → Daten, klicke auf «ZIP herunterladen» und bewahre die Datei an einem sicheren Ort ausserhalb des Servers auf. Wiederhole das regelmässig.',
     },
     failed: { summary: 'Die letzte Sicherung ist fehlgeschlagen', what: 'Die letzte Sicherung an den anderen Ort hat nicht geklappt. Ältere Sicherungen sind davon nicht betroffen.', todo: 'Öffne System → Backup und klicke auf «Jetzt sichern». Klappt es wieder nicht, prüfe mit dem Zahnrad oben, ob die Angaben zum Speicher noch stimmen.' },
     old: { summary: 'Die letzte Sicherung ist zu alt', what: `Seit mehr als ${BACKUP_STALE_HOURS} Stunden gab es keine Sicherung mehr an einem anderen Ort.`, todo: 'Öffne System → Backup. Prüfe mit dem Zahnrad oben, ob der Zeitplan eingeschaltet ist, und klicke auf «Jetzt sichern».' },
+    verify: { summary: 'Die Sicherung lässt sich nicht zurückspielen', what: 'CMX One hat die letzte Sicherung zur Probe in einer getrennten Umgebung zurückgespielt oder zu löschen versucht, und das ging nicht wie erwartet. Deine echten Daten sind davon nicht betroffen.', todo: 'Öffne System → Backup, klicke auf «Jetzt sichern» und danach auf «Prüfen». Klappt es wieder nicht, zeige die Fehlermeldung unten der Person, die deinen Server betreut.' },
+    unverified: { summary: 'Das Zurückspielen der Sicherung wurde lange nicht geprobt', what: `Seit mehr als ${BACKUP_VERIFY_STALE_DAYS} Tagen hat CMX One nicht mehr geprobt, ob sich die Sicherung zurückspielen lässt.`, todo: 'Öffne System → Backup und klicke auf «Prüfen».' },
   };
   const t = T[kind ?? 'none'];
   await reportState(db, config, {
@@ -51,8 +60,9 @@ async function checkBackup(db: Db, config: ServerConfig) {
     items: kind ? [{ key: kind, news: `${t.summary}.` }] : [],
     summary: t.summary,
     what: t.what,
-    todo: `${t.todo}\nDas Ticket schliesst sich von selbst, sobald eine Sicherung geklappt hat.`,
-    details: [`Letzte gelungene Sicherung: ${r.ok_at ? time(r.ok_at) : 'noch nie'}`, ...(kind === 'failed' ? [`Fehlermeldung vom ${time(r.bad_at)}: ${r.error || 'keine Angabe'}`] : [])],
+    todo: `${t.todo}\nDas Ticket schliesst sich von selbst, sobald ${kind === 'verify' || kind === 'unverified' ? 'eine Prüfung' : 'eine Sicherung'} geklappt hat.`,
+    details: [`Letzte gelungene Sicherung: ${r.ok_at ? time(r.ok_at) : 'noch nie'}`, `Zuletzt erfolgreich geprobt: ${r.ver_ok ? time(r.ver_ok) : 'noch nie'}`,
+      ...(kind === 'failed' ? [`Fehlermeldung vom ${time(r.bad_at)}: ${r.error || 'keine Angabe'}`] : kind === 'verify' ? [`Fehlermeldung vom ${time(r.ver_bad)}: ${r.ver_error || 'keine Angabe'}`] : [])],
     severity: 'warning',
     priority: 'high',
     closed: { summary: 'Die Sicherung ausserhalb des Servers läuft', message: 'Die Sicherung ausserhalb des Servers ist aktuell.' },

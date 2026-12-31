@@ -3,7 +3,8 @@
 #   services/export.sh            → backups/services/ (atomar ersetzt), danach von cmx.sh backup und Kopia gesichert
 #   services/export.sh restore <verzeichnis>   → Dienste aus einem Export wiederherstellen (überschreibt deren Daten)
 # Datenbanken als Abzug (pg_dump/mysqldump), SQLite-/RocksDB-Daten bei kurz angehaltenem Dienst, Zugänge (secrets/)
-# nur verschlüsselt für den Betreiber (age, CMX_RECOVERY_RECIPIENTS). Nicht gesichert: Frigate-Aufnahmen,
+# nur verschlüsselt: zugang.tgz.enc mit dem Instanzschlüssel (Regel 183), secrets.tgz.age zusätzlich für den Betreiber
+# (age, CMX_RECOVERY_RECIPIENTS). Der Instanzschlüssel selbst ist nie im Klartext dabei. Nicht gesichert: Frigate-Aufnahmen,
 # Wazuh-Indexer-Ereignisse und -Schwachstellen-Datenbank (gross, bauen sich neu auf). Siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -54,6 +55,14 @@ export_all() {
     [[ -s "$TMP/umami.dump" ]] || { echo "✗ Umami-Abzug leer"; exit 1; }
     n=$((n+1))
   fi
+  if has newsletter && running listmonk-db; then
+    docker exec "$P-listmonk-db-1" pg_dump -U listmonk -d listmonk --format=custom </dev/null > "$TMP/listmonk.dump"
+    [[ -s "$TMP/listmonk.dump" ]] || { echo "✗ Listmonk-Abzug leer"; exit 1; }
+    vol_tar listmonk_uploads listmonk-uploads.tgz
+    n=$((n+1))
+  fi
+  # NetBird (Geräte, Regeln, Schlüssel): wenige Sekunden angehalten; bestehende Verbindungen der Geräte laufen weiter
+  if has vpn && docker volume inspect "${P}_netbird_data" >/dev/null 2>&1; then paused netbird vol_tar netbird_data netbird.tgz; n=$((n+1)); fi
   if has mail; then paused stalwart vol_tar stalwart_store stalwart.tgz; vol_tar stalwart_etc stalwart-etc.tgz; vol_tar bulwark_data bulwark.tgz; n=$((n+1)); fi
   if has uptime; then paused uptime-kuma vol_tar uptime_data uptime-kuma.tgz; n=$((n+1)); fi
   # Forgejo (SQLite, Repos, Pakete): kurz angehalten für einen konsistenten Stand; Runner-Cache wird nicht gesichert
@@ -77,14 +86,20 @@ export_all() {
     fi
   fi
   if [[ "${CMX_TERMIX:-0}" == "1" ]]; then paused termix vol_tar termix_data termix.tgz; n=$((n+1)); fi
-  # Zugänge und Zertifikate nur verschlüsselt für den Betreiber
+  # Alle Zugänge dieses Servers, verschlossen mit dem Instanzschlüssel: Auf einem neuen Server genügen damit die Sicherung und
+  # der Instanzschlüssel (install.sh). Geprüft wird das wöchentlich (apps/server/src/backup/access.ts, gleiches Format).
+  if [[ -s secrets/instance_key ]]; then
+    tar -C . --exclude=secrets/instance_key --exclude=secrets/instance_key.age -czf - secrets .env \
+      | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt -pass file:secrets/instance_key > "$TMP/zugang.tgz.enc"
+  fi
+  # Zugänge und Zertifikate zusätzlich für den Betreiber
   if [[ -n "${CMX_RECOVERY_RECIPIENTS:-}" ]] && command -v age >/dev/null; then
     args=(); for r in $CMX_RECOVERY_RECIPIENTS; do args+=(-r "$r"); done
     tar -C . -czf - secrets .env | age "${args[@]}" > "$TMP/secrets.tgz.age"
   fi
   # Ausgeschaltete Pakete (Regel 136): Ihr letzter Stand bleibt in jeder Sicherung, bis sie wieder eingeschaltet sind
   if [[ -n "${CMX_PACKAGES:-}" ]]; then
-    for f in patchmon.dump fleet.sql.gz umami.dump stalwart.tgz stalwart-etc.tgz bulwark.tgz uptime-kuma.tgz forgejo.tgz beszel.tgz frigate-config.tgz \
+    for f in patchmon.dump fleet.sql.gz umami.dump listmonk.dump listmonk-uploads.tgz netbird.tgz stalwart.tgz stalwart-etc.tgz bulwark.tgz uptime-kuma.tgz forgejo.tgz beszel.tgz frigate-config.tgz \
       wazuh5-etc.tgz wazuh5-api.tgz wazuh5-queue.tgz termix.tgz; do
       if [[ ! -e "$TMP/$f" && -f "$OUT/$f" ]]; then cp -a "$OUT/$f" "$TMP/$f"; fi
     done
@@ -105,22 +120,25 @@ restore_all() {
     echo "  ✓ $1"
   }
   echo "Dienste werden angehalten und aus $D wiederhergestellt …"
-  for c in stalwart uptime-kuma beszel frigate wazuh-manager termix forgejo; do docker stop -t 20 "$P-$c-1" >/dev/null 2>&1 || true; done
+  for c in stalwart uptime-kuma beszel frigate wazuh-manager termix forgejo netbird listmonk; do docker stop -t 20 "$P-$c-1" >/dev/null 2>&1 || true; done
   vol_in stalwart_store stalwart.tgz; vol_in stalwart_etc stalwart-etc.tgz; vol_in bulwark_data bulwark.tgz; vol_in uptime_data uptime-kuma.tgz; vol_in beszel_data beszel.tgz
   vol_in frigate_config frigate-config.tgz
   vol_in wazuh5_etc wazuh5-etc.tgz; vol_in wazuh5_api_configuration wazuh5-api.tgz; vol_in wazuh5_queue wazuh5-queue.tgz; vol_in termix_data termix.tgz
-  vol_in forgejo_data forgejo.tgz
+  vol_in forgejo_data forgejo.tgz; vol_in netbird_data netbird.tgz; vol_in listmonk_uploads listmonk-uploads.tgz
   if [[ -f "$D/patchmon.dump" ]] && running patchmon-db; then
     docker exec -i "$P-patchmon-db-1" pg_restore -U patchmon -d patchmon --clean --if-exists --no-owner < "$D/patchmon.dump" && echo "  ✓ patchmon"
   fi
   if [[ -f "$D/fleet.sql.gz" ]] && running fleet-db; then
     gunzip -c "$D/fleet.sql.gz" | docker exec -i "$P-fleet-db-1" sh -c 'exec mysql -uroot -p"$MYSQL_ROOT_PASSWORD" fleet' 2>/dev/null && echo "  ✓ fleet"
   fi
+  if [[ -f "$D/listmonk.dump" ]] && running listmonk-db; then
+    docker exec -i "$P-listmonk-db-1" pg_restore -U listmonk -d listmonk --clean --if-exists --no-owner < "$D/listmonk.dump" && echo "  ✓ listmonk"
+  fi
   if [[ -f "$D/umami.dump" ]] && running umami-db; then
     docker exec -i "$P-umami-db-1" pg_restore -U umami -d umami --clean --if-exists --no-owner < "$D/umami.dump" && echo "  ✓ umami"
   fi
-  for c in stalwart uptime-kuma beszel frigate wazuh-manager termix forgejo; do docker start "$P-$c-1" >/dev/null 2>&1 || true; done
-  echo "Fertig. secrets.tgz.age (falls vorhanden) entschlüsselt der Betreiber auf dem Mac – siehe docs/WIEDERHERSTELLUNGSSCHLUESSEL.md."
+  for c in stalwart uptime-kuma beszel frigate wazuh-manager termix forgejo netbird listmonk; do docker start "$P-$c-1" >/dev/null 2>&1 || true; done
+  echo "Fertig. Zugänge des Servers (zugang.tgz.enc) bleiben unverändert; auf einem neuen Server setzt sie install.sh ein."
 }
 
 case "${1:-export}" in

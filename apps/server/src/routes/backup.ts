@@ -14,6 +14,7 @@ import {
   type BackupJob,
   type BackupJobKind,
   type BackupOverview,
+  type BackupRetention,
   type BackupSettings,
   type BackupSettingsInput,
 } from '@cmx/contracts';
@@ -28,7 +29,7 @@ import { RawResponse, type Router } from '../http/http';
 
 export const SECRET_AAD = ['backup_settings', 'secret_key', '1'] as const;
 export const PASSWORD_AAD = ['backup_settings', 'repo_password', '1'] as const;
-const SOURCE_TEXT: Record<string, string> = { database: 'Datenbank', storage: 'Dateiablage', 'pocket-id': 'Pocket ID', rustdesk: 'RustDesk' };
+const SOURCE_TEXT: Record<string, string> = { database: 'Datenbank', storage: 'Dateiablage', 'pocket-id': 'Pocket ID', rustdesk: 'RustDesk', services: 'Zusatzdienste' };
 
 export interface SettingsRow {
   endpoint: string;
@@ -40,7 +41,9 @@ export interface SettingsRow {
   repo_password: Buffer | null;
   schedule_enabled: boolean;
   schedule_time: string;
-  retention: 'keep_all' | 'standard';
+  retention: BackupRetention;
+  object_lock: boolean;
+  lock_proved_at: Date | null;
   connected: boolean;
   version: number;
 }
@@ -56,6 +59,7 @@ const settingsDto = (r: SettingsRow): BackupSettings => ({
   scheduleEnabled: r.schedule_enabled,
   scheduleTime: r.schedule_time,
   retention: r.retention,
+  objectLock: r.object_lock,
   connected: r.connected,
   version: r.version,
 });
@@ -79,6 +83,7 @@ export async function backupOverview(db: Db): Promise<BackupOverview> {
   ).rows;
   const snaps = (await db.query('SELECT * FROM backup_snapshot ORDER BY created_at DESC, source LIMIT 200')).rows;
   const last = (await db.query("SELECT finished_at FROM backup_job WHERE kind = 'backup' AND state = 'succeeded' ORDER BY finished_at DESC LIMIT 1")).rows[0];
+  const verified = (await db.query("SELECT finished_at FROM backup_job WHERE kind = 'verify' AND state = 'succeeded' ORDER BY finished_at DESC LIMIT 1")).rows[0];
   const worker = (await db.query('SELECT seen_at FROM backup_worker WHERE id = 1')).rows[0];
   return {
     repository: s.bucket ? `s3://${s.bucket}/${s.prefix}${s.endpoint ? ` · ${s.endpoint}` : ''}` : '',
@@ -86,6 +91,8 @@ export async function backupOverview(db: Db): Promise<BackupOverview> {
     snapshots: snaps.map((x) => ({ id: x.id, at: new Date(x.created_at).toISOString(), sizeBytes: Number(x.size_bytes), source: SOURCE_TEXT[x.source] ?? x.source, status: 'ok' as const, runId: x.job_id, files: x.files })),
     configured: s.connected,
     workerSeenAt: worker ? new Date(worker.seen_at).toISOString() : null,
+    lock: { enabled: s.object_lock, provedAt: s.lock_proved_at ? new Date(s.lock_proved_at).toISOString() : null },
+    verifiedAt: verified ? new Date(verified.finished_at).toISOString() : null,
     schedule: s.schedule_enabled ? `täglich ${s.schedule_time} Uhr` : 'aus',
     jobs: jobs.map(
       (j): BackupJob => ({
@@ -132,6 +139,7 @@ export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
       scheduleEnabled: b.scheduleEnabled === true,
       scheduleTime: String(b.scheduleTime ?? ''),
       retention: b.retention as BackupSettingsInput['retention'],
+      objectLock: b.objectLock !== false,
       expectedVersion: Number(b.expectedVersion),
     };
     return withTx(db, async (tx) => {
@@ -141,16 +149,17 @@ export function registerBackupRoutes(r: Router, { db }: AppDeps): void {
       if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
       // Nach dem Verbinden bestimmen Endpunkt, Bucket und Präfix das Repository – Änderung nur mit erneutem Verbinden
       const endpoint = backupEndpoint(input.endpoint)!;
-      const moved = cur.connected && (endpoint !== cur.endpoint || input.bucket !== cur.bucket || input.prefix !== cur.prefix);
+      const moved = cur.connected && (endpoint !== cur.endpoint || input.bucket !== cur.bucket || input.prefix !== cur.prefix || input.objectLock !== cur.object_lock);
       if ((input.secretKey || input.repositoryPassword) && !req.keys.available) throw new ApiError('unavailable', 'Verschlüsselung ist nicht konfiguriert (CMX_INSTANCE_KEY).');
       const secret = input.secretKey ? encField(req.keys.sharedKey(), ...SECRET_AAD, input.secretKey) : cur.secret_key;
       const password = input.repositoryPassword ? encField(req.keys.sharedKey(), ...PASSWORD_AAD, input.repositoryPassword) : cur.repo_password;
       const row = (
         await tx.query(
           `UPDATE backup_settings SET endpoint = $1, region = $2, bucket = $3, prefix = $4, access_key_id = $5, secret_key = $6, repo_password = $7,
-             schedule_enabled = $8, schedule_time = $9, retention = $10, connected = connected AND NOT $11, version = version + 1, updated_at = now(), updated_by = $12
+             schedule_enabled = $8, schedule_time = $9, retention = $10, object_lock = $13, lock_proved_at = CASE WHEN $11 THEN NULL ELSE lock_proved_at END,
+             connected = connected AND NOT $11, version = version + 1, updated_at = now(), updated_by = $12
            WHERE id = 1 RETURNING *`,
-          [endpoint, input.region, input.bucket, input.prefix, input.accessKeyId, secret, password, input.scheduleEnabled, input.scheduleTime, input.retention, moved, actor.user.id],
+          [endpoint, input.region, input.bucket, input.prefix, input.accessKeyId, secret, password, input.scheduleEnabled, input.scheduleTime, input.retention, moved, actor.user.id, input.objectLock],
         )
       ).rows[0] as SettingsRow;
       await audit(tx, actor, 'backup', '00000000-0000-0000-0000-000000000003', 'update', `Sicherungseinstellungen gespeichert${input.secretKey ? ' (neuer S3-Schlüssel)' : ''}${input.repositoryPassword ? ' (Repository-Passwort gesetzt)' : ''}${moved ? ' – Repository neu verbinden' : ''}`);

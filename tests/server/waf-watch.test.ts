@@ -156,5 +156,13 @@ describe('Eigene Aufgaben der Installation', () => {
     await job('succeeded', 1);
     expect((await now()).at(-1)![1]).toBe('closed');
     expect(await now()).toHaveLength(2);
+    // Regel 183: Probe des Zurückspielens gescheitert, danach bestanden, danach zu lange her
+    const verify = (state: string, hours: number) => s.db.query("INSERT INTO backup_job (id, kind, state, finished_at, error) VALUES (gen_random_uuid(), 'verify', $1, now() - make_interval(hours => $2), 'Datei beschädigt')", [state, hours]);
+    await verify('failed', 2);
+    expect((await now()).at(-1)).toEqual(['[System] Die Sicherung lässt sich nicht zurückspielen', 'open']);
+    await verify('succeeded', 1);
+    expect((await now()).at(-1)![1]).toBe('closed');
+    await s.db.query("UPDATE backup_job SET finished_at = now() - interval '11 days' WHERE kind = 'verify'");
+    expect((await now()).at(-1)).toEqual(['[System] Das Zurückspielen der Sicherung wurde lange nicht geprobt', 'open']);
   });
 });

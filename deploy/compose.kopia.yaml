@@ -1,6 +1,7 @@
 # Kopia-Sicherung (aktiv mit CMX_KOPIA=1 in deploy/.env): eigener Sicherungsdienst ohne Port und ohne Docker-Socket.
 # Er arbeitet Aufträge aus der Datenbank ab (Einstellungen und Start unter Backup in CMX), liest die Dateiablage nur und
-# sichert verschlüsselt in das eigene S3. Wiederherstellung: deploy/cmx.sh kopia-restore <lauf|latest>.
+# sichert verschlüsselt und mit Löschsperre in das eigene S3 (Regel 183). Wiederherstellung: deploy/cmx.sh kopia-restore <lauf|latest>,
+# auf einem neuen Server mit install.sh («Aus einer Sicherung wiederherstellen»).
 x-backup: &backup
   image: ${CMX_REGISTRY:-cmx-one-}backup:${CMX_TAG:-latest}
   env_file: .env
@@ -16,6 +17,7 @@ x-backup: &backup
     CMX_UPTIME_KUMA_API_KEY_FILE: ""
     CMX_TERMIX_CONFIG_FILE: ""
     CMX_INSTALL_NOTES_FILE: ""
+    CMX_BACKUP_SERVICES_DIR: /data/backups/services
     # nur lokale Abnahme mit S3-Ersatz ohne TLS (z. B. SeaweedFS); im Betrieb immer 0
     CMX_BACKUP_ALLOW_HTTP: ${CMX_BACKUP_ALLOW_HTTP:-0}
   secrets: [database_url, oidc_client_secret, instance_key]
@@ -35,8 +37,9 @@ services:
     volumes:
       - storage:/data/storage:ro
       - backup_state:/backup
-      # Export der Zusatzdienste (services/export.sh, nächtlich per Timer)
-      - ./backups/services:/data/services:ro
+      # Export der Zusatzdienste (services/export.sh, nächtlich). Der Ordner darüber, nicht backups/services selbst: Der Export
+      # ersetzt ihn jede Nacht, ein direkt eingebundener Ordner bliebe für den Container für immer der alte (31.12.2026)
+      - ./backups:/data/backups:ro
 
   # nur für deploy/cmx.sh kopia-restore (schreibt Datenbank und Dateiablage)
   backup-restore:

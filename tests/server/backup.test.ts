@@ -1,15 +1,18 @@
-import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { KeyRing } from '../../apps/server/src/auth/keys';
 import { backupTick, listRuns, type BackupEnv } from '../../apps/server/src/backup/worker';
+import { dbUrl } from './env';
 import { Client, startServer } from './helpers';
 
 /** Kopia-Sicherung wie Altversion: Einstellungen/Aufträge (App) und Sicherungsdienst mit echtem Kopia (Dateisystem-Repository statt S3). */
 const KOPIA = ['/usr/local/bin/kopia', '/opt/homebrew/bin/kopia', '/usr/bin/kopia'].find((p) => existsSync(p));
-const settings = { endpoint: 'https://s3.example.ch', region: 'eu-central-2', bucket: 'cmx-backup', prefix: 'one/', accessKeyId: 'AKIATEST', secretKey: 'geheimer-s3-schluessel', repositoryPassword: 'repo-passwort-123', scheduleEnabled: false, scheduleTime: '02:30', retention: 'keep_all' as const };
+const settings = { endpoint: 'https://s3.example.ch', region: 'eu-central-2', bucket: 'cmx-backup', prefix: 'one/', accessKeyId: 'AKIATEST', secretKey: 'geheimer-s3-schluessel', repositoryPassword: 'repo-passwort-123', scheduleEnabled: false, scheduleTime: '02:30', retention: 'keep_all' as const, objectLock: true };
 
 async function setup() {
   const s = await startServer();
@@ -22,7 +25,7 @@ describe('Kopia-Sicherung – App', () => {
   it('Einstellungen: Geheimnisse verschlüsselt und nie zurückgegeben, Passwort nach Verbinden fest, Repository-Wechsel trennt', async () => {
     const { s, api } = await setup();
     const s0 = await api.backup.settings();
-    expect(s0).toMatchObject({ connected: false, secretKeyConfigured: false, passwordConfigured: false, retention: 'keep_all', version: 0 });
+    expect(s0).toMatchObject({ connected: false, secretKeyConfigured: false, passwordConfigured: false, retention: 'protected', objectLock: true, scheduleEnabled: true, version: 0 });
     await expect(api.backup.saveSettings({ ...settings, endpoint: 'http://s3.example.ch', expectedVersion: 0 })).rejects.toMatchObject({ code: 'validation' });
     const s1 = await api.backup.saveSettings({ ...settings, expectedVersion: 0 });
     expect(s1).toMatchObject({ endpoint: 's3.example.ch', secretKeyConfigured: true, passwordConfigured: true, version: 1 });
@@ -96,10 +99,6 @@ describe.skipIf(!KOPIA)('Kopia-Sicherung – Sicherungsdienst mit echtem Kopia',
     expect(o.snapshots.map((x) => x.source).sort()).toEqual(['Dateiablage', 'Datenbank', 'Pocket ID']);
     expect(o.snapshots.find((x) => x.source === 'Dateiablage')?.files).toBe(1); // tmp/ ausgenommen
     expect(o.lastRunAt).not.toBeNull();
-    // Prüfung
-    await api.backup.verify();
-    await backupTick(env, s.db, keys);
-    expect((await api.backup.overview()).jobs?.[0]).toMatchObject({ kind: 'verify', state: 'succeeded' });
     // Läufe direkt aus dem Repository (auch ohne Katalog, z. B. nach Neuinstallation)
     const runId = o.jobs![0]!.id;
     await s.db.query('DELETE FROM backup_snapshot');
@@ -125,10 +124,10 @@ describe.skipIf(!KOPIA)('Kopia-Sicherung – Sicherungsdienst mit echtem Kopia',
     await s.db.query("UPDATE backup_settings SET connected = true, schedule_enabled = true, schedule_time = '00:00'");
     await s.db.query("UPDATE backup_job SET state = 'failed' WHERE state IN ('queued','running')");
     await backupTick({ ...env, kopiaBin: '/bin/false' }, s.db, keys);
-    const sched = (await s.db.query('SELECT count(*)::int AS n FROM backup_job WHERE scheduled')).rows[0].n;
+    const sched = (await s.db.query('SELECT count(*)::int AS n FROM backup_job WHERE scheduled AND kind = \'backup\'')).rows[0].n;
     expect(sched).toBe(1);
     await backupTick({ ...env, kopiaBin: '/bin/false' }, s.db, keys);
-    expect((await s.db.query('SELECT count(*)::int AS n FROM backup_job WHERE scheduled')).rows[0].n).toBe(1);
+    expect((await s.db.query('SELECT count(*)::int AS n FROM backup_job WHERE scheduled AND kind = \'backup\'')).rows[0].n).toBe(1);
   }, 120_000);
 
   it('Wechsel des Repositorys: neues Repository bleibt auf einem frischen Server lesbar (kein veralteter Kopia-Cache)', async () => {
@@ -215,4 +214,80 @@ describe.skipIf(!KOPIA)('G01 einzelne Dateien aus einer Sicherung (echtes Kopia)
     await expect(m.api().backup.browse(snap.id)).rejects.toMatchObject({ code: 'forbidden' });
     void c;
   });
+});
+
+describe.skipIf(!KOPIA)('Regel 183: Zusatzdienste mitsichern und das Zurückspielen proben (echtes Kopia, echte Datenbank)', () => {
+  it('Prüfung spielt die Sicherung getrennt zurück; falscher Instanzschlüssel, beschädigter oder fehlender Teil fallen auf', async () => {
+    const { s, api } = await setup();
+    const dir = await mkdtemp(join(tmpdir(), 'cmx-kopia-probe-'));
+    const storage = join(dir, 'storage');
+    const services = join(dir, 'services');
+    await mkdir(join(storage, 'objects', 'ab'), { recursive: true });
+    await writeFile(join(storage, 'objects', 'ab', 'abcdef'), 'Inhalt');
+    const databaseUrl = dbUrl((await s.db.query('SELECT current_database() AS n')).rows[0].n);
+    const env: BackupEnv = { kopiaBin: KOPIA!, stateDir: join(dir, 'state'), storageDir: storage, pocketIdDir: null, rustdeskDir: null, servicesDir: services, databaseUrl, filesystemRepo: join(dir, 'repo'), instanceKey: s.config.instanceKey };
+    await mkdir(env.filesystemRepo!, { recursive: true });
+    const keys = new KeyRing(s.config.instanceKey);
+    // Export wie deploy/services/export.sh, mit dessen echter Zeile zum Verschlüsseln
+    const line = readFileSync(resolve(__dirname, '../../deploy/services/export.sh'), 'utf8').match(/tar -C \. --exclude=secrets\/instance_key [\s\S]*?zugang\.tgz\.enc"/)![0];
+    const exportServices = async (stamp: Date) => {
+      await mkdir(join(dir, 'deploy', 'secrets'), { recursive: true });
+      await writeFile(join(dir, 'deploy', '.env'), 'CMX_BASE_DOMAIN=beispiel.ch\n');
+      await writeFile(join(dir, 'deploy', 'secrets', 'instance_key'), `${s.config.instanceKey!.toString('base64')}\n`);
+      await writeFile(join(dir, 'deploy', 'secrets', 'oidc_client_secret'), 'geheim');
+      await mkdir(services, { recursive: true });
+      await writeFile(join(services, 'listmonk.dump'), 'PGDMP');
+      execFileSync('bash', ['-c', `set -euo pipefail; ${line}; cd "$TMP"; sha256sum listmonk.dump zugang.tgz.enc > SHA256SUMS`], { cwd: join(dir, 'deploy'), env: { ...process.env, TMP: services } });
+      await writeFile(join(services, 'EXPORTED_AT'), stamp.toISOString());
+    };
+    const last = async () => (await api.backup.overview()).jobs![0]!;
+    const run = async (kind: 'runNow' | 'verify', k = keys, e = env) => {
+      await api.backup[kind]();
+      await backupTick(e, s.db, k);
+      return last();
+    };
+    await exportServices(new Date());
+    await api.backup.saveSettings({ ...settings, retention: 'protected', expectedVersion: 0 });
+    await api.backup.connect();
+    await backupTick(env, s.db, keys);
+    await keys.userKey(s.db, (await api.auth.session())!.user.id); // Tresorschlüssel anlegen
+    expect(await run('runNow')).toMatchObject({ state: 'succeeded', message: expect.stringMatching(/^3 Snapshots \(database, storage, services\)/) });
+    expect((await api.backup.overview()).snapshots.map((x) => x.source).sort()).toEqual(['Dateiablage', 'Datenbank', 'Zusatzdienste']);
+    // Der Instanzschlüssel steckt nicht in den Zugangsdaten
+    const names = execFileSync('bash', ['-c', 'openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass file:deploy/secrets/instance_key -in services/zugang.tgz.enc | tar -tzf -'], { cwd: dir, encoding: 'utf8' });
+    expect(names).toContain('secrets/oidc_client_secret');
+    expect(names).toContain('.env');
+    expect(names).not.toContain('instance_key');
+    // bestandene Probe, danach ist alles wieder aufgeräumt
+    expect(await run('verify')).toMatchObject({ state: 'succeeded', message: expect.stringMatching(/Zurückspielen geprobt.*Datenbank samt Tresor \(\d+ Benutzer\), 0 Dateien, 2 Teile der Zusatzdienste, Zugangsdaten/) });
+    expect((await api.backup.overview()).verifiedAt).not.toBeNull();
+    const tidy = async () => {
+      expect((await s.db.query("SELECT 1 FROM pg_database WHERE datname LIKE 'cmx_sicherungsprobe%'")).rowCount).toBe(0);
+      expect((await readdir(env.stateDir)).includes('probe')).toBe(false);
+    };
+    await tidy();
+    // falscher Instanzschlüssel: weder die Zugangsdaten noch der Tresor gehen auf
+    const wrong = randomBytes(32);
+    expect(await run('verify', keys, { ...env, instanceKey: wrong })).toMatchObject({ state: 'failed', error: expect.stringContaining('Zugangsdaten in der Sicherung lassen sich') });
+    // Datei nach der Prüfsumme verändert
+    await writeFile(join(services, 'listmonk.dump'), 'PGDMP kaputt');
+    await run('runNow');
+    expect(await run('verify')).toMatchObject({ state: 'failed', error: expect.stringContaining('listmonk.dump der Zusatzdienste ist in der Sicherung beschädigt') });
+    await tidy();
+    // veralteter Export: der Rest ist gesichert, der Lauf meldet das Problem
+    await exportServices(new Date(Date.now() - 3 * 86_400_000));
+    expect(await run('runNow')).toMatchObject({ state: 'failed', error: expect.stringContaining('Daten der Zusatzdienste sind veraltet') });
+    // fehlt der Export ganz, gilt das auf einer älteren Installation als Fehler
+    await s.db.query("UPDATE schema_migration SET applied_at = now() - interval '9 days'");
+    expect(await run('runNow', keys, { ...env, servicesDir: join(dir, 'fehlt') })).toMatchObject({ state: 'failed', error: expect.stringContaining('Zusatzdienste fehlen in der Sicherung') });
+    // wöchentliche Prüfung von selbst: erst wenn eine Sicherung geklappt hat und die letzte bestandene Prüfung 7 Tage alt ist
+    await exportServices(new Date());
+    await s.db.query("UPDATE backup_job SET created_at = created_at - interval '8 days' WHERE kind = 'verify'");
+    await s.db.query("UPDATE backup_settings SET schedule_enabled = true, schedule_time = '00:00'");
+    await backupTick(env, s.db, keys);
+    expect(await last()).toMatchObject({ kind: 'backup', scheduled: true, state: 'succeeded' });
+    await backupTick(env, s.db, keys);
+    expect(await last()).toMatchObject({ kind: 'verify', scheduled: true, state: 'succeeded' });
+    expect(await backupTick(env, s.db, keys)).toBe(false);
+  }, 180_000);
 });

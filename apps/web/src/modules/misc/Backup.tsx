@@ -2,6 +2,7 @@ import {
   regionNumber,
   ApiError,
   BACKUP_JOB_KIND_TEXT,
+  BACKUP_LOCK_DAYS,
   BACKUP_JOB_STATE_TEXT,
   BACKUP_RETENTION_TEXT,
   backupReady,
@@ -29,7 +30,7 @@ const JOB_TONE = { queued: 'neutral', running: 'accent', succeeded: 'success', f
 /**
  * Backup wie Altversion (CMX One → Backup, Kopia 0.23.1 auf eigenem S3): Übersicht mit Sicherungsdienst, Zeitplan,
  * Aufträgen und Snapshots; Einstellungen (S3, Repository-Passwort, Zeitplan, Aufbewahrung) nur mit backup.manage.
- * Wiederherstellung bewusst nur über deploy/cmx.sh kopia-restore (ersetzt Datenbank und Dateiablage).
+ * Wiederherstellung bewusst nur über deploy/cmx.sh kopia-restore (ersetzt Datenbank und Dateiablage), auf einem neuen Server mit install.sh.
  */
 export function BackupPage() {
   const { api } = useApp();
@@ -97,6 +98,8 @@ export function BackupPage() {
                 { key: 'worker', label: 'Sicherungsdienst', value: workerOk ? 'Läuft' : 'Aus', hint: !workerOk ? 'Sicherungsdienst nicht aktiv – Start mit CMX_KOPIA=1 in deploy/.env (Betriebsanleitung).' : 'Sicherungsdienst läuft · meldet sich regelmässig' },
                 { key: 'last', label: 'Letzte Sicherung', value: value.lastRunAt ? fmt.date(value.lastRunAt.slice(0, 10)) : 'keine', hint: `${value.lastRunAt ? `${fmt.dateTime(value.lastRunAt)} · ` : ''}Zeitplan: ${value.schedule ?? 'aus'}`, onPress: toSnapshots },
                 { key: 'snapshots', label: 'Sicherungen', value: value.snapshots.length, hint: 'gespeicherte Stände', onPress: toSnapshots },
+                { key: 'lock', label: 'Löschsperre', value: !value.lock?.enabled ? 'Aus' : value.lock.provedAt ? 'Aktiv' : 'Offen', hint: !value.lock?.enabled ? 'Sicherungen im Speicher lassen sich löschen' : value.lock.provedAt ? `${fmt.dateTime(value.lock.provedAt)} geprüft` : 'Wird beim Verbinden geprüft' },
+                { key: 'verified', label: 'Zurückspielen geprobt', value: value.verifiedAt ? fmt.date(value.verifiedAt.slice(0, 10)) : 'noch nie', hint: 'CMX One probt es jede Woche getrennt von deinen Daten' },
               ]}
             />
             {manage ? (
@@ -222,7 +225,7 @@ function RestoreDialog({ snapshot, onClose, onFiles }: { snapshot: BackupSnapsho
         <div className="cmx-card p-5 flex flex-col gap-2.5">
           <strong className="text-sm font-semibold">Ganzer Stand</strong>
           <p className="text-sm text-[var(--muted)] flex-1">
-            Ersetzt Datenbank, Dateiablage, Anmeldung und Zusatzdienste durch diesen Stand. Alles, was seither erfasst wurde, geht verloren. Läuft auf dem Server, während CMX One kurz angehalten ist.
+            Ersetzt Datenbank, Dateiablage, Anmeldung und Zusatzdienste durch diesen Stand. Alles, was seither erfasst wurde, geht verloren. Läuft auf dem Server, während CMX One kurz angehalten ist. Ist der Server weg, wählst Du auf dem neuen bei der Installation «Aus einer Sicherung wiederherstellen».
           </p>
           <code className="block rounded-lg bg-[var(--default)] px-3 py-2 text-xs break-all" data-testid="backup-restore-command">
             {cmd}
@@ -287,8 +290,8 @@ function BackupSettingsCard({ onConnect, onSaved, connecting, activeJob }: { onC
           Kopia verschlüsselt alle Daten, bevor sie den Server verlassen. S3-Schlüssel und Repository-Passwort werden verschlüsselt gespeichert und nie angezeigt. <strong>Bewahre das Repository-Passwort zusätzlich ausserhalb von CMX auf</strong> – ohne es sind die Sicherungen nicht lesbar, auch nicht nach einem Totalausfall.
         </p>
         <FormGrid cols={2}>
-          <TextField label="S3-Endpunkt" value={d.endpoint} onChange={(v) => set({ endpoint: v })} placeholder="z. B. s3.eu-central-2.wasabisys.com" error={fieldError(err, 'endpoint')} data-testid="backup-endpoint" />
-          <TextField label="Region (optional)" value={d.region} onChange={(v) => set({ region: v })} placeholder="z. B. eu-central-2" error={fieldError(err, 'region')} data-testid="backup-region" />
+          <TextField label="S3-Endpunkt" value={d.endpoint} onChange={(v) => set({ endpoint: v })} placeholder="z. B. s3.beispiel.ch" error={fieldError(err, 'endpoint')} data-testid="backup-endpoint" />
+          <TextField label="Region (optional)" value={d.region} onChange={(v) => set({ region: v })} placeholder="steht beim Speicher-Anbieter" error={fieldError(err, 'region')} data-testid="backup-region" />
           <TextField label="Bucket" value={d.bucket} onChange={(v) => set({ bucket: v })} error={fieldError(err, 'bucket')} data-testid="backup-bucket" />
           <TextField label="Präfix (optional)" value={d.prefix} onChange={(v) => set({ prefix: v })} placeholder="z. B. cmx-one/" error={fieldError(err, 'prefix')} data-testid="backup-prefix" />
           <TextField label="Access Key ID" value={d.accessKeyId} onChange={(v) => set({ accessKeyId: v })} autoComplete="off" error={fieldError(err, 'accessKeyId')} data-testid="backup-access-key" />
@@ -322,7 +325,7 @@ function BackupSettingsCard({ onConnect, onSaved, connecting, activeJob }: { onC
           <div className="flex items-end gap-3 pb-1">
             <Checkbox label="Täglich automatisch sichern" checked={d.scheduleEnabled} onChange={(v) => set({ scheduleEnabled: v })} data-testid="backup-schedule" />
           </div>
-          <TextField label="Uhrzeit" value={d.scheduleTime} onChange={(v) => set({ scheduleTime: v })} placeholder="02:30" error={fieldError(err, 'scheduleTime')} disabled={!d.scheduleEnabled} data-testid="backup-time" />
+          <TextField label="Uhrzeit" value={d.scheduleTime} onChange={(v) => set({ scheduleTime: v })} placeholder="03:30" error={fieldError(err, 'scheduleTime')} disabled={!d.scheduleEnabled} data-testid="backup-time" />
           <SelectField<BackupRetention>
             label="Aufbewahrung"
             value={d.retention}
@@ -330,6 +333,9 @@ function BackupSettingsCard({ onConnect, onSaved, connecting, activeJob }: { onC
             options={(Object.keys(BACKUP_RETENTION_TEXT) as BackupRetention[]).map((k) => ({ value: k, label: BACKUP_RETENTION_TEXT[k] }))}
             data-testid="backup-retention"
           />
+          <div className="flex items-end gap-3 pb-1">
+            <Checkbox label={`Löschsperre: Sicherungen ${BACKUP_LOCK_DAYS} Tage gegen Löschen schützen (empfohlen)`} checked={d.objectLock} onChange={(v) => set({ objectLock: v })} data-testid="backup-lock" />
+          </div>
         </FormGrid>
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" isPending={busy} isDisabled={!dirty || mismatch} onPress={() => void save()} data-testid="backup-settings-save">

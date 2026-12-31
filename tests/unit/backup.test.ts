@@ -2,7 +2,7 @@ import { backupEndpoint, backupReady, backupSafeError, backupScheduleDue, backup
 import { describe, expect, it } from 'vitest';
 
 /** Kopia-Sicherung: Regeln wie Altversion (nur https, Passwort nach Verbinden fest, Zeitplan Zürich, keine Geheimnisse in Fehlern). */
-const input = (o: Partial<BackupSettingsInput> = {}): BackupSettingsInput => ({ endpoint: 's3.example.ch', region: '', bucket: 'cmx-backup', prefix: 'one/', accessKeyId: 'AKIA1234', scheduleEnabled: true, scheduleTime: '02:30', retention: 'keep_all', expectedVersion: 0, ...o });
+const input = (o: Partial<BackupSettingsInput> = {}): BackupSettingsInput => ({ endpoint: 's3.example.ch', region: '', bucket: 'cmx-backup', prefix: 'one/', accessKeyId: 'AKIA1234', scheduleEnabled: true, scheduleTime: '02:30', retention: 'protected', objectLock: true, expectedVersion: 0, ...o });
 
 describe('Kopia-Sicherung – Regeln', () => {
   it('S3-Endpunkt: Hostname (optional Port), https wird entfernt, http und Pfade abgelehnt', () => {

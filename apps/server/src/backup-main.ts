@@ -29,11 +29,14 @@ async function main() {
     pocketIdDir: e.CMX_BACKUP_POCKETID_DIR ?? '/data/pocketid',
     rustdeskDir: e.CMX_BACKUP_RUSTDESK_DIR ?? '/data/rustdesk',
     servicesDir: e.CMX_BACKUP_SERVICES_DIR ?? '/data/services',
+    instanceKey: config.instanceKey,
+    pointInTime: e.CMX_BACKUP_POINT_IN_TIME || null,
     databaseUrl: config.databaseUrl,
     allowHttp: e.CMX_BACKUP_ALLOW_HTTP === '1',
     log: (m) => console.log(m),
   };
   if (env.allowHttp) console.warn('[warn] CMX_BACKUP_ALLOW_HTTP=1 – S3 ohne TLS, nur für lokale Abnahmen.');
+  if (env.pointInTime && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/.test(env.pointInTime)) throw new Error('Stand als Zeitpunkt angeben, z. B. 2026-12-31T02:30:00+01:00.');
   const cmd = process.argv[2];
   if (cmd === 'runs') {
     for (const r of await listRuns(env, db, keys)) console.log(`${r.run}  ${r.at}  ${r.sources.join(', ')}`);

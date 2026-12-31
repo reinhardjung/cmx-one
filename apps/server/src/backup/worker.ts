@@ -4,14 +4,18 @@
  * Online-Backup-Funktion, Dateiablage und RustDesk-Schlüssel als Kopia-Snapshots mit Lauf-Tag.
  * Geheimnisse nur über die Prozessumgebung (nie als Argument), Fehlertexte ohne Zugangsdaten.
  */
-import { BACKUP_EXTRACT_MAX_BYTES, backupSafeError, backupScheduleDue, isBackupEntryName, KOPIA_RETENTION_ARGS } from '@cmx/contracts';
+import { BACKUP_EXTRACT_MAX_BYTES, BACKUP_LOCK_DAYS, BACKUP_VERIFY_DAYS, backupSafeError, backupScheduleDue, isBackupEntryName, KOPIA_RETENTION_ARGS } from '@cmx/contracts';
 import { spawn } from 'node:child_process';
-import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { copyFile, mkdir, readdir, readFile, rm, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { applyRegion, loadRegion } from '../region';
 import { decField, type KeyRing } from '../auth/keys';
-import { withTx, type Db } from '../db/pool';
+import { createPool, withTx, type Db } from '../db/pool';
 import { enqueueBackupJob, loadBackupSettings, PASSWORD_AAD, SECRET_AAD, type SettingsRow } from '../routes/backup';
+import { ACCESS_FILE, openAccess } from './access';
+import { ensureBucket, ensureCleanup, hiddenObject, proveLock, S3Error, type S3Target } from './s3';
 
 export interface BackupEnv {
   kopiaBin: string;
@@ -23,6 +27,10 @@ export interface BackupEnv {
   rustdeskDir: string | null;
   /** Export der Zusatzdienste (deploy/services/export.sh); null/fehlend = keiner */
   servicesDir?: string | null;
+  /** Instanzschlüssel, nur zum Prüfen des verschlossenen Fachs bei der Probe */
+  instanceKey?: Buffer | null;
+  /** Wiederherstellung aus einem früheren Stand des Speichers (ISO-Zeit), falls dort jemand gelöscht hat */
+  pointInTime?: string | null;
   /** Datenbankverbindung für pg_dump/pg_restore */
   databaseUrl: string;
   /** Nur Tests: lokales Kopia-Dateisystem-Repository statt S3 */
@@ -121,7 +129,8 @@ function kopia(env: BackupEnv, s: SettingsRow, keys: KeyRing) {
     if (env.allowHttp) a.push('--disable-tls');
     return a;
   };
-  return { exec, must, bytes, storage, secrets, dir: k };
+  const s3: S3Target | null = env.filesystemRepo ? null : { endpoint: s.endpoint, region: s.region, bucket: s.bucket, accessKeyId: s.access_key_id, secretKey: secret, insecure: env.allowHttp };
+  return { exec, must, bytes, storage, secrets, s3, dir: k };
 }
 
 // Passwort nie im Repository-Config bzw. Schlüsselbund speichern – nur über die Umgebung (KOPIA_PASSWORD)
@@ -133,7 +142,7 @@ interface KopiaSnap {
   tags?: Record<string, string>;
   rootEntry?: { summ?: { size?: number; files?: number } };
 }
-const SOURCES = ['database', 'storage', 'pocket-id', 'rustdesk'];
+const SOURCES = ['database', 'storage', 'pocket-id', 'rustdesk', 'services'];
 /** CMX-Snapshots (mit Lauf- und Quellen-Tag) direkt aus dem Repository */
 async function listCmxSnapshots(k: ReturnType<typeof kopia>): Promise<(KopiaSnap & { run: string; source: string })[]> {
   const r = await k.must(['snapshot', 'list', '--all', '--json'], 'Snapshots auflisten');
@@ -165,6 +174,18 @@ async function syncCatalog(k: ReturnType<typeof kopia>, db: Db): Promise<number>
   return n;
 }
 
+/** Meldungen des Speichers sind schon verständlich und ohne Geheimnisse */
+const s3Step = <T>(p: Promise<T>): Promise<T> =>
+  p.catch((e) => {
+    throw e instanceof S3Error ? new JobError(e.message) : e;
+  });
+
+/** Vom Speicher abgelaufene Stände auch aus der Anzeige nehmen */
+async function pruneCatalog(k: ReturnType<typeof kopia>, db: Db) {
+  const ids = (await listCmxSnapshots(k)).map((x) => x.id);
+  if (ids.length) await db.query('DELETE FROM backup_snapshot WHERE NOT (id = ANY($1))', [ids]);
+}
+
 async function connectRepo(env: BackupEnv, db: Db, keys: KeyRing): Promise<string> {
   const s = await loadBackupSettings(db);
   const k = kopia(env, s, keys);
@@ -172,22 +193,47 @@ async function connectRepo(env: BackupEnv, db: Db, keys: KeyRing): Promise<strin
   // Wechsel von Bucket/Präfix würden sonst Indexdaten mit dem Schlüssel des vorherigen Repositorys geschrieben.
   await rm(k.dir, { recursive: true, force: true });
   await mkdir(k.dir, { recursive: true, mode: 0o700 });
+  const notes: string[] = [];
+  if (k.s3) {
+    if ((await s3Step(ensureBucket(k.s3, s.object_lock))).created) notes.push(`Bucket «${s.bucket}» angelegt`);
+    if (s.object_lock) {
+      await s3Step(proveLock(k.s3, s.prefix));
+      await db.query('UPDATE backup_settings SET lock_proved_at = now() WHERE id = 1 AND version = $1', [s.version]);
+      notes.push(`Löschsperre geprüft (${BACKUP_LOCK_DAYS} Tage)`);
+      if (!(await s3Step(ensureCleanup(k.s3, s.prefix)))) notes.push('Achtung: Alte Versionen räumt der Speicher nicht selbst weg, der Platzbedarf wächst');
+    }
+  }
+  const lock = s.object_lock && k.s3 ? ['--retention-mode=COMPLIANCE', `--retention-period=${BACKUP_LOCK_DAYS * 24}h`] : [];
   let created = false;
   const c = await k.exec(['repository', 'connect', ...k.storage(), ...IDENTITY]);
   if (c.code !== 0) {
     if (!/not initialized/i.test(c.stderr)) throw new JobError(`Repository verbinden fehlgeschlagen: ${backupSafeError(c.stderr, k.secrets)}`);
-    await k.must(['repository', 'create', ...k.storage(), ...IDENTITY], 'Repository anlegen');
+    // Nie über gelöschte Sicherungen hinweg neu beginnen: Hinter der Löschmarke sind sie noch da
+    if (k.s3 && (await s3Step(hiddenObject(k.s3, `${s.prefix}kopia.repository`))))
+      throw new JobError('Die Sicherungen in diesem Speicher wurden gelöscht, sind dank der Löschsperre aber noch vorhanden. Bitte nichts neu einrichten, sondern die Person beiziehen, die diesen Server betreut.');
+    await k.must(['repository', 'create', ...k.storage(), ...IDENTITY, ...lock], 'Repository anlegen');
     created = true;
-  }
+  } else if (lock.length) await k.must(['repository', 'set-parameters', ...lock], 'Löschsperre einschalten');
   await k.must(['policy', 'set', '--global', '--compression=zstd-fastest', ...KOPIA_RETENTION_ARGS[s.retention]], 'Aufbewahrung setzen');
+  await k.must(['maintenance', 'set', '--full-interval=24h', `--extend-object-locks=${lock.length ? 'true' : 'false'}`], 'Wartung einrichten');
   await db.query('UPDATE backup_settings SET connected = true WHERE id = 1 AND version = $1', [s.version]);
+  const tail = notes.length ? ` · ${notes.join(' · ')}` : '';
   if (created) {
     // neues Repository: bisherige Katalogeinträge gehören zu einem anderen Repository
     await db.query('DELETE FROM backup_snapshot');
-    return 'Repository angelegt und verbunden';
+    return `Repository angelegt und verbunden${tail}`;
   }
   const found = await syncCatalog(k, db);
-  return `Repository verbunden${found ? ` (${found} vorhandene Snapshots übernommen)` : ''}`;
+  return `Repository verbunden${found ? ` (${found} vorhandene Snapshots übernommen)` : ''}${tail}`;
+}
+
+/** Nur lesend verbinden (Wiederherstellung, Liste der Läufe): legt nie etwas an, auf Wunsch mit einem früheren Stand des Speichers */
+async function openReadonly(env: BackupEnv, s: SettingsRow, keys: KeyRing): Promise<ReturnType<typeof kopia>> {
+  const k = kopia({ ...env, stateDir: join(env.stateDir, 'lesen') }, s, keys);
+  await rm(k.dir, { recursive: true, force: true });
+  await mkdir(k.dir, { recursive: true, mode: 0o700 });
+  await k.must(['repository', 'connect', ...k.storage(), ...IDENTITY, '--readonly', ...(env.pointInTime && k.s3 ? [`--point-in-time=${env.pointInTime}`] : [])], 'Repository öffnen');
+  return k;
 }
 
 /** Dateibaum kopieren; SQLite-Datenbanken über die Online-Backup-Funktion (konsistent trotz laufendem Pocket ID) */
@@ -241,12 +287,23 @@ async function backupRun(env: BackupEnv, db: Db, keys: KeyRing, jobId: string): 
   }
   // 4. RustDesk-Serverschlüssel
   if (await exists(env.rustdeskDir)) sources.push({ source: 'rustdesk', path: env.rustdeskDir! });
-  // 5. Zusatzdienste: fertiger Export (Datenbank-Abzüge, Volumes, Zugänge verschlüsselt für den Betreiber)
-  if ((await exists(env.servicesDir ?? null)) && (await exists(join(env.servicesDir!, 'SHA256SUMS')))) sources.push({ source: 'services', path: env.servicesDir! });
+  // 5. Zusatzdienste: fertiger Export (Datenbank-Abzüge, Volumes, Zugangsdaten verschlüsselt mit dem Instanzschlüssel)
+  const exported = async () => (env.servicesDir ? readFile(join(env.servicesDir, 'EXPORTED_AT'), 'utf8').then((x) => x.trim(), () => '') : '');
+  let problem = '';
+  let stamp = await exported();
+  if (stamp && (await exists(join(env.servicesDir!, 'SHA256SUMS')))) {
+    sources.push({ source: 'services', path: env.servicesDir! });
+    if (!(Date.now() - Date.parse(stamp) < SERVICES_STALE_HOURS * 3600_000)) problem = `Die Daten der Zusatzdienste sind veraltet (Stand ${stamp.slice(0, 10)}): Ihr nächtlicher Export läuft nicht.`;
+    else if (!(await exists(join(env.servicesDir!, ACCESS_FILE)))) problem = 'Die verschlüsselten Zugangsdaten des Servers fehlen im Export der Zusatzdienste.';
+  } else if (env.servicesDir) {
+    // Ganz neue Installation: Der erste Export kommt in der Nacht
+    const young = (await db.query("SELECT coalesce(max(applied_at), now()) > now() - make_interval(hours => $1) AS y FROM schema_migration", [SERVICES_STALE_HOURS])).rows[0].y;
+    if (!young) problem = 'Die Zusatzdienste fehlen in der Sicherung: Ihr nächtlicher Export läuft nicht.';
+  }
 
   let size = 0;
   let files = 0;
-  for (const src of sources) {
+  const snapshot = async (src: { source: string; path: string }) => {
     const r = await k.must(['snapshot', 'create', src.path, '--json', `--tags=cmx-run:${jobId}`, `--tags=cmx-source:${src.source}`, `--description=CMX One ${src.source}`], `Snapshot ${src.source}`, 6 * 60 * 60_000);
     let m: { id?: string; startTime?: string; rootEntry?: { summ?: { size?: number; files?: number; numFailed?: number } } };
     try {
@@ -256,6 +313,17 @@ async function backupRun(env: BackupEnv, db: Db, keys: KeyRing, jobId: string): 
     }
     if (!m.id) throw new JobError(`Snapshot ${src.source}: keine Snapshot-ID erhalten.`);
     if (m.rootEntry?.summ?.numFailed) throw new JobError(`Snapshot ${src.source}: ${m.rootEntry.summ.numFailed} Einträge nicht lesbar.`);
+    return m;
+  };
+  for (const src of sources) {
+    let m = await snapshot(src);
+    // Während des Sicherns kam ein neuer Export: alt und neu wären gemischt, darum nochmals
+    if (src.source === 'services' && (await exported()) !== stamp) {
+      const mixed = m.id!;
+      stamp = await exported();
+      m = await snapshot(src);
+      await k.must(['snapshot', 'delete', mixed, '--delete'], 'Unvollständigen Stand entfernen');
+    }
     const sz = Number(m.rootEntry?.summ?.size ?? 0);
     const fl = Number(m.rootEntry?.summ?.files ?? 0);
     size += sz;
@@ -264,15 +332,27 @@ async function backupRun(env: BackupEnv, db: Db, keys: KeyRing, jobId: string): 
   }
   await rm(dbDir, { recursive: true, force: true });
   await rm(join(staging, 'pocket-id'), { recursive: true, force: true });
+  // Volle Wartung nach jeder Sicherung: räumt auf und verlängert die Löschsperre aller Stände, die noch gebraucht werden
+  await k.must(['maintenance', 'run', '--full'], 'Sicherung gespeichert, aber Wartung und Verlängerung der Löschsperre', 6 * 60 * 60_000);
+  await pruneCatalog(k, db);
+  if (problem) throw new JobError(`Datenbank und Dateien sind gesichert. ${problem}`);
   return `${sources.length} Snapshots (${sources.map((x) => x.source).join(', ')}), ${files} Dateien, ${(size / 1024 / 1024).toFixed(1)} MB`;
 }
+
+const SERVICES_STALE_HOURS = 48;
 
 async function verifyRun(env: BackupEnv, db: Db, keys: KeyRing): Promise<string> {
   const s = await loadBackupSettings(db);
   const k = kopia(env, s, keys);
   if ((await k.exec(['repository', 'status'])).code !== 0) await connectRepo(env, db, keys);
   await k.must(['snapshot', 'verify', '--verify-files-percent=10'], 'Prüfung', 6 * 60 * 60_000);
-  return 'Snapshots geprüft (Struktur vollständig, 10 % der Dateien gelesen)';
+  let lock = '';
+  if (k.s3 && s.object_lock) {
+    await s3Step(proveLock(k.s3, s.prefix));
+    await db.query('UPDATE backup_settings SET lock_proved_at = now() WHERE id = 1 AND version = $1', [s.version]);
+    lock = ' · Löschsperre wirkt';
+  }
+  return `${await rehearse(env, db, keys)} · 10 % aller Dateien im Speicher gelesen${lock}`;
 }
 
 /** Lebenszeichen, Zeitplan, abgebrochene Läufe, nächster Auftrag. false = nichts zu tun */
@@ -283,8 +363,9 @@ export async function backupTick(env: BackupEnv, db: Db, keys: KeyRing, now = ne
   const s = await loadBackupSettings(db);
   applyRegion(await loadRegion(db)); // eigener Dienst: Zeitplan nach der aktuellen Zeitzone der Installation
   if (s.schedule_enabled && s.connected) {
-    const last = (await db.query('SELECT created_at FROM backup_job WHERE scheduled ORDER BY created_at DESC LIMIT 1')).rows[0];
+    const last = (await db.query("SELECT created_at FROM backup_job WHERE scheduled AND kind = 'backup' ORDER BY created_at DESC LIMIT 1")).rows[0];
     if (backupScheduleDue(now, s.schedule_time, last ? new Date(last.created_at) : null)) await enqueueBackupJob(db, 'backup', null, true).catch(() => undefined);
+    else if (await verifyDue(db)) await enqueueBackupJob(db, 'verify', null, true).catch(() => undefined);
   }
   // G01: Auflistungen und Dateibereitstellungen sind kurz – vor langen Sicherungsaufträgen
   if (await requestTick(env, db, keys)) return true;
@@ -304,6 +385,115 @@ export async function backupTick(env: BackupEnv, db: Db, keys: KeyRing, now = ne
     await db.query("UPDATE backup_job SET state = 'failed', finished_at = now(), error = $2, lease_until = NULL WHERE id = $1", [job.id, text.slice(0, 1000)]);
   }
   return true;
+}
+
+/* ------------------------------------------------------------------ Probe des Zurückspielens (Regel 183) */
+/** Einmal je Woche, sobald eine Sicherung geklappt hat; nach einem Fehlschlag am nächsten Tag nochmals */
+async function verifyDue(db: Db): Promise<boolean> {
+  return (
+    await db.query(
+      `SELECT EXISTS (SELECT 1 FROM backup_job WHERE kind = 'backup' AND state = 'succeeded' AND finished_at > now() - interval '36 hours')
+          AND NOT EXISTS (SELECT 1 FROM backup_job WHERE kind = 'verify' AND state = 'succeeded' AND created_at > now() - make_interval(days => $1))
+          AND NOT EXISTS (SELECT 1 FROM backup_job WHERE kind = 'verify' AND created_at > now() - interval '20 hours')
+          AND NOT EXISTS (SELECT 1 FROM backup_job WHERE state IN ('queued','running')) AS due`,
+      [BACKUP_VERIFY_DAYS],
+    )
+  ).rows[0].due;
+}
+
+const fileSha = (p: string) =>
+  new Promise<string>((resolve, reject) => {
+    const h = createHash('sha256');
+    createReadStream(p).on('data', (d) => h.update(d)).on('error', reject).on('end', () => resolve(h.digest('hex')));
+  });
+
+/** eigene, wegwerfbare Datenbank der Probe – nie die echte */
+const PROBE_DB = 'cmx_sicherungsprobe';
+
+/**
+ * Den neusten Stand aus dem Speicher holen und in getrennter Umgebung zurückspielen: Datenbank in eine eigene Datenbank,
+ * Dateien in einen eigenen Ordner. Bestanden nur, wenn sich Tresorschlüssel und Zugangsdaten mit dem Instanzschlüssel
+ * öffnen lassen und jede Datei der Dateiablage da ist. Danach wird alles wieder gelöscht.
+ */
+export async function rehearse(env: BackupEnv, db: Db, keys: KeyRing): Promise<string> {
+  const k = await openReadonly(env, await loadBackupSettings(db), keys);
+  const target = join(env.stateDir, 'probe');
+  const url = new URL(env.databaseUrl);
+  if (url.pathname.slice(1) === PROBE_DB) throw new JobError('Probe: Die Datenbank der Probe darf nicht die echte sein.');
+  const admin = new URL(url);
+  admin.pathname = '/postgres';
+  url.pathname = `/${PROBE_DB}`;
+  const sql = async (q: string) => {
+    const r = await run('psql', [`--dbname=${admin.toString()}`, '-v', 'ON_ERROR_STOP=1', '-c', q], {}, 10 * 60_000);
+    if (r.code !== 0) throw new JobError(`Probe: ${backupSafeError(r.stderr, [env.databaseUrl])}`);
+  };
+  const cleanup = async () => {
+    await rm(target, { recursive: true, force: true });
+    await rm(k.dir, { recursive: true, force: true });
+    await sql(`DROP DATABASE IF EXISTS "${PROBE_DB}" WITH (FORCE)`);
+  };
+  try {
+    await rm(target, { recursive: true, force: true });
+    await mkdir(target, { recursive: true, mode: 0o700 });
+    const list = await listCmxSnapshots(k);
+    // abgebrochene Läufe zählen nicht: der neuste Lauf mit Datenbank und Dateiablage
+    const last = list.filter((x) => x.source === 'database' && list.some((y) => y.run === x.run && y.source === 'storage')).sort((a, b) => b.startTime.localeCompare(a.startTime))[0];
+    if (!last) throw new JobError('Probe: Im Speicher liegt noch keine vollständige Sicherung.');
+    const snaps = list.filter((x) => x.run === last.run);
+    const need = snaps.reduce((n, x) => n + Number(x.rootEntry?.summ?.size ?? 0), 0);
+    const fs = await statfs(target);
+    if (fs.bavail * fs.bsize < need * 2 + 1024 ** 3) throw new JobError(`Probe: Auf dem Server ist zu wenig Platz frei (nötig etwa ${Math.ceil((need * 2) / 1024 ** 3) + 1} GB).`);
+    for (const x of snaps) await k.must(['snapshot', 'restore', x.id, join(target, x.source)], `Probe: ${x.source} zurückholen`, 6 * 60 * 60_000);
+    const done: string[] = [];
+    // 1. Datenbank samt Schlüsseln der Benutzer (öffnen nur mit dem Instanzschlüssel)
+    await sql(`DROP DATABASE IF EXISTS "${PROBE_DB}" WITH (FORCE)`);
+    await sql(`CREATE DATABASE "${PROBE_DB}"`);
+    const r = await run('pg_restore', ['--no-owner', '--exit-on-error', `--dbname=${url.toString()}`, join(target, 'database', 'cmx.dump')], {}, 2 * 60 * 60_000);
+    if (r.code !== 0) throw new JobError(`Probe: Datenbank nicht lesbar: ${backupSafeError(r.stderr, [env.databaseUrl, url.toString()])}`);
+    const probe = createPool(url.toString(), 1);
+    try {
+      const users = (await probe.query('SELECT user_id FROM user_key')).rows as { user_id: string }[];
+      for (const u of users)
+        await keys.userKey(probe, u.user_id).catch(() => {
+          throw new JobError('Probe: Der Tresor in der Sicherung lässt sich mit dem Instanzschlüssel dieses Servers nicht öffnen.');
+        });
+      done.push(`Datenbank samt Tresor (${users.length} Benutzer)`);
+      // 2. Dateiablage: jede Datei, die die Datenbank kennt und die auf dem Server liegt, muss auch in der Sicherung sein
+      const files = (await probe.query('SELECT storage_key FROM file WHERE deleted_at IS NULL')).rows as { storage_key: string }[];
+      let missing = 0;
+      let found = 0;
+      for (const f of files) {
+        const rel = join('objects', f.storage_key.slice(0, 2), f.storage_key);
+        if (await exists(join(target, 'storage', rel))) found++;
+        else if (await exists(join(env.storageDir, rel))) missing++;
+      }
+      if (missing) throw new JobError(`Probe: ${missing} von ${files.length} Dateien fehlen in der Sicherung.`);
+      done.push(`${found} Dateien`);
+    } finally {
+      await probe.end();
+    }
+    // 3. Anmeldung (Pocket ID)
+    if (snaps.some((x) => x.source === 'pocket-id')) {
+      for (const f of (await readdir(join(target, 'pocket-id'), { recursive: true })).filter((x) => /\.db$/.test(x))) {
+        const c = await run('sqlite3', [join(target, 'pocket-id', f), 'PRAGMA integrity_check'], {}, 10 * 60_000);
+        if (c.code !== 0 || c.stdout.trim() !== 'ok') throw new JobError('Probe: Die Datenbank der Anmeldung (Pocket ID) ist in der Sicherung beschädigt.');
+      }
+      done.push('Anmeldung');
+    }
+    // 4. Zusatzdienste und Zugangsdaten
+    if (snaps.some((x) => x.source === 'services')) {
+      const dir = join(target, 'services');
+      const sums = (await readFile(join(dir, 'SHA256SUMS'), 'utf8')).split('\n').map((l) => /^([0-9a-f]{64}) [ *](.+)$/.exec(l)).filter((m) => m !== null);
+      for (const m of sums) if ((await fileSha(join(dir, m[2]!)).catch(() => '')) !== m[1]) throw new JobError(`Probe: ${m[2]} der Zusatzdienste ist in der Sicherung beschädigt.`);
+      const access = await readFile(join(dir, ACCESS_FILE)).catch(() => null);
+      if (!access) throw new JobError('Probe: Die verschlüsselten Zugangsdaten des Servers fehlen in der Sicherung.');
+      if (env.instanceKey && !openAccess(access, env.instanceKey)) throw new JobError('Probe: Die Zugangsdaten in der Sicherung lassen sich mit dem Instanzschlüssel dieses Servers nicht öffnen.');
+      done.push(`${sums.length} Teile der Zusatzdienste`, 'Zugangsdaten');
+    }
+    return `Zurückspielen geprobt, Stand vom ${last.startTime.slice(0, 10).split('-').reverse().join('.')}: ${done.join(', ')}`;
+  } finally {
+    await cleanup().catch((e) => env.log?.(`[backup] Probe aufräumen: ${backupSafeError((e as Error).message, [env.databaseUrl])}`));
+  }
 }
 
 /* ------------------------------------------------------------------ G01 einzelne Dateien aus einer Sicherung */
@@ -372,8 +562,7 @@ export async function requestTick(env: BackupEnv, db: Db, keys: KeyRing): Promis
 /* ------------------------------------------------------------------ Wiederherstellung (nur über deploy/cmx.sh) */
 export async function restoreRun(env: BackupEnv & { pocketIdTarget?: string | null; servicesTarget?: string | null }, db: Db, keys: KeyRing, which: string, log: (m: string) => void): Promise<void> {
   const s = await loadBackupSettings(db);
-  const k = kopia(env, s, keys);
-  if ((await k.exec(['repository', 'status'])).code !== 0) await connectRepo(env, db, keys);
+  const k = await openReadonly(env, s, keys);
   // Auswahl aus dem Repository selbst (funktioniert auch auf einem frisch installierten Server)
   const list = await listCmxSnapshots(k);
   const runId = which === 'latest' ? list.filter((x) => x.source === 'database').sort((a, b) => b.startTime.localeCompare(a.startTime))[0]?.run : which;
@@ -441,8 +630,7 @@ export async function restoreRun(env: BackupEnv & { pocketIdTarget?: string | nu
 /** Läufe im Repository für die Auswahl bei der Wiederherstellung */
 export async function listRuns(env: BackupEnv, db: Db, keys: KeyRing): Promise<{ run: string; at: string; sources: string[] }[]> {
   const s = await loadBackupSettings(db);
-  const k = kopia(env, s, keys);
-  if ((await k.exec(['repository', 'status'])).code !== 0) await connectRepo(env, db, keys);
+  const k = await openReadonly(env, s, keys);
   const runs = new Map<string, { run: string; at: string; sources: string[] }>();
   for (const x of await listCmxSnapshots(k)) {
     const r = runs.get(x.run) ?? { run: x.run, at: x.startTime, sources: [] };
