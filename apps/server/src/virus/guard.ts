@@ -20,6 +20,8 @@ const UPLOAD_TIMEOUT_MS = 45_000;
 const LATER_TIMEOUT_MS = 600_000;
 const DOWN_MINUTES = 30;
 const OLD_DAYS = 7;
+/** so lange dürfen Signaturen nach dem Einrichten alt sein: Das Abbild bringt ältere mit, die neuen gelten nach wenigen Minuten */
+const OLD_GRACE_MINUTES = 120;
 export const virusHooks: { uploadTimeoutMs?: number } = {};
 
 export class VirusFound extends ApiError {
@@ -154,6 +156,8 @@ export async function virusStateOf(q: Queryable, fileId: string): Promise<{ stat
 
 /** seit wann ClamAV nicht antwortet (nur im Arbeitsspeicher: nach einem Neustart beginnt die Frist neu) */
 let downSince: number | null = null;
+/** seit wann die Signaturen zu alt sind (ebenso) */
+let oldSince: number | null = null;
 
 /** Ein Durchgang: Erreichbarkeit und Signaturen, dann alles Vorgemerkte prüfen und Reste entfernen */
 export async function virusTick(db: Db, config: ServerConfig, now = Date.now()): Promise<void> {
@@ -175,7 +179,9 @@ export async function virusTick(db: Db, config: ServerConfig, now = Date.now()):
   }
   downSince = null;
   await resolve(db, config, 'virus:down', 'Virenschutz', 'Der Virenschutz antwortet wieder');
-  if (signatures && now - signatures.getTime() > OLD_DAYS * 86_400_000)
+  const old = !!signatures && now - signatures.getTime() > OLD_DAYS * 86_400_000;
+  oldSince = old ? (oldSince ?? now) : null;
+  if (signatures && oldSince !== null && now - oldSince >= OLD_GRACE_MINUTES * 60_000)
     await report(db, config, 'virus:old', {
       resource: 'Virenschutz',
       summary: 'Der Virenschutz bekommt keine neuen Signaturen',
@@ -183,7 +189,7 @@ export async function virusTick(db: Db, config: ServerConfig, now = Date.now()):
       todo: 'Prüfe, ob der Server database.clamav.net erreicht (ausgehend, Port 443). Das Ticket schliesst sich von selbst, sobald neue Signaturen da sind.',
       details: [`Stand der Signaturen: ${signatures.toLocaleDateString('de-CH', { timeZone: regionTimeZone() })}`],
     });
-  else if (signatures) await resolve(db, config, 'virus:old', 'Virenschutz', 'Der Virenschutz hat neue Signaturen');
+  else if (signatures && !old) await resolve(db, config, 'virus:old', 'Virenschutz', 'Der Virenschutz hat neue Signaturen');
 
   const rows = (await db.query("SELECT storage_key, name, source, created_at FROM virus_scan WHERE state = 'pending' ORDER BY created_at LIMIT 200")).rows;
   for (const row of rows) {

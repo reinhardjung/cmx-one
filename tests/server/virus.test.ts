@@ -138,7 +138,10 @@ describe('Virenschutz: Nachholen', () => {
     expect(await tickets()).toMatchObject([{ key: 'virus:down', state: 'firing', status: 'open' }]);
     clamd.state.down = false;
     clamd.state.date = new Date(t0 - 9 * 86_400_000);
+    // Frische Installation: alte Signaturen aus dem Abbild sind in den ersten zwei Stunden kein Ticket
     await virusTick(s.db, s.config, t0);
+    expect(await tickets()).toMatchObject([{ key: 'virus:down', state: 'resolved', status: 'closed' }]);
+    await virusTick(s.db, s.config, t0 + 121 * 60_000);
     expect(await tickets()).toMatchObject([{ key: 'virus:down', state: 'resolved', status: 'closed' }, { key: 'virus:old', state: 'firing' }]);
     clamd.state.date = new Date(t0);
     await virusTick(s.db, s.config, t0);
