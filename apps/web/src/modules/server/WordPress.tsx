@@ -8,6 +8,7 @@ import { regionTimeZone, WP_RUN_STATE_TEXT, WP_SEVERITY_TEXT, wpScanFindings, wp
 import { AlertTriangle, Button, Checkbox, Dialog, FormGrid, Globe, IconButton, notify, RefreshCw, RotateCcw, Search, SectionCard, StatusChip, TextField, useFormat, type Tone } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
+import { confirmInWindow } from '../../app/step-up';
 import { errorMessage, useLoad } from '../../app/hooks';
 import { MailboxText } from '../shared/Mailbox';
 import { saveBlob } from '../files/FileContent';
@@ -25,6 +26,7 @@ function useWpAdmin() {
 /** Im WordPress-Admin anmelden: Fenster sofort öffnen (Popup-Sperre), Adresse nach der Antwort setzen */
 export async function openWordPressLogin(api: ReturnType<typeof useApp>['api'], instanceId: string) {
   const w = window.open('about:blank', '_blank');
+  const release = confirmInWindow(w);
   try {
     const r = await api.wordpress.login(instanceId);
     if (r.setup) notify.success('Anmeldung eingerichtet', 'WordPress meldet dich ab jetzt über Pocket ID an.');
@@ -35,6 +37,8 @@ export async function openWordPressLogin(api: ReturnType<typeof useApp>['api'], 
   } catch (e) {
     w?.close();
     notify.error('Anmeldung nicht möglich', errorMessage(e));
+  } finally {
+    release();
   }
 }
 

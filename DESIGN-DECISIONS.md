@@ -508,3 +508,10 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - Eine von Hand erfasste Transaktion braucht einen Betrag. Import, Kopien und alte Einträge ohne Betrag bleiben möglich.
     - Zeilenmenü und Editor bieten dasselbe an: Übergaben ohne Duplizieren und Archivieren (Regel 69), SSH-Keys ohne Duplizieren.
     - Geprüft in `tests/e2e/ux-consistency.spec.ts`.
+
+182. **Heikle Aktionen verlangen den Passkey nochmals** (31.12.2026, Reiny: „ja zu allem … in die neue Version“): Wer etwas Heikles auslöst, bestätigt es mit dem Passkey, auch wenn er angemeldet ist.
+    - Geschützt sind: Aufträge an Server und Websites (Terminal, Snippets, vorbereiten, Updates, Neustart, Firewall, Reparatur, Web-Firewall, ausliefern, zurücksetzen, entfernen, WordPress), Updates und Pakete von CMX One, Sicherungen (Einstellungen, verbinden, Dateien daraus holen), alle Daten exportieren, importieren oder löschen, Passwörter anzeigen, kopieren, ändern oder löschen, Notizen und Dateien im Tresor öffnen, SSH-Keys, API-Schlüssel, Anwendungspasswörter und Supportzugang erstellen, das Signaturzertifikat und die Mitglieder von Projektgruppen.
+    - Der Alltag bleibt frei: Kontakte, Belege, Tickets, Listen und alles, was nur anzeigt, prüft oder abbricht.
+    - Eine Bestätigung gilt 10 Minuten ab dem Passkey. Wer sich gerade erst mit dem Passkey angemeldet hat, wird in dieser Zeit nicht gefragt.
+    - Das kleine Fenster „Mit Passkey bestätigen“ liegt über der Seite. Eingaben bleiben stehen, nach dem Passkey läuft dieselbe Aktion von selbst weiter. Bei Abbruch steht da, dass nichts ausgeführt wurde. Öffnet eine Aktion ohnehin einen neuen Tab (Termix, WordPress), läuft die Bestätigung dort.
+    - Nie eine eigene Abfrage in einem Modul bauen: Die Route bekommt `{ stepUp: true }`, den Rest machen `apps/server/src/app.ts` und `apps/web/src/app/step-up.ts`. Geprüft in `tests/server/step-up.test.ts` und `tests/e2e-oidc`.

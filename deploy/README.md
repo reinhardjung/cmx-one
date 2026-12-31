@@ -504,6 +504,12 @@ Firewall: UDP 3478 (STUN, öffnen `install.sh`/`services/setup.sh`), alles ander
   Aufheben auf dem Server (Konsole des Anbieters): `ufw allow 22/tcp` und `/srv/cmx/netbird/ssh-vpn-only` löschen.
 - **Ohne NetBird:** `CMX_NO_VPN=1` in `deploy/.env` vor der Einrichtung.
 
+### Passkey vor heiklen Aktionen: Notzugang (31.12.2026, Regel 182)
+
+CMX One verlangt vor heiklen Aktionen den Passkey nochmals und braucht dafür Pocket ID. Ist Pocket ID ausgefallen, öffnet
+`sudo ./cmx.sh passkey-notfall` ein Fenster von 30 Minuten, in dem angemeldete Administratoren ohne Bestätigung arbeiten;
+`sudo ./cmx.sh passkey-notfall aus` schliesst es sofort. Beides steht im Protokoll.
+
 ## Proxy-Modus
 
 - **Hinter bestehendem Reverse Proxy** (Standard): `CMX_SITE_ADDRESS=:80`, Web lauscht auf

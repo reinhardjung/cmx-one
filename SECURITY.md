@@ -54,6 +54,15 @@ Kundenportal (28.12.2026, Regel 152): `portal.<Domain>` gibt nur die festen Seit
 
 Formulare auf Websites (20.12.2026, Regel 90): `forms.<Domain>` gibt nur `POST /f/<Schlüssel>` (höchstens 64 KB) als `/api/v1/forms/<Schlüssel>` an die App weiter, alles andere 404. Die Route braucht keine Anmeldung und ist von der allgemeinen Herkunftsprüfung ausgenommen; sie nimmt nur Einsendungen an, deren Origin bzw. Referer eine Domain der Website (Live oder Temp-Domain) ist, nur `application/x-www-form-urlencoded` (keine Dateien), höchstens 30 Felder à 5000 Zeichen und 5 Einsendungen je IP in 10 Minuten. Fallenfeld `_falle` und Mindestzeit `_t` (≥ 3 s seit dem Laden) verwerfen Einsendungen still. Die Antwortadresse (Feld `email`) wird nur als geprüfte ASCII-Adresse in `Reply-To` übernommen; `_weiter` leitet nur auf eine Domain der Website. SMTP- und Postfach-Kennwörter sind verschlüsselt gespeichert und werden nie zurückgegeben; Einsendungen werden nicht gespeichert, Versandfehler nur ohne Inhalt protokolliert. WordPress-Mailversand (Regel 91): Das SMTP-Kennwort geht nur als `SMTP_PASSWORD_B64` (Base64, höchstens 1400 Zeichen) im geprüften Auftrag an das Termix-Plugin bzw. `cmx-wp setup`, das Steuerzeichen entfernt; Benutzername und Server werden gegen feste Muster geprüft, Ports nur 465 oder 587.
 
+## Heikle Aktionen: Passkey nochmals (31.12.2026, Regel 182)
+
+- Routen mit `{ stepUp: true }` führt der Server für Browser-Sitzungen nur aus, wenn der Passkey in den letzten 10 Minuten benutzt wurde (sonst 403 `confirmation_required`, geprüft vor dem Lesen der Anfrage). Es zählt allein `auth_time` im signierten ID-Token von Pocket ID, nie eine Angabe des Browsers.
+- `/auth/step-up` verlangt die neue Anmeldung mit `prompt=login` und `max_age=0`. Die Anfrage geht vorab vom Server an Pocket ID (PAR), der Browser kann sie nicht ändern. Kennt der Anbieter PAR nicht, muss das Token den Passkey nennen (`amr` enthält `phr`). Konto und Sitzung müssen dieselben sein.
+- Der Nachweis hängt an der Sitzung und an einem eigenen Cookie (`cmx_confirm`, HttpOnly, SameSite=Strict, nur als Hash gespeichert). Ein gestohlenes Sitzungs-Cookie allein genügt nicht. Arbeiten verlängert die Frist nicht. Jede Bestätigung steht im Protokoll.
+- Nachtläufe, Zeitpläne und Hintergrundaufträge rufen keine Routen auf und warten nie auf einen Passkey. Der KI-Assistent führt geschützte Aktionen nur nach der Bestätigung der Person aus. Beim MCP-Zugang gilt der API-Schlüssel mit Recht `deploy` als Freigabe; ihn zu erstellen verlangt den Passkey.
+- Notzugang bei Ausfall von Pocket ID: `deploy/cmx.sh passkey-notfall` auf dem Server, 30 Minuten, nur für angemeldete Administratoren, protokolliert. In der Oberfläche gibt es bewusst keinen Umweg.
+- Neue Routen in heiklen Bereichen muss `tests/server/step-up.test.ts` einordnen, sonst schlägt der Test fehl.
+
 ## NetBird (VPN, 20.12.2026, Regel 96)
 
 - Verwaltung, Termix, Admin-Oberflächen der Zusatzdienste und SSH sind nur über das eigene NetBird-Netz (`vpn.<Domain>`)
