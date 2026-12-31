@@ -10,6 +10,7 @@
  * Regeln nie nur in Wazuh oder PatchMon ändern: immer hier, dann Release – das PDF folgt von selbst.
  */
 import type { AlarmSeverity } from './alerts';
+import { BACKUP_VERIFY_STALE_DAYS } from './backup';
 
 export type AlarmChannel = 'email' | 'sms';
 export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent';
@@ -322,8 +323,8 @@ export const ALERT_RULES: readonly AlertRule[] = [
   {
     id: 'S7',
     source: 'system',
-    title: 'Keine aktuelle Sicherung ausserhalb des Servers',
-    trigger: `Es ist kein Speicher ausserhalb des Servers verbunden, die letzte Sicherung ist gescheitert oder älter als ${BACKUP_STALE_HOURS} Stunden.`,
+    title: 'Keine aktuelle oder brauchbare Sicherung ausserhalb des Servers',
+    trigger: `Es ist kein Speicher ausserhalb des Servers verbunden, die letzte Sicherung ist gescheitert oder älter als ${BACKUP_STALE_HOURS} Stunden. Dazu: Die wöchentliche Probe des Zurückspielens ist gescheitert oder fehlt seit mehr als ${BACKUP_VERIFY_STALE_DAYS} Tagen.`,
     technical: 'Einstellungen und Aufträge unter System → Backup',
     severity: 'warning',
     priority: 'high',
@@ -386,6 +387,7 @@ export const ALERT_PRINCIPLES: readonly string[] = [
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
+  { date: '2026-12-31', text: 'Sicherung (S7): auch wenn die wöchentliche Probe des Zurückspielens scheitert oder ausbleibt.' },
   { date: '2026-12-31', text: 'Neu: Ausfall des VPN (S10). Das Ticket schliesst sich selbst, sobald die Verbindung wieder steht.' },
   { date: '2026-12-31', text: 'Neu: Web-Firewall bereit zum Blockieren oder wahrscheinlicher Fehlalarm (S5), Web-Firewall weist wahrscheinlich echte Besucher ab (S6), Sicherung ausserhalb des Servers (S7), Instanzschlüssel sicher aufbewahrt (S8), nötige Ports zu oder unbekannte offen, neue unbekannte schliesst CMX One nach 24 Stunden ohne Antwort (S9). Die Web-Firewall stellt sich im Modus „Automatisch“ selbst schärfer und bei abgewiesenen Besuchern zurück. S1: Fehlt auf einem anderen Server schon länger eine Firewall oder CrowdSec, kommt einmal ein Ticket (nur E-Mail).' },
   { date: '2026-12-29', text: 'Sicherheitslücken (W5): ein Ticket je Server mit allen Lücken, auch ohne verfügbares Update; es schliesst sich selbst. Dieselben Lücken melden sich nicht mehr zusätzlich über W1 und W3; neue kritische Lücken melden sich weiterhin per SMS (W7). Neu S4: Ticket, wenn CMX One einen Server zweimal hintereinander nicht abfragen kann. Texte der Wazuh-Tickets auf Deutsch.' },

@@ -31,8 +31,9 @@
 #   newsletter-smtp   Passwort des Newsletter-Versanddienstes (Amazon SES) verdeckt setzen, Listmonk neu einrichten
 #                     (Einrichtung samt AWS: sudo python3 services/newsletter/ses.py)
 #   ai-model <modell> (CMX_OLLAMA=1) Qwen-Modell in Ollama laden und Name + Digest zur Freigabe anzeigen
-#   kopia-runs        (CMX_KOPIA=1) Sicherungsläufe im Kopia-Repository auflisten
-#   kopia-restore <lauf|latest>  (CMX_KOPIA=1) Datenbank, Dateiablage, Pocket ID, RustDesk aus Kopia wiederherstellen
+#   kopia-runs [stand]  (CMX_KOPIA=1) Sicherungsläufe im Kopia-Repository auflisten; stand = Zeitpunkt vor einer Löschung im Speicher,
+#                     z. B. 2026-12-31T02:00:00+01:00 (Regel 183)
+#   kopia-restore <lauf|latest> [stand]  (CMX_KOPIA=1) Datenbank, Dateiablage, Pocket ID, RustDesk aus Kopia wiederherstellen
 #   termix-setup      (CMX_TERMIX=1) Termix einrichten: Pocket-ID-Client, Notfall-Administrator, Connector, CMX-Plugin
 #   vpn-sperre [auto|an|aus]  NetBird-Sperre prüfen bzw. umstellen (Verwaltung und SSH nur über NetBird, Notschalter „aus“;
 #                     services/vpn/lock.sh; CMX One selbst ist nie gesperrt); läuft alle 5 Minuten über cmx-vpn-lock.timer
@@ -1424,7 +1425,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     # Instanzschlüssel nur verschlüsselt für den Betreiber (age), nie im Klartext in der Sicherung
     [[ -s secrets/instance_key.age ]] && cp secrets/instance_key.age "$tmp/instance_key.age"
     # Zusatzdienste (deploy/services): frischer Export, sonst der letzte vorhandene
-    if [[ -x services/export.sh && -n "${CMX_SERVICES:-}" ]]; then ( umask 077; mkdir -p backups; services/export.sh > backups/services-export.log 2>&1 ) || echo "WARNUNG: Export der Zusatzdienste fehlgeschlagen – letzter Export wird gesichert (Grund: deploy/backups/services-export.log)" >&2; fi
+    if [[ -x services/export.sh ]]; then ( umask 077; mkdir -p backups; services/export.sh > backups/services-export.log 2>&1 ) || echo "WARNUNG: Export der Zusatzdienste fehlgeschlagen – letzter Export wird gesichert (Grund: deploy/backups/services-export.log)" >&2; fi
     [[ -d backups/services ]] && cp -a backups/services "$tmp/services"
     # Erst fertig schreiben, prüfen und auf die Platte bringen, dann benennen: Eine abgebrochene Sicherung sieht nie wie
     # eine gültige aus (29.12.2026: nach einem harten Neustart lag ein abgeschnittenes Archiv da)
@@ -1439,28 +1440,46 @@ for n,s in json.load(sys.stdin)["services"].items():
     ;;
   restore)
     load_env
+    # Datei von «cmx.sh backup» oder ein Verzeichnis mit einem Stand aus Kopia (database/, storage/, pocket-id/ …, install.sh)
     file="${2:?Sicherungsdatei angeben}"
     [[ "$file" = /* ]] || file="$OLDPWD/$file"
-    [[ -f "$file" ]] || { echo "Datei nicht gefunden: $file" >&2; exit 1; }
+    [[ -f "$file" || -s "$file/database/cmx.dump" ]] || { echo "Datei nicht gefunden: $file" >&2; exit 1; }
     if [[ "${CMX_YES:-0}" != "1" ]]; then
       read -rp "Datenbank und Dateiablage werden mit '$file' überschrieben. Fortfahren? (ja/nein) " ok
       [[ "$ok" == "ja" ]] || exit 1
     fi
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
-    tar -C "$tmp" -xzf "$file"
+    if [[ -d "$file" ]]; then
+      tmp="$file"
+      teil() {  # teil <name> → Inhalt wie in der Sicherungsdatei
+        case "$1" in
+          db.dump) cat "$tmp/database/cmx.dump" ;;
+          storage.tar) tar -C "$tmp" -cf - storage ;;
+          pocketid.tar) tar -C "$tmp/pocket-id" --owner=65532 --group=65532 -cf - . ;;
+          rustdesk.tar) tar -C "$tmp/rustdesk" -cf - . ;;
+        esac
+      }
+      hat() { case "$1" in pocketid.tar) [[ -d "$tmp/pocket-id" ]] ;; rustdesk.tar) [[ -d "$tmp/rustdesk" ]] ;; esac; }
+    else
+      tmp="$(mktemp -d)"
+      trap 'rm -rf "$tmp"' EXIT
+      tar -C "$tmp" -xzf "$file"
+      teil() { cat "$tmp/$1"; }
+      hat() { [[ -f "$tmp/$1" ]]; }
+    fi
     compose stop app
     compose exec -T db psql -U cmx -d postgres -c "DROP DATABASE IF EXISTS cmx WITH (FORCE);" -c "CREATE DATABASE cmx OWNER cmx;"
-    compose exec -T db pg_restore -U cmx -d cmx --no-owner < "$tmp/db.dump"
-    compose run --rm --no-deps -T --entrypoint sh app -c 'rm -rf /data/storage/* && tar -C /data -xf -' < "$tmp/storage.tar"
-    if [[ -f "$tmp/pocketid.tar" && "${CMX_POCKETID:-0}" == "1" ]]; then
+    compose exec -T db pg_restore -U cmx -d cmx --no-owner < <(teil db.dump)
+    # Die Sicherung selbst steht darin als laufend und hielte alle weiteren auf (wie dropRestoredJobs im Sicherungsdienst)
+    for t in backup_job backup_request; do compose exec -T db psql -q -U cmx -d cmx -c "DELETE FROM $t WHERE state IN ('queued','running')" </dev/null || true; done
+    compose run --rm --no-deps -T --entrypoint sh app -c 'rm -rf /data/storage/* && tar -C /data -xf -' < <(teil storage.tar)
+    if hat pocketid.tar && [[ "${CMX_POCKETID:-0}" == "1" ]]; then
       compose stop pocket-id
-      tar_volume_in "$(pocket_volume)" < "$tmp/pocketid.tar"
+      tar_volume_in "$(pocket_volume)" < <(teil pocketid.tar)
       compose start pocket-id
     fi
-    if [[ -f "$tmp/rustdesk.tar" && "${CMX_RUSTDESK:-0}" == "1" ]]; then
+    if hat rustdesk.tar && [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then
       compose stop rustdesk-hbbs rustdesk-hbbr
-      tar_volume_in "$(rustdesk_volume)" < "$tmp/rustdesk.tar"
+      tar_volume_in "$(rustdesk_volume)" < <(teil rustdesk.tar)
       compose start rustdesk-hbbs rustdesk-hbbr
     fi
     # Zusatzdienste (deploy/services) aus dem mitgesicherten Export
@@ -1469,10 +1488,26 @@ for n,s in json.load(sys.stdin)["services"].items():
     [[ "${CMX_RESTORE_NO_START:-0}" == "1" ]] || compose start app
     echo "Wiederhergestellt aus $file"
     ;;
+  # Neuer Server aus einer Sicherung (nur von install.sh, Regel 183): .env und secrets/ liegen schon da. Nur die Datenbanken
+  # starten, alles einspielen, erst danach startet «up» die Dienste – so richtet sich keiner frisch ein.
+  restore-neu)
+    need_env; load_env
+    docker_ok || exit 1
+    if [[ "${CMX_TERMIX:-0}" == "1" && ! -e secrets/termix.json ]]; then (umask 077; : > secrets/termix.json); fi
+    if release_mode; then "$0" pull-images || true; fi
+    alle=" $(compose config --services | tr '\n' ' ')"
+    compose up --no-start --no-build || echo "WARNUNG: nicht alle Container angelegt, die übrigen folgen beim Start." >&2
+    compose up -d --no-build --wait db
+    # Zusatzdienste einzeln: Startet eine ihrer Datenbanken nicht, kommt CMX One samt den übrigen trotzdem zurück
+    for s in patchmon:dump fleet:sql.gz umami:dump listmonk:dump; do
+      if [[ "$alle" == *" ${s%%:*}-db "* && -f "$2/services/${s%%:*}.${s#*:}" ]]; then compose up -d --no-build --wait --wait-timeout 180 "${s%%:*}-db" || echo "WARNUNG: ${s%%:*}-db startet nicht." >&2; fi
+    done
+    CMX_YES=1 CMX_RESTORE_NO_START=1 bash "$PWD/cmx.sh" restore "${2:?Verzeichnis angeben}"
+    ;;
   kopia-runs)
     load_env
     [[ "${CMX_KOPIA:-0}" == "1" ]] || { echo "Kopia ist aus: CMX_KOPIA=1 in deploy/.env setzen." >&2; exit 1; }
-    compose run --rm --no-deps -T backup node dist/backup-worker.js runs
+    compose run --rm --no-deps -T -e CMX_BACKUP_POINT_IN_TIME="${2:-}" backup node dist/backup-worker.js runs
     ;;
   kopia-restore)
     load_env
@@ -1486,7 +1521,7 @@ for n,s in json.load(sys.stdin)["services"].items():
     compose stop "${stopped[@]}"
     status=0
     rm -rf backups/restore-services; mkdir -p backups/restore-services; chmod 700 backups/restore-services
-    compose run --rm --no-deps -T backup-restore node dist/backup-worker.js restore "$which" || status=$?
+    compose run --rm --no-deps -T -e CMX_BACKUP_POINT_IN_TIME="${3:-}" backup-restore node dist/backup-worker.js restore "$which" || status=$?
     compose start "${stopped[@]}"
     # Zusatzdienste (deploy/services) aus dem mitgesicherten Export einspielen
     if [[ $status -eq 0 && -f backups/restore-services/SHA256SUMS ]]; then services/export.sh restore backups/restore-services || status=$?; fi

@@ -63,7 +63,7 @@ public_ip() { echo 198.51.100.4; }; curl() { ${{ open: "printf ' HTTP204'", done
 dns_a() { [[ " $(cat "${dir}/fehlt" 2>/dev/null) " == *" $1 "* ]] || echo 198.51.100.4; }
 echo '${o.dns ?? ''}' > "${dir}/fehlt"
 ask() { [[ $YES == 0 ]] || { REPLY="$2"; return; }; echo "? $1 [$2]"; echo "$1" >> "${dir}/gefragt"; [[ "$1" != "${o.abort ?? '-'}"* ]] || exit 9; REPLY="$2"; case "$1" in ${cases.join('\n')} esac; return 0; }
-auswahl=(${(o.menu ?? ['1']).join(' ')}); menu() { echo "menu"; REPLY="\${auswahl[0]}"; auswahl=("\${auswahl[@]:1}"); }
+auswahl=(${['1', ...(o.menu ?? ['1'])].join(' ')}); menu() { echo "menu"; REPLY="\${auswahl[0]}"; auswahl=("\${auswahl[@]:1}"); }
 ${part('fresh=1;', '# -----')}
 ${part('# Skript als Befehl ablegen', 'valid_hostname() {')}
 save_installer() { :; }

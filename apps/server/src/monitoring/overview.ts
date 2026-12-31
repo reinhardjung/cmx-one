@@ -9,7 +9,7 @@
  * CMX-Alarme (alarm_incident) und die Erreichbarkeit der übrigen Dienste (FleetDM, Frigate, …).
  */
 import { listMailboxes, loadMailProvision } from '../mail/provision';
-import { regionTimeZone, meetingJoinUrl } from '@cmx/contracts';
+import { BACKUP_JOB_KIND_TEXT, type BackupJobKind, regionTimeZone, meetingJoinUrl } from '@cmx/contracts';
 import {
   ALERT_RULES,
   ApiError,
@@ -584,7 +584,7 @@ async function backup(db: Db, cfg: Cfg): Promise<Built> {
         ],
         rows: jobs.slice(0, 15).map((j) => ({
           health: j.state === 'failed' ? 'critical' : j.state === 'succeeded' ? 'ok' : 'warning',
-          cells: { at: fmtDate(j.finishedAt ?? j.startedAt ?? j.createdAt), kind: j.kind === 'backup' ? (j.scheduled ? 'Sicherung (Zeitplan)' : 'Sicherung') : j.kind, state: { queued: 'Geplant', running: 'Läuft', succeeded: 'Erfolgreich', failed: 'Fehlgeschlagen' }[j.state as string] ?? j.state, info: j.error || j.message || '' },
+          cells: { at: fmtDate(j.finishedAt ?? j.startedAt ?? j.createdAt), kind: j.kind === 'backup' ? (j.scheduled ? 'Sicherung (Zeitplan)' : 'Sicherung') : (BACKUP_JOB_KIND_TEXT[j.kind as BackupJobKind] ?? j.kind), state: { queued: 'Geplant', running: 'Läuft', succeeded: 'Erfolgreich', failed: 'Fehlgeschlagen' }[j.state as string] ?? j.state, info: j.error || j.message || '' },
         })),
         empty: 'Noch keine Aufträge.',
       },

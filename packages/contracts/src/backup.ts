@@ -6,19 +6,30 @@
 import { regionTimeZone } from './region';
 import type { FieldError, Id, IsoDateTime } from './common';
 
-export type BackupRetention = 'keep_all' | 'standard';
+export type BackupRetention = 'protected' | 'keep_all' | 'standard';
 export const BACKUP_RETENTION_TEXT: Record<BackupRetention, string> = {
+  protected: '30 Tage und 12 Monatsstände (empfohlen)',
   keep_all: 'Alle Sicherungen behalten (kein automatisches Löschen)',
   standard: 'Kopia-Standard: 10 letzte, 14 tägliche, 8 wöchentliche, 12 monatliche, 3 jährliche',
 };
 /** Kopia-Aufbewahrungsregeln je Einstellung */
 export const KOPIA_RETENTION_ARGS: Record<BackupRetention, string[]> = {
+  protected: ['--keep-latest', '1', '--keep-hourly', '0', '--keep-daily', '30', '--keep-weekly', '0', '--keep-monthly', '12', '--keep-annual', '0'],
   keep_all: ['--keep-latest', '1000000', '--keep-hourly', '0', '--keep-daily', '0', '--keep-weekly', '0', '--keep-monthly', '0', '--keep-annual', '0'],
   standard: ['--keep-latest', '10', '--keep-hourly', '0', '--keep-daily', '14', '--keep-weekly', '8', '--keep-monthly', '12', '--keep-annual', '3'],
 };
 
+/**
+ * Löschsperre (Object Lock, Modus COMPLIANCE; Regel 183): So lange kann niemand eine Sicherung löschen oder ändern, auch nicht
+ * mit den Zugangsdaten dieses Servers. Jede Sicherung verlängert die Sperre aller noch gebrauchten Stände.
+ */
+export const BACKUP_LOCK_DAYS = 30;
+/** Prüfung samt Probe des Zurückspielens: von selbst so oft; danach gilt sie als überfällig (Alarmregel S7) */
+export const BACKUP_VERIFY_DAYS = 7;
+export const BACKUP_VERIFY_STALE_DAYS = 10;
+
 export interface BackupSettings {
-  /** S3-Endpunkt ohne Schema, z. B. s3.eu-central-2.wasabisys.com oder s3.example.ch:9000 (immer https) */
+  /** S3-Endpunkt ohne Schema, z. B. s3.example.ch oder s3.example.ch:9000 (immer https) */
   endpoint: string;
   region: string;
   bucket: string;
@@ -32,6 +43,8 @@ export interface BackupSettings {
   /** HH:MM, Ortszeit der Installation */
   scheduleTime: string;
   retention: BackupRetention;
+  /** Sicherungen im Speicher gegen Löschen sperren (Object Lock) */
+  objectLock: boolean;
   /** Repository wurde erfolgreich verbunden bzw. angelegt */
   connected: boolean;
   version: number;
@@ -50,6 +63,7 @@ export interface BackupSettingsInput {
   scheduleEnabled: boolean;
   scheduleTime: string;
   retention: BackupRetention;
+  objectLock: boolean;
   expectedVersion: number;
 }
 
@@ -95,11 +109,18 @@ export function backupSettingsIssues(i: BackupSettingsInput, current: Pick<Backu
     else if (i.repositoryPassword.length < 12 || i.repositoryPassword.length > 200) e.push({ field: 'repositoryPassword', message: 'Repository-Passwort: 12–200 Zeichen.' });
   }
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(i.scheduleTime)) e.push({ field: 'scheduleTime', message: 'Uhrzeit als HH:MM.' });
-  if (i.retention !== 'keep_all' && i.retention !== 'standard') e.push({ field: 'retention', message: 'Ungültige Aufbewahrung.' });
+  if (!(i.retention in KOPIA_RETENTION_ARGS)) e.push({ field: 'retention', message: 'Ungültige Aufbewahrung.' });
   return e;
 }
 
 /** Alle Angaben für ein S3-Repository vorhanden */
+/** Präfix als Ordner: Ohne Schrägstrich am Schluss lägen die Dateien neben dem Ordner statt darin. Ein schon verbundenes bleibt unverändert. */
+export const backupPrefix = (prefix: string, current: string) => {
+  const p = prefix.trim();
+  return !p || p === current || p.endsWith('/') ? p : `${p}/`;
+};
+/** Vorschlag für den Bucket: die Adresse von CMX One (Reiny, 31.12.2026) */
+export const backupBucketFor = (host: string) => (/^(?=.{3,63}$)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(host) ? host : '');
 export const backupReady = (s: Pick<BackupSettings, 'endpoint' | 'bucket' | 'accessKeyId' | 'secretKeyConfigured' | 'passwordConfigured'>) =>
   !!(s.endpoint && s.bucket && s.accessKeyId && s.secretKeyConfigured && s.passwordConfigured);
 
