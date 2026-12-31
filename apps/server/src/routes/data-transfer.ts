@@ -86,7 +86,7 @@ const KEEP = new Set([
   'notification',
 ]);
 /** werden beim Ersetzen geleert, aber nicht gesichert (Laufzeitdaten) */
-const RUNTIME = new Set(['dav_lock', 'site_transfer']);
+const RUNTIME = new Set(['dav_lock', 'site_transfer', 'file_view']);
 /**
  * Vorgaben: Tabelle → Bedingung, welche bestehenden Zeilen nach dem Leeren stehen bleiben (k = gemerkte Zeile;
  * die Zeilen der ZIP-Datei sind dann schon eingespielt). Reihenfolge: Eltern zuerst.
