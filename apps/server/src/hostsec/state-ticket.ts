@@ -14,7 +14,7 @@ export interface StateTicket {
   key: string;
   resource: string;
   /** offene Punkte: feste Kennung und der Satz, falls der Punkt neu dazukommt; leer = nichts offen */
-  items: { key: string; news: string }[];
+  items: { key: string; news: string; /** läuft eine Frist: E-Mail auch, wenn heute schon eine kam */ urgent?: boolean }[];
   summary: string;
   what: string;
   todo: string;
@@ -46,7 +46,7 @@ export async function reportState(db: Db, config: ServerConfig, t: StateTicket):
   const last = (await db.query('SELECT items, text_hash, notified_at FROM alarm_reported WHERE incident_key = $1', [t.key])).rows[0] as { items: string[]; text_hash: Buffer | null; notified_at: Date | null } | undefined;
   if (last?.text_hash?.equals(hash)) return;
   const fresh = t.items.filter((i) => !last?.items.includes(i.key));
-  const notify = !!fresh.length && (!last?.notified_at || Date.now() - new Date(last.notified_at).getTime() > DAY);
+  const notify = !!fresh.length && (!last?.notified_at || Date.now() - new Date(last.notified_at).getTime() > DAY || fresh.some((i) => i.urgent));
   await intake(
     'system',
     { ...base, ...body, event_id: `${t.key}:firing:${Date.now()}`, state: 'firing', channels: ['email'], replace: true, news: last && fresh.length ? `Neu: ${fresh.map((i) => i.news).join(' ')}`.slice(0, 1000) : fresh.length ? t.summary : '', notify_again: notify },

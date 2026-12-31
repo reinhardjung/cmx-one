@@ -33,7 +33,7 @@ release_file() {
   [ -n "$sum" ] && printf '%s  %s\n' "$sum" "$4" | sha256sum -c --status
 }
 # Fehlalarm „Rootkit“ in Wazuh (24.12.2026): Cron-Dateien mit Windows-Zeilenenden, z. B. /etc/cron.d/staticroute aus der
-# Servervorlage von Contabo, legen bei jedem Start eine leere Datei „/dev/null“ mit angehängtem Wagenrücklauf an. Nur die
+# Servervorlage mancher Anbieter, legen bei jedem Start eine leere Datei „/dev/null“ mit angehängtem Wagenrücklauf an. Nur die
 # Zeilenenden berichtigen und diese Datei entfernen, nie /dev/null selbst (wie cmx-haertung).
 fix_cron_cr() {
   local f hit="" cr=/dev/null$'\r'

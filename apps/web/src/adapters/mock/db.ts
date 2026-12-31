@@ -208,7 +208,7 @@ export interface DbState {
     checked: Record<string, string>;
     jobs: (import('@cmx/contracts').ServerJob & { requestKey: string | null })[];
     started: string[];
-    policies: Record<string, { policy: import('@cmx/contracts').SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }>;
+    policies: Record<string, { policy: import('@cmx/contracts').SiteSecurityPolicy; wafStage: number; version: number; appliedVersion: number | null; appliedAt: string | null }>;
   };
   /** Kundenbericht am Kontakt (aktiv, Abschnitte) */
   contactReports?: Record<string, { enabled: boolean; sections: import('@cmx/contracts').ContactReportSection[] }>;

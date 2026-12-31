@@ -189,6 +189,7 @@ const PROTECTED = [
   'POST /api/v1/servers/:id/hosting/prepare',
   'POST /api/v1/servers/:id/host-actions',
   'POST /api/v1/servers/:id/repair',
+  'POST /api/v1/servers/:id/ports',
   'POST /api/v1/instances/:id/hosting/create',
   'POST /api/v1/instances/:id/hosting/promote',
   'POST /api/v1/instances/:id/hosting/deploy',
