@@ -1,0 +1,21 @@
+name: ClamAV-Probe (vorübergehend)
+on:
+  push:
+    branches: [claude/project-thread-m4aunm]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          printf 'services:\n  app: { image: "clamav/clamav:1.5.5", entrypoint: ["sleep","infinity"], networks: [internal] }\nnetworks: { internal: }\n' > /tmp/base.yaml
+          C="docker compose -p probe --project-directory deploy -f /tmp/base.yaml -f deploy/services/clamav/compose.yaml"
+          $C up -d
+          for i in $(seq 60); do $C exec -T app sh -c 'printf "zVERSION\0" | nc -w2 clamav 3310' 2>/dev/null | tr -d '\0' | grep -a ClamAV && break; sleep 2; done
+          sleep 60
+          $C logs clamav | grep -iE "freshclam|update|daily|main|bytecode|reload|error|warn|database" | tail -40
+          echo; $C exec -T app sh -c 'printf "zVERSION\0" | nc -w2 clamav 3310' | tr -d '\0'
+          echo; docker stats --no-stream
