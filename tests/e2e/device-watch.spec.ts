@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot } from './helpers';
+import { BACKEND, boot } from './helpers';
 
 const NOTEBOOK = '00000000-000f-4000-8000-000000000001'; // INV-00001
 
@@ -7,6 +7,15 @@ const NOTEBOOK = '00000000-000f-4000-8000-000000000001'; // INV-00001
 test('Überwachung am Gerät: Befehl für den PC, trennen und wieder verbinden', async ({ page }) => {
   await boot(page, `inventory/${NOTEBOOK}?module=inventory`);
   const card = page.getByTestId('device-watch');
+  if (BACKEND) {
+    // hier ist kein Wazuh eingerichtet: keine Karte (Ablauf mit echtem Server: tests/server/device-watch.test.ts)
+    const r = page.waitForResponse((x) => x.url().endsWith(`/inventory/${NOTEBOOK}/watch`));
+    await page.reload();
+    expect(await (await r).json()).toMatchObject({ configured: false });
+    await expect(page.getByTestId('inventory-editor').or(page.getByRole('textbox', { name: 'Bezeichnung' })).first()).toBeVisible();
+    await expect(card).toHaveCount(0);
+    return;
+  }
   await expect(card).toContainText('Einverständnis des Kunden');
   await card.getByTestId('device-watch-start').click();
   await expect(card.getByTestId('device-watch-command')).toContainText('| sudo bash');
