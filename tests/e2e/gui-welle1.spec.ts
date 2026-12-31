@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { chooseIn, BACKEND, ME_NAME, boot, selectOption, waitList, openSelect, pickView } from './helpers';
+import { BACKEND, boot, chooseIn, markRow, ME_NAME, openSelect, pickView, selectOption, waitList } from './helpers';
 
 /** Welle 1 der GUI-Änderungen (docs/GUI-AENDERUNGEN.md): G02, G07, G12, G23, G27. */
 
@@ -110,8 +110,8 @@ test('G35 Markierte über den Papierkorb im Spaltenkopf löschen, Mehrfachbearbe
   await expect(page.getByTestId('tb-bulk')).toHaveCount(0);
   await expect(page.getByTestId('delete-selected')).toHaveCount(0);
   await expect(page.getByTestId('selected-count')).toHaveCount(0);
-  await page.getByRole('checkbox', { name: 'Nico Meier auswählen' }).check({ force: true });
-  await page.getByRole('checkbox', { name: 'Sam Winter auswählen' }).check({ force: true });
+  await markRow(page, 'Nico Meier');
+  await markRow(page, 'Sam Winter');
   await expect(page.getByTestId('selected-count')).toContainText('2');
   await page.getByTestId('delete-selected').click();
   await expect(page.getByRole('dialog')).toContainText('2 Einträge werden in den Papierkorb verschoben');
@@ -148,7 +148,7 @@ test('G34 Export: markierte, sonst gefilterte, sonst alle', async ({ page }) => 
   await exportBtn.click();
   await dl;
   await expect(page.getByText(/Export erstellt: \d+ Einträge? \(gefilterte\)/)).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Kim Berger auswählen' }).check({ force: true });
+  await markRow(page, 'Kim Berger');
   await expect(exportBtn).toHaveAccessibleName('Exportieren (ZIP): 1 markierte');
   dl = page.waitForEvent('download');
   await exportBtn.click();
