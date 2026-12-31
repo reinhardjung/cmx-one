@@ -228,6 +228,16 @@ export function FilesPage({ pageKey }: { pageKey: string }) {
   const linkedFolder = useRoute().params.get('folder');
   const [folder, setFolder] = useState<string | null>(linkedFolder);
   useEffect(() => void (linkedFolder && (setArea(start.area), setFolder(linkedFolder))), [linkedFolder, start.area]);
+  // `file=<id>`: von einer Kachel direkt zu dieser Datei (Regel 185)
+  const linkedFile = useRoute().params.get('file');
+  useEffect(() => {
+    if (!linkedFile) return;
+    let alive = true;
+    api.files.get(linkedFile).then((f) => alive && setDetail(f), (e) => alive && notify.error('Datei nicht geöffnet', errorMessage(e)));
+    return () => {
+      alive = false;
+    };
+  }, [api, linkedFile]);
   const [folderTick, setFolderTick] = useState(0);
   const folders = useFolders(folderArea, folderTick);
   const { uploads, start: upload, cancel } = useUploads(() => setK((x) => x + 1), { area: area ?? (folder ? 'files' : undefined), folderId: folder ?? undefined });
@@ -475,6 +485,10 @@ function FilePreview({ file }: { file: FileRecord }) {
       if (url) URL.revokeObjectURL(url);
     };
   }, [api, file.id, file.revision, want, isText, isPdf]);
+  // ein hier gelesenes Handbuch steht auch in der Kachel „Handbücher“ vorn; andere Dateien merkt der Server nicht
+  useEffect(() => {
+    if (isPdf) api.handbooks.viewed(file.id).catch(() => undefined);
+  }, [api, file.id, isPdf]);
   const box = 'rounded-xl bg-[var(--default)] overflow-hidden';
   if (file.mimeType.startsWith('video/')) return <VideoPlayer file={file} />;
   if (isImage && (file.previewUrl || state?.url))

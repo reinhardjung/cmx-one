@@ -20,6 +20,7 @@ import type { BusinessCard, BusinessCardInput } from './business-card';
 import type { ArticlePageCode } from './article-page';
 import type { BudgetItem, BudgetItemInput } from './budget';
 import type { BudgetBankTransaction, BudgetBooking, BudgetBookingInput } from './budget-bank';
+import type { HandbookOverview } from './handbooks';
 import type { KnowledgeEntry, KnowledgeEntryInput } from './knowledge';
 import type { SlaLevelTimes, SlaTime } from './sla';
 import type { SlaCalendar } from './sla-calendar';
@@ -832,6 +833,11 @@ export interface CmxApi {
     list(area: FileArea): Promise<Folder[]>;
     save(f: { id?: Id; name: string; parentId: Id | null; area: FileArea }): Promise<Folder>;
     remove(id: Id): Promise<void>;
+  };
+  /** Handbücher der Installation (Regel 185); `viewed` merkt nur Dateien aus dem Ordner „Handbücher“, je Person */
+  handbooks: {
+    list(): Promise<HandbookOverview>;
+    viewed(id: Id): Promise<void>;
   };
   trash: {
     list(): Promise<TrashEntry[]>;
