@@ -24,6 +24,9 @@ const run = (env: string, extra = '') => {
   return { env: readFileSync(join(dir, '.env'), 'utf8').trim().split('\n'), out };
 };
 
+/** Seit Regel 181 (31.12.2026) ist CMX One selbst nie hinter der NetBird-Sperre */
+const OFFEN = /^(?![\s\S]*\n\s*import (\/etc\/caddy\/vpn\/)?sperre)/;
+
 describe('Online-Shop, Hilfeseite und Visitenkarten – bei Update von selbst', () => {
   it('wird bei up und Update aufgerufen', () => {
     expect(fn('sites_enable')).not.toBe('');
@@ -97,15 +100,13 @@ describe('Kundenportal (Regel 152) – portal.<Domain> öffnet nur die Seiten de
   });
 });
 
-describe('Kundenseiten der QR-Aufkleber (Regel 148) – /artikel und /geraet öffnen trotz NetBird-Sperre nur diese Seiten', () => {
+describe('Kundenseiten der QR-Aufkleber (Regel 148) – /artikel und /geraet öffnen nur diese Seiten', () => {
   const site = readFileSync('deploy/Caddyfile', 'utf8');
   const block = site.match(/@kundenseite \{[\s\S]*?handle @kundenseiteRest \{[\s\S]*?\n\t\}/)![0];
   const get = new RegExp(block.match(/path_regexp seite (\S+)/)![1]!);
   const post = new RegExp(block.match(/path_regexp hilfe (\S+)/)![1]!);
   it('Pfad wird aus geprüften Teilen neu gesetzt, POST nur für „Hilfe anfordern“, alles andere 404', () => {
-    expect(site.match(/import \/etc\/caddy\/vpn\/sperre\*\.caddy (.*)\n/)![1]!.split(' ')).toEqual(
-      expect.arrayContaining(['/artikel/*', '/geraet/*']),
-    );
+    expect(site).toMatch(OFFEN);
     expect(block.match(/method .*/g)).toEqual(['method GET HEAD', 'method POST']);
     expect(block).toContain('rewrite * /{re.seite.1}/{re.seite.2}{re.seite.3}?{query}');
     expect(block).toContain('rewrite * /{re.hilfe.1}/{re.hilfe.2}/hilfe');
@@ -119,13 +120,13 @@ describe('Kundenseiten der QR-Aufkleber (Regel 148) – /artikel und /geraet öf
   });
 });
 
-describe('Netzscans (Regel 150) – /netscan öffnet trotz NetBird-Sperre nur Link, Skript, Ergebnis', () => {
+describe('Netzscans (Regel 150) – /netscan öffnet nur Link, Skript, Ergebnis', () => {
   const site = readFileSync('deploy/Caddyfile', 'utf8');
   const block = site.match(/@netscanAlle path[\s\S]*?handle @netscanAlle \{[\s\S]*?\n\t\}/)![0];
   const get = new RegExp(block.match(/path_regexp netscan (\S+)/)![1]!);
   const post = new RegExp(block.match(/path_regexp netscanSenden (\S+)/)![1]!);
   it('ohne Zugriffsprotokoll, Pfad neu gesetzt, Hochladen begrenzt, alles andere 404', () => {
-    expect(site.match(/import \/etc\/caddy\/vpn\/sperre\*\.caddy (.*)\n/)![1]!.split(' ')).toContain('/netscan/*');
+    expect(site).toMatch(OFFEN);
     expect(block).toContain('log_skip @netscanAlle');
     expect(site).toMatch(/SecRule REQUEST_URI "@beginsWith \/netscan\/" "[^"]*ctl:ruleEngine=Off"/);
     expect(block.match(/method .*/g)).toEqual(['method GET HEAD', 'method POST']);
@@ -141,12 +142,12 @@ describe('Netzscans (Regel 150) – /netscan öffnet trotz NetBird-Sperre nur Li
   });
 });
 
-describe('Visitenkarten – one.<Domain>/user/<Name> öffnet trotz NetBird-Sperre nur die Karte', () => {
+describe('Visitenkarten – one.<Domain>/user/<Name> öffnet nur die Karte', () => {
   const site = readFileSync('deploy/Caddyfile', 'utf8');
   const block = site.match(/@karte \{[\s\S]*?handle \/user\/\* \{[\s\S]*?\n\t\}/)![0];
   const re = new RegExp(block.match(/path_regexp karte (\S+)/)![1]!, 'u');
   it('nur lesend, nur vier Wege; der Pfad wird neu gesetzt, alles andere 404', () => {
-    expect(site).toMatch(/import \/etc\/caddy\/vpn\/sperre\*\.caddy .* \/user\/\*\n/);
+    expect(site).toMatch(OFFEN);
     expect(block).toContain('method GET HEAD');
     // ohne das ginge /api/…/..%2f..%2fuser/x an der Sperre vorbei zur App
     expect(block).toContain('rewrite * /user/{re.karte.1}{re.karte.2}?{query}');
@@ -156,7 +157,7 @@ describe('Visitenkarten – one.<Domain>/user/<Name> öffnet trotz NetBird-Sperr
   });
 });
 
-describe('Rechnung online ansehen (Regel 151) – /beleg/<Code> öffnet trotz NetBird-Sperre nur die Rechnungsseite, ohne Protokoll', () => {
+describe('Rechnung online ansehen (Regel 151) – /beleg/<Code> öffnet nur die Rechnungsseite, ohne Protokoll', () => {
   const site = readFileSync('deploy/Caddyfile', 'utf8');
   const get = new RegExp(site.match(/path_regexp beleg (\S+)/)![1]!);
   const post = new RegExp(site.match(/path_regexp anzeigen (\S+)/)![1]!);
@@ -169,7 +170,7 @@ describe('Rechnung online ansehen (Regel 151) – /beleg/<Code> öffnet trotz Ne
     expect(site).toMatch(/handle \/beleg\/\* \{\n\t\trespond 404/);
   });
   it('von aussen erreichbar, ebenso «Online bezahlen» und die Rückmeldung von Payrexx', () => {
-    expect(site.match(/import \/etc\/caddy\/vpn\/sperre\*\.caddy (.*)\n/)![1]!.split(' ')).toEqual(expect.arrayContaining(['/beleg/*', '/api/v1/pay/*', '/api/v1/payrexx/webhook', '/api/v1/shop/payrexx']));
+    expect(site).toMatch(OFFEN);
   });
   it('weder Zugriffsprotokoll noch Web-Firewall schreiben IP-Adresse und Link mit', () => {
     expect(site).toContain('log_skip /beleg/*');

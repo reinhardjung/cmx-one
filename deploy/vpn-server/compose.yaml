@@ -1,0 +1,87 @@
+# Gemeinsamer VPN-Server (Regel 181, 31.12.2026): ein NetBird für mehrere eigene CMX-One- und Website-Server auf einem eigenen
+# kleinen Server. Bewusst nur vier Container: Caddy (Zertifikate), Pocket ID (eigene Anmeldung mit Passkey, damit das VPN auch
+# geht, wenn ein CMX One steht), NetBird und sein Dashboard. Aufruf immer über vpn-server/vpn.sh.
+name: cmx-vpn
+services:
+  caddy:
+    image: ${CMX_VPN_CADDY_IMAGE:-caddy:2.11.9-alpine}
+    restart: unless-stopped
+    environment:
+      CMX_VPN_HOST: ${CMX_VPN_HOST:?CMX_VPN_HOST fehlt}
+      CMX_LOGIN_HOST: ${CMX_LOGIN_HOST:?CMX_LOGIN_HOST fehlt}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - /var/log/cmx-caddy:/var/log/caddy
+    networks: [netz]
+  pocket-id:
+    image: ${CMX_POCKETID_IMAGE:-pocketid/pocket-id:v3.4.0}
+    restart: unless-stopped
+    environment:
+      APP_URL: https://${CMX_LOGIN_HOST}
+      TRUST_PROXY: "true"
+      ENCRYPTION_KEY_FILE: /run/secrets/pocketid_encryption_key
+      # nur während vpn.sh Pocket ID einrichtet gesetzt, sonst leer
+      STATIC_API_KEY: ${CMX_POCKETID_STATIC_API_KEY:-}
+      ANALYTICS_DISABLED: "true"
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    secrets: [pocketid_encryption_key]
+    volumes:
+      - pocketid:/app/data
+      - pocketid_cache:/app/cache
+    ports:
+      - "127.0.0.1:${CMX_POCKETID_PORT:-1411}:1411"
+    healthcheck:
+      test: ["CMD", "/app/pocket-id", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [netz]
+  netbird:
+    image: ${CMX_NETBIRD_IMAGE:-netbirdio/netbird-server:0.85.2}
+    restart: unless-stopped
+    command: ["--config", "/etc/netbird/config.yaml"]
+    environment:
+      NB_SETUP_PAT_ENABLED: "true"
+      NB_DISABLE_GEOLOCATION: "true"
+      TZ: ${CMX_TZ:-Europe/Zurich}
+    ports:
+      - "3478:3478/udp"
+      - "127.0.0.1:${CMX_NETBIRD_PORT:-1412}:80"
+    volumes:
+      - netbird_data:/var/lib/netbird
+      - ../secrets/netbird.yaml:/etc/netbird/config.yaml:ro
+    networks: [netz]
+  netbird-dashboard:
+    image: ${CMX_NETBIRD_DASHBOARD_IMAGE:-netbirdio/dashboard:v2.103.1}
+    restart: unless-stopped
+    # Server laufen nur mit IPv4 (wie services/vpn/compose.yaml)
+    entrypoint: ["sh", "-c", "sed -i '/listen \\[::\\]/d' /etc/nginx/http.d/default.conf && exec /usr/bin/supervisord -c /etc/supervisord.conf"]
+    environment:
+      NETBIRD_MGMT_API_ENDPOINT: https://${CMX_VPN_HOST}
+      NETBIRD_MGMT_GRPC_API_ENDPOINT: https://${CMX_VPN_HOST}
+      AUTH_AUDIENCE: netbird-dashboard
+      AUTH_CLIENT_ID: netbird-dashboard
+      AUTH_CLIENT_SECRET: ""
+      AUTH_AUTHORITY: https://${CMX_VPN_HOST}/oauth2
+      USE_AUTH0: "false"
+      AUTH_SUPPORTED_SCOPES: openid profile email groups
+      AUTH_REDIRECT_URI: /nb-auth
+      AUTH_SILENT_REDIRECT_URI: /nb-silent-auth
+      NGINX_SSL_PORT: "443"
+      LETSENCRYPT_DOMAIN: none
+    networks: [netz]
+volumes:
+  caddy_data:
+  pocketid:
+  pocketid_cache:
+  netbird_data:
+networks:
+  netz:
+secrets:
+  pocketid_encryption_key: { file: ../secrets/pocketid_encryption_key }

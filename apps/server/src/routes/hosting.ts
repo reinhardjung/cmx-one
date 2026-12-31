@@ -49,7 +49,7 @@ import { Router } from '../http/http';
 import { withTermix, type TermixConfig } from '../termix/client';
 import { kumaEnsureWebsite, kumaRemoveWebsite } from '../monitoring/kuma-write';
 import { insertFile, objectPath } from './files';
-import { syncServer, vpnIpOf } from './terminal';
+import { syncServer, termixHostId, vpnIpOf, vpnNet } from './terminal';
 import { enqueueServerJob } from '../hostsec/jobs';
 import { removeFormMailbox } from '../websites/forms';
 import { importHooks } from '../websites/site-transfer';
@@ -351,7 +351,7 @@ async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, act
     const vpnBefore = await vpnIpOf(db, server.id);
     if (st0?.vpnIp && st0.vpnIp !== vpnBefore) {
       await setStep(db, runId, { step: 'vpn_switch', state: 'running', msg: `Verbindung über NetBird (${st0.vpnIp}) prüfen` });
-      await db.query('UPDATE server_hosting SET vpn_ip = $2, updated_at = now() WHERE server_id = $1', [server.id, st0.vpnIp]);
+      await db.query("UPDATE server_hosting SET vpn_ip = $2, vpn_net = nullif($3, ''), updated_at = now() WHERE server_id = $1", [server.id, st0.vpnIp, vpnNet()]);
       let viaVpn = false;
       try {
         await syncServer(db, cfg, { ...server, ssh_user: ADMIN_USER });
@@ -365,7 +365,7 @@ async function runBootstrap(db: Db, config: ServerConfig, cfg: TermixConfig, act
       } else {
         await db.query('UPDATE server_hosting SET vpn_ip = $2, updated_at = now() WHERE server_id = $1', [server.id, vpnBefore]);
         await syncServer(db, cfg, { ...server, ssh_user: ADMIN_USER }).catch(() => undefined);
-        await setStep(db, runId, { step: 'vpn_switch', state: 'warn', msg: 'Über NetBird nicht erreichbar; SSH bleibt öffentlich.' });
+        await setStep(db, runId, { step: 'vpn_switch', state: 'warn', msg: 'Über NetBird nicht erreichbar; SSH bleibt wie bisher.' });
       }
     }
 
@@ -599,6 +599,8 @@ async function runInstanceJob(db: Db, cfg: TermixConfig, actor: Actor, inst: Ins
 
 /** für „Website exportieren“ und „Website importieren“ (routes/site-transfer.ts) */
 export interface HostingOps {
+  /** „Server vorbereiten“ (auch System → VPN: Website-Server aufnehmen) */
+  prepare(actor: Actor, serverId: string, input: unknown): Promise<ServerPrepareResult>;
   /** prüft Server, Typ und Domain, ohne etwas zu ändern */
   target(i: InstanceRow): Promise<{ s: ServerRow }>;
   provision(actor: Actor, keys: KeyRing, instanceId: string, x: { aliases: string[]; php?: string; wpChoice: WpSetupChoice }): Promise<InstanceHosting>;
@@ -641,12 +643,10 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
     return hostingOf(req.params.id!);
   });
 
-  r.post('/api/v1/servers/:id/hosting/prepare', async (req): Promise<ServerPrepareResult> => {
-    const actor = actorOf(req);
+  async function prepare(actor: Actor, serverId: string, b: unknown): Promise<ServerPrepareResult> {
     requireAdmin(actor, 'servers.write');
     const cfg = termixOf(config);
-    const server = await serverRow(req.params.id!);
-    const b = await req.body();
+    const server = await serverRow(serverId);
     if (!isRecord(b) || Object.keys(b).some((k) => !['ipv6', 'username', 'password', 'publicKeys', 'fingerprint'].includes(k))) throw new ApiError('validation', 'Ungültige Angaben.');
     const input: ServerPrepareInput = {
       // nur IPv4 (Entscheid des Inhabers): eine IPv6 wird nicht mehr angenommen
@@ -705,7 +705,8 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
     await audit(db, actor, 'server', server.id, 'update', `Server vorbereiten gestartet (Host-Schlüssel ${fingerprint})`);
     void runBootstrap(db, config, cfg, actor, { ...server, access_fingerprint: fingerprint }, hostId, fingerprint, runId);
     return { state: 'started', hosting: await hostingOf(server.id) };
-  }, { stepUp: true });
+  }
+  r.post('/api/v1/servers/:id/hosting/prepare', async (req) => prepare(actorOf(req), req.params.id!, await req.body()), { stepUp: true });
 
   r.get('/api/v1/hosting/servers', async (req): Promise<HostingServerOption[]> => {
     requirePerm(actorOf(req), 'servers.read');
@@ -747,9 +748,8 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
     const ok = (await db.query("SELECT 1 FROM server_hosting h JOIN server_capability c ON c.server_id = h.server_id AND c.capability = $2 WHERE h.server_id = $1 AND h.state = 'ready'", [s.id, type])).rowCount;
     if (!ok) throw new ApiError('validation', `Der Server ist nicht bereit für ${i.application}.`, [{ field: 'serverId', message: 'Server nicht bereit.' }]);
     if (!s.access_fingerprint) throw new ApiError('validation', 'Host-Schlüssel des Servers ist nicht bestätigt.');
-    const link = (await db.query('SELECT host_id FROM server_termix_link WHERE server_id = $1', [s.id])).rows[0];
-    const hostId = link?.host_id ?? (await syncServer(db, cfg, s));
-    return { cfg, s, type, hostId: hostId as number, fingerprint: s.access_fingerprint };
+    const hostId = await termixHostId(db, cfg, s);
+    return { cfg, s, type, hostId, fingerprint: s.access_fingerprint };
   }
   /** weitere Domains einer Website (Shop → Websites) als Aliase der Live-Domain */
   async function websiteAliases(i: InstanceRow): Promise<string[]> {
@@ -919,6 +919,7 @@ export function registerHostingRoutes(r: Router, { db, config }: AppDeps): Hosti
 
   return {
     target,
+    prepare,
     provision,
     async startExport(actor, instanceId, hooks) {
       const i = await instanceRow(instanceId);

@@ -56,6 +56,8 @@ export const HOST_CHECK_FAILED_MINUTES = 45;
 
 /** Sicherung ausserhalb des Servers (S7): letzte gelungene Sicherung älter als so viele Stunden → Ticket */
 export const BACKUP_STALE_HOURS = 36;
+/** S10: So lange darf das VPN getrennt sein, bis ein Ticket kommt (ein Neustart von NetBird braucht einige Minuten) */
+export const VPN_DOWN_MINUTES = 15;
 
 export const ALERT_RULES: readonly AlertRule[] = [
   {
@@ -357,6 +359,19 @@ export const ALERT_RULES: readonly AlertRule[] = [
     autoResolves: true,
     closesTicket: true,
   },
+  {
+    id: 'S10',
+    source: 'system',
+    title: 'Das VPN (NetBird) ist ausgefallen',
+    trigger: `CMX One ist seit mehr als ${VPN_DOWN_MINUTES} Minuten nicht mit dem VPN verbunden. Vorher und danach versucht der Server alle 10 Minuten selbst, NetBird neu zu starten. Terminal, Verwaltung der Dienste und SSH bleiben zu.`,
+    technical: 'update/vpn.json vom Server (cmx-vpn-lock.timer, alle 5 Minuten)',
+    severity: 'critical',
+    priority: 'high',
+    channels: ['email'],
+    groupedBy: 'Installation',
+    autoResolves: true,
+    closesTicket: true,
+  },
 ];
 
 /** Grundsätze, die für alle Quellen gelten (auch Uptime Kuma, Beszel) */
@@ -366,13 +381,14 @@ export const ALERT_PRINCIPLES: readonly string[] = [
   'SMS nur bei dringenden Vorfällen; alles andere nur per E-Mail.',
   'Wird ein Ticket abgeschlossen oder gelöscht und tritt der Vorfall erneut auf, entsteht ein neues Ticket.',
   'Startet CMX One einen Hosting-Server neu, warten Ausfallmeldungen seiner Websites (Uptimes, Beszel): Sie kommen nur, wenn die Website 5 Minuten nach dem Neustart noch weg ist oder der Server sich 15 Minuten lang nicht zurückmeldet.',
-  'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch. Ausnahmen: Tickets zu Sicherheitslücken (W5, W7), gescheiterten Abfragen (S4), der Web-Firewall (S5, S6), der Sicherung (S7) und den Ports (S9) schliessen sich selbst.',
+  'Zustände, die sich beheben lassen (PatchMon, Erreichbarkeit), erhalten einen Kommentar „Entstört“; das Ticket schliesst ein Mensch. Ausnahmen: Tickets zu Sicherheitslücken (W5, W7), gescheiterten Abfragen (S4), der Web-Firewall (S5, S6), der Sicherung (S7), den Ports (S9) und dem VPN (S10) schliessen sich selbst.',
   'Tickets aus Wazuh sagen auf Deutsch, was los ist und was zu tun ist. Die Rohdaten von Wazuh stehen eingeklappt am Schluss.',
 ];
 
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
   { date: '2026-12-31', text: 'Sicherung (S7): auch wenn die wöchentliche Probe des Zurückspielens scheitert oder ausbleibt.' },
+  { date: '2026-12-31', text: 'Neu: Ausfall des VPN (S10). Das Ticket schliesst sich selbst, sobald die Verbindung wieder steht.' },
   { date: '2026-12-31', text: 'Neu: Web-Firewall bereit zum Blockieren oder wahrscheinlicher Fehlalarm (S5), Web-Firewall weist wahrscheinlich echte Besucher ab (S6), Sicherung ausserhalb des Servers (S7), Instanzschlüssel sicher aufbewahrt (S8), nötige Ports zu oder unbekannte offen, neue unbekannte schliesst CMX One nach 24 Stunden ohne Antwort (S9). Die Web-Firewall stellt sich im Modus „Automatisch“ selbst schärfer und bei abgewiesenen Besuchern zurück. S1: Fehlt auf einem anderen Server schon länger eine Firewall oder CrowdSec, kommt einmal ein Ticket (nur E-Mail).' },
   { date: '2026-12-29', text: 'Sicherheitslücken (W5): ein Ticket je Server mit allen Lücken, auch ohne verfügbares Update; es schliesst sich selbst. Dieselben Lücken melden sich nicht mehr zusätzlich über W1 und W3; neue kritische Lücken melden sich weiterhin per SMS (W7). Neu S4: Ticket, wenn CMX One einen Server zweimal hintereinander nicht abfragen kann. Texte der Wazuh-Tickets auf Deutsch.' },
   { date: '2026-12-22', text: 'Neustart eines Hosting-Servers aus CMX One: Ausfallmeldungen seiner Websites warten bis 5 Minuten nach dem Neustart und kommen nur, wenn der Ausfall bleibt.' },

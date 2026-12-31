@@ -16,12 +16,8 @@
 {$CMX_SITE_ADDRESS::80} {
 	encode zstd gzip
 
-	# NetBird-Sperre (20.12.2026): die Verwaltung nur aus dem NetBird-Netz; die Datei gibt es nur, solange die Sperre
-	# gilt (services/vpn/lock.sh). Öffentlich bleiben die Anzeige der Bildschirme (Display), Gesundheit, Meldungen der
-	# Überwachung, Build-Meldungen der Websites, der Supportzugang, Formulare und der externe KI-Zugang (MCP, falls
-	# eingeschaltet) – alle mit eigener Prüfung (Schlüssel, Code, HMAC) – sowie die Visitenkarten (/user/) und die Kundenseiten der QR-Aufkleber (/artikel/, /geraet/), die Rechnungsseite aus der E-Mail
-	# (/beleg/) und die Links der Netzscans (/netscan/), siehe unten, und „Online bezahlen“ samt Rückmeldung von Payrexx.
-	import /etc/caddy/vpn/sperre*.caddy /display /assets/* /favicon.svg /cmx-logo.png /api/v1/display/* /api/v1/health /api/v1/monitoring/* /api/v1/websites/hooks/* /api/v1/platform/support/* /api/v1/forms/* /mcp /artikel/* /geraet/* /netscan/* /beleg/* /api/v1/pay/* /api/v1/payrexx/webhook /api/v1/shop/payrexx /user/*
+	# CMX One selbst ist nie hinter der NetBird-Sperre (Regel 181, 31.12.2026): Anmeldung mit Passkey, von überall. Nur über
+	# das VPN erreichbar sind Termix, die Verwaltungsoberflächen der Zusatzdienste und SSH (services/vpn/lock.sh).
 
 	header {
 		X-Content-Type-Options nosniff

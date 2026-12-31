@@ -2,18 +2,21 @@
  * Eigene Aufgaben dieser Installation als System-Ticket (31.12.2026, Reiny, Regel 179):
  * S7 – keine, gescheiterte oder zu alte Sicherung ausserhalb des Servers, oder das Zurückspielen klappt nicht (Regel 183; schliesst sich selbst),
  * S8 – Instanzschlüssel sicher abgelegt? CMX One kann das nicht prüfen, darum einmal ein Ticket zum Abhaken.
+ * S10 – das VPN (NetBird) dieses Servers ist länger getrennt (Regel 181); schliesst sich selbst.
  */
-import { BACKUP_STALE_HOURS, BACKUP_VERIFY_STALE_DAYS, regionTimeZone } from '@cmx/contracts';
+import { BACKUP_STALE_HOURS, BACKUP_VERIFY_STALE_DAYS, regionTimeZone, VPN_DOWN_MINUTES } from '@cmx/contracts';
 import { KeyRing } from '../auth/keys';
 import type { ServerConfig } from '../config';
 import type { Db } from '../db/pool';
 import { firstTime } from '../platform/auto-entry';
 import { alarmIntake } from '../routes/alarms';
+import { readVpnState } from '../routes/system-vpn';
 import { reportState } from './state-ticket';
 
 export async function selfCheckTick(db: Db, config: ServerConfig): Promise<void> {
   await checkBackup(db, config);
   await askInstanceKey(db, config);
+  await checkVpn(db, config);
 }
 
 async function checkBackup(db: Db, config: ServerConfig) {
@@ -66,6 +69,28 @@ async function checkBackup(db: Db, config: ServerConfig) {
     severity: 'warning',
     priority: 'high',
     closed: { summary: 'Die Sicherung ausserhalb des Servers läuft', message: 'Die Sicherung ausserhalb des Servers ist aktuell.' },
+  });
+}
+
+/** Der Server versucht den Neustart selbst (deploy/services/vpn/lock.sh); ein veralteter Stand sagt nichts */
+async function checkVpn(db: Db, config: ServerConfig) {
+  const v = await readVpnState(config.updateDir);
+  if (!v || Date.now() / 1000 - v.at > 30 * 60) return;
+  const off = v.mode === 'aus';
+  if (!off && v.downSince && Date.now() / 1000 - v.downSince <= VPN_DOWN_MINUTES * 60) return;
+  const down = !off && v.downSince !== null;
+  const where = v.shared ? 'dem gemeinsamen VPN-Server' : 'dem VPN';
+  await reportState(db, config, {
+    key: 'vpn:down',
+    resource: 'CMX One',
+    items: down ? [{ key: 'down', news: 'Das VPN ist ausgefallen.' }] : [],
+    summary: 'Das VPN ist ausgefallen',
+    what: `Dieser Server ist nicht mehr mit ${where} verbunden. ${v.locked ? 'Terminal, Verwaltung der Dienste und SSH bleiben darum zu. ' : ''}CMX One, Webmail, Kundenportal und Websites laufen normal weiter. Der Server startet NetBird alle 10 Minuten selbst neu.`,
+    todo: `${v.locked ? 'Du musst sofort ins Terminal: Öffne System → VPN und klicke auf «Notzugang öffnen». Er gilt 30 Minuten und nur für deine Internet-Adresse.\n' : ''}${v.shared ? 'Prüfe im Portal deines Server-Anbieters, ob der VPN-Server läuft, und starte ihn dort neu.' : 'Bleibt der Ausfall länger als eine Stunde, starte diesen Server neu.'}\nDas Ticket schliesst sich von selbst, sobald die Verbindung wieder steht.`,
+    details: down ? [`Getrennt seit: ${new Date(v.downSince! * 1000).toLocaleString('de-CH', { timeZone: regionTimeZone(), dateStyle: 'medium', timeStyle: 'short' })}`] : [],
+    severity: 'critical',
+    priority: 'high',
+    closed: { summary: 'Das VPN läuft wieder', message: 'Dieser Server ist wieder mit dem VPN verbunden.' },
   });
 }
 

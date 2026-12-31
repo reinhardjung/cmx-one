@@ -87,10 +87,19 @@ describe('install.sh: aus einer Sicherung wiederherstellen', () => {
   it('setzt Zugänge und Einstellungen ein, aber nicht die Adresse und den Notzugang des alten Servers', () => {
     const d = setup();
     const r = sh(`W=$PWD/w; w_instanz='${KEY}'; version=1.0.83; notzugang=198.51.100.7; mkdir neu; WIEDER_OFFEN=$PWD/neu/.wiederherstellung
-${fn(install, 'w_oeffnen')}${fn(install, 'set_env')}${fn(install, 'w_einsetzen')}w_oeffnen; cd neu; w_einsetzen; cat .env secrets/instance_key; [[ -e .wiederherstellung ]] && echo offen`, d);
+${fn(install, 'w_oeffnen')}${install.match(/^env_line\(\).*\n/m)![0]}${fn(install, 'set_env')}${fn(install, 'w_einsetzen')}w_oeffnen; cd neu; w_einsetzen; cat .env secrets/instance_key; [[ -e .wiederherstellung ]] && echo offen`, d);
     expect(r.out).toContain('CMX_NOTZUGANG_IPS="198.51.100.7"');
     expect(r.out).not.toContain('CMX_PUBLIC_IP');
     expect(r.out).toContain(`${KEY}\noffen`);
+  });
+  it('neuer Server: Beitritt zum gemeinsamen VPN und feste Sperre gelten nicht weiter, sonst käme niemand mehr ans Terminal', () => {
+    const d = setup();
+    writeFileSync(join(d, 'alt/.env'), 'CMX_VPN_SERVER=https://netz.beispiel.ch\nCMX_VPN_FEST=1\nCMX_VPN_SPERRE=an\n');
+    writeFileSync(join(d, 'alt/secrets/netbird_gemeinsam_key'), 'x');
+    expect(sh(`cd alt; TMP=../w; ${encrypt}; mv ../w/zugang.tgz.enc ../w/zugang.enc`, d).code).toBe(0);
+    const r = sh(`W=$PWD/w; w_instanz='${KEY}'; version=1.0.83; notzugang=; mkdir neu; WIEDER_OFFEN=$PWD/neu/.w
+${fn(install, 'w_oeffnen')}${install.match(/^env_line\(\).*\n/m)![0]}${fn(install, 'set_env')}${fn(install, 'w_einsetzen')}w_oeffnen; cd neu; w_einsetzen; cat .env; ls secrets; echo "vpn $w_vpn"`, d);
+    expect(r.out).toBe('CMX_VPN_SERVER=\nCMX_VPN_FEST=0\nCMX_VPN_SPERRE=auto\nCMX_VERSION=1.0.83\nCMX_NOTZUGANG_IPS=""\ndb_password\ninstance_key\noidc_client_secret\nvpn https://netz.beispiel.ch\n');
   });
   it('bringt eine Sicherungsdatei in denselben Aufbau wie einen Stand aus dem Speicher', () => {
     const d = mkdtempSync(join(tmpdir(), 'cmx-wieder-'));

@@ -5,12 +5,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 . ./.env
-HOST="${CMX_VPN_HOST:?CMX_VPN_HOST fehlt}"
+URL="${CMX_VPN_SERVER:-https://${CMX_VPN_HOST:?CMX_VPN_HOST fehlt}}"
+# gemeinsames VPN (Regel 181): einmaliger Schlüssel aus dem Beitrittscode
+KEY=secrets/netbird_setup_key; [[ -z "${CMX_VPN_SERVER:-}" ]] || KEY=secrets/netbird_gemeinsam_key
 # Client-Version = Version des Servers (Abbild netbirdio/netbird-server:<Version> aus .env oder compose.yaml)
 img="${CMX_NETBIRD_IMAGE:-$(sed -n 's/.*CMX_NETBIRD_IMAGE:-\([^}]*\)}.*/\1/p' services/vpn/compose.yaml | head -1)}"
 ver="${img##*:}"; ver="${ver#v}"; ver="${ver%%@*}"
 [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "✗ NetBird: Version des Servers unbekannt ($img)"; exit 1; }
-[[ -s secrets/netbird_setup_key ]] || { echo "✗ NetBird: Einrichtungsschlüssel fehlt (services/vpn/netbird.py setup)"; exit 1; }
+[[ -s $KEY ]] || { echo "✗ NetBird: Einrichtungsschlüssel fehlt (services/vpn/netbird.py setup)"; exit 1; }
 
 if [[ "$(dpkg-query -W -f='${Version}' netbird 2>/dev/null || true)" != "$ver" ]]; then
   export DEBIAN_FRONTEND=noninteractive
@@ -27,10 +29,10 @@ fi
 netbird service install >/dev/null 2>&1 || true
 netbird service start >/dev/null 2>&1 || true
 # Name im NetBird-Netz wie in CMX („Domain · ONE“), als DNS-Name: blumio-ch-one
-name="$(printf '%s-one' "${CMX_BASE_DOMAIN:-$(hostname)}" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')"
+name="$(printf '%s-%s' "${CMX_BASE_DOMAIN:-$(hostname)}" "$([[ "${CMX_ROLLE:-}" == vpn ]] && echo vpn || echo one)" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g')"
 # Anmelden bzw. verbinden; der Schlüssel geht nur als Datei an den Client (nie als Argument)
-up() { netbird up --management-url "https://$HOST" --setup-key-file "$PWD/secrets/netbird_setup_key" --hostname "$name" --disable-dns >/dev/null 2>&1; }
-up || { sleep 5; up; } || { echo "✗ NetBird: Anmeldung bei https://$HOST fehlgeschlagen (netbird status)"; exit 1; }
+up() { netbird up --management-url "$URL" --setup-key-file "$PWD/$KEY" --hostname "$name" --disable-dns >/dev/null 2>&1; }
+up || { sleep 5; up; } || { echo "✗ NetBird: Anmeldung bei $URL fehlgeschlagen (netbird status)"; exit 1; }
 ip=""
 for _ in $(seq 1 20); do
   ip="$(netbird status --json 2>/dev/null | python3 -c 'import json,sys

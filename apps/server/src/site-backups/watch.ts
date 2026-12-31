@@ -13,7 +13,7 @@ import { isRecord } from '../engine/values';
 import { alreadyReported } from '../platform/auto-entry';
 import { alarmIntake } from '../routes/alarms';
 import { hostingFile, parseLines } from '../routes/hosting';
-import { syncServer } from '../routes/terminal';
+import { termixHostId } from '../routes/terminal';
 import { withTermix, type TermixConfig } from '../termix/client';
 import { reasonText } from '../wordpress/remote';
 
@@ -93,8 +93,7 @@ export async function checkServerBackups(db: Db, config: ServerConfig, serverId:
   if (!s?.access_fingerprint) return;
   let parsed: ReturnType<typeof parseBackupStatus>;
   try {
-    const link = (await db.query('SELECT host_id FROM server_termix_link WHERE server_id = $1', [s.id])).rows[0];
-    const hostId = (link?.host_id as number | undefined) ?? (await syncServer(db, cfg, s));
+    const hostId = await termixHostId(db, cfg, s);
     // cmx-backup vorher übertragen: der Server nutzt immer den Stand dieser CMX-Version
     await call(cfg, '/hosting/upload', { host_id: hostId, fingerprint: s.access_fingerprint, file: 'cmx-backup', content: hostingFile('cmx-backup').toString('base64') }, 60_000);
     const out = await call<{ exit_code: number; stdout: string; stderr: string }>(cfg, '/hosting/job', { host_id: hostId, fingerprint: s.access_fingerprint, action: 'backups' }, 120_000);

@@ -1,0 +1,45 @@
+# Gemeinsamer VPN-Server (Regel 181): netz.<Domain> (NetBird) und login.netz.<Domain> (Pocket ID), beide mit Passkey.
+{
+	admin off
+	servers {
+		protocols h1 h2 h3
+	}
+}
+(protokoll) {
+	# für CrowdSec auf dem Host; ohne Abfrageteil, darin stehen Anmeldecodes
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 20MiB
+			roll_keep 5
+			roll_keep_for 30d
+		}
+		format filter {
+			wrap json
+			request>headers delete
+			resp_headers delete
+			request>uri regexp "[?#].*" "?***"
+		}
+	}
+}
+{$CMX_VPN_HOST} {
+	import protokoll
+	encode zstd gzip
+	header -Server
+	# Ersteinrichtung nur vom Server selbst (services/vpn/netbird.py über 127.0.0.1), nie von aussen
+	@setup path /api/setup /api/setup/*
+	respond @setup 404
+	@grpc header Content-Type application/grpc*
+	reverse_proxy @grpc h2c://netbird:80
+	@backend path /relay* /ws-proxy/* /api/* /oauth2/*
+	reverse_proxy @backend netbird:80
+	reverse_proxy netbird-dashboard:80
+}
+{$CMX_LOGIN_HOST} {
+	import protokoll
+	encode zstd gzip
+	header -Server
+	# solange es noch keinen Administrator gibt, legt ihn der Installer über 127.0.0.1 an
+	@signup path /api/signup/setup /signup/setup
+	respond @signup 404
+	reverse_proxy pocket-id:1411
+}
