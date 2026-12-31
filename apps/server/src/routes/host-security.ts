@@ -5,12 +5,15 @@
  */
 import {
   ApiError,
+  can,
   DEFAULT_SITE_POLICY,
   GEO_MODE_TEXT,
   SERVER_JOB_TEXT,
   HOST_ACTIONS,
   isHostAction,
   WAF_MODE_TEXT,
+  WAF_STAGE_TEXT,
+  wafEffective,
   sitePolicyIssues,
   type HostContainer,
   type HostIntent,
@@ -29,6 +32,7 @@ import { isRecord, UUID_RE } from '../engine/values';
 import type { Router } from '../http/http';
 import { enqueueServerJob } from '../hostsec/jobs';
 import { hostActions, ownServerId, requestHostAction } from '../hostsec/actions';
+import { decidePort, serverPorts } from '../hostsec/port-rules';
 import { requestHostingReboot, type REMOTE_ACTIONS } from '../hostsec/reboot';
 
 const KEY_RE = /^[A-Za-z0-9-]{8,80}$/;
@@ -112,22 +116,24 @@ async function siteInstance(q: Queryable, id: string) {
   return { ...r, domain: String(r.domain ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') } as { id: string; name: string; domain: string; server_id: string | null; access_verified_at: string | null };
 }
 
-async function policyOf(q: Queryable, instanceId: string): Promise<{ policy: SiteSecurityPolicy; version: number; appliedVersion: number | null; appliedAt: string | null }> {
+async function policyOf(q: Queryable, instanceId: string): Promise<{ policy: SiteSecurityPolicy; wafStage: number; version: number; appliedVersion: number | null; appliedAt: string | null }> {
   const p = (await q.query('SELECT * FROM instance_security_policy WHERE instance_id = $1', [instanceId])).rows[0];
-  if (!p) return { policy: structuredClone(DEFAULT_SITE_POLICY), version: 0, appliedVersion: null, appliedAt: null };
+  if (!p) return { policy: structuredClone(DEFAULT_SITE_POLICY), wafStage: 0, version: 0, appliedVersion: null, appliedAt: null };
   const ex = (await q.query('SELECT rule_id, exact_path, reason FROM instance_waf_exclusion WHERE instance_id = $1 ORDER BY position', [instanceId])).rows;
   return {
     policy: { wafMode: p.waf_mode, anomalyThreshold: p.anomaly_threshold, geoMode: p.geo_mode, geoCountries: p.geo_countries ? String(p.geo_countries).split(',') : [], exclusions: ex.map((x) => ({ ruleId: x.rule_id, exactPath: x.exact_path, reason: x.reason })) },
+    wafStage: p.waf_stage,
     version: p.version,
     appliedVersion: p.applied_version,
     appliedAt: iso(p.applied_at),
   };
 }
 
-function describePolicy(domain: string, p: SiteSecurityPolicy): string[] {
+function describePolicy(domain: string, p: SiteSecurityPolicy, stage: number): string[] {
+  const waf = wafEffective(p, stage);
   return [
     `Datei /etc/caddy/cmx/${domain}.caddy schreiben (vorherige Fassung wird gesichert)`,
-    `WAF (Coraza mit OWASP CRS): ${WAF_MODE_TEXT[p.wafMode]}${p.wafMode !== 'off' ? `, Anomalielimit ${p.anomalyThreshold}` : ''}`,
+    `WAF (Coraza mit OWASP CRS): ${WAF_MODE_TEXT[p.wafMode]}${p.wafMode === 'auto' ? `, ${WAF_STAGE_TEXT[stage]}` : ''}${waf.mode !== 'off' ? `, Anomalielimit ${waf.threshold}` : ''}`,
     `GeoBlocking: ${GEO_MODE_TEXT[p.geoMode]}${p.geoMode !== 'off' ? ` (${p.geoCountries.join(', ')})` : ''}`,
     ...p.exclusions.map((x) => `Ausnahme: CRS-Regel ${x.ruleId} nur für ${x.exactPath} – ${x.reason}`),
     'caddy reload – lehnt Caddy die Konfiguration ab, wird die vorherige Datei wiederhergestellt',
@@ -200,6 +206,32 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
     }
     await audit(db, actor, 'server', s.id, 'update', `${HOST_ACTIONS[action].label}${st.kinds ? '' : ' auf dem eigenen Server'} ausgelöst`);
     return (await hostActions(db, config, s.id)).runs.find((x) => x.id === id)!;
+  });
+
+  /* ------------------------------------------------------------ Offene Ports (Regel 184) */
+  r.get('/api/v1/servers/:id/ports', async (req) => {
+    requirePerm(actorOf(req), 'servers.read');
+    return serverPorts(db, (await serverRow(db, req.params.id!)).id);
+  });
+  r.post('/api/v1/servers/:id/ports', async (req) => {
+    const actor = actorOf(req);
+    requireAdmin(actor, 'servers.write');
+    const s = await serverRow(db, req.params.id!);
+    const b = await req.body();
+    if (!isRecord(b) || typeof b.port !== 'string' || typeof b.allow !== 'boolean') throw new ApiError('validation', 'Erwartet { port, allow }.');
+    await decidePort(db, config, s.id, b.port, b.allow, actor.user.id);
+    await audit(db, actor, 'server', s.id, 'update', `Offener Port ${b.port}: ${b.allow ? 'erlaubt' : 'schliessen'}`);
+    if (s.access_verified_at && !(await db.query("SELECT 1 FROM server_job WHERE server_id = $1 AND action = 'security_status' AND state = 'queued'", [s.id])).rowCount) await enqueueServerJob(db, s.id, 'security_status', { actorId: actor.user.id });
+    return serverPorts(db, s.id);
+  });
+  r.get('/api/v1/tickets/:id/ports', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'tickets.read');
+    if (!UUID_RE.test(req.params.id!)) throw new ApiError('not_found', 'Ticket nicht gefunden.');
+    const k = (await db.query("SELECT incident_key FROM alarm_incident WHERE source = 'system' AND ticket_id = $1 AND incident_key LIKE 'ports:%'", [req.params.id])).rows[0]?.incident_key as string | undefined;
+    if (!k || !can(actor.user, 'servers.read')) return { item: null };
+    const s = (await db.query('SELECT id FROM server WHERE id::text = $1 AND deleted_at IS NULL', [k.slice(6)])).rows[0];
+    return { item: s ? await serverPorts(db, s.id) : null };
   });
 
   /* ------------------------------------------------------------ Host-Reparatur */
@@ -300,7 +332,8 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
       if ((cur?.version ?? 0) !== Number(b.expectedVersion)) throw new ApiError('conflict', 'Die Richtlinie wurde inzwischen geändert. Bitte neu laden.');
       await tx.query(
         `INSERT INTO instance_security_policy (instance_id, waf_mode, anomaly_threshold, geo_mode, geo_countries, version, updated_by) VALUES ($1, $2, $3, $4, $5, 1, $6)
-         ON CONFLICT (instance_id) DO UPDATE SET waf_mode = $2, anomaly_threshold = $3, geo_mode = $4, geo_countries = $5, version = instance_security_policy.version + 1, updated_at = now(), updated_by = $6`,
+         ON CONFLICT (instance_id) DO UPDATE SET waf_stage = CASE WHEN $2 = 'auto' AND instance_security_policy.waf_mode <> 'auto' THEN 0 ELSE instance_security_policy.waf_stage END,
+           waf_stage_at = CASE WHEN $2 = 'auto' AND instance_security_policy.waf_mode <> 'auto' THEN now() ELSE instance_security_policy.waf_stage_at END, self_set = false, waf_mode = $2, anomaly_threshold = $3, geo_mode = $4, geo_countries = $5, version = instance_security_policy.version + 1, updated_at = now(), updated_by = $6`,
         [inst.id, policy.wafMode, policy.anomalyThreshold, policy.geoMode, policy.geoCountries.join(','), actor.user.id],
       );
       await tx.query('DELETE FROM instance_waf_exclusion WHERE instance_id = $1', [inst.id]);
@@ -319,7 +352,7 @@ export function registerHostSecurityRoutes(r: Router, { db, config }: AppDeps): 
     needAccess(inst);
     const p = await policyOf(db, inst.id);
     if (!p.version) throw new ApiError('validation', 'Zuerst die Richtlinie speichern.');
-    return { intentHash: policyHash(inst.id, p.version, p.policy).toString('hex'), effects: `Wendet die gespeicherte Richtlinie (Fassung ${p.version}) für ${inst.domain} auf dem Server an.`, steps: describePolicy(inst.domain, p.policy), window: null };
+    return { intentHash: policyHash(inst.id, p.version, p.policy).toString('hex'), effects: `Wendet die gespeicherte Richtlinie (Fassung ${p.version}) für ${inst.domain} auf dem Server an.`, steps: describePolicy(inst.domain, p.policy, p.wafStage), window: null };
   });
 
   r.post('/api/v1/instances/:id/security/apply', async (req) => {

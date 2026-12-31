@@ -40,6 +40,7 @@ import { TimeEntriesCard } from './TimeTracking';
 import { rankOf, PRIORITY, TICKET_STATUS, useWorkflow } from './status';
 import { LightTextField } from '../shared/RichTextField';
 import { RecordLabel } from '../shared/RecordLabel';
+import { TicketPortsCard } from '../server/HostPorts';
 
 const formatMinutes = formatWorkMinutes;
 
@@ -150,6 +151,7 @@ export function TicketEditor({ id }: { id: string }) {
             </details>
           ) : null}
         </SectionCard>
+        {ed.record ? <TicketPortsCard ticketId={ed.record.id} version={ed.record.version} /> : null}
         {ed.record ? <TicketTimeline ticketId={ed.record.id} canComment={rankOf(ed.record.myAccess) >= 2} mail={ticketMail.mail} events={statusEvents ?? []} templates={placeholders} insert={insert} /> : null}
         <NotesCard notes={d.notes} onChange={(notes) => set({ notes })} pending={ed.pending} setPending={ed.setPending} disabled={ro && !notesOnly} ownOnly={notesOnly} errors={ed.fieldErrors} origin={`Ticket „${d.subject}“`} contactId={d.contactId} serverId={d.serverId} />
         </div>

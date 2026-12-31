@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-"""CMX One – Ports der Server-Firewall (Regel 179, 31.12.2026). Läuft als root, nur Standardbibliothek.
+"""CMX One – Ports der Server-Firewall (Regeln 179 und 184, 31.12.2026). Läuft als root, nur Standardbibliothek.
 
   keep cmx|hosting   Server von CMX One: nötige Ports nachtragen, unbekannte offene nennen
-  look               übrige Server: nur lesen, nichts ändern
+  look               übrige Server: lesen, von selbst nichts ändern
   enable cmx|hosting|other   Firewall einschalten (nur nach einem Klick in CMX One)
   confirm            nach „enable other|hosting“ über eine NEUE Verbindung: eingeschaltet lassen
 Weitere Angaben: --ssh=<$SSH_CONNECTION>  --probe=<adresse>:<port>[,<port>…]  --text (Klartext statt JSON)
+  --close=<port>/<tcp|udp>[,…]   in CMX One entschieden: diese Ports von aussen zu; was nicht mehr darin steht, geht wieder auf
 
 Ausgabe: eine Zeile JSON. Grundsätze:
   - Der SSH-Zugang wird nie eingeschränkt. Gibt es schon eine Regel dafür (auch „nur über NetBird“), bleibt sie.
-  - „keep“ schliesst nie etwas. Eigene Regeln der Administration (deny, nur bestimmte Absender) bleiben, wie sie sind.
+  - Geschlossen wird nur, was CMX One mit „--close“ nennt, nie SSH und nie ein nötiger Port. Eigene Regeln der
+    Administration bleiben stehen: Die Sperre kommt davor und gilt nur für die Anschlüsse ins Internet.
   - Eine ausgeschaltete Firewall schaltet „keep“ nicht ein.
   - Aus der Ferne eingeschaltet, geht die Firewall nach 3 Minuten von selbst wieder aus, wenn „confirm“ ausbleibt.
-  - Von Docker veröffentlichte Ports sind offen, egal was ufw sagt; sie zählen darum nach dem, was Docker meldet.
+  - Von Docker veröffentlichte Ports sind offen, egal was ufw sagt; sie zählen darum nach dem, was Docker meldet, und
+    werden in der Kette DOCKER-USER gesperrt (cmx-ports-zu.service setzt die Sperren nach einem Neustart wieder).
 """
 import ipaddress, json, os, re, socket, subprocess, sys, time
 
 STATE = os.environ.get('CMX_PORTS_STATE', '/var/lib/cmx-ports.json')
 BACK = 'cmx-firewall-back'
+UNIT = os.environ.get('CMX_PORTS_UNIT', '/etc/systemd/system/cmx-ports-zu.service')
 WEB = [(80, 80, 'tcp'), (443, 443, 'tcp'), (443, 443, 'udp')]
 # Dienste im lokalen Netz bzw. Antworten, die conntrack ohnehin durchlässt: nie eigens öffnen
 LOCAL_UDP = {68, 546, 631, 1900, 5353}
@@ -38,6 +42,12 @@ def text(p):
 
 def ufw_name(p):
     return f'{p[0]}/{p[2]}' if p[0] == p[1] else f'{p[0]}:{p[1]}/{p[2]}'
+
+
+def outside():
+    """Netzwerkanschlüsse, über die der Server am Internet hängt"""
+    txt = run('ip', '-o', '-4', 'route', 'show', 'default')[1] + run('ip', '-o', '-6', 'route', 'show', 'default')[1]
+    return sorted(i for i in set(re.findall(r'\bdev (\S+)', txt)) if re.fullmatch(r'[A-Za-z0-9_.@-]{1,15}', i))
 
 
 def public(addr):
@@ -101,6 +111,7 @@ def ufw_status():
     if rc != 0 or not re.search(r'^Status: active$', out, re.M):
         return False, 'deny', []
     default = re.search(r'^Default: (\w+) \(incoming\)', out, re.M)
+    wan = outside()
     rules = []
     for line in out.splitlines():
         m = re.match(r'(\S.*?)\s{2,}(ALLOW|DENY|REJECT|LIMIT)(?: (IN|OUT|FWD))?\s{2,}(\S.*?)(?:\s+#.*)?$', line)
@@ -108,7 +119,8 @@ def ufw_status():
             continue
         to, src = re.sub(r' \([^)]*\)', '', m.group(1)).strip(), m.group(4).strip()
         spec = to.split()[0] if ' on ' not in to else to.split(' on ')[0].strip()
-        limited = src != 'Anywhere' or ' on ' in to
+        # Regeln nur für den Anschluss ins Internet gelten von aussen wie solche für alle
+        limited = src != 'Anywhere' or (' on ' in to and to.split(' on ')[1].strip() not in wan)
         if spec == 'Anywhere':
             rules.append((m.group(2), [(1, 65535)], None, limited))
             continue
@@ -156,16 +168,106 @@ def other_firewall():
 def load():
     try:
         with open(STATE) as f:
-            return [x for x in json.load(f)['opened'] if isinstance(x['port'], str) and isinstance(x['at'], int)][-50:]
-    except (OSError, ValueError, KeyError, TypeError):
-        return []
+            o = json.load(f)
+        shut = o.get('shut', {})
+        return [x for x in o['opened'] if isinstance(x['port'], str) and isinstance(x['at'], int)][-50:], {k: list(v) for k, v in shut.items() if parse(k)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return [], {}
 
 
-def save(opened):
+def save(opened, shut):
     t = STATE + '.neu'
     with open(t, 'w') as f:
-        json.dump({'opened': opened[-50:]}, f)
+        json.dump({'opened': opened[-50:], 'shut': shut}, f)
     os.replace(t, STATE)
+
+
+def parse(name):
+    m = re.fullmatch(r'(\d{1,5})(?:-(\d{1,5}))?/(tcp|udp)', name)
+    p = m and (int(m.group(1)), int(m.group(2) or m.group(1)), m.group(3))
+    return p if p and 1 <= p[0] <= p[1] <= 65535 else None
+
+
+# ---------------------------------------------------------------- Ports schliessen
+def ufw_deny(p, dev):
+    return ['deny', 'in', 'on', dev, 'to', 'any', 'port', ufw_name(p).split('/')[0], 'proto', p[2]]
+
+
+def docker_rule(p, dev):
+    # Port, wie er von aussen angesprochen wurde (vor der Umleitung zum Container), nur ankommende Richtung
+    return ['DOCKER-USER', '-i', dev, '-p', p[2], '-m', 'conntrack', '--ctorigdstport', f'{p[0]}:{p[1]}', '--ctdir', 'ORIGINAL', '-m', 'comment', '--comment', 'CMX-One-zu', '-j', 'DROP']
+
+
+def shut_docker(p, wan):
+    for dev in wan:
+        rule = docker_rule(p, dev)
+        if run('iptables', '-w', '-C', *rule)[0] != 0 and run('iptables', '-w', '-I', *rule)[0] != 0:
+            return False
+        # ohne IPv6 in Docker gibt es die Kette dort nicht; dann gilt ufw
+        if run('ip6tables', '-w', '-C', *rule)[0] != 0:
+            run('ip6tables', '-w', '-I', *rule)
+    return bool(wan)
+
+
+def reopen(p, how, wan):
+    for dev in wan:
+        if 'ufw' in how:
+            run('ufw', 'delete', *ufw_deny(p, dev))
+        if 'docker' in how:
+            for t in ('iptables', 'ip6tables'):
+                run(t, '-w', '-D', *docker_rule(p, dev))
+
+
+def write_unit(shut, wan):
+    """Sperren für Docker überstehen keinen Neustart des Servers: eigener Dienst setzt sie wieder"""
+    lines = []
+    for name, how in sorted(shut.items()):
+        for dev in wan if 'docker' in how else []:
+            r = ' '.join(docker_rule(parse(name), dev))
+            lines += [f"ExecStart=-/bin/sh -c '{t} -w -C {r} 2>/dev/null || {t} -w -I {r}'" for t in ('iptables', 'ip6tables')]
+    want = '\n'.join(['# von CMX One erzeugt (cmx-ports)', '[Unit]', 'Description=CMX One: geschlossene Ports von Docker', 'After=docker.service', '', '[Service]', 'Type=oneshot', *lines, '', '[Install]', 'WantedBy=multi-user.target', '']) if lines else ''
+    try:
+        with open(UNIT) as f:
+            have = f.read()
+    except OSError:
+        have = ''
+    if want == have:
+        return
+    if not want:
+        run('systemctl', 'disable', os.path.basename(UNIT))
+        os.remove(UNIT)
+    else:
+        with open(UNIT, 'w') as f:
+            f.write(want)
+    run('systemctl', 'daemon-reload')
+    if want:
+        run('systemctl', 'enable', os.path.basename(UNIT))
+
+
+def close_ports(want, shut, never, own, docker, wan, active, default, rules):
+    """gewünschte Ports schliessen, nicht mehr gewünschte öffnen: (geschlossen, nicht möglich)"""
+    overlap = lambda a, b: a[2] == b[2] and a[0] <= b[1] and b[0] <= a[1]
+    want = [p for p in want if not any(overlap(p, n) for n in never)]
+    for name in [n for n in shut if parse(n) not in want]:
+        reopen(parse(name), shut.pop(name), wan)
+    failed = []
+    for p in want:
+        how = set(shut.get(text(p), []))
+        ok = True
+        if any(overlap(p, d) for d in docker):
+            ok = shut_docker(p, wan)
+            how |= {'docker'} if ok else set()
+        if any(overlap(p, o) for o in own) and verdict(rules, default, p) == 'open':
+            # ufw muss laufen, sonst wirkt die Regel nicht
+            done = active and wan and all(run('ufw', 'prepend', *ufw_deny(p, dev), 'comment', 'CMX One')[0] == 0 for dev in wan)
+            ok = ok and bool(done)
+            how |= {'ufw'} if done else set()
+        if how:
+            shut[text(p)] = sorted(how)
+        if not ok:
+            failed.append(text(p))
+    write_unit(shut, wan)
+    return failed
 
 
 def needed(role, docker):
@@ -177,17 +279,17 @@ def needed(role, docker):
 
 
 # ---------------------------------------------------------------- Befehle
-def report(role, change, ssh):
-    own, docker = listeners(), docker_ports()
+def report(role, ssh, close=None):
+    """role None = Server, den CMX One nicht eingerichtet hat"""
+    own, docker, wan = listeners(), docker_ports(), outside()
     active, default, rules = ufw_status()
-    r = {'v': 1, 'fw': 'active' if active else 'other' if other_firewall() else 'inactive', 'ssh': ssh_ports(own, ssh), 'need': [], 'blocked': [], 'extra': [], 'opened': []}
-    if not role:
-        return r
-    need = needed(role, docker)
+    r = {'v': 1, 'fw': 'active' if active else 'other' if other_firewall() else 'inactive', 'ssh': ssh_ports(own, ssh), 'need': [], 'blocked': [], 'extra': [], 'opened': [], 'shut': [], 'failed': []}
+    need = needed(role, docker) if role else []
     r['need'] = [text(p) for p in need]
-    log = load()
+    log, shut = load()
+    before = json.dumps([log, shut])
     now = int(time.time())
-    if active:
+    if active and role:
         for p in [(s, s, 'tcp') for s in r['ssh']] + need:
             is_ssh = p[0] in r['ssh'] and p[2] == 'tcp'
             v = verdict(rules, default, p)
@@ -195,7 +297,7 @@ def report(role, change, ssh):
                 continue
             name = text(p)
             again = sum(1 for x in log if x['port'] == name and x['at'] > now - 86400) >= AGAIN
-            if v == 'blocked' or again or not change:
+            if v == 'blocked' or again:
                 # für Ports von Docker wirkt die Regel nicht, sie sind trotzdem offen
                 if p not in docker:
                     r['blocked'].append(name)
@@ -204,13 +306,19 @@ def report(role, change, ssh):
                 r['blocked'].append(name)
             elif p not in docker:
                 log.append({'port': name, 'at': now})
-        if change and log:
-            save(log)
-    known = set(need) | {(s, s, 'tcp') for s in r['ssh']}
-    inside = lambda p: any(k[2] == p[2] and k[0] <= p[0] and p[1] <= k[1] for k in known)
-    r['extra'] = [{'port': text(p), 'by': name} for p, (name, _) in sorted(docker.items()) if not inside(p)]
+    # Websites sind auf jedem Server üblich
+    known = set(need) | set(WEB) | {(s, s, 'tcp') for s in r['ssh']}
+    if close is not None:
+        r['failed'] = close_ports(close, shut, known, own, docker, wan, active, default, rules)
+        active, default, rules = ufw_status()
+    if json.dumps([log, shut]) != before:
+        save(log, shut)
+    inside = lambda p, all: any(k[2] == p[2] and k[0] <= p[0] and p[1] <= k[1] for k in all)
+    closed = {parse(n) for n, how in shut.items() if 'docker' in how}
+    r['shut'] = sorted(n for n in shut if n not in r['failed'])
+    r['extra'] = [{'port': text(p), 'by': name} for p, (name, _) in sorted(docker.items()) if not inside(p, known | closed)]
     if active:
-        r['extra'] += [{'port': text(p), 'by': by} for p, by in sorted(own.items()) if not inside(p) and p not in docker and p[0] not in LOCAL_UDP and verdict(rules, default, p) == 'open']
+        r['extra'] += [{'port': text(p), 'by': by} for p, by in sorted(own.items()) if not inside(p, known) and p not in docker and p[0] not in LOCAL_UDP and verdict(rules, default, p) == 'open']
     r['extra'] = r['extra'][:40]
     r['opened'] = log
     return r
@@ -300,7 +408,8 @@ def main(argv):
     mode, role = (pos + ['', ''])[:2]
     ssh = opt.get('ssh', '')
     if mode == 'look' or (mode == 'keep' and role in ('cmx', 'hosting')):
-        r = report(role if mode == 'keep' else None, mode == 'keep', ssh)
+        close = [p for p in map(parse, opt['close'].split(',')) if p][:100] if 'close' in opt else None
+        r = report(role if mode == 'keep' else None, ssh, close)
         if opt.get('probe'):
             r['closed'] = probe(opt['probe'])
     elif mode == 'enable' and role in ('cmx', 'hosting', 'other'):

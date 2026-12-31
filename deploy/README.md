@@ -462,11 +462,15 @@ Danach im Server-Editor „Sicherheit → Status abrufen“; WAF/GeoBlocking je 
   Eigener Server: jedes Problem; andere Server: was neu auftritt, dazu einmal eine fehlende Firewall und fehlendes CrowdSec.
   Behobenes wird entstört. Im selben Lauf (Termix-Plugin ab 3.15.0, `waf_since`) liest CMX seit 31.12.2026 die Protokolle der
   Web-Firewall `/var/log/caddy/cmx-coraza-<domain>.log` (höchstens die letzten 8 MB, braucht `jq`): Tickets „kann jetzt
-  blockieren“, „Fehlalarm“ und „weist echte Besucher ab“ (S5/S6). Der Caddy von CMX One selbst schreibt kein solches Protokoll.
+  blockieren“, „Fehlalarm“ und „weist echte Besucher ab“ (S5/S6). Im Modus „Automatisch“ stellt CMX die
+  Stufe selbst um (Auftrag `waf_apply` ohne Person, Regel 184). Vor CMX One selbst weist die Web-Firewall eindeutige Angriffe ab, ohne
+  eigenes Protokoll; nur beobachten: `CMX_WAF=DetectionOnly` in `deploy/.env`, danach `deploy/cmx.sh up`.
 - **Ports** (Regel 179, `hosting/cmx-ports`): Der Status-Timer prüft auf dem CMX-Server alle 15 Minuten, CMX auf Hosting-Servern jede
   Stunde, ob SSH, 80, 443 (TCP und UDP) und die von den eigenen Containern veröffentlichten Ports in ufw offen sind, und trägt
   Fehlendes nach. Bewusst sperren: `ufw deny <port>`, solche Regeln bleiben. Ganz abschalten auf dem CMX-Server: `CMX_NO_PORTS=1`
-  in `deploy/.env`. Die Firewall des Anbieters ändert CMX nicht, sie meldet nur einen von aussen geschlossenen Port (Regel S9).
+  in `deploy/.env`. Unbekannte offene Ports schliesst es nur mit
+  `--close=port/proto,…` (Regel 184): in ufw mit dem Vermerk „CMX One“, bei Containern in der Kette DOCKER-USER (Dienst
+  `cmx-ports-zu` setzt sie nach einem Neustart wieder), nie SSH, 80, 443 oder nötige Ports. Die Firewall des Anbieters ändert CMX nicht, sie meldet nur einen von aussen geschlossenen Port (Regel S9).
 
 ### Zugriffsprotokoll der Zusatzdienste (22.12.2026)
 
