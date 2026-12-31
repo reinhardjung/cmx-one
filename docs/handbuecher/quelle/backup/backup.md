@@ -2,7 +2,7 @@
 title: CMX One – Sicherung und Wiederherstellung
 subtitle: Schlüssel ablegen · sichern · prüfen · auf einem neuen Server zurückholen
 kicker: Anleitung Schritt für Schritt
-version: 1.2 (ab CMX One 1.0.83)
+version: 1.3 (ab CMX One 1.0.84)
 date: 31.12.2026
 author: CLOUD Meister OÜ
 ---
@@ -429,7 +429,7 @@ sudo docker exec cmx-one-pocket-id-1 /app/pocket-id \
 | Fernwartung (RustDesk) | Ja, der Schlüssel des Servers |
 | Kameras | Einstellungen ja, **Aufnahmen nein** |
 | Sicherheitsmeldungen (Wazuh) | Einstellungen ja, **alte Meldungen nein** |
-| Websites auf Hosting-Servern | **Nein**, sie haben dort eigene Sicherungen |
+| Websites auf Hosting-Servern | Ja, ab CMX One 1.0.84. Du holst sie einzeln unter **System → Backup** zurück, nicht mit dem Installer |
 | Lokale KI, Zertifikate | Nein, holt sich der neue Server von selbst |
 
 Im Ernstfall fehlt ausserdem, was **nach der letzten Sicherung** dazukam, also höchstens ein Tag.
