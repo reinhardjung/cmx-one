@@ -500,9 +500,10 @@ Firewall: UDP 3478 (STUN, öffnen `install.sh`/`services/setup.sh`), alles ander
   (Admins und CMX-Server → Hosting), die Vorgabe „alle mit allen“ wird entfernt. NetBird-Client auf dem CMX-Server
   (gleiche Version wie der Server, ohne NetBird-DNS) und DNS-Zone der Basisdomain für die Geräte: die Verwaltungsadressen
   zeigen im NetBird-Netz auf die NetBird-IP des CMX-Servers.
-- **Sperre** (`services/vpn/lock.sh`, `cmx-vpn-lock.timer` alle 5 Minuten): sperrt Verwaltung, Termix, Admin-Oberflächen
+- **Sperre** (`services/vpn/lock.sh`, `cmx-vpn-lock.timer` alle 5 Minuten): sperrt Termix, Admin-Oberflächen
   und SSH für alle ausser NetBird (100.64.0.0/10), Docker-Netze, eigene IP und `CMX_NOTZUGANG_IPS` – aber erst, wenn der
-  Client verbunden ist und schon ein Gerät eines Administrators im Netz war; fällt NetBird aus, öffnet sie wieder.
+  Client verbunden ist und schon ein Gerät eines Administrators im Netz war. Danach bleibt sie zu (`vpn/verriegelt`), auch
+  wenn NetBird ausfällt; `lock.sh` startet NetBird dann alle 10 Minuten neu.
   Stand in `deploy/vpn/state`. Von Hand: `sudo ./cmx.sh vpn-sperre aus` (immer offen), `an` (immer zu), `auto`.
 - **Geräte:** NetBird-App installieren, als Verwaltungs-Adresse `https://vpn.<Domain>` eintragen, mit Pocket ID anmelden.
   Neue Benutzer werden innert 5 Minuten Administrator und kommen in die Gruppe `CMX-Admins`.
@@ -510,6 +511,25 @@ Firewall: UDP 3478 (STUN, öffnen `install.sh`/`services/setup.sh`), alles ander
   `CMX-Hosting`), CMX verbindet sich danach über die NetBird-IP und schliesst öffentliches SSH (ausser Notzugang).
   Aufheben auf dem Server (Konsole des Anbieters): `ufw allow 22/tcp` und `/srv/cmx/netbird/ssh-vpn-only` löschen.
 - **Ohne NetBird:** `CMX_NO_VPN=1` in `deploy/.env` vor der Einrichtung.
+- **CMX One selbst ist nie gesperrt** (Regel 181): `one.`, `login.`, `portal.` usw. gehen ohne VPN.
+- **Notzugang:** in CMX One unter System → VPN, 30 Minuten, nur für die eigene Internet-Adresse. Auf dem Server dasselbe mit
+  `sudo ./cmx.sh vpn-notzugang <ip>` bzw. `vpn-notzugang zu`. Stand für CMX One: `update/vpn.json`.
+
+### Gemeinsamer VPN-Server (31.12.2026, Regel 181)
+
+Für mehrere eigene Server ein eigener kleiner Server mit Ubuntu 24.04 (1 GB RAM, 10 GB Platz genügen, besser 2 GB und 20 GB). Dort läuft
+nur `vpn-server/compose.yaml`: NetBird, seine Verwaltung, eine eigene Pocket ID und Caddy.
+
+1. DNS: `netz.<Hauptdomain>` und `login.netz.<Hauptdomain>` als A-Eintrag auf den neuen Server. Firewall beim Anbieter:
+   TCP 80 und 443, UDP 443 und 3478; TCP 22 nur, bis der erste Computer verbunden ist.
+2. Installer wie bei CMX One starten und «Gemeinsamer VPN-Server» wählen (oder `CMX_ROLLE=vpn`).
+3. Passkey einrichten, NetBird-App auf dem Computer mit `https://netz.<Hauptdomain>` verbinden.
+4. Je Server mit CMX One: unter System → VPN die Website-Server «Vorbereiten», den Beitrittscode einfügen, «Beitreten». Danach ein
+   Terminal öffnen (bestätigt den Wechsel) und die Website-Server «Aufnehmen».
+
+Weitere Server, Updates, Sicherung bei einem zweiten Anbieter und neue Anmeldelinks: denselben Befehl nochmals starten
+(`sudo cmx-install`). Zurückspielen einer Sicherung: `sudo bash vpn-server/vpn.sh zurueckspielen <datei>`, fragt nach dem Passwort.
+Wechsel und Rückweg macht `services/vpn/wechsel.sh`.
 
 ## Proxy-Modus
 

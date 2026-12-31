@@ -1,5 +1,5 @@
 import type { SystemVpnOverview, VpnWebsiteState } from '@cmx/contracts';
-import { Button, Dialog, ErrorState, LoadingState, LockKeyhole, Network, notify, PageHeader, SectionCard, StatusChip, TextArea, useFormat, type Tone } from '@cmx/core';
+import { Button, Dialog, ErrorState, LoadingState, LockKeyhole, Network, notify, PageHeader, SectionCard, StatusChip, TextField, useFormat, type Tone } from '@cmx/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -153,7 +153,7 @@ export function SystemVpnPage() {
             </Button>
           ) : (
             <div className="space-y-3">
-              <TextArea label={`${o.websites.length ? '2. ' : ''}Beitrittscode vom VPN-Server`} rows={3} value={code} onChange={setCode} disabled={locked || sitesOpen.length > 0} autoComplete="off" spellCheck={false} className="font-mono" data-testid="vpn-code" />
+              <TextField label={`${o.websites.length ? '2. ' : ''}Beitrittscode vom VPN-Server`} value={code} onChange={setCode} disabled={locked || sitesOpen.length > 0} autoComplete="off" data-testid="vpn-code" />
               <Button variant="primary" isDisabled={locked || !code.trim() || sitesOpen.length > 0} onPress={() => setAsk('join')} data-testid="vpn-join">
                 Beitreten …
               </Button>

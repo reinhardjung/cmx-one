@@ -246,9 +246,10 @@ case "${ID}:${VERSION_ID}" in
 esac
 [[ "$(dpkg --print-architecture)" == "amd64" ]] || die "Nur amd64 (x86_64) wird unterstützt."
 # Was für ein Server? Nur auf einem leeren Server fragen; danach steht es fest.
+VPN_MERKER=/root/.cmx-install-vpn
 rolle="${CMX_ROLLE:-}"; [[ -z "$rolle" || "$rolle" == cmx || "$rolle" == vpn ]] || die "CMX_ROLLE: cmx oder vpn."
 if [[ -z "$rolle" ]]; then
-  if [[ -f /opt/cmx-vpn/deploy/.env || -f /root/.cmx-install-vpn ]]; then rolle=vpn
+  if [[ -f /opt/cmx-vpn/deploy/.env || -f "$VPN_MERKER" ]]; then rolle=vpn
   elif [[ "$YES" == "1" || -e "$DIR/deploy" || -s /root/.cmx-install-angaben ]]; then rolle=cmx
   else
     note "${bold}Was soll auf diesen Server?${off}"
@@ -1007,7 +1008,7 @@ again=0
 if [[ "$YES" != "1" && -s "$ANGABEN" ]]; then . "$ANGABEN"; again=1; fi
 version_finden
 wahl=0
-if [[ "$rolle" == vpn ]]; then P_AN=(0 0 0 0 0 0 0); : > /root/.cmx-install-vpn
+if [[ "$rolle" == vpn ]]; then P_AN=(0 0 0 0 0 0 0); : > "$VPN_MERKER"
 elif [[ $fresh -eq 1 ]]; then
   if pakete_da; then
     if [[ "$YES" == "1" ]]; then

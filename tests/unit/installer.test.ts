@@ -178,6 +178,13 @@ linux('install.sh: alle Fragen am Anfang', () => {
     expect(asked(r.out)).toEqual([]);
     expect(r.out).toContain("Zoë 'Z' Meier");
   });
+  it('gemeinsamer VPN-Server (Regel 181): eigene Adressen, keine Fragen zu Paketen und Postfächern', () => {
+    const r = server().run({ pakete: true, env: `rolle=vpn VPN_MERKER=${join(mkdtempSync(join(tmpdir(), 'cmx-vpnr-')), 'm')}` });
+    expect(r.out).toContain('ok VPN: netz.beispiel.ch, Anmeldung: login.netz.beispiel.ch');
+    expect(asked(r.out).join('\n')).not.toMatch(/Paket|Postf|Mail-Adress/);
+    expect(r.out).toContain('login.netz.beispiel.ch');
+    expect(r.out).not.toMatch(/\*\.beispiel\.ch/);
+  });
   it('fragt bei ungültigen Angaben sofort nochmals', () => {
     const s = server();
     const r = s.run({ boot: true, answers: { Hostname: ['-x', 'srv'], Zeitzone: ['Mond', 'y'], 'Benutzername auf': ['root', 'eva'], Hauptdomain: ['quatsch', 'beispiel.ch'], 'Deine E-Mail': ['keine-adresse', 'j@example.org'], Betreiber: ['abc', ''], Notzugang: ['1.2.3.4 daheim', ''] } });

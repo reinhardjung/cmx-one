@@ -553,7 +553,7 @@ nb_tauschen() {  # nb_tauschen <ablegen als> <einsetzen>
 }
 # Fehler hier sind Warnungen: ohne NetBird läuft der Server weiter, SSH bleibt dann öffentlich (wie vor 1.2.0)
 s_netbird() {
-  local ip a allow="" name key
+  local ip="" a allow="" name key
   read_monitor_env
   if [ -z "${NETBIRD_URL:-}" ] || [ -z "${NETBIRD_SETUP_KEY:-}" ]; then echo "WARN:NetBird übersprungen (CMX ohne VPN)"; return 0; fi
   [[ "$NETBIRD_URL" =~ ^https://[a-z0-9.-]+$ ]] || { echo "WARN:NetBird-Adresse ungültig. SSH bleibt öffentlich."; return 0; }
@@ -579,7 +579,8 @@ s_netbird() {
   # wenn das neue Netz nicht verbindet.
   local alt wechsel=0
   alt=$(timeout 20 netbird status --json 2>/dev/null | jq -r '.management.url // empty' 2>/dev/null | sed -E 's#:443$##; s#/$##' || true)
-  if [ -n "$alt" ] && [ "$alt" != "$NETBIRD_URL" ]; then wechsel=1; nb_tauschen vorher ''; fi
+  # api.netbird.io meldet ein frischer Client, der noch in keinem Netz ist
+  if [ -n "$alt" ] && [ "$alt" != "$NETBIRD_URL" ] && [ "$alt" != https://api.netbird.io ]; then wechsel=1; nb_tauschen vorher ''; fi
   # Name im NetBird-Netz wie in CMX („Domain · Hosting“) als DNS-Name, z. B. blumio-ch-hosting
   name=$(printf '%s' "$NAME" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-60)
   # Schlüssel nur als Datei an den Client (nie als Argument), danach löschen

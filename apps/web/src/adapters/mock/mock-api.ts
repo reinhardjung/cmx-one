@@ -4338,7 +4338,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
     terminal: {
       async status() {
         await gate('servers.read', 'read');
-        return { configured: true, publicUrl: 'https://terminal.example.invalid', simulated: true };
+        return { configured: true, publicUrl: 'https://terminal.example.invalid', simulated: !db.controls.terminal };
       },
       async open(kind, id) {
         const t = await terminalTarget(kind, id);
