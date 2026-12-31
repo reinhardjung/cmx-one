@@ -33,7 +33,7 @@ export function registerWebscanRoutes(r: Router, { db, config }: AppDeps): void 
     if (!isRecord(b)) throw new ApiError('validation', 'Ungültige Angaben.');
     const text = (v: unknown) => (typeof v === 'string' ? v : '');
     return addScanner(db, config, actor, { name: text(b.name).trim(), ipAddress: text(b.ipAddress).trim(), username: text(b.username).trim(), password: text(b.password), fingerprint: typeof b.fingerprint === 'string' ? b.fingerprint : undefined });
-  });
+  }, { stepUp: true });
 
   r.get('/api/v1/webscans/:id/status', async (req): Promise<WebscanStatus> => (admin(actorOf(req), false), webscanStatus(db, config, req.params.id!)));
   r.post('/api/v1/webscans/:id/check', async (req): Promise<WebscanStatus> => checkWebscan(db, config, admin(actorOf(req), true), req.params.id!));

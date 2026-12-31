@@ -40,6 +40,8 @@ COPY --from=build /src/deploy/hosting ./hosting
 # WebScan: Skripte und die Schriften der Netzwerkdokumentation
 COPY --from=build /src/deploy/webscan ./webscan
 COPY --from=build /src/apps/server/src/netscan/fonts ./webscan/schriften
+# Handbücher, die CMX unter Dateien → Support ablegt (Regel 180)
+COPY --from=build /src/docs/handbuecher/*.pdf ./handbuecher/
 # Hilfeseite: Startdatei des Frontends, in die der Server Titel und Vorschaubild für weitergeleitete Links einsetzt
 COPY --from=build /src/apps/web/dist/index.html ./web/index.html
 COPY --from=build /src/package.json /tmp/root-package.json

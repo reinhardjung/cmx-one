@@ -28,6 +28,9 @@ export function registerAuthRoutes(r: Router, deps: AppDeps & { log: (m: string)
     return { user: req.user, simulated: req.sessionKind === 'dev', expiresAt: req.sessionExpiresAt! };
   }, { public: true });
 
+  /** Regel 182: Ist der Passkey noch frisch genug für heikle Aktionen? */
+  r.get('/api/v1/session/confirmation', async (req) => ({ confirmed: await req.confirmed() }));
+
   const oidc = registerOidcRoutes(r, deps);
 
   r.post('/api/v1/session/logout', async (req) => {

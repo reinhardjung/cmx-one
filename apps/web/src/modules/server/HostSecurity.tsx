@@ -16,6 +16,7 @@ import {
   countryName,
   SERVER_JOB_STATE_TEXT,
   WAF_MODE_TEXT,
+  WAF_STAGE_TEXT,
   type GeoMode,
   type HostIntent,
   type ServerJob,
@@ -29,6 +30,7 @@ import { AlertTriangle, Button, Dialog, FormGrid, IconButton, NumberField, notif
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
+import { PortList } from './HostPorts';
 
 const JOB_TONE: Record<ServerJobState, Tone> = { queued: 'neutral', running: 'accent', succeeded: 'success', failed: 'danger', unknown_result: 'warning', cancelled: 'neutral', expired: 'neutral' };
 const STATE_TONE: Record<string, Tone> = { active: 'success', installed: 'success', connected: 'success', enabled: 'success', writable: 'success', no: 'success', inactive: 'warning', disconnected: 'warning', pending: 'warning', disabled: 'warning', readonly: 'warning', missing: 'warning', yes: 'warning', not_installed: 'neutral', unknown: 'neutral', no_permission: 'neutral', error: 'danger' };
@@ -151,6 +153,7 @@ export function HostSecurityCard({ serverId, dirty, onChanged }: { serverId: str
   const st = useLoad(() => api.hostSecurity.status(serverId), [api, serverId, tick]);
   const jobs = useLoad(() => api.hostSecurity.jobs(serverId), [api, serverId, tick]);
   const containers = useLoad(() => api.hostSecurity.containers(serverId), [api, serverId, tick]);
+  const ports = useLoad(() => api.hostSecurity.ports(serverId), [api, serverId, tick]);
   const [intent, setIntent] = useState<(HostIntent & { containerId: string; key: string }) | null>(null);
   const [busy, setBusy] = useState(false);
   const repairs = useLoad(() => api.hostSecurity.actions(serverId), [api, serverId, tick]);
@@ -296,6 +299,12 @@ export function HostSecurityCard({ serverId, dirty, onChanged }: { serverId: str
             ) : null}
           </>
         )}
+        {ports.value?.ports.length ? (
+          <div className="border-t border-[var(--border)] pt-3">
+            <span className="font-semibold">Offene Ports</span>
+            <PortList value={ports.value} onChange={ports.setValue} />
+          </div>
+        ) : null}
         {repairs.value && (canRepair('doctor') || repairs.value.reason || repairs.value.runs.length) ? (
           <div className="border-t border-[var(--border)] pt-3" data-testid="host-repairs">
             <div className="mb-2 flex items-center gap-2">
@@ -462,7 +471,7 @@ export function SiteSecurityCard({ instanceId, dirty: editorDirty }: { instanceI
           <p className="text-xs text-[var(--muted)]">Noch kein Land gewählt.</p>
         ) : null}
         <details open={draft.exclusions.length > 0}>
-          <summary className="cursor-pointer">Erweitert: WAF ({WAF_MODE_TEXT[draft.wafMode]}{draft.exclusions.length ? `, ${draft.exclusions.length} Ausnahmen` : ''})</summary>
+          <summary className="cursor-pointer">Erweitert: WAF ({draft.wafMode === 'auto' ? `Automatisch, ${WAF_STAGE_TEXT[d.wafStage as 0]}` : WAF_MODE_TEXT[draft.wafMode]}{draft.exclusions.length ? `, ${draft.exclusions.length} Ausnahmen` : ''})</summary>
           <div className="mt-2 space-y-3">
             <FormGrid cols={2}>
               <SelectField label="WAF-Modus" value={draft.wafMode} onChange={(v) => v && setDraft({ ...draft, wafMode: v as WafMode })} options={(Object.keys(WAF_MODE_TEXT) as WafMode[]).map((k) => ({ value: k, label: WAF_MODE_TEXT[k] }))} isDisabled={!admin} />
@@ -500,7 +509,7 @@ export function SiteSecurityCard({ instanceId, dirty: editorDirty }: { instanceI
             </Button>
           </div>
         ) : null}
-        <p className="text-xs text-[var(--muted)]">Die gespeicherte Richtlinie ist ein Sollwert. Angewendet wird sie erst nach Freigabe; lehnt Caddy die Konfiguration ab, bleibt die vorherige aktiv. Blockieren erst nach einer Testphase im Erkennungsmodus.</p>
+        <p className="text-xs text-[var(--muted)]">Die gespeicherte Richtlinie ist ein Sollwert. Angewendet wird sie erst nach Freigabe; lehnt Caddy die Konfiguration ab, bleibt die vorherige aktiv. Im Modus «Automatisch» beobachtet die Web-Firewall zuerst nur und blockiert dann in drei Stufen. Weist sie wahrscheinlich echte Besucher ab, stellt CMX One sie sofort zurück.</p>
   
         <ApproveDialog
           intent={intent}

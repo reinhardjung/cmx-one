@@ -35,7 +35,7 @@ bekommen keine Builds. Wird die Last zu gross: `gitrunner` auf einem eigenen VPS
 Forgejo ist in der täglichen Sicherung (`services/export.sh`, Volume `forgejo_data`, kurz angehalten).
 
 Alarmregeln prüfen (`docs/ALARMREGELN.md`):
-- CMX → Dateien → Ordner „CMX One“ → „Alarmregeln CMX One.pdf“ ist da.
+- CMX → Dateien → Support → Ordner „Handbücher“ → „Alarmregeln CMX One.pdf“ ist da.
 - Einstellungen → SMS und Alarmierung: E-Mail- und SMS-Empfänger eintragen, „Test“ senden.
 - Wazuh: auf einem Server zum Test `sudo useradd cmxtest && sudo userdel cmxtest` → nach einigen Minuten Ticket
   „[System] CMX: Neuer Benutzer auf dem Server (…)“ mit E-Mail; sonst `/var/ossec/logs/integrations.log` im

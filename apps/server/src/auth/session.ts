@@ -18,6 +18,8 @@ export interface ResolvedSession {
   kind: 'oidc' | 'dev';
   expiresAt: string;
   csrfHash: Buffer;
+  confirmedAt: string | null;
+  confirmHash: Buffer | null;
   user: SessionUser;
 }
 
@@ -66,7 +68,7 @@ export async function createSession(q: Queryable, cfg: ServerConfig, userId: str
 export async function resolveSession(q: Queryable, cfg: ServerConfig, sessionToken: string | undefined): Promise<ResolvedSession | null> {
   if (!sessionToken || sessionToken.length > 100) return null;
   const r = await q.query(
-    `SELECT s.id, s.kind, s.expires_at, s.csrf_hash, u.id AS user_id, u.display_name, u.email, u.role
+    `SELECT s.id, s.kind, s.expires_at, s.csrf_hash, s.confirmed_at, s.confirm_hash, u.id AS user_id, u.display_name, u.email, u.role
      FROM user_session s JOIN app_user u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.active`,
     [sha(sessionToken)],
@@ -81,6 +83,8 @@ export async function resolveSession(q: Queryable, cfg: ServerConfig, sessionTok
     kind: row.kind,
     expiresAt: row.expires_at,
     csrfHash: row.csrf_hash,
+    confirmedAt: row.confirmed_at,
+    confirmHash: row.confirm_hash,
     user: { id: row.user_id, displayName: row.display_name, email: row.email, role: row.role, permissions },
   };
 }

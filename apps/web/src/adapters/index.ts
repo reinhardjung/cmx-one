@@ -12,7 +12,8 @@ export async function loadApi(): Promise<CmxApi> {
     return m.createMockApi();
   }
   const h = await import('./http/http-api');
-  return h.createHttpApi();
+  const { requestConfirmation } = await import('../app/step-up');
+  return h.createHttpApi({ confirm: requestConfirmation });
 }
 
 export const ADAPTER_KIND: 'mock' | 'http' = __CMX_ADAPTER__;

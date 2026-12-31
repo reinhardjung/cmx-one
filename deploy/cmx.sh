@@ -36,6 +36,8 @@
 #   termix-setup      (CMX_TERMIX=1) Termix einrichten: Pocket-ID-Client, Notfall-Administrator, Connector, CMX-Plugin
 #   vpn-sperre [auto|an|aus]  NetBird-Sperre prüfen bzw. umstellen (Verwaltung und SSH nur über NetBird, Notschalter „aus“;
 #                     services/vpn/lock.sh); läuft alle 5 Minuten über cmx-vpn-lock.timer
+#   passkey-notfall [aus]  Notzugang (Regel 182): 30 Minuten lang braucht die Administration für heikle Aktionen keinen
+#                     Passkey, z. B. wenn Pocket ID ausgefallen ist; „aus“ beendet das sofort. Steht im Protokoll
 # Optionale Dienste in deploy/.env: CMX_POCKETID=1, CMX_OLLAMA=1, CMX_RUSTDESK=1 (+ CMX_RUSTDESK_HOST), CMX_KOPIA=1,
 #   CMX_TERMIX=1 (+ CMX_TERMIX_HOST), CMX_TLS=1 …
 set -euo pipefail
@@ -1690,6 +1692,21 @@ PY
     [[ " ${CMX_SERVICES:-} " == *" vpn "* && -f services/vpn/lock.sh ]] || { echo "NetBird ist nicht aktiv."; exit 0; }
     if [[ -s secrets/netbird_pat ]] && python3 services/vpn/netbird.py pflege; then hosting_agents >/dev/null || true; fi
     bash services/vpn/lock.sh
+    ;;
+  passkey-notfall)
+    # Regel 182: nur wer auf dem Server Administrator ist, kommt hierher. Angemeldet sein muss man in CMX One trotzdem
+    load_env
+    case "${2:-}" in
+      "") until="now() + interval '30 minutes'"; note="Notzugang auf dem Server: 30 Minuten ohne Passkey-Bestätigung" ;;
+      aus) until="'-infinity'"; note="Notzugang auf dem Server beendet" ;;
+      *) echo "Erwartet: passkey-notfall [aus]" >&2; exit 2 ;;
+    esac
+    compose exec -T db psql -U cmx -d cmx -q -1 -v ON_ERROR_STOP=1 \
+      -c "UPDATE confirmation_override SET until = $until" \
+      -c "INSERT INTO audit_log (actor_name, entity, entity_id, action, summary) VALUES ('System', 'session', 'passkey-notfall', 'login', '$note')"
+    if [[ -z "${2:-}" ]]; then
+      echo "Heikle Aktionen gehen für die Administration bis $(date -d '+30 minutes' +%H:%M) ohne Passkey. Vorher beenden: ./cmx.sh passkey-notfall aus"
+    else echo "Der Passkey wird wieder verlangt."; fi
     ;;
   hosting-agents)
     # Anmeldedaten der Agenten für Hosting-Server (Beszel, PatchMon) bereitstellen, App bei neuen Werten neu starten

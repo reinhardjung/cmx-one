@@ -98,7 +98,7 @@ export function registerSigningRoutes(r: Router, { db }: AppDeps): void {
       await audit(tx, actor, 'settings', id, prev ? 'update' : 'create', `Signaturzertifikat ${prev ? 'erneuert' : 'erzeugt'} (${subject.commonName}, gültig bis ${zoneDay(notAfter)})`);
       return status(tx);
     });
-  });
+  }, { stepUp: true });
 
   r.post('/api/v1/signing/enabled', async (req) => {
     const actor = actorOf(req);

@@ -2,7 +2,7 @@
  * Alarmregeln von CMX One – die EINE Quelle (Entscheid 13.12.2026).
  *
  * Aus diesem Katalog entstehen:
- * - das PDF „Alarmregeln CMX One“ im Modul Dateien (Ordner „CMX One“), bei jeder Änderung als neue Version
+ * - das PDF „Alarmregeln CMX One“ im Modul Dateien (Support → „Handbücher“), bei jeder Änderung als neue Version
  * - die Schwellen der Wazuh-Abfrage (deploy/services/wazuh/alarms.py, Wazuh 5 hat keine Integrationen mehr) und der
  *   PatchMon-Abfrage (deploy/services/patchmon/alarms.py)
  * - die Ticket-Priorität und die Kanäle (E-Mail, SMS) im Alarm-Eingang von CMX
@@ -294,10 +294,10 @@ export const ALERT_RULES: readonly AlertRule[] = [
   {
     id: 'S5',
     source: 'system',
-    title: 'Web-Firewall: bereit zum Blockieren oder Fehlalarm',
+    title: 'Web-Firewall: Fehlalarm prüfen oder bereit zum Blockieren',
     trigger:
-      'CMX One liest jede Stunde, was die Web-Firewall der Websites aufgeschrieben hat. Ticket, wenn eine Website 14 Tage ohne Fehlalarm beobachtet wurde und Angriffe jetzt abweisen kann, wenn echte Besucher abgewiesen würden, wenn eine gespeicherte Einstellung nicht angewendet ist oder das Protokoll nicht lesbar ist. Umgestellt wird nie von selbst.',
-    technical: 'Protokoll von Coraza je Website, nur Anfragen über dem Anomalielimit (Regel 949110). Echter Besucher: kam von einer Seite der Website, kein Scanner, angemeldet oder mindestens zwei verschiedene Besucher.',
+      'CMX One liest jede Stunde, was die Web-Firewall der Websites aufgeschrieben hat. Im Modus „Automatisch“ stellt sie sich in drei Stufen selbst schärfer: eindeutige Angriffe nach 3 Tagen, wahrscheinliche und danach alle verdächtigen nach je 14 Tagen ohne Fehlalarm. Ticket, wenn echte Besucher abgewiesen würden, wenn eine gespeicherte Einstellung nicht angewendet ist oder das Protokoll nicht lesbar ist. Wurde „Erkennungsmodus“ von Hand gewählt, kommt nach 14 Tagen ohne Fehlalarm ein Ticket, dass die Website jetzt blockieren kann.',
+    technical: 'Protokoll von Coraza je Website, nur Anfragen über dem Anomalielimit (Regel 949110) oder ab 5 Punkten darunter (Regel 9900002). Stufen: Limit 15, 10, 5. Echter Besucher: kam von einer Seite der Website, kein Scanner, angemeldet oder mindestens zwei verschiedene Besucher.',
     severity: 'info',
     priority: 'normal',
     channels: ['email'],
@@ -309,7 +309,7 @@ export const ALERT_RULES: readonly AlertRule[] = [
     id: 'S6',
     source: 'system',
     title: 'Web-Firewall weist wahrscheinlich echte Besucher ab',
-    trigger: 'Auf einer Website mit eingeschaltetem Blockieren wurden Anfragen abgewiesen, die nach echten Besuchern aussehen.',
+    trigger: 'Auf einer Website mit eingeschaltetem Blockieren wurden Anfragen abgewiesen, die nach echten Besuchern aussehen. Im Modus „Automatisch“ stellt CMX One die Web-Firewall dort sofort selbst zurück.',
     technical: 'wie S5, nur tatsächlich abgewiesene Anfragen seit dem Umstellen',
     severity: 'warning',
     priority: 'high',
@@ -348,7 +348,7 @@ export const ALERT_RULES: readonly AlertRule[] = [
     source: 'system',
     title: 'Nötige Ports sind zu oder unbekannte offen',
     trigger:
-      'CMX-Server und Hosting-Server: Fehlt in der Firewall des Servers ein nötiger Port, öffnet CMX One ihn selbst und schreibt eine Notiz an den Server. Ticket, wenn ein Port trotzdem zweimal hintereinander von aussen nicht erreichbar ist (meist die Firewall beim Anbieter), wenn eine eigene Regel ihn sperrt oder wenn ein unbekanntes Programm aus dem Internet erreichbar ist. Geschlossen wird nie etwas von selbst.',
+      'CMX-Server und Hosting-Server: Fehlt in der Firewall des Servers ein nötiger Port, öffnet CMX One ihn selbst und schreibt eine Notiz an den Server. Ticket, wenn ein Port trotzdem zweimal hintereinander von aussen nicht erreichbar ist (meist die Firewall beim Anbieter), wenn eine eigene Regel ihn sperrt oder wenn ein unbekanntes Programm aus dem Internet erreichbar ist. Ein neuer unbekannter Port wird nach 24 Stunden ohne Antwort geschlossen, ausser auf Servern, die CMX One nicht eingerichtet hat. Der eigene Zugang und nötige Ports werden nie geschlossen.',
     technical: 'Skript cmx-ports (CMX-Server alle 15 Minuten, Hosting-Server jede Stunde). Von aussen: Hosting-Server ab dem CMX-Server (80, 443), CMX-Server ab dem ältesten Hosting-Server (TCP der eingeschalteten Dienste ohne 25 und Meetings); UDP ist nicht prüfbar.',
     severity: 'warning',
     priority: 'high',
@@ -373,7 +373,7 @@ export const ALERT_PRINCIPLES: readonly string[] = [
 /** Änderungsprotokoll der Regeln (neueste zuerst) – wird ins PDF übernommen */
 export const ALERT_RULES_CHANGELOG: readonly { date: string; text: string }[] = [
   { date: '2026-12-31', text: 'Sicherung (S7): auch wenn die wöchentliche Probe des Zurückspielens scheitert oder ausbleibt.' },
-  { date: '2026-12-31', text: 'Neu: Web-Firewall bereit zum Blockieren oder wahrscheinlicher Fehlalarm (S5), Web-Firewall weist wahrscheinlich echte Besucher ab (S6), Sicherung ausserhalb des Servers (S7), Instanzschlüssel sicher aufbewahrt (S8), nötige Ports zu oder unbekannte offen (S9). S1: Fehlt auf einem anderen Server schon länger eine Firewall oder CrowdSec, kommt einmal ein Ticket (nur E-Mail).' },
+  { date: '2026-12-31', text: 'Neu: Web-Firewall bereit zum Blockieren oder wahrscheinlicher Fehlalarm (S5), Web-Firewall weist wahrscheinlich echte Besucher ab (S6), Sicherung ausserhalb des Servers (S7), Instanzschlüssel sicher aufbewahrt (S8), nötige Ports zu oder unbekannte offen, neue unbekannte schliesst CMX One nach 24 Stunden ohne Antwort (S9). Die Web-Firewall stellt sich im Modus „Automatisch“ selbst schärfer und bei abgewiesenen Besuchern zurück. S1: Fehlt auf einem anderen Server schon länger eine Firewall oder CrowdSec, kommt einmal ein Ticket (nur E-Mail).' },
   { date: '2026-12-29', text: 'Sicherheitslücken (W5): ein Ticket je Server mit allen Lücken, auch ohne verfügbares Update; es schliesst sich selbst. Dieselben Lücken melden sich nicht mehr zusätzlich über W1 und W3; neue kritische Lücken melden sich weiterhin per SMS (W7). Neu S4: Ticket, wenn CMX One einen Server zweimal hintereinander nicht abfragen kann. Texte der Wazuh-Tickets auf Deutsch.' },
   { date: '2026-12-22', text: 'Neustart eines Hosting-Servers aus CMX One: Ausfallmeldungen seiner Websites warten bis 5 Minuten nach dem Neustart und kommen nur, wenn der Ausfall bleibt.' },
   { date: '2026-12-20', text: `Website-Sicherungen auf den Hosting-Servern (S3): Ticket, wenn die jüngste Sicherung einer Website älter als ${SITE_BACKUP_STALE_HOURS} Stunden ist, fehlt oder fehlgeschlagen ist.` },

@@ -76,6 +76,7 @@ import {
   GEO_MODE_TEXT,
   SERVER_JOB_TEXT,
   WAF_MODE_TEXT,
+  wafEffective,
   PLATFORM_STATE_TEXT,
   SUPPORT_GRANT_MINUTES,
   shownState,
@@ -3920,6 +3921,17 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     hostSecurity: {
+      // Offene Ports liest nur der Server
+      async ports(serverId) {
+        await gate('servers.read', 'read');
+        return { serverId, ports: [] };
+      },
+      async decidePort() {
+        throw new ApiError('not_found', 'Dieser Port ist auf dem Server nicht (mehr) offen.');
+      },
+      async ticketPorts() {
+        return null;
+      },
       async status(serverId) {
         await gate('servers.read', 'read');
         hsWork();
@@ -4013,12 +4025,12 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         hsWork();
         const inst = db.state.collections.instances.find((x) => x.id === instanceId && !x.deletedAt);
         if (!inst) throw new ApiError('not_found', 'Instanz nicht gefunden.');
-        const p = hsState().policies[instanceId] ?? { policy: structuredClone(DEFAULT_SITE_POLICY), version: 0, appliedVersion: null, appliedAt: null };
+        const p = hsState().policies[instanceId] ?? { policy: structuredClone(DEFAULT_SITE_POLICY), wafStage: 0, version: 0, appliedVersion: null, appliedAt: null };
         const at = inst.serverId ? hsState().checked[inst.serverId] : null;
         return {
           ...structuredClone(p),
           domain: inst.domain,
-          observed: at ? { domain: inst.domain, wafMode: p.appliedVersion ? p.policy.wafMode : 'detection', geo: p.appliedVersion && p.policy.geoMode !== 'off' ? `${p.policy.geoMode}:${p.policy.geoCountries.join(',')}` : 'off', imported: true } : null,
+          observed: at ? { domain: inst.domain, wafMode: p.appliedVersion ? wafEffective(p.policy, 0).mode : 'detection', geo: p.appliedVersion && p.policy.geoMode !== 'off' ? `${p.policy.geoMode}:${p.policy.geoCountries.join(',')}` : 'off', imported: true } : null,
         };
       },
       async savePolicy(instanceId, policy, expectedVersion) {
@@ -4028,7 +4040,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
         const cur = hsState().policies[instanceId];
         if ((cur?.version ?? 0) !== expectedVersion) throw new ApiError('conflict', 'Die Richtlinie wurde inzwischen geändert. Bitte neu laden.');
-        hsState().policies[instanceId] = { policy: clean, version: (cur?.version ?? 0) + 1, appliedVersion: cur?.appliedVersion ?? null, appliedAt: cur?.appliedAt ?? null };
+        hsState().policies[instanceId] = { policy: clean, wafStage: 0, version: (cur?.version ?? 0) + 1, appliedVersion: cur?.appliedVersion ?? null, appliedAt: cur?.appliedAt ?? null };
         audit('instance', instanceId, 'update', `Sicherheitsrichtlinie gespeichert: WAF ${WAF_MODE_TEXT[clean.wafMode]}, GeoBlocking ${GEO_MODE_TEXT[clean.geoMode]}`);
         db.persist();
         return structuredClone(hsState().policies[instanceId]!);

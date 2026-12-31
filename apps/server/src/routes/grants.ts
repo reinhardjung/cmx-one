@@ -105,5 +105,5 @@ export function registerGrantRoutes(r: Router, { db }: AppDeps): void {
       await audit(tx, actor, 'lookup', id, 'update', `Gruppe „${g.label}“: ${userIds.length} Mitglieder`);
       return (await tx.query('SELECT user_id FROM project_group_member WHERE group_id = $1 ORDER BY user_id', [id])).rows.map((x) => x.user_id as string);
     });
-  });
+  }, { stepUp: true });
 }

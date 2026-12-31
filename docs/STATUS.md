@@ -14,7 +14,7 @@ Stand: 08.12.2026. Produktiv auf dem eigenen VPS (one.cloudmeister.one, Release-
 | Websites | **umgesetzt 07.12.2026** (Migration 0068): Shop → Websites, Repo aus Vorlage in Forgejo, signierte Build-Meldung, Auslieferung über den CMX-Zugang (seit 20.12.2026 immer statisch auf den Hosting-Server), Zurücksetzen, Domains – Live-Abnahme mit Forgejo und Werkstatt-VPS offen | `docs/WEBSITES-PLAN.md` |
 | Export und Import je Liste | **umgesetzt 29.12.2026** (Regel 161): 19 Listen als ZIP, auch auf ein anderes CMX One, mit Anhängen, Bildern, Zusatzfeldern, Personen und Archiv; Fehlendes wird genannt | `tests/server/portability.test.ts`, `tests/e2e/export-import.spec.ts` |
 | Sicherung mit Löschsperre ausserhalb des Servers | **umgesetzt 31.12.2026** (Migration 0197, Regel 183): ganzer Ablauf und nachgestellter Angriff an einem echten Ceph-Speicher mit Object Lock geprüft. Offen: ein Lauf beim Speicher-Anbieter und auf einem echten Server |
-| Web-Firewall auswerten, Sicherheitsaufgaben als Ticket | **umgesetzt 31.12.2026** (Migration 0191, Regel 179, Alarmregeln S5 bis S9, Termix-Plugin 3.15.0): Abfrage mit echtem Caddy und Coraza geprüft, Tickets mit nachgebildeten Daten. Offen: ein Lauf auf einem echten Hosting-Server; die Adresse von CMX One selbst ist nicht dabei. **Ports** (S9): mit echtem ufw 0.36.2 geprüft, nicht mit echtem Docker, systemd und SSH zusammen | `tests/unit/ports-script.test.ts`, `tests/server/ports.test.ts`, `tests/unit/waf-watch.test.ts`, `tests/server/waf-watch.test.ts` |
+| Web-Firewall auswerten, Sicherheitsaufgaben als Ticket | **umgesetzt 31.12.2026** (Migration 0191, Regel 179, Alarmregeln S5 bis S9, Termix-Plugin 3.15.0): Abfrage mit echtem Caddy und Coraza geprüft, Tickets mit nachgebildeten Daten. Offen: ein Lauf auf einem echten Hosting-Server; **Automatisch schärfer, unbekannte Ports schliessen** (Regel 184, Migrationen 0199 und 0200): Port-Sperren mit echtem ufw und iptables in getrennten Netzen geprüft; die Regeln vor CMX One mit echtem Caddy und 1537 verschiedenen Anfragen aus den Servertests (abgewiesen nur nachgestellte Angriffe). Offen: echtes Docker mit systemd. **Ports** (S9): mit echtem ufw 0.36.2 geprüft, nicht mit echtem Docker, systemd und SSH zusammen | `tests/unit/ports-script.test.ts`, `tests/server/ports.test.ts`, `tests/unit/waf-watch.test.ts`, `tests/server/waf-watch.test.ts` |
 | Verständliche System-Tickets | **umgesetzt 29.12.2026** (Migration 0183, Regel 163, Alarmregeln W5 und S4): mit nachgebildeten Wazuh-Daten geprüft. Offen: ein Lauf mit echtem Wazuh nach dem Update, alte Tickets mit Rohtext müssen sich dort selbst schliessen | `tests/unit/wazuh-alarms.test.ts`, `tests/server/alarms.test.ts`, `tests/server/server-security.test.ts` |
 | CMX-Erweiterung in Termix bleibt an | **umgesetzt 29.12.2026** (Regel 164): mit echtem Termix 26.12.2 auf dem Mac geprüft (Auswahl erledigen, ausschalten, selbst einschalten). Offen: ein Lauf auf einem Server nach dem Update | `tests/unit/termix-plugin-deploy.test.ts`, `tests/server/host-security.test.ts`, `tests/server/server-security.test.ts` |
 | Übergabe an Banana, Abacus und bexio | **umgesetzt 27.12.2026** (Migration 0169, Regel 135): mit erfundenen Belegen und einem nachgebildeten bexio geprüft. Offen: Testdateien beim Treuhänder in Banana und Abacus einlesen, Verbindung mit einem bexio-Testkonto. |
@@ -52,7 +52,7 @@ Stand: 08.12.2026. Produktiv auf dem eigenen VPS (one.cloudmeister.one, Release-
 - `npm run test:e2e:backend` – 132/132 gegen echtes Backend
 - `npm run test:e2e:oidc` – 3/3 gegen echtes Pocket ID
 - `npm audit --omit=dev` – 0 Schwachstellen
-- Live auf dem VPS: Mail (DNS, DKIM, SPF, DMARC, PTR, IMAP/SMTP, Zustellung), Export der Zusatzdienste (Prüfsummen, 9 Dienste) und tägliche Sicherung mit Diensten, Kopia-Ziel bei Contabo (eigener Bucket lesen/schreiben/löschen)
+- Live auf dem VPS: Mail (DNS, DKIM, SPF, DMARC, PTR, IMAP/SMTP, Zustellung), Export der Zusatzdienste (Prüfsummen, 9 Dienste) und tägliche Sicherung mit Diensten, Kopia-Ziel beim Speicher-Anbieter (eigener Bucket lesen/schreiben/löschen)
 
 ## Bekannte Einschränkungen
 
@@ -66,7 +66,7 @@ Stand: 08.12.2026. Produktiv auf dem eigenen VPS (one.cloudmeister.one, Release-
 
 | Schweregrad | Risiko | Auswirkung |
 |---|---|---|
-| mittel | Contabo-Rolle „S3 Read and Write“ erlaubt dem Backup-Benutzer, eigene Buckets anzulegen; Isolation zwischen Kunden erst mit zweitem Kunden-Bucket geprüft | gestohlener Kundenschlüssel kann Speicher auf Betreiberkosten belegen |
+| mittel | Rolle „S3 Read and Write“ erlaubt dem Backup-Benutzer, eigene Buckets anzulegen; Isolation zwischen Kunden erst mit zweitem Kunden-Bucket geprüft | gestohlener Kundenschlüssel kann Speicher auf Betreiberkosten belegen |
 | mittel | Wiederherstellung der Zusatzdienste nur auf Vollständigkeit geprüft, noch keine Probe auf einem Testserver | Fehler beim Zurückspielen fallen erst im Ernstfall auf |
 | niedrig | Wazuh-Dashboard: nach der Schranke zusätzlich Wazuh-Anmeldung `admin` | doppelte Anmeldung, kein SSO |
 | erledigt 13.12.2026 | MiroTalk (Digest), Frigate 0.18.3, ScreenTinker 3.2.6 fest; überschreibbar mit `CMX_MEET_IMAGE`, `CMX_FRIGATE_IMAGE`, `CMX_DISPLAY_IMAGE` | Updates nur noch bewusst |

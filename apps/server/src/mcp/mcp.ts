@@ -18,7 +18,8 @@ import type { Db } from '../db/pool';
 import { byResource } from '../entities';
 import type { Col, ChildDef } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
-import { RawResponse, type Req, type Router } from '../http/http';
+import { needsStepUp, RawResponse, type Req, type Router } from '../http/http';
+import { confirmationRequired } from '../auth/confirm';
 import { apiKeyBlocked, authenticateApiKey, type ApiKeyAuth } from './api-keys';
 
 export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -388,11 +389,14 @@ async function readBody(raw: IncomingMessage, max: number): Promise<string> {
 /**
  * Interner Aufruf einer API-Route mit einem Benutzer (ohne Cookies/CSRF, gleiche Rechteprüfung wie die Oberfläche).
  * Genutzt vom KI-Zugang (MCP) und vom KI-Assistenten.
+ * confirmed (Regel 182): heikle Aktionen nur, wenn die Person ihren Passkey bestätigt hat. Beim MCP-Zugang gilt der
+ * API-Schlüssel mit Recht „deploy“ als Freigabe; einen Schlüssel zu erstellen verlangt den Passkey.
  */
-export function internalCall(router: Router, keys: KeyRing, user: SessionUser, ip: string | null): Ctx['call'] {
+export function internalCall(router: Router, keys: KeyRing, user: SessionUser, ip: string | null, confirmed: boolean): Ctx['call'] {
   return async (method, path, opts = {}) => {
     const m = router.match(method, path);
     if (!m || m === 'method' || m.route.opts.public) throw new ApiError('not_found', 'Unbekannte Adresse.');
+    if (!confirmed && needsStepUp(m.route.opts, m.params)) throw confirmationRequired();
     const raw = { headers: opts.ifMatch !== undefined ? { 'if-match': String(opts.ifMatch) } : {}, socket: {} } as unknown as IncomingMessage;
     const req: Req = {
       raw,
@@ -406,6 +410,7 @@ export function internalCall(router: Router, keys: KeyRing, user: SessionUser, i
       sessionId: null,
       sessionKind: null,
       sessionExpiresAt: null,
+      confirmed: async () => confirmed,
       body: async () => structuredClone(opts.body),
       keys,
     };
@@ -424,7 +429,7 @@ export interface McpDeps {
 }
 
 export function createMcpHandler({ db, config, router, keys, log }: McpDeps) {
-  const makeCall = (auth: ApiKeyAuth, ip: string | null): Ctx['call'] => internalCall(router, keys, auth.user, ip);
+  const makeCall = (auth: ApiKeyAuth, ip: string | null): Ctx['call'] => internalCall(router, keys, auth.user, ip, true);
 
   async function dispatch(msg: Json, auth: ApiKeyAuth, ip: string | null): Promise<Json | null> {
     const id = msg.id;

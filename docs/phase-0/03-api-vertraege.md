@@ -13,7 +13,7 @@
 | Papierkorb | `DELETE /api/v1/<res>/<id>` (+ If-Match) | setzt `deleted_at` |
 | Wiederherstellen / Archiv / Duplizieren | `POST …/restore`, `…/archive`, `…/duplicate` | |
 
-**Fehlermodell:** `{ code, message, fieldErrors[] }` mit `code ∈ unauthenticated | forbidden | not_found | validation | conflict | duplicate | unavailable | internal` (HTTP 401/403/404/422/409/409/503/500).
+**Fehlermodell:** `{ code, message, fieldErrors[] }` mit `code ∈ unauthenticated | forbidden | confirmation_required (Regel 182, 403) | not_found | validation | conflict | duplicate | unavailable | internal` (HTTP 401/403/404/422/409/409/503/500).
 
 **Sicherheit je Mutation:** Session-Cookie (HttpOnly, Secure, SameSite=Strict), `X-CSRF-Token` + Origin-Prüfung, Rechteprüfung, Audit-Eintrag, Grössen-/Typprüfung bei Uploads.
 

@@ -29,8 +29,10 @@ for (const [name, friendlyName] of [['cmx_admin', 'CMX Admin'], ['cmx_readonly',
   groups[name] = (await list('/user-groups')).find((g) => g.name === name) ?? (await call('POST', '/user-groups', { name, friendlyName }));
 }
 const users = {};
-for (const [username, first, last, group] of [['ada', 'Ada', 'Test', 'cmx_admin'], ['lea', 'Lea', 'Leser', 'cmx_readonly'], ['kim', 'Kim', 'Ohnegruppe', null]]) {
+for (const [username, first, last, group] of [['ada', 'Ada', 'Test', 'cmx_admin'], ['lea', 'Lea', 'Leser', 'cmx_readonly'], ['kim', 'Kim', 'Ohnegruppe', null], ['pia', 'Pia', 'Passkey', 'cmx_admin']]) {
   let u = (await list('/users')).find((x) => x.username === username);
+  // Pia legt im Test selbst einen Passkey an (Regel 182): jeder Lauf beginnt ohne
+  if (u && username === 'pia') u = void (await call('DELETE', `/users/${u.id}`));
   u ??= await call('POST', '/users', { username, email: `${username}@example.invalid`, firstName: first, lastName: last, displayName: `${first} ${last}`, isAdmin: false });
   await call('PUT', `/users/${u.id}/user-groups`, { userGroupIds: group ? [groups[group].id] : [] });
   users[username] = u.id;
