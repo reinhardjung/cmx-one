@@ -48,7 +48,7 @@ s.box(322, 326, 94, 62, 'NetBird', ['VPN für die', 'Verwaltung'], fill='#E3F5F1
 s.box(14, 396, 402, 74, 'Zusatzdienste je nach Paket', ['Guard: Uptime Kuma, Beszel, PatchMon, Wazuh, FleetDM · Web: Git, Newsletter,', 'Formulare, Statistik · Team: Meetings, Fernwartung · Mail: Mailserver, Webmail', 'Display: Bildschirme, Kameras · Shop · Business: Kundenportal'], size=11.5, lsize=9.2)
 s.box(14, 478, 196, 36, 'Terminal (Termix)', ['einziger SSH-Weg von CMX One'], size=11, lsize=9)
 s.box(220, 478, 196, 36, 'Datenbank und Dateien', ['von aussen nie erreichbar'], size=11, lsize=9)
-s.box(14, 522, 402, 34, 'Sicherungen, täglich', ['auf dem Server, dazu Kopie bei einem zweiten Anbieter'], size=11, lsize=9)
+s.box(14, 522, 402, 34, 'Sicherungen, täglich', ['auf dem Server, dazu Kopie an einem zweiten Standort'], size=11, lsize=9)
 # Website-Server
 s.rect(510, 210, 170, 356, '#F8FAFD', LINE, 9); s.text(522, 230, 'Website-Server', 13.5, True, anchor='start'); s.text(522, 243, '203.0.113.20', 9.6, False, X, 'start')
 s.box(520, 252, 150, 46, 'ufw und CrowdSec', ['80, 443 offen, SSH nur', 'VPN und CMX-Server'], size=11, lsize=9, **FW)

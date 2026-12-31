@@ -2,7 +2,7 @@
 title: CMX One – Globaler Netzwerkplan
 subtitle: Aufbau · Firewall · VPN · Arbeitsplätze · Sicherungen
 kicker: Handbuch
-version: 1.2
+version: 1.3
 date: 31.12.2026
 author: CMX One
 ---
@@ -429,7 +429,7 @@ Beim Thin Client gehört nur der **VPS** ins VPN, damit du ihn warten kannst. De
 |---|---|---|
 | CMX One: Datenbank, Dateien, Zusatzdienste | täglich in der Nacht, 14 Tage | auf dem CMX-Server |
 | Websites: Dateien und Datenbank | täglich in der Nacht, 14 Stände | auf dem Website-Server |
-| CMX One, zweite Kopie mit Kopia | täglich um 03:30, 30 Tage und 12 Monatsstände | S3-Speicher bei einem anderen Anbieter |
+| CMX One, zweite Kopie mit Kopia | täglich um 03:30, 30 Tage und 12 Monatsstände | S3-Speicher an einem zweiten Standort |
 
 > [!WARNING] Eine Sicherung auf demselben Server genügt nicht
 > Fällt der Server ganz aus oder verschlüsselt ihn ein Angreifer, ist sie auch weg. Du brauchst eine Kopie an einem anderen Ort.
@@ -438,13 +438,13 @@ Beim Thin Client gehört nur der **VPS** ins VPN, damit du ihn warten kannst. De
 
 ### Die Kopie an einem anderen Ort, mit Kopia
 
-Jede Nacht geht zusätzlich eine Kopie in einen S3-Speicher bei einem **zweiten Anbieter**. So sind die Sicherungen noch da, wenn dein Konto beim Server-Anbieter gehackt oder gesperrt wird.
+Jede Nacht geht zusätzlich eine Kopie in einen S3-Speicher an einem **zweiten Standort**, beim gleichen oder bei einem anderen Anbieter. Den Unterschied zeigt 8.6.
 
 Das übernimmt **Kopia**, ein freies Sicherungsprogramm in CMX One. Du richtest es unter **System → Backup** ein.
 
 | Punkt | So funktioniert es |
 |---|---|
-| **Verschlüsselt** | Die Kopie wird vor dem Verschicken verschlüsselt. Der andere Anbieter kann sie nicht lesen. |
+| **Verschlüsselt** | Die Kopie wird vor dem Verschicken verschlüsselt. Der Anbieter des Speichers kann sie nicht lesen. |
 | **Löschsperre** | 30 Tage im strengen Modus **«Compliance»**: Niemand kann die Kopie vorher löschen, auch du nicht. Kapitel 9 erklärt es an einem Beispiel. |
 | **Speicherplatz** | Ein Bucket je CMX One, benannt wie die Adresse: `one.beispiel.ch`, darin der Ordner `cmx-one`. CMX One legt ihn selbst an, gleich mit Löschsperre. |
 | **Websites** <span class="badge geplant">GEPLANT</span> | Kopia holt die Tagessicherungen vom Website-Server ab und legt sie im selben Bucket unter `sites` ab. |
@@ -521,15 +521,21 @@ CMX One sichert seine eigenen Daten. **Den VPS selbst schützt du zusätzlich, u
 > [!NOTE] CMX One steuert die Gesamtsicherung nicht
 > CMX One zeigt ihren Stand auch nicht an. Setzt du eine ein, richte in ihrer Konsole Meldungen ein.
 
-### Wo soll die Gesamtsicherung liegen?
+### Wo sollen die Sicherungen liegen?
 
-| Ort | Schützt vor Ausfall oder Brand am Standort | Schützt, wenn dein Konto gehackt oder gesperrt wird |
-|---|---|---|
-| anderes Netz, aber **dasselbe Rechenzentrum** | nein | nein |
-| **anderer Standort** beim selben Anbieter | ja | nein |
-| **anderer Anbieter** mit eigenem Konto | ja | ja |
+Das gilt für den S3-Speicher von Kopia und für die Gesamtsicherung.
 
-**Am besten ist ein anderer Anbieter**, mindestens aber ein **anderer Standort**. Nur ein anderes Netz genügt nicht: Bei einem Brand wäre alles zusammen weg. Nimm ein eigenes Konto mit Zwei-Faktor-Anmeldung und übe das Zurückspielen.
+| Ort | Brand oder Ausfall am Standort | Konto des Servers gehackt | Anbieter sperrt dich oder geht in Konkurs |
+|---|---|---|---|
+| **gleiches Rechenzentrum**, nur anderes Netz | nicht geschützt | nur mit Löschsperre | nicht geschützt |
+| **gleicher Anbieter**, zweiter Standort, eigenes Konto, Löschsperre | geschützt | geschützt | nicht geschützt |
+| **anderer Anbieter**, eigenes Konto, Löschsperre | geschützt | geschützt | geschützt |
+
+**Beide Wege mit zweitem Standort sind gut.** Beim gleichen Anbieter hast du nur einen Vertrag und einen Ansprechpartner. Ein anderer Anbieter schützt zusätzlich, wenn der erste ganz ausfällt.
+
+- **Eigenes Konto** heisst: eigene Anmeldung mit Zwei-Faktor-Anmeldung, nicht dieselbe wie für den Server.
+- **Zweiter Standort** heisst: ein anderes Rechenzentrum in einer anderen Gegend. Liegt es in einem anderen Land, kläre vorher den Datenschutz.
+- **Bleibst du beim gleichen Anbieter**, lade ab und zu einen Gesamtexport herunter (8.3) und bewahre ihn bei dir auf.
 
 > [!WARNING] Löschsperre immer im Modus «Compliance» einschalten
 > Diesen Modus kann niemand mehr ausschalten, auch kein Angreifer mit deinem Konto. Im Modus «Governance» kann das ein Administrator. Überlege dir die Frist gut: Auch du kannst sie danach nicht verkürzen. Was die Sperre bringt, zeigt Kapitel 9.
@@ -607,7 +613,7 @@ Diese fünf Punkte gehören zusammen. Kein Server ist unangreifbar. Das Paket so
 | | Web-Firewall blockiert: Websites in Stufen, vor CMX One eindeutige Angriffe | vorhanden |
 | **3 Früh merken** | Lücken und Angriffe kommen als Ticket der Gruppe «System» | vorhanden |
 | | Sicherheitsupdates am selben Tag | Website-Server vorhanden, übrige <span class="badge geplant">GEPLANT</span> |
-| **4 Schaden begrenzen** | Verschlüsselte Sicherungen mit Löschsperre bei einem zweiten Anbieter, jede Woche von selbst geprobt | vorhanden, Kapitel 8 |
+| **4 Schaden begrenzen** | Verschlüsselte Sicherungen mit Löschsperre an einem zweiten Standort, jede Woche von selbst geprobt | vorhanden, Kapitel 8 |
 | | Den ganzen VPS täglich sichern, Snapshot vor Updates, unabhängig von CMX One | richtest du ein, Kapitel 8 |
 | **5 Fremder Blick** | Eine unabhängige Firma versucht, CMX One zu knacken (Penetrationstest), **bevor** Sicherheit als Leistung verkauft wird. Eigene Fehler übersieht man leicht. | <span class="badge geplant">GEPLANT</span> |
 
@@ -634,7 +640,7 @@ Sonst könnte jemand an deinem offenen Computer Befehle an Server schicken oder 
 | Website-Server: eigene Firewall, danach «Server vorbereiten» | ☐ |
 | Scanner: eigene Firewall mit nur einer Regel | ☐ |
 | Tägliches Backup des VPS beim Server-Anbieter eingeschaltet | ☐ |
-| Für später: Gesamtsicherung bei einem anderen Anbieter oder Standort | ☐ |
+| Für später: Gesamtsicherung an einem zweiten Standort | ☐ |
 | Vor jedem grösseren Update: Snapshot erstellt | ☐ |
 | Zuständige Person und Stellvertretung bestimmt, sie lesen die Tickets der Gruppe «System» | ☐ |
 
