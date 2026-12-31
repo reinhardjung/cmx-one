@@ -495,7 +495,7 @@ export function MeetingEditor({ id }: { id: string }) {
       return m;
     } catch (e) {
       setErr(e);
-      notify.error('Nicht gespeichert', errorMessage(e));
+      notify.error('Speichern fehlgeschlagen', errorMessage(e));
       return null;
     } finally {
       setSaving(false);
@@ -554,7 +554,7 @@ export function MeetingEditor({ id }: { id: string }) {
           MiroTalk ist für diese Installation noch nicht eingerichtet (CMX_MEET_URL). Planen und Tätigkeiten erfassen geht trotzdem; Raum und Einladungen folgen nach der Einrichtung.
         </p>
       ) : null}
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Meeting" icon={Video}>
             <FormGrid cols={3}>

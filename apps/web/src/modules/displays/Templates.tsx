@@ -233,7 +233,7 @@ function TemplateEditor({ id }: { id: string }) {
       return r;
     } catch (e) {
       setErr(e);
-      notify.error('Nicht gespeichert', errorMessage(e));
+      notify.error('Speichern fehlgeschlagen', errorMessage(e));
       return null;
     } finally {
       setSaving(false);
@@ -407,7 +407,7 @@ function TemplateEditor({ id }: { id: string }) {
           />
         }
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Vorlage" icon={LayoutTemplate}>
             <div className="flex flex-wrap gap-4 items-start">

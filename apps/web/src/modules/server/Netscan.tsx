@@ -48,11 +48,11 @@ export function NetscanPage() {
         entity="netscan"
         service={api.netscans}
         columns={columns}
-        rowLabel={(n) => `Netzscan ${n.customer}`}
+        rowLabel={(n) => `NetScan ${n.customer}`}
         defaultSort={{ field: 'createdAt', direction: 'desc' }}
         rowHref={(n) => href(`netscan/${n.id}`, 'system')}
         onNew={() => navigate(href('netscan/new', 'system'))}
-        emptyTitle="Noch keine Netzscans."
+        emptyTitle="Noch keine NetScans."
       />
       {status === 'error' ? (
         <ErrorState message={error} onRetry={reload} />

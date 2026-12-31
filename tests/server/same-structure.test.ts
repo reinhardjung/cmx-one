@@ -64,4 +64,16 @@ describe('Alle Module wie Kontakte (Regel 176)', () => {
     expect((await api.transactions.list(q({ receipt: 'gibt-es-nicht' }))).total).toBe(0);
     expect((await api.handovers.list(q({ contact: 'gibt-es-nicht' }))).total).toBe(0);
   });
+
+  it('Transaktion von Hand braucht einen Betrag, alte Einträge ohne Betrag bleiben speicherbar (Regel 178)', async () => {
+    const s = await startServer();
+    const c = new Client(s.url);
+    await c.login();
+    const api = c.api();
+    await expect(api.transactions.save({ data: { ...TX, amount: 0, bankAccountId: null } })).rejects.toMatchObject({ fieldErrors: [{ field: 'amount', message: 'Betrag fehlt.' }] });
+    const tx = await api.transactions.save({ data: { ...TX, bankAccountId: null } });
+    await s.db.query('UPDATE payment_transaction SET amount = 0 WHERE id = $1', [tx.id]);
+    const old = await api.transactions.get(tx.id);
+    expect(await api.transactions.save({ id: old.id, expectedVersion: old.version, data: { ...strip(old), counterparty: 'Neu' } })).toMatchObject({ amount: 0, counterparty: 'Neu' });
+  });
 });

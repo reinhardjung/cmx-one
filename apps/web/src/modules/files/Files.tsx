@@ -1,6 +1,6 @@
 import { regionNumber, lightToPlain } from '@cmx/contracts';
 import type { AuditEntry, FileArea, FileRecord } from '@cmx/contracts';
-import { Briefcase, Button, DateField, FolderKanban, IconButton, Image, Layers, LifeBuoy, Mail, Plug, Search, FileDropArea, Upload, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, X, type ColumnDef, type LucideIcon } from '@cmx/core';
+import { Briefcase, Button, DateField, FolderKanban, IconButton, Image, Layers, LifeBuoy, Mail, Plug, Search, FileDropArea, Upload, UploadList, FileText, FileVideo, formatBytes, notify, SelectField, StatusChip, TextField, useFormat, X, type ColumnDef, type LucideIcon, stopOnInvalidDate } from '@cmx/core';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useApp, useCan, useLookupLabel } from '../../app/context';
 import { errorMessage, useLoad } from '../../app/hooks';
@@ -542,6 +542,7 @@ function FilePanel({ file, onClose, onChanged }: { file: FileRecord; onClose: ()
   }
   const ro = !can('files.write');
   const save = async () => {
+    if (stopOnInvalidDate()) return;
     setSaving(true);
     try {
       const { id, version, createdAt, updatedAt, createdBy, updatedBy, deletedAt, archived, ...rest } = file;

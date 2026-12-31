@@ -268,7 +268,7 @@ export function AssistantPage({ id }: { id?: string }) {
                 ) : null}
                 <div ref={endRef} />
               </div>
-              <div className={`${chat ? 'mt-4' : 'mt-3'} flex items-end gap-2`}>
+              <div className={`${chat ? 'mt-4' : 'mt-3'} flex items-end gap-2 max-sm:flex-col max-sm:items-stretch`}>
                 <div
                   className="relative flex-1 min-w-0"
                   onKeyDownCapture={(e) => {

@@ -1,7 +1,7 @@
 import { leaveGuard } from '../../app/router';
 import { useLiveErrors } from '../../app/live-errors';
 import { isApiError, type PendingLookup, type RecordMeta, type ResourceService } from '@cmx/contracts';
-import { notify, type PendingValue } from '@cmx/core';
+import { notify, stopOnInvalidDate, type PendingValue } from '@cmx/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { notifySaveError } from '../../app/save-errors';
@@ -86,6 +86,7 @@ export function useEditor<T extends RecordMeta, I>(
 
   const saveNow = useCallback(
     async (override?: I): Promise<T | null> => {
+      if (stopOnInvalidDate()) return null;
       setSaving(true);
       setFieldErrors({});
       try {

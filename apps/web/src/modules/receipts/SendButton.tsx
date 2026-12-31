@@ -15,7 +15,7 @@ import {
   type SendReceiptCommand,
   type SendTime,
 } from '@cmx/contracts';
-import { Button, DateField, notify, RadioGroup, Send, SplitButton, TextField, useFormat } from '@cmx/core';
+import { Button, DateField, notify, RadioGroup, Send, SplitButton, TextField, useFormat, stopOnInvalidDate } from '@cmx/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -92,6 +92,7 @@ export function SendButton({ receipt, emails, makePdf, blocked, onSent }: { rece
   }, [api, outdated, load]);
 
   const send = async () => {
+    if (stopOnInvalidDate()) return;
     if (!receipt) return;
     if (mail && !mail.configured) return setDialog(true);
     setOpen(false);

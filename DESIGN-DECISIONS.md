@@ -500,3 +500,11 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - `tests/unit/module-structure.test.ts` prüft jede Seite aus `Routes.tsx` und lehnt Abweichungen ab. Bewusste Ausnahmen stehen dort mit Grund. Eine neue Ausnahme braucht den Wunsch des Inhabers.
 
 177. **Ticket-E-Mail-Eingang entfernen** (30.12.2026, Reiny): Der Papierkorb im Eingang entfernt ihn nach einer Rückfrage endgültig. Nachrichten an das Postfach werden nicht mehr zu Tickets, Antworten gehen nicht mehr darüber hinaus. Bestehende Tickets samt Verlauf bleiben, das Postfach beim Anbieter bleibt unberührt, das gespeicherte Passwort wird gelöscht, und die Adresse ist für einen neuen Eingang frei.
+
+178. **Einheitliche Masken, Prüfung vor dem Live-Gang** (31.12.2026, Reiny: „Ja, korrigiere alle für die neue Version“):
+    - Steht in einem Datumsfeld kein gültiges Datum (z. B. 31.02.2026), wird nie gespeichert, versendet oder eine Zahlungsdatei erstellt. Die Meldung nennt das Feld, die Seite springt hin. Früher blieb still das alte Datum. „Abbrechen“ zeigt wieder das gespeicherte Datum. Im Code: `stopOnInvalidDate` in `packages/core/src/date-field.tsx`, zentral im `EditorHeader`, in `useEditor` und bei „Speichern und verlassen“; Fenster mit eigenem Knopf rufen es zuerst auf.
+    - Am Handy ist nichts abgeschnitten: breite Tabellen lassen sich seitlich schieben. Das Schloss (Regel 11) steht auch dort rechts auf der Titelzeile, Text und übrige Bedienelemente folgen darunter.
+    - Die verantwortliche Person heisst im Feld überall „Verantwortlich“, die Karte „Zuständig“. „Abbrechen“ meldet immer „Änderungen verworfen“, ein misslungenes Speichern im Editor „Speichern fehlgeschlagen“.
+    - Eine von Hand erfasste Transaktion braucht einen Betrag. Import, Kopien und alte Einträge ohne Betrag bleiben möglich.
+    - Zeilenmenü und Editor bieten dasselbe an: Übergaben ohne Duplizieren und Archivieren (Regel 69), SSH-Keys ohne Duplizieren.
+    - Geprüft in `tests/e2e/ux-consistency.spec.ts`.

@@ -9,7 +9,7 @@ test('NetScan: Netzscan anlegen, Link verschicken, Verlauf und neuer Link', asyn
   await boot(page, 'netscan?module=system');
   const nav = page.getByRole('navigation', { name: 'System Navigation' });
   await expect(nav.getByRole('link')).toHaveText(['Daten', 'Backup', 'Video', 'Updates', 'Pakete', 'NetScan', 'WebScan', 'SiteScan', 'MailScan']);
-  await expect(page.getByText('Noch keine Netzscans.')).toBeVisible();
+  await expect(page.getByText('Noch keine NetScans.')).toBeVisible();
   await page.goto('/#/netscan/new?module=system');
   // ohne Kontakt gibt es niemanden, an den der Link gehen kann
   await expect(page.getByTestId('netscan-email')).toBeDisabled();

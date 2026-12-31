@@ -96,7 +96,7 @@ export function AddressBookEditor({ id }: { id: string }) {
         }
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Adressbuch" icon={BookUser}>
             <TextField label="Name" required value={d.name} onChange={(v) => set({ name: v })} maxLength={80} error={ed.fieldErrors.name} disabled={ro} data-testid="book-name" />

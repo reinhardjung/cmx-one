@@ -95,7 +95,7 @@ export function TransactionEditor({ id }: { id: string }) {
         }
         saving={ed.saving || budget.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Transaktion" icon={ArrowLeftRight}>
             <FormGrid cols={2}>

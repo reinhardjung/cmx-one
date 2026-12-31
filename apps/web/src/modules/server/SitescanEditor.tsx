@@ -11,7 +11,7 @@ import { errorMessage } from '../../app/hooks';
 import { pageInstalled } from '../../app/nav';
 import { href, navigate } from '../../app/router';
 import { EditorActions } from '../shared/EditorActions';
-import { EditorAside } from '../shared/EditorAside';
+import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { ContactCard, UserField } from '../shared/fields';
 import { NotesCard } from '../shared/NotesCard';
 import { useEditor } from '../shared/useEditor';
@@ -126,7 +126,7 @@ export function SitescanEditor({ id }: { id: string }) {
         }
         saving={ed.saving}
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Website" icon={Globe} actions={<span data-testid="sitescan-state"><SitescanStateChip state={state} /></span>}>
             <div className="space-y-4">
@@ -174,9 +174,11 @@ export function SitescanEditor({ id }: { id: string }) {
             {ed.fieldErrors.contactId ? <p className="mt-1 text-sm text-[var(--danger)]">{ed.fieldErrors.contactId}</p> : null}
           </ContactCard>
           {billing ? (
-            <SectionCard title="Verrechnung" icon={ReceiptIcon}>
-              <ScanArticle articleId={d.articleId} variantId={d.variantId} onChange={(articleId, variantId) => ed.update({ articleId, variantId })} error={ed.fieldErrors.articleId} disabled={ro} testId="sitescan-article" />
-            </SectionCard>
+            <AsideCard slot="contact">
+              <SectionCard title="Verrechnung" icon={ReceiptIcon}>
+                <ScanArticle articleId={d.articleId} variantId={d.variantId} onChange={(articleId, variantId) => ed.update({ articleId, variantId })} error={ed.fieldErrors.articleId} disabled={ro} testId="sitescan-article" />
+              </SectionCard>
+            </AsideCard>
           ) : null}
           <SectionCard title="Dateien" icon={Folder}>
             <ScanFiles files={[now?.report]} receipt={now?.receipt} empty="Bericht und Rechnung erscheinen hier, sobald es sie gibt." testId="sitescan-files" />

@@ -259,7 +259,7 @@ function DisplayEditor({ id }: { id: string }) {
       return r;
     } catch (e) {
       setErr(e);
-      notify.error(rec ? 'Nicht gespeichert' : 'Nicht angemeldet', errorMessage(e));
+      notify.error(rec ? 'Speichern fehlgeschlagen' : 'Nicht angemeldet', errorMessage(e));
       return null;
     } finally {
       setSaving(false);
@@ -337,7 +337,7 @@ function DisplayEditor({ id }: { id: string }) {
           />
         }
       />
-      <div className="grid gap-4 xl:grid-cols-[1fr_360px] items-start">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px] items-start">
         <div className="space-y-4 min-w-0">
           <SectionCard title="Bildschirm" icon={Monitor}>
             {isNew ? (
