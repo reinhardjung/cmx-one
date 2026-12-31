@@ -1,5 +1,5 @@
 import { regionNumber, DAV_FOLDERS, isOfficeFile, PLAYABLE_VIDEO, PROCESSING_LABEL, textFormat, type FileProcessing, type FileRecord, type FileRevision } from '@cmx/contracts';
-import { Button, Download, formatBytes, notify, RotateCcw, Upload, useFormat } from '@cmx/core';
+import { Button, ConfirmDialog, Download, formatBytes, notify, RotateCcw, Upload, useFormat } from '@cmx/core';
 import { useEffect, useRef, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
 import { errorMessage } from '../../app/hooks';
@@ -211,6 +211,53 @@ export function FileRevisions({ file, onRestored }: { file: FileRecord; onRestor
   );
 }
 
+/** Virenschutz (Regel 188): nur sichtbar, solange die Prüfung aussteht oder die Datei gesperrt ist */
+function VirusNotice({ file, state, onReleased }: { file: FileRecord; state: FileProcessing; onReleased: (p: FileProcessing) => void }) {
+  const { api } = useApp();
+  const can = useCan();
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!state.virus) return null;
+  if (state.virus.state === 'pending')
+    return (
+      <p className="md:col-span-2 text-sm text-[var(--muted)]" data-testid="file-virus" data-state="pending">
+        Virenprüfung folgt in den nächsten Minuten.
+      </p>
+    );
+  const release = async () => {
+    setBusy(true);
+    try {
+      onReleased(await api.files.releaseVirus(file.id));
+      setAsk(false);
+      notify.success('Datei freigegeben');
+    } catch (e) {
+      notify.error('Freigeben nicht möglich', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div role="alert" className="md:col-span-2 space-y-2 text-sm" data-testid="file-virus" data-state="infected">
+      <p className="text-[var(--danger)]">Gesperrt: In dieser Datei steckt ein Virus ({state.virus.signature}). Niemand kann sie öffnen oder herunterladen.</p>
+      {can('settings.manage') && can('files.write') ? (
+        <Button size="sm" onPress={() => setAsk(true)} data-testid="file-virus-release">
+          Fehlalarm, freigeben …
+        </Button>
+      ) : null}
+      <ConfirmDialog
+        open={ask}
+        title="Datei freigeben?"
+        message={`«${file.name}» lässt sich danach wieder öffnen und herunterladen. Gib sie nur frei, wenn du sicher bist, dass es ein Fehlalarm ist.`}
+        confirmLabel="Freigeben"
+        danger
+        pending={busy}
+        onConfirm={() => void release()}
+        onClose={() => setAsk(false)}
+      />
+    </div>
+  );
+}
+
 /**
  * 6.4 OCR- und Suchstatus wie Altversion (DocumentProcessing): nur im geöffneten Detail, Aktualisierung alle 3 s solange
  * eingeplant oder in Arbeit. „Erneut verarbeiten“ bzw. „Texterkennung erzwingen“ (PDF mit vorhandenem Text).
@@ -242,7 +289,8 @@ export function FileProcessingStatus({ file }: { file: FileRecord }) {
       clearTimeout(timer);
     };
   }, [api, file.id, file.revision, tick]);
-  if (!format && state?.status === 'unsupported') return null;
+  const virus = state ? <VirusNotice file={file} state={state} onReleased={setState} /> : null;
+  if (!format && state?.status === 'unsupported') return virus;
   const again = async (force: boolean) => {
     try {
       setState(await api.files.reprocess(file.id, force));
@@ -252,6 +300,8 @@ export function FileProcessingStatus({ file }: { file: FileRecord }) {
     }
   };
   return (
+    <>
+    {virus}
     <section className="md:col-span-2 border-t border-[var(--border)] pt-3 space-y-1" aria-label="OCR- und Suchstatus" aria-live="polite" data-testid="file-processing">
       <h3 className="text-sm font-semibold">Texterkennung und Volltextsuche</h3>
       {state ? (
@@ -290,5 +340,6 @@ export function FileProcessingStatus({ file }: { file: FileRecord }) {
         <p className="text-sm text-[var(--muted)]">Verarbeitungsstatus wird geladen …</p>
       )}
     </section>
+    </>
   );
 }

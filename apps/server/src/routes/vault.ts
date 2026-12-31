@@ -12,6 +12,7 @@ import type { Actor } from '../engine/types';
 import { isRecord, UUID_RE } from '../engine/values';
 import { RawResponse, readBody, type Req, type Router } from '../http/http';
 import { BLOCKED_EXT, objectPath, sanitizeFileName } from './files';
+import { guardBuffer, VirusFound } from '../virus/guard';
 import { ifMatch } from './resources';
 
 /**
@@ -267,6 +268,11 @@ export function registerVaultRoutes(r: Router, { db, config }: AppDeps): void {
     const ct = String(req.raw.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
     const mime = !e2e && /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/.test(ct) ? ct : 'application/octet-stream';
     if (e2e && !(plain.length > 36 && plain.subarray(0, 8).toString('latin1') === 'CMXE2E1\n')) throw new ApiError('validation', 'Verschlüsselter Dateiinhalt erwartet.');
+    // Ende-zu-Ende verschlüsselte Inhalte kann der Server nicht prüfen; das Ticket nennt keine Namen aus dem Tresor
+    if (!e2e)
+      await guardBuffer({ db, config, source: 'Tresor', by: actor.user.displayName }, plain, 'Datei im Tresor').catch((e) => {
+        throw e instanceof VirusFound ? new VirusFound(name, e.signature) : e;
+      });
     const id = randomUUID();
     const key = randomUUID();
     const path = objectPath(config.storageDir, key);

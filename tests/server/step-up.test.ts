@@ -206,6 +206,7 @@ const PROTECTED = [
   'POST /api/v1/system/updates',
   'POST /api/v1/system/updates/services/:key',
   'POST /api/v1/system/packages',
+  'POST /api/v1/files/:id/release-virus',
   'POST /api/v1/system/vpn/notzugang',
   'POST /api/v1/system/vpn/beitreten',
   'POST /api/v1/system/vpn/zurueck',

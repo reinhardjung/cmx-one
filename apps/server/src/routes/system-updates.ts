@@ -419,6 +419,7 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
     return {
       packages: parsePackages(process.env.CMX_PACKAGES) ?? PACKAGE_KEYS,
       ai: aiSize(),
+      virus: !!config.clamav,
       available: host.available,
       unavailableReason: host.unavailableReason,
       server: { memMb: Math.round(totalmem() / 1024 / 1024), cpus: cpus().length, diskFreeGb: fs ? Math.floor((fs.bavail * fs.bsize) / 1024 ** 3) : null },
@@ -434,16 +435,17 @@ export function registerSystemUpdateRoutes(r: Router, { db, config }: AppDeps): 
   r.post('/api/v1/system/packages', async (req) => {
     const actor = actorOf(req);
     admin(actor);
-    const b = (await req.body()) as { packages?: unknown; ai?: unknown } | null;
+    const b = (await req.body()) as { packages?: unknown; ai?: unknown; virus?: unknown } | null;
     if (!Array.isArray(b?.packages) || !b.packages.every((k) => PACKAGE_KEYS.includes(k as PackageKey))) throw new ApiError('validation', 'Unbekanntes Paket.');
     if (b.ai !== 'gross' && b.ai !== 'klein') throw new ApiError('validation', 'KI: gross oder klein.');
+    if (typeof b.virus !== 'boolean') throw new ApiError('validation', 'Virenschutz: an oder aus.');
     const list = withRequired(b.packages as PackageKey[]);
     const cur = await packages();
-    if (list.length === cur.packages.length && list.every((k) => cur.packages.includes(k)) && b.ai === (cur.ai ?? b.ai) && cur.run?.state !== 'failed' && cur.run?.state !== 'unclear') throw new ApiError('conflict', 'Diese Auswahl ist bereits eingerichtet.');
+    if (list.length === cur.packages.length && list.every((k) => cur.packages.includes(k)) && b.ai === (cur.ai ?? b.ai) && b.virus === cur.virus && cur.run?.state !== 'failed' && cur.run?.state !== 'unclear') throw new ApiError('conflict', 'Diese Auswahl ist bereits eingerichtet.');
     // Nur feste Wörter: Der Server prüft die Liste nochmals (deploy/cmx.sh update-run)
     const names = list.length === PACKAGE_KEYS.length ? 'alles' : ['kern', ...list].join(',');
-    await request(cur, `pakete ${names} ${b.ai}`);
-    await audit(db, actor, 'settings', 'system', 'update', `Pakete geändert: ${names}, KI ${b.ai}`);
+    await request(cur, `pakete ${names} ${b.ai}${b.virus === cur.virus ? '' : b.virus ? ' an' : ' aus'}`);
+    await audit(db, actor, 'settings', 'system', 'update', `Pakete geändert: ${names}, KI ${b.ai}, Virenschutz ${b.virus ? 'an' : 'aus'}`);
     return packages();
   }, { stepUp: true });
 }

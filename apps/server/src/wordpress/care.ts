@@ -315,9 +315,9 @@ export async function startScan(db: Db, config: ServerConfig, actor: Actor | nul
       const plug = (Array.isArray(r.pluginModified) ? r.pluginModified : []).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object').slice(0, 100).map((x) => `${txt(x.plugin, 100)}: ${txt(x.file, 200)}`);
       const scan = { core: strArr(r.coreModified), plug, up: strArr(r.uploadsPhp), pat: strArr(r.patterns), clam: r.clamav === null || r.clamav === undefined ? null : strArr(r.clamav) };
       await db.query(
-        `INSERT INTO wp_scan (instance_id, checked_at, core_modified, plugin_modified, uploads_php, patterns, clamav) VALUES ($1, now(), $2, $3, $4, $5, $6)
-         ON CONFLICT (instance_id) DO UPDATE SET checked_at = now(), core_modified = $2, plugin_modified = $3, uploads_php = $4, patterns = $5, clamav = $6`,
-        [instanceId, scan.core, scan.plug, scan.up, scan.pat, scan.clam],
+        `INSERT INTO wp_scan (instance_id, checked_at, core_modified, plugin_modified, uploads_php, patterns, clamav, clamav_note) VALUES ($1, now(), $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (instance_id) DO UPDATE SET checked_at = now(), core_modified = $2, plugin_modified = $3, uploads_php = $4, patterns = $5, clamav = $6, clamav_note = $7`,
+        [instanceId, scan.core, scan.plug, scan.up, scan.pat, scan.clam, txt(r.clamavNote, 200)],
       );
       const n = scan.core.length + scan.plug.length + scan.up.length + scan.pat.length + (scan.clam?.length ?? 0);
       await finish(db, runId, 'ok', null);

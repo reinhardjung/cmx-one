@@ -44,6 +44,7 @@ import { insertFile, objectPath, sanitizeFileName } from '../routes/files';
 import { loadSettings } from '../routes/system';
 import { ImapError, ImapSession, internalImapRoute, type ImapConfig } from './imap';
 import { parseMail, type ParsedMail } from './mime';
+import { guardBuffer, queueScan, VirusFound } from '../virus/guard';
 import { loadMailProvision } from './provision';
 import { MAX_RAW_BYTES, notifyAdmins, notifyUser, type ImapFactory } from './ticket-inbound';
 
@@ -138,6 +139,8 @@ interface Pdf {
   name: string;
   content: Buffer;
   sha: Buffer;
+  /** ClamAV hat nicht geantwortet: Prüfung folgt */
+  unchecked: boolean;
   reading: ReceiptReading & { readable: boolean };
 }
 export interface IntakeResult {
@@ -148,13 +151,19 @@ export interface IntakeResult {
 const isPdf = (a: ParsedMail['attachments'][number]) => (a.mime === 'application/pdf' || /\.pdf$/i.test(a.name)) && a.content.subarray(0, 1024).includes('%PDF-');
 
 /** PDFs auslesen, ohne die Datenbank zu sperren; schon bekannte Dateien fallen weg */
-async function readPdfs(db: Db, config: Pick<ServerConfig, 'storageDir' | 'ocr'>, mail: ParsedMail): Promise<Pdf[]> {
+async function readPdfs(db: Db, config: ServerConfig, inbox: Row, mail: ParsedMail): Promise<Pdf[]> {
   const out: Pdf[] = [];
   for (const a of mail.attachments.filter(isPdf).slice(0, MAX_PDFS)) {
     const sha = createHash('sha256').update(a.content).digest();
     const known = await db.query('SELECT 1 FROM receipt_intake WHERE sha256 = $1 UNION ALL SELECT 1 FROM receipt_delivery WHERE pdf_sha256 = $2 LIMIT 1', [sha, sha.toString('hex')]);
     if (known.rowCount || out.some((p) => p.sha.equals(sha))) continue;
-    out.push({ name: a.name || 'Beleg.pdf', content: a.content, sha, reading: await readReceiptPdf(config, a.content, { fileName: a.name, subject: mail.subject }) });
+    const checked = await guardBuffer({ db, config, source: `Belegeingang ${inbox.label}`, by: mail.from[0]?.address }, a.content, a.name || 'Beleg.pdf').catch((e) => {
+      if (e instanceof VirusFound) return null;
+      throw e;
+    });
+    // Virus: Der Beleg wird nicht übernommen, das System-Ticket nennt Absender und Datei
+    if (checked === null) continue;
+    out.push({ name: a.name || 'Beleg.pdf', content: a.content, sha, unchecked: !checked, reading: await readReceiptPdf(config, a.content, { fileName: a.name, subject: mail.subject }) });
   }
   return out;
 }
@@ -198,6 +207,7 @@ async function storeMail(tx: Tx, storageDir: string, inbox: Row, mail: ParsedMai
     await mkdir(dirname(path), { recursive: true });
     written.push(path);
     await writeFile(path, p.content, { mode: 0o600 });
+    if (p.unchecked) await queueScan(tx, key, name, `Belegeingang ${inbox.label}`);
     return insertFile(tx, actor, { name, mime: 'application/pdf', size: p.content.length, sha256: p.sha, key, area: 'business', folderId: null, summary: `${name} aus dem Belegeingang ${inbox.label}` });
   };
   const log = async (p: Pdf, result: 'draft' | 'attachment' | 'review' | 'duplicate', receiptId: string | null, fileId: string, hints: ReceiptHint[] = []) => {
@@ -286,9 +296,9 @@ async function storeMail(tx: Tx, storageDir: string, inbox: Row, mail: ParsedMai
   return res;
 }
 
-export async function processReceiptMail(db: Db, config: Pick<ServerConfig, 'storageDir' | 'ocr'>, inbox: Row, raw: Buffer, uid: number): Promise<IntakeResult> {
+export async function processReceiptMail(db: Db, config: ServerConfig, inbox: Row, raw: Buffer, uid: number): Promise<IntakeResult> {
   const mail = parseMail(raw);
-  const pdfs = await readPdfs(db, config, mail);
+  const pdfs = await readPdfs(db, config, inbox, mail);
   const written: string[] = [];
   try {
     return await withTx(db, async (tx) => {
@@ -313,7 +323,7 @@ export interface ReceiptPoll {
   message: string;
 }
 /** Ein Postfach abrufen (nie zweimal gleichzeitig). Der erste Abruf setzt den Startpunkt: Es zählen nur neue Mails. */
-export async function pollReceiptInbox(db: Db, keys: KeyRing, config: Pick<ServerConfig, 'storageDir' | 'ocr'>, id: string): Promise<ReceiptPoll> {
+export async function pollReceiptInbox(db: Db, keys: KeyRing, config: ServerConfig, id: string): Promise<ReceiptPoll> {
   const inbox = (await db.query("UPDATE receipt_inbox SET poll_lease_until = now() + interval '60 minutes' WHERE id = $1 AND enabled AND (poll_lease_until IS NULL OR poll_lease_until < now()) RETURNING *", [id])).rows[0] as Row | undefined;
   const res: ReceiptPoll = { drafts: 0, review: 0, message: '' };
   if (!inbox) return { ...res, message: 'Das Postfach ist ausgeschaltet oder wird gerade abgerufen.' };

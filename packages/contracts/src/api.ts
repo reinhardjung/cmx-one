@@ -478,6 +478,8 @@ export interface CmxApi {
     processing(id: Id): Promise<FileProcessing>;
     /** 6.4 Erneut verarbeiten; forceOcr: Texterkennung auch für PDFs mit vorhandenem Text */
     reprocess(id: Id, forceOcr?: boolean): Promise<FileProcessing>;
+    /** Virenschutz (Regel 188): Sperre nach einem Fehlalarm aufheben, nur Administration */
+    releaseVirus(id: Id): Promise<FileProcessing>;
   };
   /** Website mit Claude generieren: Beschreibung an der Instanz, Läufe (starten nur Administration) */
   siteGeneration: {
@@ -886,7 +888,7 @@ export interface CmxApi {
   systemPackages: {
     overview(): Promise<SystemPackagesOverview>;
     /** Auftrag an den Server: sichern, Dienste einrichten bzw. anhalten (Daten bleiben), Menüs anpassen */
-    change(packages: PackageKey[], ai: AiSize): Promise<SystemPackagesOverview>;
+    change(packages: PackageKey[], ai: AiSize, virus: boolean): Promise<SystemPackagesOverview>;
   };
   /** System → VPN (Regel 181, nur Administration): Zustand der Sperre, Notzugang, gemeinsames VPN */
   systemVpn: {
@@ -1108,6 +1110,8 @@ export interface SystemPackagesOverview {
   packages: PackageKey[];
   /** null = eigene KI ausserhalb dieses Servers oder keine: nicht umschaltbar */
   ai: AiSize | null;
+  /** Virenschutz (Regel 188) eingeschaltet */
+  virus: boolean;
   available: boolean;
   unavailableReason: string | null;
   /** dieser Server; freier Platz unbekannt = null */

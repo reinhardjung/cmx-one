@@ -87,6 +87,43 @@ guard_all() {
   done
 }
 
+# Virenscan einer Website (Regel 188): ClamAV läuft nur für die Dauer der Prüfung in einem eigenen Container ohne Netz, die
+# Website ist darin nur lesbar. Einmal pro Woche alles, sonst nur seither geänderte Dateien und frühere Funde. ClamAV braucht
+# rund 1 GB: Auf einem Server mit weniger als 2 GB freiem Arbeitsspeicher wird ausgelassen statt die Websites zu gefährden.
+CLAM_IMAGE=${CMX_CLAMAV_IMAGE:-clamav/clamav:1.5.5}
+CLAM_RUN=(docker run --rm --memory 1600m --memory-swap 1600m --cpus 1 --pids-limit 50 --oom-score-adj 900 --cap-drop ALL --security-opt no-new-privileges -v cmx-clamav:/var/lib/clamav)
+clam_scan() { # setzt clam (Liste oder null) und clam_note
+  local st=/var/lib/cmx-clamav key now last=0 full=0 list="$TMP/clam.list" out="$TMP/clam.out" rc n
+  mkdir -p "$st" && chmod 700 "$st" || { clam_note="Virenscan ausgelassen: Ablage fehlt"; return; }
+  key="$st/$S"; now=$(date +%s)
+  # nie zwei Prüfungen gleichzeitig auf demselben Server
+  exec 6>"$st/.lock"; flock -w 900 6 || { clam_note="Virenscan ausgelassen: Eine andere Prüfung läuft"; return; }
+  if [ "$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)" -lt 2000 ]; then clam_note="Virenscan ausgelassen: zu wenig Arbeitsspeicher frei (2 GB nötig)"; return; fi
+  [ -s "$key.full" ] && full=$(cat "$key.full"); [ -s "$key.last" ] && last=$(cat "$key.last")
+  if [ $((now - full)) -ge 604800 ] || [ "$last" -eq 0 ]; then
+    full=$now; printf '/scan\n' >"$list"
+  else
+    full=0
+    { (cd "$DIR/html" && find . -type f -newerct "@$last" -print); [ -s "$key.found" ] && jq -r '.[]' "$key.found" | sed 's/: [^:]* FOUND$//; s#^#./#'; } | sed 's#^\./#/scan/#' | sort -u | while IFS= read -r f; do [ -f "$DIR/html/${f#/scan/}" ] && printf '%s\n' "$f"; done >"$list"
+  fi
+  if [ ! -s "$list" ]; then echo '[]' >"$key.found"; echo "$now" >"$key.last"; clam='[]'; return; fi
+  if ! docker image inspect "$CLAM_IMAGE" >/dev/null 2>&1; then
+    timeout 900 docker pull -q "$CLAM_IMAGE" >/dev/null 2>&1 || { clam_note="Virenscan ausgelassen: ClamAV nicht ladbar"; return; }
+  fi
+  # neue Signaturen höchstens einmal am Tag; ohne sie gelten die bisherigen
+  if [ -z "$(find "$st/.signaturen" -mmin -1200 2>/dev/null)" ]; then
+    timeout 600 "${CLAM_RUN[@]}" --cap-add CHOWN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE --entrypoint sh "$CLAM_IMAGE" -c 'chown -R clamav:clamav /var/lib/clamav; exec freshclam --stdout' >/dev/null 2>&1 && : >"$st/.signaturen"
+  fi
+  timeout 1800 nice -n 10 "${CLAM_RUN[@]}" --name "cmx-clamscan-$$" --network none --cap-add DAC_READ_SEARCH -v "$DIR/html:/scan:ro" -v "$list:/liste:ro" --entrypoint clamscan "$CLAM_IMAGE" \
+    -r -i --no-summary --max-filesize=20M --max-scansize=100M --file-list=/liste >"$out" 2>/dev/null
+  rc=$?
+  [ $rc -ne 124 ] || docker rm -f "cmx-clamscan-$$" >/dev/null 2>&1
+  # 0 = nichts, 1 = Funde, 2 = einzelne Dateien nicht lesbar; alles andere (Abbruch, zu wenig Speicher) ist kein Ergebnis
+  if [ $rc -gt 2 ] || { [ $rc -eq 2 ] && [ ! -s "$out" ]; }; then clam_note="Virenscan abgebrochen (Code $rc)"; return; fi
+  clam=$(grep -a ' FOUND$' "$out" | sed 's#^/scan/##' | head -100 | jq -R -s -c 'split("\n")|map(select(length>0))')
+  printf '%s\n' "$clam" >"$key.found"; echo "$now" >"$key.last"; [ "$full" -eq 0 ] || echo "$full" >"$key.full"
+}
+
 cmd=${1:-}; shift || true
 if [ "$cmd" = guard ]; then guard_all; ok; fi
 # der Zustand wird regelmässig gelesen (alle 6 Stunden und nach jedem CMX-Update): dabei gleich alle Instanzen prüfen
@@ -291,14 +328,11 @@ scan)
   pat='eval\s*\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13|strrev)\s*\(|assert\s*\(\s*\$_(POST|GET|REQUEST|COOKIE)|preg_replace\s*\(\s*["'"'"'][^"'"'"']*/e["'"'"']|\$_(POST|GET|REQUEST|COOKIE)\s*\[[^]]+\]\s*\(\s*\$_(POST|GET|REQUEST|COOKIE)|(FilesMan|WSO [0-9]|r57shell|c99shell|b374k|IndoXploit)'
   hits=$(grep -rlaEi --include='*.php' --include='*.phtml' --include='*.inc' "$pat" "$DIR/html" 2>/dev/null | sed "s#^$DIR/html/##" | head -100 | jq -R -s -c 'split("\n")|map(select(length>0))')
   emit patterns ok "$(jq -r 'length' <<<"$hits") Dateien"
-  clam=null
-  if command -v clamscan >/dev/null 2>&1; then
-    emit clamav running "ClamAV"
-    cl=$(nice -n 10 clamscan -r -i --no-summary --max-filesize=20M "$DIR/html" 2>/dev/null | sed "s#^$DIR/html/##" | head -100)
-    clam=$(jq -R -s -c 'split("\n")|map(select(length>0))' <<<"$cl")
-    emit clamav ok "$(jq -r 'length' <<<"$clam") Funde"
-  fi
-  ok "\"coreModified\":$core_bad,\"pluginModified\":$plug_bad,\"uploadsPhp\":$up_php,\"patterns\":$hits,\"clamav\":$clam"
+  clam=null clam_note=''
+  emit clamav running "ClamAV"
+  clam_scan
+  [ -z "$clam_note" ] && emit clamav ok "$(jq -r 'length' <<<"$clam") Funde" || emit clamav warn "$clam_note"
+  ok "\"coreModified\":$core_bad,\"pluginModified\":$plug_bad,\"uploadsPhp\":$up_php,\"patterns\":$hits,\"clamav\":$clam,\"clamavNote\":\"$(esc "$clam_note")\""
   ;;
 # ------------------------------------------------------------------------------------------------------ oidc
 oidc)

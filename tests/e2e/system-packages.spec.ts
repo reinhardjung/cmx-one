@@ -39,6 +39,21 @@ test('Pakete: Guard und Mail ausschalten, Hinweise, danach sind ihre Menüs weg'
   await expect(page.getByTestId('tile-servers')).toHaveCount(0);
 });
 
+test('Pakete: Virenschutz einzeln ausschalten (Regel 188)', async ({ page }) => {
+  mockOnly();
+  await boot(page, 'system-packages?module=system');
+  const row = page.getByTestId('package-virus');
+  await expect(row).toContainText('braucht 1 GB RAM');
+  await expect(row.getByRole('checkbox')).toBeChecked();
+  await row.getByText('Virenschutz', { exact: true }).click();
+  await page.getByTestId('packages-apply').click();
+  await expect(page.getByTestId('packages-confirm')).toContainText('werden nicht mehr geprüft');
+  await expect(page.getByTestId('packages-confirm')).not.toContainText('Ausschalten:');
+  await page.getByTestId('packages-confirm-start').click();
+  await expect(page.getByTestId('package-virus').getByRole('checkbox')).not.toBeChecked({ timeout: 15_000 });
+  await expect(page.getByTestId('packages-apply')).toBeDisabled();
+});
+
 test('Pakete: nur für die Administration', async ({ page }) => {
   mockOnly();
   await boot(page, 'system-packages?module=system', { role: 'member' });

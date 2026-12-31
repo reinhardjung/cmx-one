@@ -403,6 +403,40 @@ stats_enable() {
   export CMX_SERVICES="$CMX_SERVICES stats"; set_env CMX_SERVICES "\"$CMX_SERVICES\""
   echo "Besucherstatistik (Umami unter $CMX_STATS_HOST) wird eingerichtet."
 }
+# Virenschutz (ClamAV, 31.12.2026, Regel 188): CMX_VIRUS=1 an, 0 aus (System → Pakete), leer = noch nicht entschieden. Dann
+# schaltet er sich ein, sobald der Server gross genug ist: ab 16 GB und mit 3 GB freiem Arbeitsspeicher. ClamAV braucht
+# dauernd rund 1 GB. Auf kleineren Servern bleibt er aus, bis ihn jemand unter System → Pakete einschaltet.
+virus_platz() {
+  local total frei brauch=3000
+  total=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo); frei=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)
+  # Die lokale KI belegt ihren Speicher erst bei der ersten Frage
+  if [[ "${CMX_OLLAMA:-0}" == 1 && "$(compose exec -T ollama ollama ps </dev/null 2>/dev/null | wc -l)" -lt 2 ]]; then
+    if [[ "${CMX_AI_MODEL:-}" == *:1.5b ]]; then brauch=$((brauch + 1500)); else brauch=$((brauch + 6000)); fi
+  fi
+  ((total >= 15000 && frei >= brauch))
+}
+virus_enable() {
+  # Neuinstallation: erst entscheiden, wenn alle Dienste laufen (services/setup.sh ruft am Schluss „virus“ auf)
+  [[ "${CMX_VIRUS_SPAETER:-0}" != 1 || "${CMX_VIRUS:-}" == 1 ]] || return 0
+  [[ "${CMX_VIRUS:-}" != 0 && "${CMX_ORBSTACK:-0}" != 1 && -f services/clamav/compose.yaml ]] || return 0
+  local neu=0 img
+  if [[ "${CMX_VIRUS:-}" != 1 ]]; then
+    virus_platz || { echo "Virenschutz bleibt aus: zu wenig Arbeitsspeicher frei (einschalten unter System → Pakete)."; return 0; }
+    neu=1
+  fi
+  img="${CMX_CLAMAV_IMAGE:-$(sed -nE 's/^    image: \$\{CMX_CLAMAV_IMAGE:-(.*)\}$/\1/p' services/clamav/compose.yaml)}"
+  # Nicht ladbar: CMX One startet ohne Virenschutz, nächster Versuch beim nächsten up oder Update
+  if ! docker image inspect "$img" >/dev/null 2>&1 && ! pull_image "$img"; then
+    export CMX_VIRUS_FEHLT=1; echo "WARNUNG: Virenschutz startet noch nicht, Abbild $img nicht ladbar." >&2; return 1
+  fi
+  if ((neu)); then set_env CMX_VIRUS 1; export CMX_VIRUS=1; echo "Virenschutz (ClamAV) wird eingerichtet."; fi
+}
+# Mails des eigenen Mailservers: Prüfung in Stalwart eintragen oder entfernen (Neustart nur bei einer Änderung)
+virus_mail() {
+  [[ " ${CMX_SERVICES:-} " == *" mail "* && " ${CMX_SKIP_SERVICES:-} " != *" mail "* && -s secrets/stalwart_admin_password ]] || return 0
+  python3 services/mail/stalwart.py virus || echo "WARNUNG: Virenprüfung der Mails nicht abgeglichen." >&2
+}
+virus_weg() { docker rm -f "$(docker ps -aq --filter label=com.docker.compose.project=cmx-one --filter label=com.docker.compose.service=clamav | head -1)" >/dev/null 2>&1 || true; }
 # Nach dem Start: Zugang für CMX One; einmalig die neue Adresse beim Pocket-ID-Client der Schranke eintragen (wie
 # services/setup.sh, Merker secrets/stats_gate_done), sonst lehnt Pocket ID die Anmeldung an stats.<Domain> ab.
 stats_finish() {
@@ -535,6 +569,7 @@ compose() {
     if [[ "${CMX_POCKETID:-0}" == "1" ]]; then files+=(-f compose.kopia.pocketid.yaml); fi
     if [[ "${CMX_RUSTDESK:-0}" == "1" ]]; then files+=(-f compose.kopia.rustdesk.yaml); fi
   fi
+  if [[ "${CMX_VIRUS:-}" == 1 && "${CMX_VIRUS_FEHLT:-0}" != 1 && -f services/clamav/compose.yaml ]]; then files+=(-f services/clamav/compose.yaml); fi
   # Phase 7: Zusatzdienste der Installation (deploy/services/<name>), Liste in CMX_SERVICES, z. B. "gate uptime beszel"
   local svc
   for svc in ${CMX_SERVICES:-}; do
@@ -926,6 +961,7 @@ case "${1:-}" in
       runner_enable || true
       sites_enable || true
       stats_enable || true
+      virus_enable || true
       "$0" pull-images || true
       # Vorbereitung der Zusatzdienste für die Version, die gleich startet (z. B. Pocket ID 3: Datenbesitzer 65532)
       [[ -f update-services.py ]] && { python3 update-services.py prestart || echo "WARNUNG: Vorbereitung der Zusatzdienste unvollständig." >&2; }
@@ -946,6 +982,7 @@ case "${1:-}" in
       templates_finish || true
       runner_finish || true
       stats_finish || true   # vor tool_groups: Adresse beim Client der Schranke
+      virus_mail || true
       tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
@@ -1025,6 +1062,7 @@ case "${1:-}" in
     fetch_deploy "$new" "$old" "$bak" || { echo "Abgebrochen, Version $old läuft weiter." >&2; [[ -n "$data_bak" ]] && echo "Daten wurden schon ersetzt – zurück: deploy/cmx.sh restore $bak" >&2; exit 1; }
     echo "4/4 Version $new starten …"
     set_env CMX_VERSION "$new"
+    [[ -f services/clamav/compose.yaml ]] || virus_weg   # ältere Version ohne Virenschutz
     # Eine ältere Zielversion kennt „schritt“ nicht und würde ihn liegen lassen
     grep -q '^update_aufraeumen()' cmx.sh || schritt_fertig
     exec bash "$PWD/cmx.sh" _finish-update "$old" "$new" "$bak"
@@ -1037,7 +1075,7 @@ case "${1:-}" in
     # Auftrag kommt aus dem App-Container: nur eine reguläre Datei, eine Zeile, streng geprüft, Inhalt nie ausgeben.
     #   X.Y.Z | cmx X.Y.Z        CMX One auf Version X.Y.Z
     #   svc <dienst> <tag>       Zusatzdienst auf Version <tag> („tested“ = mit CMX One getestete Version)
-    #   pakete <liste> <ki>      Pakete ein- und ausschalten: Liste mit Komma oder „alles“, KI „gross“ oder „klein“
+    #   pakete <liste> <ki> [an|aus]  Pakete ein- und ausschalten: Liste mit Komma oder „alles“, KI „gross“ oder „klein“, Virenschutz
     #   vpn notzugang <ip|zu>    Notzugang 30 Minuten öffnen oder schliessen (Regel 181)
     #   vpn beitreten | vpn zurueck  gemeinsames VPN; der Beitrittscode liegt daneben in update/inbox/vpn-code
     #   restore <dienst>         Zusatzdienst: Programm und Daten auf den Stand vor dem letzten Update
@@ -1055,7 +1093,7 @@ case "${1:-}" in
     if [[ -z "${w2:-}" && "${w1:-}" =~ $semver ]]; then target=cmx; action=update; v="$w1"
     elif [[ "${w1:-}" == cmx && "${w2:-}" =~ $semver && -z "${w3:-}" ]]; then target=cmx; action=update; v="$w2"
     elif [[ "${w1:-}" == svc && "${w2:-}" =~ $key && "${w3:-}" =~ $tag && -z "${w4:-}" ]]; then target="$w2"; action=update; v="$w3"
-    elif [[ "${w1:-}" == pakete && "${w2:-}" =~ ^[a-z]{3,10}(,[a-z]{3,10}){0,8}$ && "${w3:-}" =~ ^(gross|klein)$ && -z "${w4:-}" ]]; then target=pakete; action=update
+    elif [[ "${w1:-}" == pakete && "${w2:-}" =~ ^[a-z]{3,10}(,[a-z]{3,10}){0,8}$ && "${w3:-}" =~ ^(gross|klein)$ && "${w4:-}" =~ ^(an|aus)?$ ]]; then target=pakete; action=update
     elif [[ "${w1:-}" == restore && "${w2:-}" =~ $key && -z "${w3:-}" ]]; then target="$w2"; action=restore
     elif [[ "${w1:-}" == vpn && "${w2:-}" == notzugang && "${w3:-}" =~ ^(zu|[0-9.]{7,15})$ && -z "${w4:-}" ]]; then target=vpn; action=update
     elif [[ "${w1:-}" == vpn && "${w2:-}" =~ ^(beitreten|zurueck)$ && -z "${w3:-}" ]]; then target=vpn; action=update
@@ -1081,7 +1119,7 @@ case "${1:-}" in
       if [[ "$w2" == notzugang ]]; then bash "$PWD/cmx.sh" vpn-notzugang "$w3" >> "$log" 2>&1 </dev/null || rc=$?
       else bash services/vpn/wechsel.sh "$w2" $vpn_code >> "$log" 2>&1 </dev/null || rc=$?; fi
     elif [[ "$target" == pakete ]]; then
-      bash "$PWD/cmx.sh" pakete "$w2" "$w3" >> "$log" 2>&1 </dev/null || rc=$?
+      bash "$PWD/cmx.sh" pakete "$w2" "$w3" "${w4:-}" >> "$log" 2>&1 </dev/null || rc=$?
     elif [[ "$action" == restore ]]; then
       python3 update-services.py restore "$target" >> "$log" 2>&1 </dev/null || rc=$?
     else
@@ -1092,12 +1130,13 @@ case "${1:-}" in
     put_state "state=$st" "target=$target" "action=$action" "version=$v" "from=$from" "started=$started" "finished=$(now)" "exit=$rc"
     exit 0
     ;;
-  # Pakete ein- und ausschalten (Regel 136), ausgelöst unter System → Pakete: pakete <liste|alles> <gross|klein>
+  # Pakete ein- und ausschalten (Regel 136), ausgelöst unter System → Pakete: pakete <liste|alles> <gross|klein> [an|aus]
   pakete)
     load_env; need_env
     release_mode || { echo "Pakete lassen sich nur im Release-Betrieb umschalten." >&2; exit 1; }
     neu="$(pakete_norm "${2:?Pakete angeben, z. B.: deploy/cmx.sh pakete business,mail gross}")" || { echo "Unbekanntes Paket in „$2“ – nichts verändert." >&2; exit 1; }
     ki="${3:-${CMX_KI:-}}"; [[ "$ki" =~ ^(gross|klein)?$ ]] || { echo "KI: gross oder klein." >&2; exit 1; }
+    virus="${4:-}"; alt_virus="${CMX_VIRUS:-}"; [[ "$virus" =~ ^(an|aus)?$ ]] || { echo "Virenschutz: an oder aus." >&2; exit 1; }
     base="${CMX_BASE_DOMAIN:?CMX_BASE_DOMAIN fehlt in deploy/.env}"
     ist() { echo "${CMX_SERVICES:-} $([[ "${CMX_TERMIX:-0}" != 1 ]] || echo termix) $([[ "${CMX_RUSTDESK:-0}" != 1 ]] || echo rustdesk)"; }
     alt=" $(ist) "; alt_pakete="${CMX_PACKAGES:-}"; alt_ki="${CMX_KI:-}"
@@ -1121,6 +1160,11 @@ case "${1:-}" in
       # Mit den bisherigen Paketen: Die Sicherung soll gerade die Dienste enthalten, die gleich ausgehen
       CMX_PACKAGES="$alt_pakete" bash "$PWD/cmx.sh" backup | sed 's/^/    /' || { echo "Sicherung fehlgeschlagen – abgebrochen, nichts verändert." >&2; exit 1; }
     fi
+    # Virenschutz: ein- oder ausschalten; die Signaturen (Volume) und gesperrte Dateien bleiben
+    if [[ "$virus" == an ]]; then
+      if [[ "${CMX_VIRUS:-}" != 1 ]]; then CMX_VIRUS=1 virus_enable || { echo "Der Virenschutz liess sich nicht laden – abgebrochen, nichts verändert." >&2; exit 1; }; fi
+      set_env CMX_VIRUS 1; export CMX_VIRUS=1
+    elif [[ "$virus" == aus ]]; then set_env CMX_VIRUS 0; export CMX_VIRUS=0; virus_weg; fi
     set_env CMX_PACKAGES "\"$neu\""
     set_env CMX_KI "$ki"; export CMX_KI="$ki"
     set_env CMX_SERVICES "\"$dienste\""
@@ -1145,7 +1189,7 @@ case "${1:-}" in
     for sv in $dazu; do for u in $(pakete_units "$sv"); do systemctl enable --now "$u" >/dev/null 2>&1 || true; done; done
     rc=0; anlass="$dazu"
     # Dieselbe Auswahl nochmals = letzter Lauf war nicht vollständig: alles nochmals einrichten
-    if [[ "$neu|$ki" == "$alt_pakete|$alt_ki" ]]; then anlass=" $dienste"; fi
+    if [[ "$neu|$ki|${CMX_VIRUS:-}" == "$alt_pakete|$alt_ki|$alt_virus" ]]; then anlass=" $dienste"; fi
     if [[ -n "$weg$anlass" ]]; then
       echo "3/3 Einrichten:${dazu:- Menüs und Überwachung} …"
       # frisch aus .env: hier exportierte Werte des alten Stands würden sie überdecken
@@ -1156,10 +1200,18 @@ case "${1:-}" in
         echo "KI laden: $(ki_modell) …"
         ki_laden "$(ki_modell)" || { echo "Das Modell liess sich nicht laden, die bisherige KI bleibt in Betrieb." >&2; set_env CMX_KI "$alt_ki"; rc=1; }
       fi
-      env -i PATH="$PATH" HOME="${HOME:-/root}" CMX_BACKUP_LOCKED=1 bash "$PWD/cmx.sh" compose up -d --no-build app || rc=$?
+      env -i PATH="$PATH" HOME="${HOME:-/root}" CMX_BACKUP_LOCKED=1 bash "$PWD/cmx.sh" compose up -d --no-build app $([[ "${CMX_VIRUS:-}" != 1 ]] || echo clamav) || rc=$?
     fi
+    [[ -z "$virus" ]] || virus_mail
     [[ $rc -eq 0 ]] || { echo "Nicht alles liess sich einrichten, siehe oben. Unter System → Pakete nochmals auslösen." >&2; exit "$rc"; }
     echo "Fertig: ${neu:-alles}."
+    ;;
+  # Virenschutz einrichten, falls noch nicht entschieden und der Server gross genug ist (services/setup.sh, wenn alles läuft)
+  virus)
+    load_env; need_env
+    virus_enable || true
+    if [[ "${CMX_VIRUS:-}" == 1 && "${CMX_VIRUS_FEHLT:-0}" != 1 ]]; then CMX_TAG="$(version)" compose up -d --no-build clamav app; fi
+    virus_mail
     ;;
   # Überwachung nach Dienst-Updates (Fallback nach 1 Stunde) und Stand der Dienste für CMX One (cmx-update-watch.timer)
   update-watch)
@@ -1191,6 +1243,7 @@ case "${1:-}" in
     runner_enable || true
     sites_enable || true
     stats_enable || true
+    virus_enable || true
     # Wazuh 5 (ab 1.0.28): Zertifikate und Zugänge müssen vor dem Start da sein (sonst startet Wazuh nicht)
     if wazuh_on && [[ -f services/wazuh/prepare.sh ]]; then
       bash services/wazuh/prepare.sh </dev/null || { echo "Wazuh 5: Vorbereitung fehlgeschlagen." >&2; svc_ok=0; }
@@ -1228,6 +1281,7 @@ case "${1:-}" in
       templates_finish || true
       runner_finish || true
       stats_finish || true   # vor tool_groups: Adresse beim Client der Schranke
+      virus_mail || true
       tool_groups || true
       hosting_agents || true   # nach vpn_finish: legt den NetBird-Einrichtungsschlüssel der Hosting-Server erst an
       # Wazuh 5: Reste von 4.x entfernen, Agent, Lesezugänge, Alarm-Abfrage (wie services/setup.sh)
@@ -1237,6 +1291,7 @@ case "${1:-}" in
       echo "Update von $old auf $new abgeschlossen. Sicherung von vorher: $bak"
     else
       echo "Version $new startet nicht sauber – zurück auf $old." >&2
+      virus_weg   # die ältere Version kennt den Dienst nicht unbedingt; sonst startet er dort neu
       # Daten der vorbereiteten Zusatzdienste zurück; ihre alten Versionen kommen mit den Betriebsdateien von $old
       [[ -f update-services.py ]] && { python3 update-services.py unprepare || echo "WARNUNG: Daten der Zusatzdienste nicht vollständig zurück." >&2; }
       vor_update_zurueck || fetch_deploy "$old" || echo "WARNUNG: Betriebsdateien von $old nicht wiederhergestellt." >&2
@@ -1348,6 +1403,10 @@ for n,s in json.load(sys.stdin)["services"].items():
     echo; echo "Dienste (Container)"
     # je Zusatzdienst: nicht eingerichtet, Abbild fehlt, Container gestoppt, ungesund oder OK – mit passendem Befehl
     cfg="$(compose config --format json 2>/dev/null || echo '{}')"
+    if [[ "${CMX_VIRUS:-}" == 1 ]]; then
+      if docker ps --filter label=com.docker.compose.project=cmx-one --filter label=com.docker.compose.service=clamav --format '{{.Names}}' | grep -q .; then echo "  ✓ clamav (Virenschutz)"
+      else echo "  ✗ clamav (Virenschutz) läuft nicht"; hint "sudo $PWD/cmx.sh up"; fi
+    else echo "  – clamav (Virenschutz) nicht eingeschaltet"; fi
     for sv in gate uptime beszel patchmon wazuh fleet meet video display mail newsletter git gitrunner vpn shop help karte portal forms stats; do
       [[ -f "services/$sv/compose.yaml" ]] || continue
       if [[ " ${CMX_SERVICES:-} " != *" $sv "* ]]; then

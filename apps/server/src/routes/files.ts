@@ -15,6 +15,7 @@ import { isRecord, UUID_RE } from '../engine/values';
 import { files, writeFileLinks } from '../entities';
 import { RawResponse, type Router } from '../http/http';
 import { enqueueText, notifyText, processingOf } from '../documents/worker';
+import { guardFile, isQuarantined, releaseFile, virusStateOf, type VirusContext } from '../virus/guard';
 
 /** Aus Sicherheitsgründen nicht angenommene Dateitypen (wie Mock-Adapter, R08). */
 export const BLOCKED_EXT = /\.(exe|bat|cmd|sh|ps1|msi|com|scr|js|jar|vbs|hta|dll)$/i;
@@ -34,8 +35,8 @@ export function sanitizeFileName(raw: string): string {
 }
 
 
-/** Request-Body mit Grössenlimit und SHA-256 in eine temporäre Datei streamen (Schlüssel serverseitig erzeugt). */
-export async function receiveObject(body: NodeJS.ReadableStream, name: string, config: { storageDir: string; maxUploadBytes: number }) {
+/** Request-Body mit Grössenlimit und SHA-256 in eine temporäre Datei streamen und auf Viren prüfen (Schlüssel serverseitig erzeugt). */
+export async function receiveObject(body: NodeJS.ReadableStream, name: string, config: { storageDir: string; maxUploadBytes: number }, virus: VirusContext) {
   const key = randomUUID();
   const tmpDir = join(config.storageDir, 'tmp');
   await mkdir(tmpDir, { recursive: true });
@@ -58,6 +59,10 @@ export async function receiveObject(body: NodeJS.ReadableStream, name: string, c
     if (e instanceof ApiError) throw e;
     throw new ApiError('unavailable', 'Upload abgebrochen.');
   }
+  await guardFile(virus, tmp, key, name).catch(async (e) => {
+    await rm(tmp, { force: true });
+    throw e;
+  });
   return { key, tmp, size, sha256: hash.digest() };
 }
 
@@ -96,7 +101,8 @@ export function parseRange(header: string | undefined, size: number): { start: n
 /** Objekt als Download bzw. inline (Bilder, Videos, Audio) mit Range-Unterstützung ausliefern. */
 export async function serveObject(storageDir: string, key: string, meta: { name: string; mimeType: string; sizeBytes: number }, rangeHeader: string | undefined, forceDownload = false): Promise<RawResponse> {
   const path = objectPath(storageDir, key);
-  const st = await stat(path).catch(() => {
+  const st = await stat(path).catch(async () => {
+    if (await isQuarantined(storageDir, key)) throw new ApiError('forbidden', 'Diese Datei ist gesperrt: Der Virenschutz hat darin einen Virus gefunden.');
     throw new ApiError('not_found', 'Dateiinhalt fehlt im Speicher.');
   });
   const size = st.size;
@@ -239,7 +245,7 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
     if (tagIds.some((t) => !UUID_RE.test(t))) throw new ApiError('validation', 'Ungültiger Tag.');
 
     // Streamen mit Grössenlimit und Prüfsumme; erst nach erfolgreicher DB-Transaktion an den Zielort verschieben
-    const { key, tmp, size, sha256 } = await receiveObject(req.raw, name, config);
+    const { key, tmp, size, sha256 } = await receiveObject(req.raw, name, config, { db, config, source: 'Hochgeladen', by: actor.user.displayName });
     const final = objectPath(config.storageDir, key);
     try {
       const rec = await withTx(db, async (tx) => {
@@ -379,7 +385,7 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
     if (Number.isFinite(declared) && declared > config.maxUploadBytes) throw new ApiError('validation', `${row.name}: Datei ist grösser als ${Math.round(config.maxUploadBytes / 1024 / 1024)} MB.`);
     const ct = String(req.raw.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
     const mime = MIME_RE.test(ct) && ct !== 'application/octet-stream' ? ct : null;
-    const obj = await receiveObject(req.raw, row.name, config);
+    const obj = await receiveObject(req.raw, row.name, config, { db, config, source: 'Hochgeladen', by: actor.user.displayName });
     let placed = false;
     try {
       await placeObject(config.storageDir, obj.tmp, obj.key);
@@ -433,6 +439,7 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
     if (!isRecord(b) || typeof b.expectedVersion !== 'number') throw new ApiError('validation', 'Erwartet { expectedVersion }.');
     const row = (await db.query('SELECT mime_type, size_bytes, sha256, storage_key FROM file_revision WHERE file_id = $1 AND revision = $2', [id, rev])).rows[0];
     if (!row) throw new ApiError('not_found', 'Version nicht gefunden.');
+    if (await isQuarantined(config.storageDir, row.storage_key)) throw new ApiError('forbidden', 'Diese Version ist gesperrt: Der Virenschutz hat darin einen Virus gefunden.');
     // Kopie unter neuem Schlüssel: die frühere Version bleibt unverändert in der Liste
     const key = randomUUID();
     await mkdir(join(config.storageDir, 'objects', key.slice(0, 2)), { recursive: true });
@@ -454,8 +461,18 @@ export function registerFileRoutes(r: Router, { db, config }: AppDeps): void {
     requirePerm(actorOf(req), 'files.read');
     const p = await processingOf(db, fileId(req.params.id));
     if (!p) throw new ApiError('not_found', 'Datei nicht gefunden.');
-    return p;
+    return { ...p, virus: await virusStateOf(db, fileId(req.params.id)) };
   });
+  /* Virenschutz (Regel 188): Sperre nach einem Fehlalarm aufheben */
+  r.post('/api/v1/files/:id/release-virus', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    requirePerm(actor, 'files.write');
+    const id = fileId(req.params.id);
+    if (!(await releaseFile(db, config.storageDir, id))) throw new ApiError('conflict', 'Diese Datei ist nicht gesperrt.');
+    await withTx(db, (tx) => audit(tx, actor, 'file', id, 'update', 'Sperre des Virenschutzes aufgehoben (Fehlalarm)'));
+    return { ...(await processingOf(db, id))!, virus: await virusStateOf(db, id) };
+  }, { stepUp: true });
   r.post('/api/v1/files/:id/processing', async (req) => {
     const actor = actorOf(req);
     requirePerm(actor, 'files.write');

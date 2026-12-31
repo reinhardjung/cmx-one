@@ -26,6 +26,7 @@ import { netscanInvoice, netscanLink, netscanNewLink, netscanReceive, netscanRes
 import { noteConsentIp, ownCompany, revokeConsent, signConsent, webConsentPage } from '../scan-consent';
 import { webscanResult } from '../webscan/customer';
 import { sitescanResult } from '../sitescan/customer';
+import { guardBuffer } from '../virus/guard';
 import { objectPath } from './files';
 
 function admin(req: Req, perm: 'files.read' | 'files.write'): Actor {
@@ -58,9 +59,10 @@ const UNSIGNED = 'echo "Bitte zuerst auf der Seite des Links das Einverständnis
 const CONSENT_MAX_BYTES = 100_000;
 
 export function registerNetscanRoutes(r: Router, { db, config }: AppDeps): void {
-  const datei = async (raw: Req['raw']) => {
+  const datei = async (raw: Req['raw'], by?: string) => {
     const b = await readBody(raw, NETSCAN_MAX_BYTES);
     if (!b.length) throw new ApiError('validation', 'Bitte die ZIP-Datei von cmx-netscan wählen.');
+    await guardBuffer({ db, config, source: 'NetScan', by }, b, 'Ergebnis von NetScan');
     return b;
   };
   r.post('/api/v1/contacts/:id/netscan', async (req): Promise<NetscanDocResult> => {
@@ -69,7 +71,7 @@ export function registerNetscanRoutes(r: Router, { db, config }: AppDeps): void 
     requirePerm(actor, 'files.write');
     const id = req.params.id!;
     if (!UUID_RE.test(id)) throw new ApiError('not_found', 'Kontakt nicht gefunden.');
-    const { fileId, name, devices, findings } = await createNetscanDoc(db, config, actor, id, await datei(req.raw));
+    const { fileId, name, devices, findings } = await createNetscanDoc(db, config, actor, id, await datei(req.raw, actor.user.displayName));
     return { fileId, name, devices, findings };
   });
 
