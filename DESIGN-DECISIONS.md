@@ -608,3 +608,14 @@ Diese Regeln dürfen nur auf ausdrücklichen Wunsch des Inhabers geändert werde
     - **Tickets** gehören dem Kunden: je PC höchstens ein kritisches und ein normales, fehlende Updates als ein Ticket je Kunde und erst nach sieben Tagen. Ausgeschaltete PCs melden nichts.
     - In Texten nie „EDR“ oder „Virenschutz“ nennen: Das ist es nicht.
     - Im Code: `apps/server/src/device-watch/`, `deploy/hosting/cmx-geraet`, `cmx-geraet-aufnahme`, `deploy/services/wazuh/users.sh`, `alarms.py`.
+
+190. **Kunden buchen selbst Termine** (1.1.2027, Reiny: „Perfekt. Bau jetzt nun alles komplett fertig“, zu Menge 3: „Perfekt, mach es genauso, ja“): Karte „Termin“ im Artikel, nur bei Dienstleistungen. „Kunde wählt dafür einen Termin“ mit Dauer; „Online-Meeting (Meet)“ heisst: Diese Dienstleistung ist ein Online-Meeting, nie ein Zusatz zu anderen Artikeln.
+    - **Zeiten** legt jede Person unter Einstellungen → Kalender → „Terminbuchung“ selbst fest. Gebucht wird bei „Zuständig“ des Artikels, sonst bei der ersten Person mit buchbaren Zeiten.
+    - **Belegt** sind Termine, Meetings, Feiertage, Serientermine aus dem eigenen Kalender und weitere Kalender über ihre Freigabe-Adresse (z. B. ein privater). Von Serien und weiteren Kalendern speichert CMX One nur Beginn und Ende. Kunden sehen nur freie Zeiten, nie warum etwas fehlt. Zwei Kunden bekommen nie dieselbe Zeit.
+    - **Nach dem Kauf automatisch:** Auslöser ist die verbuchte Zahlung. E-Mail mit Link zur Terminwahl, nach drei Tagen ohne Termin genau eine Erinnerung. Verschieben über denselben Link, solange der festgelegte Vorlauf reicht. Absagen können Kunden nicht selbst.
+    - **Menge 3 = drei einzelne Termine** mit eigener Zeit, auch direkt hintereinander, einzeln verschiebbar, restliche später. Alle mit demselben Meet-Link.
+    - **Meet-Link erst mit der Terminbestätigung.** Eröffnen kann ihn weiterhin nur CMX One (Regel 98).
+    - **Ohne Kauf** nur mit „Auch ohne Kauf buchbar“: Link `/termin/<Artikelnummer>` für Website und E-Mail-Signatur. Im Kundenportal stehen offene Terminwahl, kommende Termine und diese Dienstleistungen unter „Termine“.
+    - Seite und E-Mails kommen ohne Anrede aus, weil der Online-Shop siezt und die übrigen Kundenseiten duzen.
+    - Ändert oder löscht jemand den Termin in CMX One, geht keine E-Mail an den Kunden; nach dem Löschen kann der Kunde neu wählen.
+    - Im Code: `packages/contracts/src/booking.ts`, `calendar-busy.ts`, `apps/server/src/booking/`, `apps/server/src/routes/booking.ts`.

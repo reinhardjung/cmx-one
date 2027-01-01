@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test';
+import { BACKEND, boot, selectOption, waitList } from './helpers';
+
+/** Terminbuchung (Regel 190): Zeiten festlegen, Dienstleistung buchbar machen, Kunde bucht und verschiebt, Termin im Kalender */
+test('Terminbuchung: Einstellungen, Artikel, Buchungsseite, Verschieben', async ({ page, browser }) => {
+  await boot(page, 'articles?module=business');
+  await waitList(page);
+  await page.getByRole('row', { name: /A-110/ }).getByRole('link').first().click();
+  const card = page.getByTestId('article-booking-card');
+  await card.getByText('Kunde wählt dafür einen Termin').click();
+  await card.getByText('Online-Meeting (Meet)').click();
+  await expect(card).toContainText('Den Meet-Link bekommt der Kunde mit der Terminbestätigung.');
+  await selectOption(page, 'field-article-booking-minutes', '30 Minuten');
+  await card.getByText('Auch ohne Kauf buchbar').click();
+  await page.getByRole('button', { name: 'Speichern', exact: true }).click();
+  await expect(page.getByText('Ungespeichert')).toHaveCount(0);
+  await expect(card).toContainText('/termin/A-110');
+
+  // der Hinweis führt an die richtige Stelle
+  await card.getByRole('button', { name: 'buchbare Zeiten' }).click();
+  const panel = page.getByTestId('booking-settings');
+  await panel.getByText('Kunden können bei mir Termine buchen').click();
+  for (const d of ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag']) if (!(await panel.getByRole('checkbox', { name: d, exact: true }).isChecked())) await panel.getByText(d, { exact: true }).click();
+  await panel.getByTestId('booking-day-1').scrollIntoViewIfNeeded();
+  await panel.getByTestId('booking-calendar-add').click();
+  await panel.getByTestId('booking-save').click();
+  await expect(panel.getByTestId('booking-calendar')).toContainText('Bitte');
+  await panel.getByLabel('Kalender 1 entfernen').click();
+  await panel.getByTestId('booking-save').click();
+  await expect(page.getByText('Buchbare Zeiten gespeichert').first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId('article-booking-card').getByTestId('field-article-booking-minutes')).toContainText('30 Minuten');
+  await expect(page.getByTestId('article-booking-hint')).toHaveCount(0);
+  if (!BACKEND) return;
+
+  const guest = await (await browser.newContext({ baseURL: 'http://localhost:5174', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })).newPage();
+  await guest.goto('/termin/A-110');
+  await expect(guest.getByRole('heading', { name: 'Managed Hosting' })).toBeVisible();
+  await guest.locator('label.t').first().click();
+  await guest.getByLabel('Vor- und Nachname').fill('Berta Beispiel');
+  await guest.getByLabel('E-Mail').fill('berta@kunde.example');
+  await guest.waitForTimeout(3100); // Mindestzeit gegen Spam
+  await guest.getByRole('button', { name: 'Termin buchen' }).click();
+  await expect(guest.getByText('Der Termin ist gebucht.')).toBeVisible();
+  await expect(guest.getByRole('link', { name: 'Am Meeting teilnehmen' })).toBeVisible();
+  const before = await guest.locator('.slot b').textContent();
+  await guest.getByRole('link', { name: 'Verschieben' }).click();
+  await guest.locator('label.t').nth(3).click();
+  await guest.getByRole('button', { name: 'Termin verschieben' }).click();
+  await expect(guest.getByText('Der Termin ist verschoben.')).toBeVisible();
+  expect(await guest.locator('.slot b').textContent()).not.toBe(before);
+  // schmaler Bildschirm: nichts ragt hinaus
+  expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await guest.context().close();
+});

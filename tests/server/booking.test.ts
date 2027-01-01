@@ -80,7 +80,7 @@ describe('Terminbuchung: nach dem Kauf', () => {
     // zweimal verbucht: gleicher Link, eine E-Mail
     expect(await p.book()).toEqual({ url: p.url, embedUrl: p.embedUrl });
     await send();
-    expect(mails.map((m) => [m.to, m.subject])).toEqual([['petra@example.ch', 'Wähle deinen Termin: Beratung']]);
+    expect(mails.map((m) => [m.to, m.subject])).toEqual([['petra@example.ch', 'Termin wählen: Beratung']]);
     expect(mails[0]!.text).toContain(p.url);
     expect(mails[0]!.text).not.toContain(MEET);
 
@@ -101,7 +101,7 @@ describe('Terminbuchung: nach dem Kauf', () => {
 
     mails = [];
     await send();
-    expect(mails.map((x) => x.subject)).toEqual(['Dein Termin ist gebucht: Beratung', 'Neuer Termin: Beratung mit Petra Muster']);
+    expect(mails.map((x) => x.subject)).toEqual(['Termin gebucht: Beratung', 'Neuer Termin: Beratung mit Petra Muster']);
     expect(mails[0]!.text).toContain(m.inviteUrl);
     expect(mails[0]!.text).toContain('Dienstag, 08.06.2027, 10:00 bis 11:00 Uhr');
     expect(mails[0]!.ics).toMatch(/SEQUENCE:0[\s\S]*DTSTART;TZID=Europe\/Zurich:20270608T100000/);
@@ -117,7 +117,7 @@ describe('Terminbuchung: nach dem Kauf', () => {
     expect((await api.meetings.get(a!.meetingId!)).plannedAt).toBe(at('2027-06-08', '10:30'));
     mails = [];
     await send();
-    expect(mails.map((x) => x.subject)).toEqual(['Dein Termin ist verschoben: Beratung', 'Termin verschoben: Beratung mit Petra Muster']);
+    expect(mails.map((x) => x.subject)).toEqual(['Termin verschoben: Beratung', 'Termin verschoben: Beratung mit Petra Muster']);
     expect(mails[0]!.ics).toContain('SEQUENCE:1');
 
     // kurz vorher nicht mehr
@@ -138,7 +138,7 @@ describe('Terminbuchung: nach dem Kauf', () => {
     expect(new Set(await Promise.all(list.map(async (a) => (await api.meetings.get(a.meetingId!)).inviteUrl))).size).toBe(1);
     await send();
     // alle gewählt, bevor die Einladung hinausging: keine überflüssige E-Mail
-    expect(mails.filter((m) => m.subject.startsWith('Wähle'))).toEqual([]);
+    expect(mails.filter((m) => m.subject.startsWith('Termin wählen'))).toEqual([]);
     expect(mails.filter((m) => m.to === 'petra@example.ch')).toHaveLength(3);
     // im Kalender gelöscht: Der Kunde kann neu wählen
     await api.appointments.remove(list[0]!.id);
@@ -161,7 +161,7 @@ describe('Terminbuchung: nach dem Kauf', () => {
     await queueReminders(s.db);
     await queueReminders(s.db);
     await send();
-    expect(mails.map((m) => m.subject)).toEqual(['Dein Termin ist noch offen: Beratung']);
+    expect(mails.map((m) => m.subject)).toEqual(['Termin noch offen: Beratung']);
   });
 
   it('ohne buchbare Zeiten geht die E-Mail erst hinaus, wenn sie festgelegt sind', async () => {
@@ -273,7 +273,7 @@ describe('Terminbuchung: ohne Kauf über den Link', () => {
     const r = await post(s, path, form({ start: at('2027-06-08', '09:00') }));
     expect(r.status).toBe(303);
     expect(r.location).toMatch(/^\/termin\/[0-9a-f-]{36}\?ok=gebucht$/);
-    expect((await get(s, r.location)).html).toContain('Dein Termin ist gebucht');
+    expect((await get(s, r.location)).html).toContain('Der Termin ist gebucht');
     expect((await post(s, path, form({ start: at('2027-06-08', '09:30') }))).status).toBe(303);
     const contacts = (await api.contacts.list({ page: 1, pageSize: 50, search: 'nora@neu.example' })).items;
     expect(contacts.filter((c) => c.kind === 'person')).toMatchObject([{ firstName: 'Nora', lastName: 'Neu' }]);

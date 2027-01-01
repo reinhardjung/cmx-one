@@ -82,7 +82,7 @@ export function BookingSettingsPanel() {
                       {(['start', 'end'] as const).map((k) => (
                         <span key={k} className="flex items-center gap-1">
                           {k === 'end' ? <span className="text-sm text-[var(--muted)]">bis</span> : null}
-                          <TextField type="time" aria-label={`${name}, ${n ? 'zweite Zeit, ' : ''}${k === 'start' ? 'von' : 'bis'}`} className="w-28" value={h[k]} onChange={(v) => setDay(day, list.map((x, m) => (m === n ? { ...x, [k]: v } : x)))} disabled={ro} />
+                          <TextField type="time" aria-label={`${name}, ${n ? 'zweite Zeit, ' : ''}${k === 'start' ? 'von' : 'bis'}`} className="w-34" value={h[k]} onChange={(v) => setDay(day, list.map((x, m) => (m === n ? { ...x, [k]: v } : x)))} disabled={ro} />
                         </span>
                       ))}
                       <IconButton icon={Trash2} size="sm" label={`${name}: Zeit entfernen`} onPress={() => setDay(day, list.filter((_, m) => m !== n))} isDisabled={ro} />
