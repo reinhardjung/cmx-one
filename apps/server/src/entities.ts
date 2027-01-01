@@ -7,6 +7,8 @@ import {
   regionTimeZone,
   SEPA_IBAN_COUNTRIES,
   articleLinkIssues,
+  BOOKING_MINUTES_MAX,
+  normalizeBookingFields,
   partOrderOk,
   cleanLight,
   addressPointIssues,
@@ -387,7 +389,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), bool('pageEnabled', 'page_enabled'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), oneOf('structure', 'structure', ['variants', 'parts']), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), bool('pageEnabled', 'page_enabled'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), int('bookingMinutes', 'booking_minutes'), bool('bookingMeet', 'booking_meet'), bool('bookingOpen', 'booking_open'), oneOf('structure', 'structure', ['variants', 'parts']), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
@@ -445,6 +447,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
     if (a.description.length > RICH_TEXT_MAX) e.push({ field: 'description', message: 'Beschreibung ist zu lang.' });
     if (a.shippingCost != null && !(a.shippingCost >= 0 && a.shippingCost <= 1_000_000)) e.push({ field: 'shippingCost', message: 'Versandkosten müssen 0 oder mehr sein.' });
     e.push(...articleLinkIssues(a.links));
+    if (a.bookingMinutes != null && !(a.bookingMinutes >= 5 && a.bookingMinutes <= BOOKING_MINUTES_MAX)) e.push({ field: 'bookingMinutes', message: `Dauer zwischen 5 und ${BOOKING_MINUTES_MAX} Minuten.` });
     return e;
   },
   // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text
@@ -454,6 +457,8 @@ export const articles: EntityDef<Article, ArticleInput> = {
     // Versand nur bei Produkten, die nicht digital sind (Online-Shop 20.12.2026)
     if (a.kind !== 'product' || a.digital) Object.assign(a, { shippingMethodId: null, shippingCost: null });
     if (a.kind !== 'product') a.digital = false;
+    // Terminbuchung (Regel 190) nur bei Dienstleistungen mit Dauer
+    Object.assign(a, normalizeBookingFields(a));
     // SLAs (20.12.2026): Service-Level nur bei Abo-Artikeln
     if (a.billing !== 'subscription') a.slaLevelId = null;
     if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);
@@ -464,6 +469,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   // ein Duplikat zeigt Kunden erst etwas, wenn man es einschaltet
   duplicate: (d) => {
     d.pageEnabled = false;
+    d.bookingOpen = false;
     d.number = ''; // Nummern sind eindeutig: das Duplikat erhält eigene
     for (const v of d.variants as ArticleVariant[]) v.number = '';
   },

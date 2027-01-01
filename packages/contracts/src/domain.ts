@@ -375,6 +375,10 @@ export interface Article extends RecordMeta {
   digital: boolean;
   shippingMethodId: Id | null;
   shippingCost: number | null;
+  /** Terminbuchung (Regel 190), nur bei Dienstleistungen: Dauer in Minuten (null = kein Termin), Online-Meeting, auch ohne Kauf buchbar */
+  bookingMinutes?: number | null;
+  bookingMeet?: boolean;
+  bookingOpen?: boolean;
   /** SLAs (20.12.2026): Service-Level bei Abo-Artikeln (Nachschlagetabelle „Service-Level“, Tickets) */
   slaLevelId?: Id | null;
   structure?: ArticleStructure;

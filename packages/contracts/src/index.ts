@@ -62,6 +62,8 @@ export * from './geo';
 export * from './address-books';
 export * from './assistant';
 export * from './calendar-sync';
+export * from './calendar-busy';
+export * from './booking';
 export * from './meetings';
 export * from './ai';
 export * from './employee';
