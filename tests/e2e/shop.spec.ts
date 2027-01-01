@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type BrowserContext } from '@playwright/test';
 import { BACKEND, backendSql, boot } from './helpers';
 
 // Online-Shop (Reiny 20.12.2026): Versand je Artikel, nur bei nicht-digitalen Produkten; Freischaltung in den Einstellungen
@@ -39,12 +39,21 @@ test('Einstellungen · Belege: Payrexx-Zugang mit API-Schlüssel (nur schreibend
   await expect(box.getByTestId('payrexx-webhook')).toHaveValue(/\/api\/v1\/payrexx\/webhook$/);
 });
 
+/** Shop eingeschaltet und eine Firma angemeldet */
+async function shopLogin(context: BrowserContext) {
+  const token = 'a'.repeat(43);
+  await backendSql("UPDATE shop_settings SET enabled = true, sender_user_id = (SELECT id FROM app_user WHERE role = 'admin' AND active ORDER BY created_at LIMIT 1)");
+  await backendSql(`INSERT INTO shop_customer (id, email, company, first_name, last_name, street, zip, city, country, contact_id, verified_at)
+    SELECT '00000000-0191-4000-8000-000000000021', 'einkauf@example.invalid', 'Muster AG', 'Petra', 'Muster', 'Weg 1', '8000', 'Zürich', 'CH', id, now() FROM contact WHERE kind = 'person' AND NOT is_own_company AND deleted_at IS NULL ORDER BY created_at LIMIT 1`);
+  await backendSql("INSERT INTO shop_session (hash, customer_id, expires_at) VALUES (sha256(convert_to($1, 'UTF8')), '00000000-0191-4000-8000-000000000021', now() + interval '1 day')", [token]);
+  await context.addCookies([{ name: 'cmx_shop', value: token, domain: 'localhost', path: '/api/v1/shop' }]);
+}
+
 // Regel 191 (1.1.2027, Reiny): zwei Bereiche, ein Warenkorb, geliefert wird erst nach der Zahlung, Abo als Vertrag
 test('Schaufenster: Produkt und Abo zusammen bestellen, nach der Zahlung liefern', async ({ page, context }) => {
   test.skip(!BACKEND, 'Das Schaufenster braucht das Backend');
   await boot(page, 'receipts?module=business');
   await expect(page.getByTestId('new-record').or(page.getByRole('heading', { name: 'Belege' })).first()).toBeVisible();
-  const token = 'a'.repeat(43);
   await backendSql("UPDATE article_variant SET online_shop = false");
   await backendSql(`INSERT INTO article (id, title, number, kind, billing, billing_unit, currency, vat_percent, digital, active) VALUES
     ('00000000-0191-4000-8000-000000000001', 'Firewall', 'SH-1', 'product', 'once', NULL, 'CHF', 8.1, false, true),
@@ -52,11 +61,7 @@ test('Schaufenster: Produkt und Abo zusammen bestellen, nach der Zahlung liefern
   await backendSql(`INSERT INTO article_variant (id, article_id, position, is_default, name, number, sales_price, status, online_shop) VALUES
     ('00000000-0191-4000-8000-000000000011', '00000000-0191-4000-8000-000000000001', 0, true, '', 'SH-1', 500, 'available', true),
     ('00000000-0191-4000-8000-000000000012', '00000000-0191-4000-8000-000000000002', 0, true, '', 'SH-2', 40, 'available', true)`);
-  await backendSql("UPDATE shop_settings SET enabled = true, sender_user_id = (SELECT id FROM app_user WHERE role = 'admin' AND active ORDER BY created_at LIMIT 1)");
-  await backendSql(`INSERT INTO shop_customer (id, email, company, first_name, last_name, street, zip, city, country, contact_id, verified_at)
-    SELECT '00000000-0191-4000-8000-000000000021', 'einkauf@example.invalid', 'Muster AG', 'Petra', 'Muster', 'Weg 1', '8000', 'Zürich', 'CH', id, now() FROM contact WHERE kind = 'person' AND NOT is_own_company AND deleted_at IS NULL ORDER BY created_at LIMIT 1`);
-  await backendSql("INSERT INTO shop_session (hash, customer_id, expires_at) VALUES (sha256(convert_to($1, 'UTF8')), '00000000-0191-4000-8000-000000000021', now() + interval '1 day')", [token]);
-  await context.addCookies([{ name: 'cmx_shop', value: token, domain: 'localhost', path: '/api/v1/shop' }]);
+  await shopLogin(context);
 
   await page.goto('/shop');
   await expect(page.getByTestId('shop-card')).toHaveCount(1);
@@ -102,4 +107,46 @@ test('Schaufenster: Produkt und Abo zusammen bestellen, nach der Zahlung liefern
   await card.getByRole('link', { name: 'Wartung Firewall' }).click();
   await expect(page.getByTestId('agreement-amount')).toHaveValue(/40\.00/);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/7-vertrag.png` });
+});
+
+// Regel 190/191: nach der Zahlung öffnet sich die Terminwahl auf der Danke-Seite; Menge 2 = zwei Termine
+test('Schaufenster: Beratung mit Termin, Terminwahl nach der Zahlung auf der Danke-Seite', async ({ page, context }) => {
+  test.skip(!BACKEND, 'Das Schaufenster braucht das Backend');
+  await boot(page, 'receipts?module=business');
+  await expect(page.getByTestId('new-record').or(page.getByRole('heading', { name: 'Belege' })).first()).toBeVisible();
+  await backendSql('UPDATE article_variant SET online_shop = false');
+  await backendSql("INSERT INTO booking_settings (user_id, enabled, lead_hours) SELECT id, true, 0 FROM app_user WHERE role = 'admin' AND active ORDER BY created_at LIMIT 1");
+  await backendSql("INSERT INTO booking_hours (user_id, day, start_time, end_time) SELECT user_id, d, '08:00', '18:00' FROM booking_settings, generate_series(1, 7) d");
+  await backendSql(`INSERT INTO article (id, title, number, kind, billing, currency, vat_percent, digital, active, booking_minutes, booking_meet, responsible_user_id)
+    SELECT '00000000-0191-4000-8000-000000000003', 'Beratung', 'SH-3', 'service', 'once', 'CHF', 8.1, false, true, 60, true, user_id FROM booking_settings`);
+  await backendSql(`INSERT INTO article_variant (id, article_id, position, is_default, name, number, sales_price, status, online_shop) VALUES
+    ('00000000-0191-4000-8000-000000000013', '00000000-0191-4000-8000-000000000003', 0, true, '', 'SH-3', 150, 'available', true)`);
+  await shopLogin(context);
+
+  await page.goto('/shop');
+  await page.getByTestId('shop-card').click();
+  await page.getByTestId('shop-add').click();
+  await page.getByTestId('shop-add').click();
+  await page.getByTestId('shop-cart').click();
+  await expect(page.getByText('Den Termin wählen Sie nach der Bezahlung').first()).toBeVisible();
+  await page.getByTestId('shop-checkout').click();
+  await expect(page.getByTestId('shop-order')).toBeEnabled();
+  await page.getByTestId('shop-order').click();
+  await expect(page.getByRole('heading', { name: /Dank/ })).toBeVisible();
+  await expect(page.getByTestId('shop-booking')).toHaveCount(0);
+
+  await backendSql("UPDATE receipt SET payment_status = 'paid', paid_on = receipt_date WHERE id = (SELECT receipt_id FROM shop_order)");
+  await page.reload();
+  const box = page.getByTestId('shop-booking');
+  await expect(box).toHaveCount(1);
+  const frame = box.locator('iframe').contentFrame();
+  await expect(frame.getByText('Beratung').first()).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/9-termin.png`, fullPage: true });
+  for (const n of [1, 2]) {
+    await frame.locator('label.t').first().click();
+    await frame.locator('button[type=submit]').click();
+    await expect.poll(() => backendSql('SELECT count(*)::int AS n FROM booking_slot')).toEqual([{ n }]);
+  }
+  await expect(frame.locator('label.t')).toHaveCount(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/10-gebucht.png`, fullPage: true });
 });

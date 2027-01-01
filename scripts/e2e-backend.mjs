@@ -14,6 +14,8 @@ const env = {
   NODE_ENV: 'development',
   CMX_PORT: '8180',
   CMX_PUBLIC_ORIGIN: 'http://localhost:5174',
+  // Schaufenster auf derselben Adresse (/shop); ohne sie lässt sich die Terminwahl dort nicht einbetten (Regel 190)
+  CMX_SHOP_ORIGIN: 'http://localhost:5174',
   CMX_DEV_LOGIN: '1',
   CMX_COOKIE_SECURE: 'false',
   CMX_STORAGE_DIR: 'var/e2e-storage',
