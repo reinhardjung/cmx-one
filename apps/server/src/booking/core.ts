@@ -5,7 +5,7 @@
  * dieselbe Zeit bekommen. Nach aussen dringt von belegten Zeiten nichts, sie fehlen einfach.
  */
 import {
-  ApiError, BOOKING_DAYS, BOOKING_DEFAULTS, bookingWhen, busyFromIcs, busyIcs, freeSlots, lightFromPlain, mergeBusy, meetingJoinUrl, slaHolidayDates, zoneDay, zoneTime, zurichLocalToIso,
+  ApiError, BOOKING_DAYS, BOOKING_DEFAULTS, bookingWhen, busyFromIcs, busyIcs, freeSlots, lightFromPlain, mergeBusy, meetingJoinUrl, regionTimeZone, slaHolidayDates, zoneDay, zoneTime, zurichLocalToIso,
   type Appointment, type AppointmentInput, type BookingHours, type Busy, type FreeDay,
 } from '@cmx/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -316,11 +316,11 @@ export async function tellCalendarChanges(db: Db): Promise<void> {
       await tx.query(
         `SELECT s.booking_id::text, s.position, s.meeting_id::text, s.told_start, (a.id IS NOT NULL AND a.deleted_at IS NULL) AS live, x.start
            FROM booking_slot s JOIN booking b ON b.id = s.booking_id LEFT JOIN appointment a ON a.id = s.appointment_id
-           CROSS JOIN LATERAL (SELECT (a.start_date + coalesce(a.start_time, '00:00'::time)) AT TIME ZONE 'Europe/Zurich' AS start) x
+           CROSS JOIN LATERAL (SELECT (a.start_date + coalesce(a.start_time, '00:00'::time)) AT TIME ZONE $2 AS start) x
           WHERE (a.id IS NULL OR a.updated_at < now() - interval '2 minutes')
             AND CASE WHEN a.id IS NOT NULL AND a.deleted_at IS NULL THEN x.start IS DISTINCT FROM s.told_start AND (s.told_start > $1 OR (s.told_start IS NULL AND x.start > $1)) ELSE s.told_start > $1 END
           ORDER BY s.booking_id, s.position LIMIT 200 FOR UPDATE OF b, s SKIP LOCKED`,
-        [now],
+        [now, regionTimeZone()],
       )
     ).rows;
     for (const r of rows) {
