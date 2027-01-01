@@ -1,8 +1,19 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { type ArticleInput, type ShopArticle, type ShopInfo, type ShopOrderResult, type ShopOrderSummary, type ShopQuote, type ShopSettings } from '@cmx/contracts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type ArticleInput, type ShopArticle, type ShopInfo, type ShopOrderResult, type ShopOrderSummary, type ShopQuote, type ShopReceiptOrder, type ShopSettings, shopFirstPeriod, shopSubscriptionStart } from '@cmx/contracts';
 import { alarmHooks } from '../../apps/server/src/routes/alarms';
 import { resetShopThrottle, shopHooks } from '../../apps/server/src/routes/shop';
+import { runAgreementTick } from '../../apps/server/src/agreements';
+import { KeyRing } from '../../apps/server/src/auth/keys';
+import { runShopTick } from '../../apps/server/src/shop/orders';
 import { Client, startServer } from './helpers';
+
+// Terminbuchung (Regel 190) nachgestellt: „Beratung“ braucht einen Termin
+const booking = vi.hoisted(() => ({ articleId: '', calls: [] as { key: string; quantity: number }[] }));
+vi.mock('../../apps/server/src/booking/shop', () => ({
+  createShopBooking: async (_tx: unknown, i: { key: string; articleId: string; quantity: number }) => (i.articleId === booking.articleId ? (booking.calls.push(i), { url: 'https://termin.example.test/t/abc', embedUrl: 'https://termin.example.test/t/abc?e=1' }) : null),
+  shopBookings: async () => booking.calls.map((c) => ({ key: c.key, url: '', quantity: c.quantity, booked: 1 })),
+  shopBookable: async (_q: unknown, ids: string[]) => new Set(ids.filter((id) => id === booking.articleId)),
+}));
 
 /** Online-Shop direkt in CMX (Reiny 20.12.2026): Registrierung mit E-Mail-Bestätigung, Bestellung = Rechnung, Payrexx. */
 const SHOP = 'https://shop.example.test';
@@ -13,6 +24,8 @@ afterEach(() => {
   shopHooks.payrexxFetch = undefined;
   resetShopThrottle();
   mails = [];
+  booking.articleId = '';
+  booking.calls = [];
 });
 
 const article = (p: Partial<ArticleInput> & { title: string; price: number }): ArticleInput => ({
@@ -20,8 +33,8 @@ const article = (p: Partial<ArticleInput> & { title: string; price: number }): A
   number: '',
   description: '<p>Beschreibung</p>',
   kind: p.kind ?? 'product',
-  billing: 'once',
-  billingUnit: null,
+  billing: p.billing ?? 'once',
+  billingUnit: p.billingUnit ?? null,
   currency: 'CHF',
   vatPercent: p.vatPercent ?? 8.1,
   active: true,
@@ -196,6 +209,102 @@ describe('Online-Shop', () => {
     expect((await s.db.query("SELECT count(*)::int AS n FROM payment_transaction WHERE external_ref = 'payrexx:4711'")).rows[0].n).toBe(1);
     const detail = (await (await shop.req('GET', `/api/v1/shop/orders/${o.orderId}`)).json()) as ShopOrderSummary;
     expect(detail).toMatchObject({ paid: true, payUrl: null });
+  });
+
+  it('Regel 191: Abos werden nach der Zahlung zum Vertrag, ohne doppelte Rechnung; geliefert wird erst nach der Zahlung', async () => {
+    const { s, admin, shop } = await setup();
+    const api = admin.api();
+    const month = await api.articles.save({ data: article({ title: 'Wartung', price: 50, kind: 'service', billing: 'subscription', billingUnit: 'month' }) });
+    const year = await api.articles.save({ data: article({ title: 'Backup', price: 1000, billing: 'subscription', billingUnit: 'year', digital: true }) });
+    const meet = await api.articles.save({ data: article({ title: 'Beratung', price: 150, kind: 'service' }) });
+    booking.articleId = meet.id;
+    await registered(shop);
+    const cat = (await (await shop.req('GET', '/api/v1/shop/catalog')).json()) as ShopArticle[];
+    expect(cat.find((a) => a.id === month.id)).toMatchObject({ kind: 'service', interval: 'month', appointment: false });
+    expect(cat.find((a) => a.id === year.id)).toMatchObject({ kind: 'product', interval: 'year' });
+    expect(cat.find((a) => a.id === meet.id)).toMatchObject({ kind: 'service', interval: null, appointment: true });
+    const v = (id: string) => cat.find((a) => a.id === id)!.variants[0]!.id;
+    const o = (await (await shop.req('POST', '/api/v1/shop/orders', { items: [{ variantId: v(month.id), quantity: 2 }, { variantId: v(year.id), quantity: 1 }, { variantId: v(meet.id), quantity: 3 }], payment: 'invoice', note: '', requestId: 'bestellung-0191' })).json()) as ShopOrderResult;
+    // 100 + 1000 + 450 = 1550, MWST 125.55
+    expect(o.total).toBe(1675.55);
+    const rid = (await s.db.query('SELECT receipt_id::text AS id FROM shop_order WHERE id = $1', [o.orderId])).rows[0].id as string;
+    const card = async () => (await (await admin.req('GET', `/api/v1/receipts/${rid}/shop-order`)).json()) as ShopReceiptOrder;
+
+    // vor der Zahlung: kein Vertrag, kein Termin, nicht lieferbar
+    expect(await runShopTick(s.db)).toBe(0);
+    expect((await s.db.query('SELECT count(*)::int AS n FROM shop_order_item WHERE agreement_id IS NOT NULL')).rows[0].n).toBe(0);
+    expect(await card()).toMatchObject({ delivery: 'waiting' });
+    expect((await admin.req('PUT', `/api/v1/receipts/${rid}/shop-order`, { delivered: true })).status).toBe(422);
+
+    // von Hand als bezahlt erfasst
+    const rec = await api.receipts.get(rid);
+    const paidOn = rec.receiptDate;
+    await api.receipts.save({ id: rid, expectedVersion: rec.version, data: { ...rec, partialPayments: [{ id: crypto.randomUUID(), date: paidOn, amount: 1675.55, note: '' }], paymentStatus: 'paid', paidOn } } as never);
+    expect(await runShopTick(s.db)).toBe(1);
+    expect(await runShopTick(s.db)).toBe(0);
+    const ags = (await s.db.query(`SELECT a.id::text, a.interval, a.free_months, a.discount_percent, a.auto_invoice, a.auto_send, a.start_date, a.next_invoice_date, a.notice_months, a.payment_days, p.quantity, p.monthly_price, x.receipt_id::text AS receipt, x.period_from
+        FROM agreement a JOIN agreement_position p ON p.agreement_id = a.id JOIN agreement_invoice x ON x.agreement_id = a.id WHERE a.id IN (SELECT agreement_id FROM shop_order_item) ORDER BY a.interval`)).rows;
+    expect(ags).toHaveLength(2);
+    for (const [i, interval] of (['month', 'year'] as const).entries()) {
+      const p = shopFirstPeriod(interval, paidOn);
+      expect(ags[i]).toMatchObject({ interval, free_months: 0, discount_percent: 0, auto_invoice: true, auto_send: true, start_date: p.from, next_invoice_date: shopSubscriptionStart(p, paidOn).next, notice_months: interval === 'year' ? 3 : 0, payment_days: 20, receipt: rid, period_from: p.from });
+    }
+    expect((await api.agreements.get(ags[1].id)).periodAmount).toBe(1000);
+    expect(booking.calls).toMatchObject([{ quantity: 3 }]);
+    const note = (await s.db.query("SELECT title, body FROM notification WHERE title LIKE 'Bezahlt, jetzt liefern%'")).rows;
+    expect(note).toHaveLength(1);
+    expect(note[0].title).toContain('Kunde AG');
+    expect(note[0].body).toContain('2 × Wartung, 1 × Backup');
+
+    // Rechnungslauf am 20. vor der zweiten Periode: nur diese, nicht nochmals die bezahlte
+    const next = ags[0].next_invoice_date as string;
+    const twentieth = new Date(Date.parse(`${next}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 8) + '20';
+    const own = async () => (await s.db.query('SELECT x.period_from, r.status FROM agreement_invoice x JOIN receipt r ON r.id = x.receipt_id WHERE x.agreement_id = ANY($1::uuid[]) AND x.receipt_id <> $2', [ags.map((a) => a.id), rid])).rows;
+    const send = { storageDir: '/tmp', keys: new KeyRing(null as never) };
+    await runAgreementTick(s.db, `${twentieth.slice(0, 8)}19`, send);
+    expect(await own()).toEqual([]);
+    await runAgreementTick(s.db, twentieth, send);
+    expect(await own()).toMatchObject([{ period_from: next }]);
+
+    // Lieferstand: Karte, Liste, Kunde
+    expect(await card()).toMatchObject({ delivery: 'ready', items: [{ title: 'Wartung', agreement: { id: ags[0].id } }, { title: 'Backup' }, { title: 'Beratung', booking: { quantity: 3, booked: 1 } }] });
+    const ready = await api.receipts.list({ page: 1, pageSize: 50, filters: { shopDelivery: 'bezahlt, jetzt liefern' } } as never);
+    expect(ready.items.map((x) => x.id)).toEqual([rid]);
+    expect(((await (await admin.req('PUT', `/api/v1/receipts/${rid}/shop-order`, { delivered: true })).json()) as ShopReceiptOrder).delivery).toBe('delivered');
+    const mine = (await (await shop.req('GET', `/api/v1/shop/orders/${o.orderId}`)).json()) as ShopOrderSummary;
+    expect(mine).toMatchObject({ paid: true, delivery: 'delivered', bookings: [{ title: 'Beratung', quantity: 3, booked: 1, url: 'https://termin.example.test/t/abc' }] });
+  });
+
+  it('Regel 191: nur Termine bestellt → nichts zu liefern; storniert → nichts geschieht; Fehler wird einmal gemeldet und wiederholt', async () => {
+    const { s, admin, shop, a1 } = await setup();
+    const meet = await admin.api().articles.save({ data: article({ title: 'Beratung', price: 150, kind: 'service' }) });
+    booking.articleId = meet.id;
+    await registered(shop);
+    const cat = (await (await shop.req('GET', '/api/v1/shop/catalog')).json()) as ShopArticle[];
+    const order = async (id: string, n: string) => {
+      const o = (await (await shop.req('POST', '/api/v1/shop/orders', { items: [{ variantId: cat.find((a) => a.id === id)!.variants[0]!.id, quantity: 1 }], payment: 'invoice', note: '', requestId: n })).json()) as ShopOrderResult;
+      return (await s.db.query('SELECT receipt_id::text AS id FROM shop_order WHERE id = $1', [o.orderId])).rows[0].id as string;
+    };
+    const termin = await order(meet.id, 'bestellung-a001');
+    const storno = await order(a1.id, 'bestellung-a002');
+    await s.db.query("UPDATE receipt SET payment_status = 'paid', paid_on = receipt_date WHERE id = ANY($1::uuid[])", [[termin, storno]]);
+    await s.db.query("UPDATE receipt SET status = 'cancelled' WHERE id = $1", [storno]);
+    expect(await runShopTick(s.db)).toBe(1);
+    expect((await admin.api().receipts.get(termin)).shopDelivery).toBe('appointment');
+    expect((await admin.api().receipts.get(storno)).shopDelivery).toBeUndefined();
+    expect((await s.db.query("SELECT title FROM notification WHERE title LIKE 'Best%bezahlt%' OR title LIKE 'Bezahlt%'")).rows).toEqual([{ title: 'Bestellung bezahlt: Kunde AG' }]);
+
+    const wartung = await admin.api().articles.save({ data: article({ title: 'Wartung', price: 50, kind: 'service', billing: 'subscription', billingUnit: 'month' }) });
+    cat.push(...((await (await shop.req('GET', '/api/v1/shop/catalog')).json()) as ShopArticle[]).filter((a) => a.id === wartung.id));
+    const abo = await order(wartung.id, 'bestellung-a003');
+    const contact = (await s.db.query('SELECT contact_id::text AS c FROM receipt WHERE id = $1', [abo])).rows[0].c;
+    await s.db.query("UPDATE receipt SET payment_status = 'paid', paid_on = receipt_date, contact_id = NULL, billing_address_id = NULL WHERE id = $1", [abo]);
+    expect(await runShopTick(s.db, () => undefined)).toBe(0);
+    expect(await runShopTick(s.db, () => undefined)).toBe(0);
+    expect((await s.db.query("SELECT count(*)::int AS n FROM notification WHERE title LIKE '%nicht fertig verarbeitet%'")).rows[0].n).toBe(1);
+    await s.db.query('UPDATE receipt SET contact_id = $2 WHERE id = $1', [abo, contact]);
+    expect(await runShopTick(s.db)).toBe(1);
+    expect((await s.db.query('SELECT paid_error FROM shop_order WHERE receipt_id = $1', [abo])).rows[0].paid_error).toBeNull();
   });
 
   it('Herkunft: das Schaufenster darf nur Shop-Routen aufrufen, fremde Herkunft nichts', async () => {

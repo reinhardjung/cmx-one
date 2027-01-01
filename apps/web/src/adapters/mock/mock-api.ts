@@ -3880,6 +3880,15 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       },
     },
     shop: {
+      // Bestellungen gibt es nur mit dem Backend (das Schaufenster läuft nicht gegen den Mock)
+      async order() {
+        await gate('receipts.read', 'read');
+        throw new ApiError('not_found', 'Zu diesem Beleg gibt es keine Bestellung.');
+      },
+      async setDelivered() {
+        await gate('receipts.write', 'write');
+        throw new ApiError('not_found', 'Zu diesem Beleg gibt es keine Bestellung.');
+      },
       async settings() {
         await gate('settings.manage', 'read');
         return structuredClone(shopState().settings);

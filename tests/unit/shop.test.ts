@@ -1,4 +1,4 @@
-import { shippingGroups, shopCartIssues, shopRegisterIssues } from '@cmx/contracts';
+import { shippingGroups, shopCartIssues, shopDelivery, shopFirstPeriod, shopPositionTitle, shopRegisterIssues, shopSubscriptionStart } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 import { MockDb } from '../../apps/web/src/adapters/mock/db';
 import { createMockApi } from '../../apps/web/src/adapters/mock/mock-api';
@@ -39,6 +39,32 @@ describe('Online-Shop – Regeln', () => {
     expect(shopCartIssues([{ variantId: id, quantity: 0 }])).toMatch(/Menge/);
     expect(shopCartIssues([{ variantId: id, quantity: 1.5 }])).toMatch(/Menge/);
     expect(shopCartIssues(Array.from({ length: 51 }, () => ({ variantId: id, quantity: 1 })))).toMatch(/Höchstens/);
+  });
+});
+
+/** Regel 191 (1.1.2027, Reiny): Abo ab dem nächsten 1., die erste Periode steht auf der Rechnung der Bestellung. */
+describe('Online-Shop – Abos und Lieferung', () => {
+  it('erste Periode ab dem nächsten 1., auch nach dem 20. und über das Jahresende', () => {
+    expect(shopFirstPeriod('month', '2027-01-05')).toEqual({ interval: 'month', from: '2027-02-01', to: '2027-02-28' });
+    expect(shopFirstPeriod('month', '2027-12-25')).toEqual({ interval: 'month', from: '2028-01-01', to: '2028-01-31' });
+    expect(shopFirstPeriod('month', '2027-03-01')).toMatchObject({ from: '2027-03-01' });
+    expect(shopFirstPeriod('year', '2027-01-25')).toEqual({ interval: 'year', from: '2027-02-01', to: '2028-01-31' });
+  });
+  it('nächste Rechnung nach der bezahlten Periode; spät bezahlt gilt die Zahlung für den laufenden Monat', () => {
+    const m = shopFirstPeriod('month', '2027-01-25');
+    expect(shopSubscriptionStart(m, '2027-01-25')).toEqual({ start: '2027-02-01', next: '2027-03-01' });
+    expect(shopSubscriptionStart(m, '2027-02-24')).toEqual({ start: '2027-02-01', next: '2027-03-01' });
+    expect(shopSubscriptionStart(m, '2027-05-04')).toEqual({ start: '2027-05-01', next: '2027-06-01' });
+    expect(shopSubscriptionStart(shopFirstPeriod('year', '2027-01-25'), '2027-05-04')).toEqual({ start: '2027-02-01', next: '2028-02-01' });
+  });
+  it('Text auf der Rechnung ohne geschenkten Monat (steckt schon im Jahrespreis)', () => {
+    expect(shopPositionTitle('Backup', shopFirstPeriod('month', '2027-01-25'))).toBe('Backup · Februar 2027');
+    expect(shopPositionTitle('Backup', shopFirstPeriod('year', '2027-01-25'))).toBe('Backup · Jahresabo Februar 2027 bis Januar 2028 (12 Monate)');
+    expect(shopPositionTitle('Router', null)).toBe('Router');
+  });
+  it('geliefert wird erst nach der Zahlung', () => {
+    const o = { paid: false, delivered: false, onlyAppointments: false };
+    expect([shopDelivery(o), shopDelivery({ ...o, paid: true }), shopDelivery({ ...o, paid: true, onlyAppointments: true }), shopDelivery({ ...o, paid: true, delivered: true })]).toEqual(['waiting', 'ready', 'appointment', 'delivered']);
   });
 });
 

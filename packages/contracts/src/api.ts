@@ -1,7 +1,7 @@
 import type { AiSize, PackageKey } from './packages';
 import type { PortableLookup } from './portability/lookups';
 import type { PortableImportResult, PortableOrigin } from './portability/import';
-import type { PayrexxLinkInfo, PayrexxSettings, ShopSettings, ShopSettingsInput } from './shop';
+import type { PayrexxLinkInfo, PayrexxSettings, ShopReceiptOrder, ShopSettings, ShopSettingsInput } from './shop';
 import type { ContactReportSection, ContactReportSettings } from './contact-report';
 import type { SecurityNotices } from './security-notices';
 import type { Sitescan, SitescanConfirm, SitescanInput, SitescanStatus } from './sitescan';
@@ -525,6 +525,9 @@ export interface CmxApi {
   shop: {
     settings(): Promise<ShopSettings>;
     saveSettings(input: ShopSettingsInput): Promise<ShopSettings>;
+    /** Bestellung zu einer Rechnung (Regel 191) */
+    order(receiptId: string): Promise<ShopReceiptOrder>;
+    setDelivered(receiptId: string, delivered: boolean): Promise<ShopReceiptOrder>;
   };
   /** Payrexx-Zugang (API-Schlüssel nur schreibend) und Link „Online bezahlen“ je Rechnung */
   payrexx: {

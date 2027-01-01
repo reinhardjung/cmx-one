@@ -520,6 +520,8 @@ export interface Receipt extends RecordMeta {
   templateReceiptId?: Id | null;
   /** berechnet: dieser Beleg ist Vorlage eines aktiven Plans „Jedes Mal neue Rechnung“ */
   recurringTemplate?: boolean;
+  /** berechnet, Regel 191: Lieferstand einer Bestellung aus dem Online-Shop; fehlt bei allen anderen Belegen */
+  shopDelivery?: import('./shop').ShopDelivery;
   /** Regel 133: von Hand gewähltes Jahr der Ablage; null = aus Leistungszeitraum und Belegdatum (filingYear) */
   filingYear?: number | null;
   /** berechnet: Angaben aus dem Belegeingang; null = nicht aus einem Postfach */
