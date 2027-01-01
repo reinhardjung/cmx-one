@@ -145,7 +145,7 @@ export async function refreshCalendars(db: Db, keys: KeyRing, seconds: number, u
     }),
   );
 }
-/** Vor dem Buchen: alles lesen, was älter als eine Minute ist; der Kunde wartet höchstens acht Sekunden */
+/** Vor dem Buchen: eigenen Kalender frisch lesen, weitere Kalender, wenn älter als eine Minute; der Kunde wartet höchstens acht Sekunden */
 export async function refreshHost(db: Db, keys: KeyRing, userId: string): Promise<void> {
   const synced = (await db.query("SELECT 1 FROM calendar_sync WHERE user_id = $1 AND enabled", [userId])).rowCount;
   const work = Promise.all([synced ? runCalendarSync(db, keys, userId) : null, refreshCalendars(db, keys, 60, userId)]).catch(() => undefined);
@@ -227,7 +227,7 @@ export async function bookSlot(db: Db, config: { publicOrigin: string; meetUrl: 
     const moving = i.move === null ? null : slots.find((s) => s.position === i.move);
     if (moving === undefined) throw new NotBookable('Diesen Termin gibt es nicht mehr.');
     const free = await freeDays(tx, host, b.minutes, moving?.appointmentId ?? null);
-    if (moving && !canMove(moving.start, free.leadHours)) throw new NotBookable('Dieser Termin lässt sich nicht mehr verschieben. Bitte melde dich bei uns.');
+    if (moving && !canMove(moving.start, free.leadHours)) throw new NotBookable('Dieser Termin lässt sich nicht mehr verschieben. Bitte direkt bei uns melden.');
     if (!free.days.some((d) => d.times.includes(i.start))) throw new SlotTaken('Diese Zeit ist inzwischen vergeben. Bitte wähle eine andere.');
 
     const taken = new Set(slots.map((s) => s.position));

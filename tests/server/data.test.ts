@@ -1,3 +1,4 @@
+import { formatSetNumber, zoneDay } from '@cmx/contracts';
 import { sid } from '@cmx/fixtures';
 import * as fx from '@cmx/fixtures';
 import { describe, expect, it } from 'vitest';
@@ -29,7 +30,9 @@ describe('UI-Kompatibilität: Server liefert dieselbe Datenform wie die Frontend
     const api = c.api() as unknown as Record<string, { get(id: string): Promise<Record<string, unknown>> }>;
     for (const item of items as unknown as Record<string, unknown>[]) {
       const got = await api[key]!.get(item.id as string);
-      expect(pick(got)).toEqual(pick(item));
+      // Set-Nummer: Die Datenbank vergibt sie mit dem Jahr der Erfassung, im Test also immer dem laufenden Jahr
+      const want = 'setNumber' in item ? { ...item, setNumber: formatSetNumber(1, Number(zoneDay().slice(0, 4))) } : item;
+      expect(pick(got)).toEqual(pick(want));
     }
   });
 });

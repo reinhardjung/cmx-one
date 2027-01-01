@@ -74,7 +74,7 @@ export function bookingSettingsIssues(s: BookingSettingsInput): FieldError[] {
   if (s.enabled && !s.hours.length) e.push({ field: 'hours', message: 'Bitte mindestens einen Tag mit Zeiten wählen.' });
   if (s.calendars.length > BOOKING_CALENDARS_MAX) e.push({ field: 'calendars', message: `Höchstens ${BOOKING_CALENDARS_MAX} Kalender.` });
   s.calendars.forEach((c, i) => {
-    if (!c.label.trim() || c.label.length > 100) e.push({ field: `calendars.${i}.label`, message: 'Bezeichnung mit höchstens 100 Zeichen.' });
+    if (!c.label.trim() || c.label.length > 100) e.push({ field: `calendars.${i}.label`, message: c.label.trim() ? 'Bezeichnung mit höchstens 100 Zeichen.' : 'Bitte eine Bezeichnung eintragen.' });
     if ((c.id === null || c.url !== undefined) && !bookingCalendarUrl(c.url ?? '')) e.push({ field: `calendars.${i}.url`, message: 'Adresse mit https:// oder webcal:// eingeben.' });
   });
   return e;
@@ -130,6 +130,7 @@ export function freeSlots(o: { now: number; minutes: number; leadHours: number; 
 }
 
 /* ------------------------------------------------------------------------------------------ Texte */
+// Ohne Anrede: Der Online-Shop siezt, die übrigen Kundenseiten duzen, und hier landen beide
 const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 const dayText = (d: IsoDate) => `${WEEKDAYS[new Date(`${d}T12:00:00Z`).getUTCDay()]}, ${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`;
 /** „Dienstag, 05.01.2027, 14:00 bis 14:30 Uhr“ */
@@ -159,15 +160,15 @@ const bye = (company: string) => `Freundliche Grüsse${company ? `\n${company}` 
 export function bookingMail(kind: BookingMailKind, f: BookingMailFacts): { subject: string; text: string } {
   const what = `${f.title}, ${bookingLength(f.minutes)}${f.meet ? ', online' : ''}`;
   const parts = (subject: string, ...lines: string[]) => ({ subject, text: [hello(f.name), ...lines, bye(f.company)].join('\n\n') });
-  if (kind === 'invite') return parts(`Wähle deinen Termin: ${f.title}`, `Vielen Dank für deinen Kauf. Jetzt kannst du ${f.open === 1 ? 'deinen Termin' : `deine ${f.open} Termine`} wählen:\n${what}`, f.url, 'Über denselben Link kannst du den Termin später verschieben.');
-  if (kind === 'reminder') return parts(`Dein Termin ist noch offen: ${f.title}`, `Du hast noch keinen Termin gewählt:\n${what}`, `Hier siehst du die freien Zeiten:\n${f.url}`);
+  if (kind === 'invite') return parts(`Termin wählen: ${f.title}`, `Vielen Dank für den Kauf. Jetzt ${f.open === 1 ? 'lässt sich der Termin' : `lassen sich die ${f.open} Termine`} wählen:\n${what}`, f.url, 'Über denselben Link lässt sich ein Termin später verschieben.');
+  if (kind === 'reminder') return parts(`Termin noch offen: ${f.title}`, `Es ist noch kein Termin gewählt:\n${what}`, `Hier stehen die freien Zeiten:\n${f.url}`);
   const when = f.start ? bookingWhen(f.start, f.minutes) : '';
   return parts(
-    `${kind === 'moved' ? 'Dein Termin ist verschoben' : 'Dein Termin ist gebucht'}: ${f.title}`,
-    `${kind === 'moved' ? 'Dein neuer Termin:' : 'Dein Termin:'}\n${f.title}\n${when}`,
-    ...(f.joinUrl ? [`Das Gespräch findet online statt. Öffne zur vereinbarten Zeit diesen Link:\n${f.joinUrl}`] : []),
-    ...(f.open > 0 ? [`Du kannst noch ${f.open === 1 ? 'einen Termin' : `${f.open} Termine`} wählen:\n${f.url}`] : []),
-    `Passt die Zeit nicht mehr? Hier kannst du den Termin verschieben:\n${f.url}`,
+    `${kind === 'moved' ? 'Termin verschoben' : 'Termin gebucht'}: ${f.title}`,
+    `${kind === 'moved' ? 'Der neue Termin:' : 'Der Termin:'}\n${f.title}\n${when}`,
+    ...(f.joinUrl ? [`Das Gespräch findet online statt. Bitte zur vereinbarten Zeit diesen Link öffnen:\n${f.joinUrl}`] : []),
+    ...(f.open > 0 ? [`Noch zu wählen: ${f.open === 1 ? 'ein Termin' : `${f.open} Termine`}\n${f.url}`] : []),
+    `Passt die Zeit nicht mehr? Hier lässt sich der Termin verschieben:\n${f.url}`,
   );
 }
 /** E-Mail an die Person, bei der gebucht wurde */
@@ -260,7 +261,7 @@ export function bookingPageHtml(v: BookingPageView, o: BookingPageOptions): stri
   const head = `<div class="band">${v.logo ? `<span class="logo"><img src="${attr(o.base)}/logo" alt="${attr(v.company || 'Logo')}"></span>` : escapeHtml(v.company)}</div>`;
   const moving = o.move === null ? undefined : v.slots.find((s) => s.position === o.move);
   const openCount = v.quantity - v.slots.length;
-  const done = o.done ? `<p class="ok" role="status">${o.done === 'moved' ? 'Dein Termin ist verschoben.' : 'Dein Termin ist gebucht.'} Du bekommst gleich eine E-Mail.</p>` : '';
+  const done = o.done ? `<p class="ok" role="status">${o.done === 'moved' ? 'Der Termin ist verschoben.' : 'Der Termin ist gebucht.'} Die Bestätigung kommt gleich per E-Mail.</p>` : '';
   const slots = moving
     ? ''
     : v.slots
@@ -277,7 +278,7 @@ export function bookingPageHtml(v: BookingPageView, o: BookingPageOptions): stri
     const shown = o.days.slice(i, i + PAGE_DAYS);
     const nav = (d: FreeDay | undefined, text: string) => (d ? `<a href="${q({ ab: d.day, termin: moving ? moving.position : null })}">${text}</a>` : '<span></span>');
     const err = o.error ? `<p class="err" role="alert">${escapeHtml(o.error)}</p>` : '';
-    if (!shown.length) choose = `${heading}${err}<p class="sub">Im Moment ist keine Zeit frei. Bitte schau später noch einmal vorbei oder melde dich bei uns.</p>`;
+    if (!shown.length) choose = `${heading}${err}<p class="sub">Im Moment ist keine Zeit frei. Bitte später noch einmal nachsehen.</p>`;
     else {
       const c = o.contact?.values;
       const field = (k: keyof BookingContactInput, label: string, extra: string) => `<label>${label}<input name="${k}" maxlength="${BOOKING_INPUT_MAX[k]}" value="${attr(c?.[k] ?? '')}" ${extra}></label>`;

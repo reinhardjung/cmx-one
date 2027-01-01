@@ -135,7 +135,7 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     'Content-Security-Policy': `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; ${embed ? `script-src 'sha256-${scriptHash}'; ` : ''}base-uri 'none'; form-action 'self'; frame-ancestors ${embed && config.shopOrigin ? config.shopOrigin : "'none'"}`,
   });
   const page = (html: string, embed: boolean, status = 200, more: Record<string, string> = {}) => new RawResponse(status, { ...headers(embed), ...more }, html);
-  const gone = (embed: boolean) => page(bookingMessageHtml('Diesen Link gibt es nicht', 'Er ist nicht gültig oder nicht mehr buchbar. Bitte melde dich bei uns.', { embed }), embed, 404);
+  const gone = (embed: boolean) => page(bookingMessageHtml('Diesen Link gibt es nicht', 'Er ist nicht gültig oder nicht mehr buchbar.', { embed }), embed, 404);
 
   const logoFile = async () =>
     (
@@ -216,7 +216,7 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     if (!String(req.raw.headers['content-type'] ?? '').startsWith('application/x-www-form-urlencoded')) throw new ApiError('validation', 'Formular erwartet.');
     const form = new URLSearchParams((await readBody(req.raw, 32 * 1024)).toString('utf8'));
     const ip = req.ip ?? '-';
-    if (!allow(`ip:${ip}`, f.booking ? 30 : 8) || (f.article && !allow('offen', 60))) return page(bookingMessageHtml('Gerade nicht möglich', 'Es kamen viele Anfragen auf einmal. Bitte versuche es in einigen Minuten noch einmal.', { embed }), embed, 429, { 'Retry-After': '600' });
+    if (!allow(`ip:${ip}`, f.booking ? 30 : 8) || (f.article && !allow('offen', 60))) return page(bookingMessageHtml('Gerade nicht möglich', 'Es kamen viele Anfragen auf einmal. Bitte in einigen Minuten noch einmal versuchen.', { embed }), embed, 429, { 'Retry-After': '600' });
     const start = form.get('start') ?? '';
     const move = f.booking ? position(form.get('termin')) : null;
     const from = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(start) && !Number.isNaN(Date.parse(start)) ? zoneDay(start) : null;
@@ -232,9 +232,9 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
       values = { name: get('name'), company: get('company'), email: get('email').toLowerCase(), phone: get('phone'), message: get('message', true) };
       const age = stampAge(form.get('_t') ?? '');
       // Falle gefüllt oder zu schnell: nichts anlegen, aber wie Erfolg antworten
-      if ((form.get('_falle') ?? '') !== '' || (age !== null && age < MIN_FILL_MS)) return page(bookingMessageHtml('Vielen Dank', 'Du bekommst gleich eine E-Mail.', { embed }), embed);
+      if ((form.get('_falle') ?? '') !== '' || (age !== null && age < MIN_FILL_MS)) return page(bookingMessageHtml('Vielen Dank', 'Die Bestätigung kommt gleich per E-Mail.', { embed }), embed);
       if (age === null || age > MAX_FILL_MS) return again('Die Seite war lange offen. Bitte noch einmal absenden.');
-      if (!values.name) return again('Bitte deinen Namen eintragen.');
+      if (!values.name) return again('Bitte den Namen eintragen.');
       if (!isEmail(values.email)) return again('Bitte eine gültige E-Mail-Adresse eintragen.');
     }
     if (!from) return again('Bitte eine Zeit wählen.');
@@ -264,7 +264,7 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
         [v.email, zoneDay(bookingNow())],
       )
     ).rows[0].n as number;
-    if (open >= MAX_OPEN) throw new NotBookable(`Für diese E-Mail-Adresse sind schon ${MAX_OPEN} Termine gebucht. Über den Link in der Bestätigung kannst du sie verschieben.`);
+    if (open >= MAX_OPEN) throw new NotBookable(`Für diese E-Mail-Adresse sind schon ${MAX_OPEN} Termine gebucht. Über den Link in der Bestätigung lassen sie sich verschieben.`);
     const id = randomUUID();
     await tx.query(
       `INSERT INTO booking (id, source, article_id, title, minutes, meet, room, contact_id, name, email, message) VALUES ($1, 'open', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
