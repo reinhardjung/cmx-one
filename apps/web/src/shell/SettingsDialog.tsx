@@ -15,6 +15,7 @@ import { ReceiptInboxesPanel } from '../modules/receipts/ReceiptInboxesPanel';
 import { TicketInboxesPanel } from '../modules/projects/TicketMail';
 import { SlaCalendarPanel } from '../modules/projects/SlaCalendar';
 import { CalendarSyncPanel } from '../modules/projects/CalendarSync';
+import { BookingSettingsPanel } from '../modules/projects/BookingSettings';
 import { AddressBooksPanel } from '../modules/contacts/AddressBooks';
 import { MailboxPanel, WeatherSettingsPanel } from './DashboardInfoSettings';
 import { SignalSettingsPanel } from './Signals';
@@ -230,7 +231,12 @@ export function SettingsDialog({ open, onClose, initialTab }: { open: boolean; o
         ) : active === 'addressBooks' ? (
           <AddressBooksPanel onLeave={onClose} />
         ) : active === 'calendar' ? (
-          <CalendarSyncPanel />
+          <div className="space-y-6">
+            <CalendarSyncPanel />
+            <div className="border-t border-[var(--border)] pt-4">
+              <BookingSettingsPanel />
+            </div>
+          </div>
         ) : active === 'banks' ? (
           <BankAccountsPanel onLeave={onClose} />
         ) : active === 'receipts' ? (

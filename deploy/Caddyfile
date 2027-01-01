@@ -41,6 +41,8 @@
 			SecRule REQUEST_URI "@beginsWith /pc/" "id:189000,phase:1,pass,nolog,ctl:ruleEngine=Off"
 			# Rechnungsseite: sonst schriebe ein Treffer IP-Adresse und Link ins Protokoll (Regel 151)
 			SecRule REQUEST_URI "@beginsWith /beleg/" "id:151000,phase:1,pass,nolog,ctl:ruleEngine=Off"
+			# Terminbuchung: Link und IP-Adresse nicht ins Protokoll (Regel 190)
+			SecRule REQUEST_URI "@beginsWith /termin/" "id:190000,phase:1,pass,nolog,ctl:ruleEngine=Off"
 			Include @coraza.conf-recommended
 			Include @crs-setup.conf.example
 			# API und WebDAV brauchen PUT, DELETE, PROPFIND … und alle Inhaltstypen (Hochladen)
@@ -67,6 +69,8 @@
 	}
 	# Rechnungsseite (Regel 151): keine IP-Adressen und keine Links der Rechnungen im Protokoll
 	log_skip /beleg/*
+	# Terminbuchung (Regel 190): ebenso
+	log_skip /termin/*
 
 	# Visitenkarten (Regel 116, 27.12.2026): /user/<Anzeigename>, /foto, /logo und /kontakt.vcf, nur lesend und auch bei
 	# aktiver NetBird-Sperre. Die App zeigt nur eingeschaltete Karten. Der Pfad wird aus den geprüften Teilen neu gesetzt,
@@ -184,6 +188,33 @@
 		reverse_proxy app:8080
 	}
 	handle /beleg/* {
+		respond 404
+	}
+
+	# Terminbuchung durch Kunden (Regel 190, 1.1.2027): gleiche Bauweise. Nach dem Kauf eine UUID, sonst die Artikelnummer. Darf im
+	# Online-Shop eingebettet werden; wo genau, sagt die App in der Content-Security-Policy (frame-ancestors).
+	@termin {
+		method GET HEAD
+		path_regexp termin ^/termin/([A-Za-z0-9][A-Za-z0-9._-]{0,79})(/logo)?$
+	}
+	handle @termin {
+		header -X-Frame-Options
+		rewrite * /termin/{re.termin.1}{re.termin.2}?{query}
+		reverse_proxy app:8080
+	}
+	@terminBuchen {
+		method POST
+		path_regexp buchen ^/termin/([A-Za-z0-9][A-Za-z0-9._-]{0,79})$
+	}
+	handle @terminBuchen {
+		header -X-Frame-Options
+		request_body {
+			max_size 32KB
+		}
+		rewrite * /termin/{re.buchen.1}?{query}
+		reverse_proxy app:8080
+	}
+	handle /termin/* {
 		respond 404
 	}
 

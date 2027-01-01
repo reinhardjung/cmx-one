@@ -22,6 +22,7 @@ import { loadRecords } from '../engine/repo';
 import { UUID_RE } from '../engine/values';
 import { contactNameSql, receipts } from '../entities';
 import { RawResponse, readBody, type Req, type Router } from '../http/http';
+import { portalBookings } from '../booking/portal';
 import { recordReceiptView } from '../mail/receipt-link';
 import { systemMailbox } from '../mail/senders';
 import { sendMail } from '../mail/smtp';
@@ -199,7 +200,7 @@ export function registerPortalRoutes(r: Router, { db, config, log }: AppDeps & {
     const ids = (await db.query(`SELECT r.id::text FROM receipt r WHERE ${SENT} ORDER BY r.receipt_date DESC, r.number DESC`, [[firm.id], PORTAL_RECEIPT_TYPES])).rows.map((x) => x.id as string);
     const list = ids.length ? await loadRecords<Receipt>(db, receipts as never, ids, await systemActor(db)) : [];
     const byId = new Map(list.map((x) => [x.id, x]));
-    return page(portalOverviewHtml(f, { firm: firm.name, more: firms.length > 1, receipts: ids.flatMap((id) => (byId.has(id) ? [portalReceipt(byId.get(id)!)] : [])) }));
+    return page(portalOverviewHtml(f, { firm: firm.name, more: firms.length > 1, receipts: ids.flatMap((id) => (byId.has(id) ? [portalReceipt(byId.get(id)!)] : [])), bookings: await portalBookings(db, config.publicOrigin, firm.id) }));
   }
   route('GET', '/firma/:id', async (req, f) => {
     const w = await who(req);

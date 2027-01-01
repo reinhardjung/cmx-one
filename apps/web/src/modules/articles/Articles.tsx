@@ -44,6 +44,7 @@ import { ARTICLE_DASHBOARD_TILES, ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { ArticlePageCard, ArticleStickerDialog, customerView, useArticlePages } from './ArticlePage';
+import { ArticleBookingCard } from './ArticleBooking';
 import { listAll } from '../shared/backup';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
 
@@ -229,6 +230,9 @@ export function ArticleEditor({ id }: { id: string }) {
     digital: false,
     shippingMethodId: null,
     shippingCost: null,
+    bookingMinutes: null,
+    bookingMeet: false,
+    bookingOpen: false,
     // Regel 147: jeder Artikel hat mindestens eine Variante
     structure: 'variants',
     variants: [newArticleVariant(newId(), { unitId: units[0]?.id ?? null })],
@@ -433,7 +437,7 @@ export function ArticleEditor({ id }: { id: string }) {
                       const k = lookups.find((l) => l.id === c)?.category;
                       return !k || k === v;
                     }),
-                    ...(v === 'service' ? { brandId: null } : {}),
+                    ...(v === 'service' ? { brandId: null } : { bookingMinutes: null, bookingMeet: false, bookingOpen: false }),
                   })
                 }
                 isDisabled={ro}
@@ -497,6 +501,18 @@ export function ArticleEditor({ id }: { id: string }) {
                 ) : null}
               </div>
             </SectionCard>
+          ) : null}
+          {/* Terminbuchung (Regel 190): nur bei Dienstleistungen */}
+          {d.kind === 'service' ? (
+            <ArticleBookingCard
+              minutes={d.bookingMinutes ?? null}
+              meet={d.bookingMeet ?? false}
+              open={d.bookingOpen ?? false}
+              onChange={set}
+              url={ed.record?.bookingOpen && pageUrl ? pageUrl.replace('/artikel/', '/termin/') : null}
+              error={fe('bookingMinutes')}
+              disabled={ro}
+            />
           ) : null}
           {/* Entscheid 07.12.2026: Zusatzfelder in der rechten Spalte */}
           <CustomFieldsCard module="articles" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />

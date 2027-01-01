@@ -14,6 +14,7 @@ import type { RemoteSupportInfo } from './remote-support';
 import type { PlatformAction, PlatformIntent, PlatformOverview, PlatformReport, PlatformRun, PlatformRunPreview, SupportGrant, SupportGrantCreated, SupportGrantInput } from './platform';
 import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalStatus, TerminalTarget } from './terminal';
 import type { BackupSettings, BackupSettingsInput } from './backup';
+import type { BookingSettings, BookingSettingsInput } from './booking';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
 import type { OpenServices, OpenServicesQuery, ServicePick, WorkItem, WorkItemInput } from './services';
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
@@ -697,6 +698,13 @@ export interface CmxApi {
     run(): Promise<CalendarSync | null>;
     /** Konflikt bewusst entscheiden; null = Termin ist danach für dich nicht mehr vorhanden */
     resolveConflict(appointmentId: Id, resolution: SyncResolution): Promise<Appointment | null>;
+  };
+  /** Terminbuchung durch Kunden (Regel 190): eigene buchbare Zeiten und weitere Kalender */
+  booking: {
+    settings(): Promise<BookingSettings>;
+    save(input: BookingSettingsInput): Promise<BookingSettings>;
+    /** Hat überhaupt jemand buchbare Zeiten festgelegt? */
+    available(): Promise<boolean>;
   };
   /** G26 Zeiterfassung je Aufgabe, Ticket oder Projekt */
   timeEntries: ResourceService<TimeEntry, TimeEntryInput> & {

@@ -20,6 +20,7 @@ const FIXED: Record<string, unknown> = {
   'article_part.variant_id': 'sql:SELECT id FROM article_variant ORDER BY article_id, id LIMIT 1',
   'article_part.part_article_id': 'sql:SELECT article_id FROM article_variant ORDER BY article_id DESC, id LIMIT 1',
   'article_part.part_variant_id': 'sql:SELECT id FROM article_variant ORDER BY article_id DESC, id LIMIT 1',
+  'booking.room': `cmx-${'b'.repeat(32)}`,
   'contact_relation.contact_id': 'sql:SELECT id FROM contact ORDER BY id LIMIT 1',
   'contact_relation.related_contact_id': 'sql:SELECT id FROM contact ORDER BY id DESC LIMIT 1',
   'custom_field_definition.module': 'contacts',

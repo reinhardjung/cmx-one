@@ -41,6 +41,10 @@ const KEEP = new Set([
   'user_notify',
   'user_vip_mail',
   'user_mailbox',
+  // buchbare Zeiten und weitere Kalender gehören zum Benutzerkonto (Regel 190)
+  'booking_settings',
+  'booking_hours',
+  'booking_calendar',
   'spam_settings',
   // Meldungen des BACS: jederzeit neu abrufbar
   'security_notice',
