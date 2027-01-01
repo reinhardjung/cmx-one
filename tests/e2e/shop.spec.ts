@@ -115,22 +115,35 @@ test('Schaufenster: Beratung mit Termin, Terminwahl nach der Zahlung auf der Dan
   await boot(page, 'receipts?module=business');
   await expect(page.getByTestId('new-record').or(page.getByRole('heading', { name: 'Belege' })).first()).toBeVisible();
   await backendSql('UPDATE article_variant SET online_shop = false');
-  await backendSql("INSERT INTO booking_settings (user_id, enabled, lead_hours) SELECT id, true, 0 FROM app_user WHERE role = 'admin' AND active ORDER BY created_at LIMIT 1");
+  await backendSql('INSERT INTO booking_settings (user_id, enabled, lead_hours) SELECT id, true, 0 FROM app_user WHERE active ORDER BY created_at, id LIMIT 2');
+  const staff = await backendSql('SELECT u.id::text, u.display_name AS name FROM booking_settings s JOIN app_user u ON u.id = s.user_id ORDER BY u.created_at, u.id');
+  await backendSql('INSERT INTO booking_surcharge (user_id, percent) VALUES ($1, 50)', [staff[1]!.id]);
   await backendSql("INSERT INTO booking_hours (user_id, day, start_time, end_time) SELECT user_id, d, '08:00', '18:00' FROM booking_settings, generate_series(1, 7) d");
   await backendSql(`INSERT INTO article (id, title, number, kind, billing, currency, vat_percent, digital, active, booking_minutes, booking_meet, responsible_user_id)
-    SELECT '00000000-0191-4000-8000-000000000003', 'Beratung', 'SH-3', 'service', 'once', 'CHF', 8.1, false, true, 60, true, user_id FROM booking_settings`);
+    VALUES ('00000000-0191-4000-8000-000000000003', 'Beratung', 'SH-3', 'service', 'once', 'CHF', 8.1, false, true, 60, true, $1)`, [staff[0]!.id]);
+  for (const [n, u] of staff.entries()) await backendSql("INSERT INTO article_booking_user (article_id, user_id, position) VALUES ('00000000-0191-4000-8000-000000000003', $1, $2)", [u.id, n]);
   await backendSql(`INSERT INTO article_variant (id, article_id, position, is_default, name, number, sales_price, status, online_shop) VALUES
     ('00000000-0191-4000-8000-000000000013', '00000000-0191-4000-8000-000000000003', 0, true, '', 'SH-3', 150, 'available', true)`);
   await shopLogin(context);
 
   await page.goto('/shop');
+  // zwei Personen, eine mit 50 % Zuschlag: in der Übersicht „ab“, Wahl auf der Artikelseite
+  await expect(page.getByTestId('shop-card')).toContainText(/ab CHF\s150\.00/);
   await page.getByTestId('shop-card').click();
+  await expect(page.getByTestId('shop-price')).toContainText('150.00');
+  await page.getByRole('radio', { name: String(staff[1]!.name) }).click();
+  await expect(page.getByTestId('shop-price')).toContainText('225.00');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/11-person.png` });
   await page.getByTestId('shop-add').click();
   await page.getByTestId('shop-add').click();
   await page.getByTestId('shop-cart').click();
   await expect(page.getByText('Den Termin wählen Sie nach der Bezahlung').first()).toBeVisible();
+  await expect(page.getByText(`mit ${staff[1]!.name}`).first()).toBeVisible();
+  // 2 × 225 = 450, MWST 36.45
+  await expect(page.getByTestId('shop-total')).toContainText('486.45');
   await page.getByTestId('shop-checkout').click();
   await expect(page.getByTestId('shop-order')).toBeEnabled();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/12-kasse-person.png`, fullPage: true });
   await page.getByTestId('shop-order').click();
   await expect(page.getByRole('heading', { name: /Dank/ })).toBeVisible();
   await expect(page.getByTestId('shop-booking')).toHaveCount(0);

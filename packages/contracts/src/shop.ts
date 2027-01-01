@@ -12,6 +12,7 @@
 import type { RegionInfo } from './region';
 import type { Id, IsoDate } from './common';
 import { agreementPositionText, firstBilledDate, nextPeriodStart, periodOf, type AgreementInterval } from './agreements';
+import { bookingPrice, type BookingSurcharge } from './booking';
 import type { Article, ArticleKind } from './domain';
 
 export type ShopPayment = 'invoice' | 'payrexx';
@@ -53,12 +54,23 @@ export interface ShopArticle {
   interval: AgreementInterval | null;
   /** Dienstleistung mit Termin, den der Kunde nach der Bezahlung wählt */
   appointment: boolean;
+  /** Wer die Dienstleistung anbietet; leer = nichts zu wählen (bei nur einer Person steckt ihr Zuschlag schon im Preis) */
+  people: ShopPerson[];
+  /** „Egal wer“ zum normalen Preis ist möglich */
+  anyone: boolean;
   /** kein Versand (Dienstleistung oder Produkt ohne Lieferung wie eine Lizenz) */
   digital: boolean;
   shippingMethod: string | null;
   shippingCost: number | null;
   variants: ShopVariant[];
 }
+export interface ShopPerson {
+  id: Id;
+  name: string;
+  surcharge: BookingSurcharge | null;
+}
+/** Wahl im Warenkorb: eine Person oder „Egal wer“ */
+export const SHOP_ANYONE = 'any';
 export interface ShopCustomer {
   email: string;
   company: string;
@@ -84,6 +96,8 @@ export interface ShopInfo {
 export interface ShopCartItem {
   variantId: Id;
   quantity: number;
+  /** nur bei Dienstleistungen mit mehreren Personen: Id oder SHOP_ANYONE */
+  person?: string;
 }
 export interface ShopQuoteLine {
   articleId: Id;
@@ -243,6 +257,21 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 /** Abo im Shop? Ob monatlich oder jährlich bestimmt allein der Artikel. */
 export const shopInterval = (a: Pick<Article, 'billing' | 'billingUnit'>): AgreementInterval | null => (a.billing !== 'subscription' ? null : a.billingUnit === 'year' ? 'year' : 'month');
 
+/**
+ * Gewählte Person einer Warenkorbzeile: null = „Egal wer“ oder nichts zu wählen, undefined = so nicht (mehr) bestellbar.
+ * Ohne gültige Wahl gibt es keinen Preis, damit niemand still zu einem anderen Preis oder zu jemand anderem wechselt.
+ */
+export function shopPerson(a: Pick<ShopArticle, 'people' | 'anyone'>, person: string | undefined): ShopPerson | null | undefined {
+  if (!a.people.length) return person === undefined ? null : undefined;
+  if (person === SHOP_ANYONE) return a.anyone ? null : undefined;
+  return a.people.find((p) => p.id === person);
+}
+/** Alle Preise je Einheit, die ein Artikel im Shop haben kann (Varianten und Personen) */
+export function shopPrices(a: Pick<ShopArticle, 'people' | 'anyone' | 'variants'>): number[] {
+  const extra = a.people.length ? [...(a.anyone ? [null] : []), ...a.people.map((p) => p.surcharge)] : [null];
+  return a.variants.flatMap((v) => extra.map((s) => bookingPrice(v.price, s)));
+}
+
 /** Erste Periode eines bestellten Abos: ab dem nächsten 1., der angebrochene Monat ist gratis. */
 export const shopFirstPeriod = (interval: AgreementInterval, today: IsoDate): ShopSubscription => ({ interval, ...periodOf({ interval, endDate: null }, firstBilledDate(today, 'month')) });
 
@@ -314,8 +343,9 @@ export function shopCartIssues(items: unknown): string | null {
   if (items.length > SHOP_MAX_LINES) return `Höchstens ${SHOP_MAX_LINES} Positionen je Bestellung.`;
   for (const i of items) {
     if (!i || typeof i !== 'object') return 'Ungültige Position.';
-    const { variantId, quantity } = i as Record<string, unknown>;
+    const { variantId, quantity, person } = i as Record<string, unknown>;
     if (typeof variantId !== 'string' || !/^[0-9a-f-]{36}$/i.test(variantId)) return 'Ungültige Position.';
+    if (person !== undefined && person !== SHOP_ANYONE && (typeof person !== 'string' || !/^[0-9a-f-]{36}$/i.test(person))) return 'Ungültige Position.';
     if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > SHOP_MAX_QTY) return `Menge 1 bis ${SHOP_MAX_QTY}.`;
   }
   return null;

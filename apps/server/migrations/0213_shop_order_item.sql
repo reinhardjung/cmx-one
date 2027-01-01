@@ -23,6 +23,9 @@ CREATE TABLE shop_order_item (
   period_from date,
   period_to date,
   agreement_id uuid REFERENCES agreement(id) ON DELETE SET NULL,
+  -- gewählte Person bei Dienstleistungen mit Termin; leer = „Egal wer“. Der Name steht auch in title
+  person_id uuid REFERENCES app_user(id) ON DELETE SET NULL,
+  person_name text NOT NULL DEFAULT '',
   -- Terminwahl (Regel 190), sobald bezahlt ist
   booking_url text,
   booking_embed_url text,
@@ -31,6 +34,7 @@ CREATE TABLE shop_order_item (
 CREATE INDEX shop_order_item_order_idx ON shop_order_item (order_id, position);
 CREATE INDEX shop_order_item_article_idx ON shop_order_item (article_id);
 CREATE INDEX shop_order_item_agreement_idx ON shop_order_item (agreement_id);
+CREATE INDEX shop_order_item_person_idx ON shop_order_item (person_id);
 
 -- Bestellungen von früher: schon bezahlte lösen nichts mehr aus
 UPDATE shop_order o SET paid_at = now() FROM receipt r WHERE r.id = o.receipt_id AND r.payment_status = 'paid';

@@ -56,6 +56,8 @@ import {
   variantName,
   zoneDay,
   zoneTime,
+  bookingPrice,
+  shopPerson,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -72,7 +74,7 @@ import { isRecord } from '../engine/values';
 import { contacts, receipts } from '../entities';
 import { RawResponse, type Req, type Router } from '../http/http';
 import { sendMail } from '../mail/smtp';
-import { shopBookable, shopBookings } from '../booking/shop';
+import { shopBookings, shopPeople } from '../booking/shop';
 import { bookingKey, settleShopOrder } from '../shop/orders';
 import { createGateway, PayrexxError } from '../shop/payrexx';
 import { bookGateway, payrexxConfigOf, payrexxHooks, systemActor, userActor } from './payrexx';
@@ -130,6 +132,8 @@ async function requireOpen(q: Queryable): Promise<SettingsRow> {
 /* ------------------------------------------------------------------------------- Katalog */
 interface CatalogEntry extends ShopArticle {
   imageFileId: string | null;
+  /** einzige Person, die den Termin anbietet: ohne Wahl, ihr Zuschlag steckt in den Preisen */
+  onlyPersonId: string | null;
   variantRows: Map<string, { unitId: string | null; title: string }>;
 }
 
@@ -162,9 +166,11 @@ async function catalog(q: Queryable, currency: string): Promise<CatalogEntry[]> 
       [ids],
     )
   ).rows;
-  const bookable = await shopBookable(q, ids);
+  const offers = await shopPeople(q, ids);
   return arts.map((a) => {
     const vs = vars.filter((v) => v.article === a.id);
+    const offer = offers.get(a.id);
+    const only = offer?.people.length === 1 ? offer.people[0]! : null;
     const physical = a.kind === 'product' && !a.digital;
     return {
       id: a.id,
@@ -177,7 +183,10 @@ async function catalog(q: Queryable, currency: string): Promise<CatalogEntry[]> 
       vatPercent: a.vat_percent != null ? Number(a.vat_percent) : DEFAULT_VAT_PERCENT,
       kind: a.kind,
       interval: shopInterval({ billing: a.billing, billingUnit: a.billing_unit }),
-      appointment: bookable.has(a.id),
+      appointment: !!offer,
+      people: offer && !only ? offer.people : [],
+      anyone: !!offer && !only && offer.anyone,
+      onlyPersonId: only?.id ?? null,
       digital: !physical,
       shippingMethod: physical ? (a.shipping_method ?? null) : null,
       shippingCost: physical && a.shipping_method ? Number(a.shipping_cost ?? 0) : null,
@@ -188,7 +197,7 @@ async function catalog(q: Queryable, currency: string): Promise<CatalogEntry[]> 
         size: v.size,
         color: v.color,
         unit: v.unit,
-        price: Number(v.sales_price),
+        price: bookingPrice(Number(v.sales_price), only?.surcharge ?? null),
         available: v.status !== 'unavailable',
         limited: v.status === 'limited',
       })),
@@ -197,29 +206,38 @@ async function catalog(q: Queryable, currency: string): Promise<CatalogEntry[]> 
   });
 }
 
-const publicArticle = ({ imageFileId: _i, variantRows: _v, ...a }: CatalogEntry): ShopArticle => a;
+const publicArticle = ({ imageFileId: _i, variantRows: _v, onlyPersonId: _p, ...a }: CatalogEntry): ShopArticle => a;
 
 /** Preise, Versand und Summen – dieselbe Rechnung wie später auf dem Beleg (receiptTotals, 5-Rappen-Rundung) */
-function quote(cat: CatalogEntry[], items: ShopCartItem[], currency: string, today: IsoDate): { quote: ShopQuote; positions: ReceiptPosition[] } {
+function quote(cat: CatalogEntry[], items: ShopCartItem[], currency: string, today: IsoDate): { quote: ShopQuote; positions: ReceiptPosition[]; people: { id: string | null; name: string }[] } {
   const lines: ShopQuote['lines'] = [];
   const unavailable: string[] = [];
   const shipItems: { shippingMethod: string | null; shippingCost: number | null; digital: boolean }[] = [];
   const positions: ReceiptPosition[] = [];
-  const merged = new Map<string, number>();
-  for (const i of items) merged.set(i.variantId, (merged.get(i.variantId) ?? 0) + i.quantity);
-  for (const [variantId, quantity] of merged) {
+  // Person je Zeile (gleiche Reihenfolge wie lines)
+  const people: { id: string | null; name: string }[] = [];
+  const merged = new Map<string, ShopCartItem>();
+  for (const i of items) {
+    const key = `${i.variantId}|${i.person ?? ''}`;
+    merged.set(key, { ...i, quantity: (merged.get(key)?.quantity ?? 0) + i.quantity });
+  }
+  for (const { variantId, quantity, person: choice } of merged.values()) {
     const art = cat.find((a) => a.variants.some((v) => v.id === variantId));
     const v = art?.variants.find((x) => x.id === variantId);
-    if (!art || !v || !v.available) {
+    const person = art ? shopPerson(art, choice) : undefined;
+    if (!art || !v || !v.available || person === undefined) {
       unavailable.push(variantId);
       continue;
     }
-    const total = round2(v.price * quantity);
+    const unitPrice = bookingPrice(v.price, person?.surcharge ?? null);
+    const total = round2(unitPrice * quantity);
     const meta = art.variantRows.get(variantId)!;
+    const title = person ? `${meta.title} mit ${person.name}` : meta.title;
+    people.push({ id: person?.id ?? art.onlyPersonId, name: person?.name ?? '' });
     const subscription = art.interval ? shopFirstPeriod(art.interval, today) : null;
-    lines.push({ articleId: art.id, variantId, title: meta.title, quantity, unitPrice: v.price, total, vatPercent: art.vatPercent, subscription });
+    lines.push({ articleId: art.id, variantId, title, quantity, unitPrice, total, vatPercent: art.vatPercent, subscription });
     shipItems.push({ shippingMethod: art.shippingMethod, shippingCost: art.shippingCost, digital: art.digital });
-    positions.push({ id: randomUUID(), kind: 'article', title: shopPositionTitle(meta.title, subscription).slice(0, 300), articleId: art.id, variantId, serverId: null, quantity, unitPrice: v.price, discountPercent: null, unitId: meta.unitId, vatPercent: art.vatPercent, note: '' });
+    positions.push({ id: randomUUID(), kind: 'article', title: shopPositionTitle(title, subscription).slice(0, 300), articleId: art.id, variantId, serverId: null, quantity, unitPrice, discountPercent: null, unitId: meta.unitId, vatPercent: art.vatPercent, note: '' });
   }
   const shipping = shippingGroups(shipItems);
   for (const g of shipping) {
@@ -228,7 +246,7 @@ function quote(cat: CatalogEntry[], items: ShopCartItem[], currency: string, tod
     if (g.cost > 0) positions.push({ id: randomUUID(), kind: 'article', title: `Versand (${g.method})`, articleId: null, variantId: null, serverId: null, quantity: 1, unitPrice: g.cost, discountPercent: null, vatPercent: rate, note: '' });
   }
   const t = receiptTotals({ positions, partialPayments: [], currency, vatIncluded: false });
-  return { quote: { currency, lines, shipping, net: t.net, vat: t.vat, total: t.gross, unavailable }, positions };
+  return { quote: { currency, lines, shipping, net: t.net, vat: t.vat, total: t.gross, unavailable }, positions, people };
 }
 
 /* ------------------------------------------------------------------------------- Kunden und Sitzung */
@@ -430,7 +448,7 @@ function orderInput(b: unknown): ShopOrderInput {
   const note = typeof b.note === 'string' ? b.note.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
   const clean = shopNote(note);
   if (note.length > SHOP_NOTE_MAX * 5 || lightToPlain(clean).length > SHOP_NOTE_MAX) throw new ApiError('validation', 'Die Bemerkung ist zu lang.');
-  return { items: (b.items as ShopCartItem[]).map((i) => ({ variantId: i.variantId, quantity: i.quantity })), payment: b.payment, note: clean, requestId: b.requestId };
+  return { items: (b.items as ShopCartItem[]).map((i) => ({ variantId: i.variantId, quantity: i.quantity, ...(i.person ? { person: i.person } : {}) })), payment: b.payment, note: clean, requestId: b.requestId };
 }
 
 /* ------------------------------------------------------------------------------- Routen */
@@ -679,7 +697,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
         if (dup) return { orderId: dup.id as string, receipt: null as Receipt | null, sent: true, duplicate: true };
         const today = await zurichToday(tx);
         const cat = await catalog(tx, currency);
-        const { quote: q, positions } = quote(cat, input.items, currency, today);
+        const { quote: q, positions, people } = quote(cat, input.items, currency, today);
         if (q.unavailable.length || !q.lines.length) throw new ApiError('conflict', 'Einige Artikel sind nicht mehr erhältlich. Bitte den Warenkorb prüfen.');
         const rcpt = await recipient(tx, customer.contact_id!, actor);
         const target = await agreementSendTarget(tx, customer.contact_id!, actor, await shopAccount(tx, actor.user.id));
@@ -726,8 +744,8 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
         await tx.query('INSERT INTO shop_order (id, customer_id, receipt_id, request_id, payment) VALUES ($1, $2, $3, $4, $5)', [orderId, customer.id, saved.id, input.requestId, input.payment]);
         for (const [n, l] of q.lines.entries())
           await tx.query(
-            `INSERT INTO shop_order_item (id, order_id, position, article_id, title, kind, quantity, unit_price, billing_interval, period_from, period_to) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-            [randomUUID(), orderId, n, l.articleId, l.title, cat.find((a) => a.id === l.articleId)!.kind, l.quantity, l.unitPrice, l.subscription?.interval ?? null, l.subscription?.from ?? null, l.subscription?.to ?? null],
+            `INSERT INTO shop_order_item (id, order_id, position, article_id, title, kind, quantity, unit_price, billing_interval, period_from, period_to, person_id, person_name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+            [randomUUID(), orderId, n, l.articleId, l.title, cat.find((a) => a.id === l.articleId)!.kind, l.quantity, l.unitPrice, l.subscription?.interval ?? null, l.subscription?.from ?? null, l.subscription?.to ?? null, people[n]!.id, people[n]!.name],
           );
         let problem = typeof target === 'string' ? target : null;
         if (!problem) problem = await queueAgreementInvoice(tx, saved, actor, sendOpts, target as Exclude<typeof target, string>, `shop:${orderId}`, 'Online-Shop');

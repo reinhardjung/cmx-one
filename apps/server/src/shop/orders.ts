@@ -46,7 +46,11 @@ interface Item {
   billing_interval: AgreementInterval | null;
   period_from: IsoDate | null;
   period_to: IsoDate | null;
+  person_id: string | null;
+  person_name: string;
 }
+/** Titel ohne die Person: die Terminbuchung nennt sie selbst */
+const plainTitle = (i: Item) => (i.person_name && i.title.endsWith(` mit ${i.person_name}`) ? i.title.slice(0, -` mit ${i.person_name}`.length) : i.title);
 export const bookingKey = (itemId: string) => `shop:${itemId}`;
 
 const notify = (q: Queryable, userId: string, title: string, body: string, receiptId: string) =>
@@ -91,7 +95,7 @@ async function settle(tx: Tx, orderId: string): Promise<boolean> {
   ).rows[0];
   if (!o) return false;
   const actor = (await userActor(tx, o.sender)) ?? (await systemActor(tx));
-  const items = (await tx.query('SELECT id::text, article_id::text, title, quantity, unit_price, billing_interval, period_from, period_to FROM shop_order_item WHERE order_id = $1 ORDER BY position', [orderId])).rows as Item[];
+  const items = (await tx.query('SELECT id::text, article_id::text, title, quantity, unit_price, billing_interval, period_from, period_to, person_id::text, person_name FROM shop_order_item WHERE order_id = $1 ORDER BY position', [orderId])).rows as Item[];
   const done: string[] = [];
   for (const interval of ['month', 'year'] as const) {
     const mine = items.filter((i) => i.billing_interval === interval);
@@ -102,7 +106,7 @@ async function settle(tx: Tx, orderId: string): Promise<boolean> {
   }
   const deliver: string[] = [];
   for (const i of items) {
-    const b = i.article_id && o.contact ? await createShopBooking(tx, { key: bookingKey(i.id), contactId: o.contact, articleId: i.article_id, quantity: i.quantity, receiptId: o.receipt, title: i.title }, actor) : null;
+    const b = i.article_id && o.contact ? await createShopBooking(tx, { key: bookingKey(i.id), contactId: o.contact, articleId: i.article_id, quantity: i.quantity, receiptId: o.receipt, title: plainTitle(i), personId: i.person_id }, actor) : null;
     if (b) {
       await tx.query('UPDATE shop_order_item SET booking_url = $2, booking_embed_url = $3 WHERE id = $1', [i.id, b.url, b.embedUrl]);
       done.push(`Terminwahl für ${i.title} ist beim Kunden`);

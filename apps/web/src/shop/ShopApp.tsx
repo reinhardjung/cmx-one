@@ -11,6 +11,10 @@ import {
   shopRegisterIssues,
   SHOP_MAX_QTY,
   shopFirstPeriod,
+  shopPerson,
+  shopPrices,
+  bookingPrice,
+  SHOP_ANYONE,
   monthRangeText,
   zoneDay,
   type ArticleKind,
@@ -93,11 +97,12 @@ function useCart() {
       /* privates Fenster */
     }
   }, []);
-  const add = (variantId: string, quantity: number) => {
-    const cur = items.find((i) => i.variantId === variantId);
-    save(cur ? items.map((i) => (i.variantId === variantId ? { ...i, quantity: Math.min(SHOP_MAX_QTY, i.quantity + quantity) } : i)) : [...items, { variantId, quantity }]);
+  // gleicher Artikel bei zwei Personen = zwei Zeilen
+  const add = (variantId: string, quantity: number, person?: string) => {
+    const cur = items.find((i) => i.variantId === variantId && i.person === person);
+    save(cur ? items.map((i) => (i === cur ? { ...i, quantity: Math.min(SHOP_MAX_QTY, i.quantity + quantity) } : i)) : [...items, { variantId, quantity, ...(person ? { person } : {}) }]);
   };
-  const set = (variantId: string, quantity: number) => save(quantity <= 0 ? items.filter((i) => i.variantId !== variantId) : items.map((i) => (i.variantId === variantId ? { ...i, quantity: Math.min(SHOP_MAX_QTY, quantity) } : i)));
+  const set = (line: ShopCartItem, quantity: number) => save(quantity <= 0 ? items.filter((i) => i !== line) : items.map((i) => (i === line ? { ...i, quantity: Math.min(SHOP_MAX_QTY, quantity) } : i)));
   return { items, add, set, clear: () => save([]), count: items.reduce((s, i) => s + i.quantity, 0) };
 }
 type Cart = ReturnType<typeof useCart>;
@@ -155,7 +160,8 @@ function Media({ a, className = 'media' }: { a: Pick<ShopArticle, 'id' | 'title'
   );
 }
 
-const fromPrice = (a: ShopArticle) => Math.min(...a.variants.map((v) => v.price));
+const fromPrice = (a: ShopArticle) => Math.min(...shopPrices(a));
+const ANYONE = 'Egal, wer zuerst Zeit hat';
 /** Preis je Monat oder Jahr bei Abos, sonst je Einheit */
 const per = (a: ShopArticle) => (a.interval === 'month' ? 'pro Monat' : a.interval === 'year' ? 'pro Jahr' : '');
 /** Was der Kunde zum Abo wissen muss, bevor er bestellt */
@@ -224,7 +230,8 @@ function Catalog({ info, kind, articles: all, cart, money, toast }: { info: Shop
           {articles === null
             ? Array.from({ length: 8 }, (_, i) => <div key={i} className="skeleton" />)
             : shown.map((a) => {
-                const one = a.variants.length === 1 ? a.variants[0]! : null;
+                // Auswahl nötig (Variante oder Person): erst auf der Artikelseite
+                const one = a.variants.length === 1 && !a.people.length ? a.variants[0]! : null;
                 return (
                   <a key={a.id} className="card" href={`#/artikel/${a.id}`} data-testid="shop-card">
                     <div style={{ position: 'relative' }}>
@@ -236,7 +243,7 @@ function Catalog({ info, kind, articles: all, cart, money, toast }: { info: Shop
                       <div className="title">{a.title}</div>
                       <div className="row">
                         <div className="price">
-                          {a.variants.length > 1 ? <small>ab </small> : null}
+                          {new Set(shopPrices(a)).size > 1 ? <small>ab </small> : null}
                           {money(fromPrice(a))} <small className="unit">{a.interval ? `${per(a)}, ` : ''}exkl. MWST</small>
                         </div>
                         {one ? (
@@ -269,6 +276,9 @@ function Detail({ a, cart, money, toast }: { a: ShopArticle; cart: Cart; money: 
   const [vid, setVid] = useState(a.variants.find((v) => v.available)?.id ?? a.variants[0]!.id);
   const [qty, setQty] = useState(1);
   const v = a.variants.find((x) => x.id === vid)!;
+  const choices = [...(a.anyone ? [{ id: SHOP_ANYONE, name: ANYONE, surcharge: null }] : []), ...a.people];
+  const [who, setWho] = useState(choices[0]?.id);
+  const price = (base: number, id = who) => bookingPrice(base, choices.find((c) => c.id === id)?.surcharge ?? null);
   return (
     <div className="wrap">
       <a className="back" href={a.kind === 'service' ? '#/dienstleistungen' : '#/'}>
@@ -280,17 +290,30 @@ function Detail({ a, cart, money, toast }: { a: ShopArticle; cart: Cart; money: 
           {a.categories.length ? <div className="cat">{a.categories.join(' · ')}</div> : null}
           <h1>{a.title}</h1>
           <div className="big">
-            {money(v.price)} <span className="vat">{a.interval ? `${per(a)}, exkl. MWST` : `exkl. MWST${v.unit ? ` / ${v.unit}` : ''}`}</span>
+            <span data-testid="shop-price">{money(price(v.price))}</span> <span className="vat">{a.interval ? `${per(a)}, exkl. MWST` : `exkl. MWST${v.unit ? ` / ${v.unit}` : ''}`}</span>
           </div>
           {a.variants.length > 1 ? (
             <div className="pills" role="radiogroup" aria-label="Variante">
               {a.variants.map((x) => (
                 <button key={x.id} role="radio" aria-checked={x.id === vid} className={`pill${x.id === vid ? ' on' : ''}`} disabled={!x.available} onClick={() => setVid(x.id)}>
                   {variantLabel(x)}
-                  <small>{x.available ? money(x.price) : 'nicht lieferbar'}</small>
+                  <small>{x.available ? money(price(x.price)) : 'nicht lieferbar'}</small>
                 </button>
               ))}
             </div>
+          ) : null}
+          {choices.length ? (
+            <>
+              <h3 className="who">Mit wem?</h3>
+              <div className="pills" role="radiogroup" aria-label="Mit wem?">
+                {choices.map((c) => (
+                  <button key={c.id} role="radio" aria-checked={c.id === who} className={`pill${c.id === who ? ' on' : ''}`} onClick={() => setWho(c.id)}>
+                    {c.name}
+                    <small>{money(price(v.price, c.id))}</small>
+                  </button>
+                ))}
+              </div>
+            </>
           ) : null}
           <div className="buy">
             <div className="qty">
@@ -306,7 +329,7 @@ function Detail({ a, cart, money, toast }: { a: ShopArticle; cart: Cart; money: 
               className="btn accent"
               disabled={!v.available}
               onClick={() => {
-                cart.add(v.id, qty);
+                cart.add(v.id, qty, who);
                 toast(`${a.title} im Warenkorb`);
               }}
               data-testid="shop-add"
@@ -383,44 +406,49 @@ function CartLines({ cart, articles, money }: { cart: Cart; articles: ShopArticl
       {cart.items.map((i) => {
         const a = articles.find((x) => x.variants.some((v) => v.id === i.variantId));
         const v = a?.variants.find((x) => x.id === i.variantId);
-        if (!a || !v)
+        const person = a ? shopPerson(a, i.person) : undefined;
+        const key = `${i.variantId}|${i.person ?? ''}`;
+        if (!a || !v || person === undefined)
           return (
-            <div className="line" key={i.variantId}>
+            <div className="line" key={key}>
               <div className="thumb" />
               <div>
-                <div className="t">Nicht mehr erhältlich</div>
-                <button className="rm" onClick={() => cart.set(i.variantId, 0)}>
+                <div className="t">{a && v ? a.title : 'Nicht mehr erhältlich'}</div>
+                {a && v ? <div className="s">Die Auswahl der Person hat sich geändert. Bitte entfernen und neu wählen.</div> : null}
+                <button className="rm" onClick={() => cart.set(i, 0)}>
                   Entfernen
                 </button>
               </div>
               <div />
             </div>
           );
+        const unit = bookingPrice(v.price, person?.surcharge ?? null);
         return (
-          <div className="line" key={i.variantId}>
+          <div className="line" key={key}>
             <Media a={a} className="thumb" />
             <div>
               <div className="t">{a.title}</div>
               <div className="s">
                 {a.variants.length > 1 ? `${variantLabel(v)} · ` : ''}
-                {money(v.price)}
+                {a.people.length ? `${person ? `mit ${person.name}` : ANYONE} · ` : ''}
+                {money(unit)}
                 {a.interval ? ` ${per(a)}` : ''}
               </div>
               {a.interval ? <div className="s">{aboText(a)}</div> : null}
               {a.appointment ? <div className="s">{APPOINTMENT}</div> : null}
               <div className="qty sm">
-                <button aria-label="Weniger" onClick={() => cart.set(i.variantId, i.quantity - 1)}>
+                <button aria-label="Weniger" onClick={() => cart.set(i, i.quantity - 1)}>
                   −
                 </button>
                 <span>{i.quantity}</span>
-                <button aria-label="Mehr" onClick={() => cart.set(i.variantId, i.quantity + 1)}>
+                <button aria-label="Mehr" onClick={() => cart.set(i, i.quantity + 1)}>
                   +
                 </button>
               </div>
             </div>
             <div className="r">
-              <b className="price">{money(v.price * i.quantity)}</b>
-              <button className="rm" onClick={() => cart.set(i.variantId, 0)}>
+              <b className="price">{money(unit * i.quantity)}</b>
+              <button className="rm" onClick={() => cart.set(i, 0)}>
                 Entfernen
               </button>
             </div>

@@ -8,11 +8,11 @@ import { runShopTick } from '../../apps/server/src/shop/orders';
 import { Client, startServer } from './helpers';
 
 // Terminbuchung (Regel 190) nachgestellt: „Beratung“ braucht einen Termin
-const booking = vi.hoisted(() => ({ articleId: '', calls: [] as { key: string; quantity: number }[] }));
+const booking = vi.hoisted(() => ({ articleId: '', calls: [] as { key: string; quantity: number; title: string; personId?: string | null }[], people: [] as { id: string; name: string; surcharge: { kind: string; value: number } | null }[], anyone: false }));
 vi.mock('../../apps/server/src/booking/shop', () => ({
-  createShopBooking: async (_tx: unknown, i: { key: string; articleId: string; quantity: number }) => (i.articleId === booking.articleId ? (booking.calls.push(i), { url: 'https://termin.example.test/t/abc', embedUrl: 'https://termin.example.test/t/abc?e=1' }) : null),
+  createShopBooking: async (_tx: unknown, i: { key: string; articleId: string; quantity: number; title: string; personId?: string | null }) => (i.articleId === booking.articleId ? (booking.calls.push(i), { url: 'https://termin.example.test/t/abc', embedUrl: 'https://termin.example.test/t/abc?e=1' }) : null),
   shopBookings: async () => booking.calls.map((c) => ({ key: c.key, url: '', quantity: c.quantity, booked: 1 })),
-  shopBookable: async (_q: unknown, ids: string[]) => new Set(ids.filter((id) => id === booking.articleId)),
+  shopPeople: async (_q: unknown, ids: string[]) => new Map(ids.filter((id) => id === booking.articleId).map((id) => [id, { people: booking.people, anyone: booking.anyone }])),
 }));
 
 /** Online-Shop direkt in CMX (Reiny 20.12.2026): Registrierung mit E-Mail-Bestätigung, Bestellung = Rechnung, Payrexx. */
@@ -26,6 +26,8 @@ afterEach(() => {
   mails = [];
   booking.articleId = '';
   booking.calls = [];
+  booking.people = [];
+  booking.anyone = false;
 });
 
 const article = (p: Partial<ArticleInput> & { title: string; price: number }): ArticleInput => ({
@@ -273,6 +275,42 @@ describe('Online-Shop', () => {
     expect(((await (await admin.req('PUT', `/api/v1/receipts/${rid}/shop-order`, { delivered: true })).json()) as ShopReceiptOrder).delivery).toBe('delivered');
     const mine = (await (await shop.req('GET', `/api/v1/shop/orders/${o.orderId}`)).json()) as ShopOrderSummary;
     expect(mine).toMatchObject({ paid: true, delivery: 'delivered', bookings: [{ title: 'Beratung', quantity: 3, booked: 1, url: 'https://termin.example.test/t/abc' }] });
+  });
+
+  it('Regel 191: Person vor dem Bezahlen wählen, Preis rechnet der Server, Name und Preis auf der Rechnung', async () => {
+    const { s, admin, shop } = await setup();
+    const meet = await admin.api().articles.save({ data: article({ title: 'Kurs', price: 200, kind: 'service' }) });
+    booking.articleId = meet.id;
+    const users = (await s.db.query('SELECT id::text FROM app_user ORDER BY created_at, id LIMIT 3')).rows.map((r) => r.id as string);
+    booking.people = [{ id: users[0]!, name: 'Ricco', surcharge: null }, { id: users[1]!, name: 'Lea', surcharge: null }, { id: users[2]!, name: 'Reiny', surcharge: { kind: 'percent', value: 50 } }];
+    booking.anyone = true;
+    await registered(shop);
+    const get = async () => ((await (await shop.req('GET', '/api/v1/shop/catalog')).json()) as ShopArticle[]).find((a) => a.id === meet.id)!;
+    const a = await get();
+    expect(a).toMatchObject({ anyone: true, people: booking.people });
+    expect(a).not.toHaveProperty('onlyPersonId');
+    const variantId = a.variants[0]!.id;
+    const quote = async (items: unknown[]) => (await (await shop.req('POST', '/api/v1/shop/quote', { items })).json()) as ShopQuote;
+    // ohne Wahl oder mit unbekannter Person gibt es keinen Preis
+    expect((await quote([{ variantId, quantity: 1 }])).unavailable).toEqual([variantId]);
+    expect((await quote([{ variantId, quantity: 1, person: crypto.randomUUID() }])).unavailable).toEqual([variantId]);
+    const items = [{ variantId, quantity: 2, person: users[2] }, { variantId, quantity: 1, person: 'any', unitPrice: 1 }];
+    expect((await quote(items)).lines).toMatchObject([{ title: 'Kurs mit Reiny', quantity: 2, unitPrice: 300, total: 600 }, { title: 'Kurs', quantity: 1, unitPrice: 200 }]);
+    const o = (await (await shop.req('POST', '/api/v1/shop/orders', { items, payment: 'invoice', note: '', requestId: 'bestellung-p001' })).json()) as ShopOrderResult;
+    const rid = (await s.db.query('SELECT receipt_id::text AS id FROM shop_order WHERE id = $1', [o.orderId])).rows[0].id as string;
+    expect((await s.db.query('SELECT title, unit_price::float AS p FROM receipt_position WHERE receipt_id = $1 ORDER BY position', [rid])).rows).toEqual([{ title: 'Kurs mit Reiny', p: 300 }, { title: 'Kurs', p: 200 }]);
+    await s.db.query("UPDATE receipt SET payment_status = 'paid', paid_on = receipt_date WHERE id = $1", [rid]);
+    expect(await runShopTick(s.db)).toBe(1);
+    // Die Terminbuchung nennt die Person selbst, darum dort der Titel ohne Namen
+    expect(booking.calls).toMatchObject([{ title: 'Kurs', quantity: 2, personId: users[2] }, { title: 'Kurs', quantity: 1, personId: null }]);
+
+    // nur noch eine Person: keine Wahl, ihr Zuschlag steckt im Preis; ihre Id geht trotzdem mit
+    booking.people = [booking.people[2]!];
+    booking.anyone = false;
+    expect(await get()).toMatchObject({ people: [], anyone: false, variants: [{ price: 300 }] });
+    expect((await quote([{ variantId, quantity: 1, person: users[2] }])).unavailable).toEqual([variantId]);
+    expect((await shop.req('POST', '/api/v1/shop/orders', { items: [{ variantId, quantity: 1 }], payment: 'invoice', note: '', requestId: 'bestellung-p002' })).status).toBe(200);
+    expect((await s.db.query('SELECT person_id::text AS id, title FROM shop_order_item WHERE unit_price = 300 AND quantity = 1')).rows).toEqual([{ id: users[2], title: 'Kurs' }]);
   });
 
   it('Regel 191: nur Termine bestellt → nichts zu liefern; storniert → nichts geschieht; Fehler wird einmal gemeldet und wiederholt', async () => {
