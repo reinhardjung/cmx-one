@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { boot, selectOption, waitList } from './helpers';
+import { BACKEND, boot, selectOption, waitList } from './helpers';
 
 const NOTEBOOK = '00000000-000f-4000-8000-000000000001'; // INV-00001
 
@@ -62,7 +62,9 @@ test('Inventar: Scanner sammelt Codes und verkauft sie gemeinsam; Im Einsatz zei
 });
 
 test('Inventar: Status für den Korb setzen und QR-Etikett drucken', async ({ page }) => {
-  await boot(page, 'inventory-scan?module=inventory&code=dv 26 1');
+  // Set-Nummer: Die Datenbank vergibt sie mit dem laufenden Jahr, die Beispieldaten ohne Backend tragen 2026
+  const year = BACKEND ? new Intl.DateTimeFormat('en', { year: '2-digit', timeZone: 'Europe/Zurich' }).format(new Date()) : '26';
+  await boot(page, `inventory-scan?module=inventory&code=dv ${year} 1`);
   await expect(page.getByTestId('scan-basket')).toContainText('Set mit 2 Geräten');
   await page.getByTestId('scan-status').click();
   await selectOption(page, 'scan-status-select', 'Daten gelöscht');
