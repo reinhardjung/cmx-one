@@ -128,8 +128,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{
 .gone{padding:48px 24px 28px;text-align:center}.gone h1{font-size:22px}`;
 
 /** Rahmen der öffentlichen Seiten (Artikel, Gerät, Rechnung) */
-export const publicPage = (title: string, body: string) =>
-  `<!doctype html><html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="format-detection" content="telephone=no"><title>${html(title)}</title><style>${CSS}</style></head><body><main><div class="card">${body}</div></main></body></html>`;
+export const publicPage = (title: string, body: string, o: { css?: string; script?: string } = {}) =>
+  `<!doctype html><html lang="de-CH"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="format-detection" content="telephone=no"><title>${html(title)}</title><style>${CSS}${o.css ?? ''}</style></head><body><main><div class="card">${body}</div></main>${o.script ? `<script>${o.script}</script>` : ''}</body></html>`;
 
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const dateText = (iso: string) => iso.slice(0, 10).split('-').reverse().join('.');
