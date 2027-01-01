@@ -23,6 +23,7 @@ import { startReminderWorker } from './work-reminders';
 import { startBookingWorker } from './booking/mail';
 import { startNetscanWorker } from './netscan/requests';
 import { startAgreementWorker } from './agreements';
+import { startShopWorker } from './shop/orders';
 import { startSlaWorker } from './sla';
 import { startSiteLogoWorker } from './site-logo';
 import { startEmployeeWorker } from './ai/employee';
@@ -129,6 +130,8 @@ async function main(): Promise<void> {
   // Terminbuchung (Regel 190): weitere Kalender lesen, einmal erinnern, E-Mails; im Minutentakt und gleich nach einer Buchung
   const stopBooking = config.env === 'test' ? () => undefined : startBookingWorker(db, config, ring, (m) => console.log(m));
   const stopAgreements = config.env === 'test' ? () => undefined : startAgreementWorker(db, { storageDir: config.storageDir, keys: ring, config }, (m) => console.log(m));
+  // Online-Shop (Regel 191): Verträge, Terminwahl und Liefermeldung, sobald eine Bestellung bezahlt ist
+  const stopShop = config.env === 'test' ? () => undefined : startShopWorker(db, (m) => console.log(m));
   // Netzscans (Regel 150): Fristen, eingegangene Ergebnisse, Rechnungen; jede Minute und sofort nach einem Eingang
   const stopNetscan = config.env === 'test' ? () => undefined : startNetscanWorker(db, config, (m) => console.log(m));
   // SLAs (20.12.2026): Übernahme der Stufe und Warnung bei 75 % bzw. Überschreitung im Minutentakt
@@ -170,6 +173,7 @@ async function main(): Promise<void> {
     stopReminders();
     stopBooking();
     stopAgreements();
+    stopShop();
     stopNetscan();
     stopSla();
     stopEmployee();

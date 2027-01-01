@@ -42,7 +42,7 @@ export function AgreementPositions({ agreement, ro, errors, onChange, onAddBelow
                   testId="agreement-article"
                 />
                 <NumberField label="Menge" aria-label={`Position ${i + 1} Menge`} value={p.quantity} onChange={(v) => setP(p.id, { quantity: v ?? 0 })} error={errors[`positions.${i}.quantity`]} disabled={ro} data-testid="agreement-quantity" />
-                <NumberField label="Preis pro Monat" aria-label={`Position ${i + 1} Preis pro Monat`} value={p.monthlyPrice} onChange={(v) => setP(p.id, { monthlyPrice: v ?? 0 })} error={errors[`positions.${i}.monthlyPrice`]} hint="ohne MWST, je Einheit" disabled={ro} data-testid="agreement-price" />
+                <NumberField label="Preis pro Monat" aria-label={`Position ${i + 1} Preis pro Monat`} value={Math.round(p.monthlyPrice * 100) / 100} onChange={(v) => setP(p.id, { monthlyPrice: v ?? 0 })} error={errors[`positions.${i}.monthlyPrice`]} hint="ohne MWST, je Einheit" disabled={ro} data-testid="agreement-price" />
                 <NumberField label="MWST %" aria-label={`Position ${i + 1} MWST %`} value={p.vatPercent} onChange={(v) => setP(p.id, { vatPercent: v })} error={errors[`positions.${i}.vatPercent`]} hint="leer = Satz des Artikels" disabled={ro} data-testid="agreement-vat" />
                 <TextField label={agreement.interval === 'year' ? 'Gesamt pro Jahr' : 'Gesamt pro Monat'} aria-label={`Position ${i + 1} Gesamt`} value={agreementPositionAmount(agreement, p).toFixed(2)} onChange={() => undefined} readOnly disabled={ro} data-testid="agreement-position-total" />
                 {/* wie bei Belegen: Titel von Hand ohne Artikel – und wenn der Rechnungstext vom Artikel abweicht (ältere Verträge) */}

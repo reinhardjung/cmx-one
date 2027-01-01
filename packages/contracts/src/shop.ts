@@ -6,9 +6,14 @@
  * - Bestellen erst nach Registrierung mit Bestätigung per E-Mail; danach Anmeldung per E-Mail-Link (ohne Passwort).
  * - Bestellung = Rechnung, die CMX automatisch versendet; bezahlt wird per Rechnung (QR) oder Payrexx.
  * - Versand je Artikel (Versandart + Kosten); je Versandart zahlt der Kunde einmal, und zwar die höchsten Kosten.
+ * - Regel 191 (1.1.2027): zwei Bereiche „Produkte“ und „Dienstleistungen“, ein Warenkorb; geliefert wird erst nach der
+ *   Zahlung; Abos laufen danach als Vertrag weiter, ob monatlich oder jährlich bestimmt der Artikel.
  */
 import type { RegionInfo } from './region';
 import type { Id, IsoDate } from './common';
+import { agreementPositionText, firstBilledDate, nextPeriodStart, periodOf, type AgreementInterval } from './agreements';
+import { bookingPrice, type BookingSurcharge } from './booking';
+import type { Article, ArticleKind } from './domain';
 
 export type ShopPayment = 'invoice' | 'payrexx';
 export const SHOP_PAYMENT_TEXT: Record<ShopPayment, string> = { invoice: 'Rechnung', payrexx: 'Online bezahlen (Payrexx)' };
@@ -33,6 +38,10 @@ export interface ShopVariant {
   price: number;
   available: boolean;
   limited: boolean;
+  /** Wer die Dienstleistung anbietet; leer = nichts zu wählen (bei nur einer Person steckt ihr Zuschlag schon im Preis) */
+  people: ShopPerson[];
+  /** „Egal wer“ zum normalen Preis ist möglich */
+  anyone: boolean;
 }
 export interface ShopArticle {
   id: Id;
@@ -43,11 +52,25 @@ export interface ShopArticle {
   hasImage: boolean;
   currency: string;
   vatPercent: number;
+  /** Bereich im Shop */
+  kind: ArticleKind;
+  /** Abo: Preis gilt je Monat oder Jahr; null = einmalig */
+  interval: AgreementInterval | null;
+  /** Dienstleistung mit Termin, den der Kunde nach der Bezahlung wählt */
+  appointment: boolean;
+  /** kein Versand (Dienstleistung oder Produkt ohne Lieferung wie eine Lizenz) */
   digital: boolean;
   shippingMethod: string | null;
   shippingCost: number | null;
   variants: ShopVariant[];
 }
+export interface ShopPerson {
+  id: Id;
+  name: string;
+  surcharge: BookingSurcharge | null;
+}
+/** Wahl im Warenkorb: eine Person oder „Egal wer“ */
+export const SHOP_ANYONE = 'any';
 export interface ShopCustomer {
   email: string;
   company: string;
@@ -73,6 +96,8 @@ export interface ShopInfo {
 export interface ShopCartItem {
   variantId: Id;
   quantity: number;
+  /** nur bei Dienstleistungen mit mehreren Personen: Id oder SHOP_ANYONE */
+  person?: string;
 }
 export interface ShopQuoteLine {
   articleId: Id;
@@ -82,6 +107,13 @@ export interface ShopQuoteLine {
   unitPrice: number;
   total: number;
   vatPercent: number;
+  /** Abo: erste Periode, sie steht auf der Rechnung der Bestellung */
+  subscription: ShopSubscription | null;
+}
+export interface ShopSubscription {
+  interval: AgreementInterval;
+  from: IsoDate;
+  to: IsoDate;
 }
 export interface ShopShippingGroup {
   method: string;
@@ -125,6 +157,41 @@ export interface ShopOrderSummary {
   payment: ShopPayment;
   paid: boolean;
   payUrl: string | null;
+  delivery: ShopDelivery | null;
+  /** Dienstleistungen mit Terminwahl, sobald bezahlt ist */
+  bookings: ShopBooking[];
+}
+export interface ShopBooking {
+  title: string;
+  /** Anzahl Termine, davon schon gewählt */
+  quantity: number;
+  booked: number;
+  url: string;
+  /** dieselbe Seite zum Einbetten auf der Danke-Seite */
+  embedUrl: string;
+}
+
+/* ------------------------------------------------------------------------------- Lieferung (CMX) */
+/** waiting = Zahlung fehlt, ready = bezahlt und noch zu liefern, appointment = nur Termine, die der Kunde selbst wählt */
+export type ShopDelivery = 'waiting' | 'ready' | 'appointment' | 'delivered';
+export const SHOP_DELIVERY_TEXT: Record<ShopDelivery, string> = { waiting: 'wartet auf Zahlung', ready: 'bezahlt, jetzt liefern', appointment: 'Termin wählt der Kunde', delivered: 'geliefert' };
+
+/** Bestellung aus dem Shop zu einer Rechnung (Karte „Online-Shop“ im Beleg) */
+export interface ShopReceiptOrder {
+  delivery: ShopDelivery;
+  deliveredAt: string | null;
+  deliveredBy: string;
+  /** Grund, falls nach der Zahlung etwas nicht geklappt hat */
+  error: string;
+  items: ShopReceiptItem[];
+}
+export interface ShopReceiptItem {
+  title: string;
+  quantity: number;
+  /** Vertrag des Abos */
+  agreement: { id: Id; number: string } | null;
+  /** Terminwahl des Kunden */
+  booking: { quantity: number; booked: number } | null;
 }
 
 export interface ShopRegisterInput {
@@ -187,6 +254,44 @@ export interface ShopSettingsInput {
 /* ------------------------------------------------------------------------------- Regeln */
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** Abo im Shop? Ob monatlich oder jährlich bestimmt allein der Artikel. */
+export const shopInterval = (a: Pick<Article, 'billing' | 'billingUnit'>): AgreementInterval | null => (a.billing !== 'subscription' ? null : a.billingUnit === 'year' ? 'year' : 'month');
+
+/**
+ * Gewählte Person einer Warenkorbzeile: null = „Egal wer“ oder nichts zu wählen, undefined = so nicht (mehr) bestellbar.
+ * Ohne gültige Wahl gibt es keinen Preis, damit niemand still zu einem anderen Preis oder zu jemand anderem wechselt.
+ */
+export function shopPerson(v: Pick<ShopVariant, 'people' | 'anyone'>, person: string | undefined): ShopPerson | null | undefined {
+  if (!v.people.length) return person === undefined ? null : undefined;
+  if (person === SHOP_ANYONE) return v.anyone ? null : undefined;
+  return v.people.find((p) => p.id === person);
+}
+/** Alle Preise je Einheit, die ein Artikel im Shop haben kann (Varianten und Personen) */
+export const shopPrices = (a: Pick<ShopArticle, 'variants'>): number[] =>
+  a.variants.flatMap((v) => (v.people.length ? [...(v.anyone ? [null] : []), ...v.people.map((p) => p.surcharge)] : [null]).map((x) => bookingPrice(v.price, x)));
+
+/** Erste Periode eines bestellten Abos: ab dem nächsten 1., der angebrochene Monat ist gratis. */
+export const shopFirstPeriod = (interval: AgreementInterval, today: IsoDate): ShopSubscription => ({ interval, ...periodOf({ interval, endDate: null }, firstBilledDate(today, 'month')) });
+
+/** Text auf der Rechnung, gleich wie später im Rechnungslauf des Vertrags */
+export const shopPositionTitle = (title: string, s: ShopSubscription | null): string => (s ? agreementPositionText({ title, interval: s.interval, freeMonths: 0 }, s) : title);
+
+/**
+ * Nächste Rechnung des Vertrags nach der Zahlung: die Periode der Bestellung ist bezahlt. Kommt die Zahlung erst nach
+ * dem ersten Monat, gilt sie für den laufenden – geliefert wurde vorher nichts.
+ */
+export function shopSubscriptionStart(s: ShopSubscription, paidOn: IsoDate): { start: IsoDate; next: IsoDate } {
+  const start = s.interval === 'month' && paidOn > s.to ? (`${paidOn.slice(0, 7)}-01` as IsoDate) : s.from;
+  return { start, next: nextPeriodStart(s.interval, start) };
+}
+
+/** Lieferstand aus Zahlung, Lieferung und Inhalt der Bestellung */
+export function shopDelivery(o: { paid: boolean; delivered: boolean; onlyAppointments: boolean }): ShopDelivery {
+  if (o.delivered) return 'delivered';
+  if (!o.paid) return 'waiting';
+  return o.onlyAppointments ? 'appointment' : 'ready';
+}
+
 /**
  * Versandkosten (Reiny 20.12.2026: mehrere Artikel nicht doppelt bezahlen): Artikel ohne Versand (digital oder ohne
  * Versandart) kosten nichts. Die übrigen werden nach Versandart gruppiert; je Versandart gilt einmal der höchste Betrag
@@ -236,8 +341,9 @@ export function shopCartIssues(items: unknown): string | null {
   if (items.length > SHOP_MAX_LINES) return `Höchstens ${SHOP_MAX_LINES} Positionen je Bestellung.`;
   for (const i of items) {
     if (!i || typeof i !== 'object') return 'Ungültige Position.';
-    const { variantId, quantity } = i as Record<string, unknown>;
+    const { variantId, quantity, person } = i as Record<string, unknown>;
     if (typeof variantId !== 'string' || !/^[0-9a-f-]{36}$/i.test(variantId)) return 'Ungültige Position.';
+    if (person !== undefined && person !== SHOP_ANYONE && (typeof person !== 'string' || !/^[0-9a-f-]{36}$/i.test(person))) return 'Ungültige Position.';
     if (typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 1 || quantity > SHOP_MAX_QTY) return `Menge 1 bis ${SHOP_MAX_QTY}.`;
   }
   return null;

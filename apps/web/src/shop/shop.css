@@ -38,7 +38,7 @@
 .cmx-shop svg.ic { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
 /* Hero */
-.cmx-shop .hero { padding: 72px 0 40px; }
+.cmx-shop .hero { padding-top: 72px; padding-bottom: 40px; }
 .cmx-shop .eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--surface); border: 1px solid var(--line); padding: 6px 12px; border-radius: 999px; }
 .cmx-shop .eyebrow b { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 20%, transparent); }
 .cmx-shop .hero h1 { font-size: clamp(40px, 6.4vw, 84px); line-height: .98; letter-spacing: -0.045em; font-weight: 800; margin: 22px 0 18px; max-width: 14ch; }
@@ -114,6 +114,7 @@
 .cmx-shop .pill { padding: 10px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); font-size: 14px; font-weight: 500; text-align: left; transition: all .15s; }
 .cmx-shop .pill small { display: block; color: var(--muted); font-size: 12px; }
 .cmx-shop .pill.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.cmx-shop .who { margin: 18px 0 10px; font-size: 15px; font-weight: 600; }
 .cmx-shop .pill:disabled { opacity: .4; cursor: not-allowed; }
 .cmx-shop .buy { display: flex; gap: 12px; align-items: center; margin: 22px 0; }
 .cmx-shop .qty { display: inline-flex; align-items: center; height: 52px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
@@ -150,7 +151,7 @@
 .cmx-shop .empty b { display: block; color: var(--text); font-size: 18px; margin-bottom: 6px; }
 
 /* Kasse, Konto, Bestellungen */
-.cmx-shop .page { padding: 40px 0 96px; }
+.cmx-shop .page { padding-top: 40px; padding-bottom: 96px; }
 .cmx-shop .page h1 { font-size: clamp(32px, 4vw, 48px); letter-spacing: -0.04em; line-height: 1.05; margin: 0 0 8px; font-weight: 800; }
 .cmx-shop .page .lead { color: var(--muted); font-size: 17px; margin: 0 0 32px; }
 .cmx-shop .two { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr); gap: 28px; align-items: start; }
@@ -170,6 +171,12 @@
 .cmx-shop .tabs { display: inline-flex; padding: 4px; background: var(--surface-2); border-radius: 999px; margin-bottom: 22px; }
 .cmx-shop .tabs button { height: 40px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .cmx-shop .tabs button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.cmx-shop .kinds { margin-bottom: 18px; }
+.cmx-shop .kinds a { display: inline-flex; align-items: center; height: 44px; padding: 0 22px; border-radius: 999px; font-size: 15px; font-weight: 600; color: var(--muted); }
+.cmx-shop .kinds a:hover { color: var(--text); }
+.cmx-shop .kinds a.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.cmx-shop iframe.booking { display: block; width: 100%; border: 0; border-radius: var(--radius-sm); background: var(--surface); }
+.cmx-shop .hint { margin: 14px 0 0; color: var(--muted); font-size: 14px; }
 .cmx-shop .narrow { max-width: 560px; margin: 0 auto; }
 .cmx-shop .done { text-align: center; padding: 56px 28px; }
 .cmx-shop .done .ok { width: 72px; height: 72px; border-radius: 50%; margin: 0 auto 22px; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
@@ -186,7 +193,7 @@
 .cmx-shop .ft { border-top: 1px solid var(--line); padding: 28px 0 40px; color: var(--dim); font-size: 13px; }
 .cmx-shop .ft .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .cmx-shop .skeleton { background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; animation: cmx-shop-shine 1.2s linear infinite; border-radius: var(--radius); aspect-ratio: 3 / 4; }
-.cmx-shop .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 60; width: max-content; max-width: calc(100vw - 32px); background: var(--text); color: var(--bg); padding: 12px 20px; border-radius: 999px; font-size: 14px; font-weight: 600; box-shadow: var(--shadow-lg); animation: cmx-shop-up .25s ease; }
+.cmx-shop .shop-toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 60; width: max-content; max-width: calc(100vw - 32px); background: var(--text); color: var(--bg); padding: 12px 20px; border-radius: 999px; font-size: 14px; font-weight: 600; box-shadow: var(--shadow-lg); animation: cmx-shop-up .25s ease; }
 
 @keyframes cmx-shop-fade { from { opacity: 0; } }
 @keyframes cmx-shop-slide { from { transform: translateX(100%); } }

@@ -10,7 +10,16 @@ import {
   regionNumber,
   shopRegisterIssues,
   SHOP_MAX_QTY,
+  shopFirstPeriod,
+  shopPerson,
+  shopPrices,
+  bookingPrice,
+  SHOP_ANYONE,
+  monthRangeText,
+  zoneDay,
+  type ArticleKind,
   type ShopArticle,
+  type ShopBooking,
   type ShopCartItem,
   type ShopCustomer,
   type ShopInfo,
@@ -23,7 +32,7 @@ import {
 } from '@cmx/contracts';
 import { useLiveErrors } from '../app/live-errors';
 import { namePaste } from '@cmx/core';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LightTextField } from '../modules/shared/RichTextField';
 import './shop.css';
 
@@ -88,11 +97,12 @@ function useCart() {
       /* privates Fenster */
     }
   }, []);
-  const add = (variantId: string, quantity: number) => {
-    const cur = items.find((i) => i.variantId === variantId);
-    save(cur ? items.map((i) => (i.variantId === variantId ? { ...i, quantity: Math.min(SHOP_MAX_QTY, i.quantity + quantity) } : i)) : [...items, { variantId, quantity }]);
+  // gleicher Artikel bei zwei Personen = zwei Zeilen
+  const add = (variantId: string, quantity: number, person?: string) => {
+    const cur = items.find((i) => i.variantId === variantId && i.person === person);
+    save(cur ? items.map((i) => (i === cur ? { ...i, quantity: Math.min(SHOP_MAX_QTY, i.quantity + quantity) } : i)) : [...items, { variantId, quantity, ...(person ? { person } : {}) }]);
   };
-  const set = (variantId: string, quantity: number) => save(quantity <= 0 ? items.filter((i) => i.variantId !== variantId) : items.map((i) => (i.variantId === variantId ? { ...i, quantity: Math.min(SHOP_MAX_QTY, quantity) } : i)));
+  const set = (line: ShopCartItem, quantity: number) => save(quantity <= 0 ? items.filter((i) => i !== line) : items.map((i) => (i === line ? { ...i, quantity: Math.min(SHOP_MAX_QTY, quantity) } : i)));
   return { items, add, set, clear: () => save([]), count: items.reduce((s, i) => s + i.quantity, 0) };
 }
 type Cart = ReturnType<typeof useCart>;
@@ -128,7 +138,8 @@ const I = {
   x: 'M6 6l12 12M18 6 6 18',
   back: 'M15 6l-6 6 6 6',
   truck: 'M3 6h11v10H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm10 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z',
-  cloud: 'M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9Z',
+  repeat: 'M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5',
+  calendar: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4',
   check: 'M5 12l5 5L20 7',
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6M9 12h6',
   lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
@@ -149,13 +160,29 @@ function Media({ a, className = 'media' }: { a: Pick<ShopArticle, 'id' | 'title'
   );
 }
 
-const fromPrice = (a: ShopArticle) => Math.min(...a.variants.map((v) => v.price));
+const fromPrice = (a: Pick<ShopArticle, 'variants'>) => Math.min(...shopPrices(a));
+const ANYONE = 'Egal, wer zuerst Zeit hat';
+/** Preis je Monat oder Jahr bei Abos, sonst je Einheit */
+const per = (a: ShopArticle) => (a.interval === 'month' ? 'pro Monat' : a.interval === 'year' ? 'pro Jahr' : '');
+/** Was der Kunde zum Abo wissen muss, bevor er bestellt */
+function aboText(a: ShopArticle): string {
+  const p = shopFirstPeriod(a.interval!, zoneDay());
+  const first = `Bezahlt wird jetzt für ${monthRangeText(p.from, p.to)}, die Zeit bis dahin ist gratis.`;
+  return a.interval === 'year'
+    ? `${first} Danach kommt jedes Jahr automatisch eine Rechnung. Kündbar mit 3 Monaten Frist auf Ende des Vertragsjahres.`
+    : `${first} Danach kommt jeden Monat automatisch eine Rechnung. Kündbar auf Ende Monat.`;
+}
+const APPOINTMENT = 'Den Termin wählen Sie nach der Bezahlung.';
+const KINDS: [ArticleKind, string][] = [['product', 'Produkte'], ['service', 'Dienstleistungen']];
 const variantLabel = (v: ShopArticle['variants'][number]) => labelOf(v) || 'Standard';
 
 /* ------------------------------------------------------------------------------- Seiten */
-function Catalog({ info, articles, cart, money, toast }: { info: ShopInfo; articles: ShopArticle[] | null; cart: Cart; money: (n: number) => string; toast: (t: string) => void }) {
+function Catalog({ info, kind, articles: all, cart, money, toast }: { info: ShopInfo; kind: ArticleKind; articles: ShopArticle[] | null; cart: Cart; money: (n: number) => string; toast: (t: string) => void }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<string | null>(null);
+  // Wechsel zwischen den Bereichen nur, wenn es in beiden etwas gibt; der Warenkorb ist derselbe
+  const both = KINDS.every(([k]) => all?.some((a) => a.kind === k));
+  const articles = useMemo(() => (all && both ? all.filter((a) => a.kind === kind) : all), [all, both, kind]);
   const cats = useMemo(() => [...new Set((articles ?? []).flatMap((a) => a.categories))].sort((a, b) => a.localeCompare(b, 'de-CH')), [articles]);
   const shown = (articles ?? []).filter((a) => (!cat || a.categories.includes(cat)) && (!q.trim() || `${a.title} ${a.categories.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase())));
   return (
@@ -172,6 +199,15 @@ function Catalog({ info, articles, cart, money, toast }: { info: ShopInfo; artic
         <p>Bestellen Sie direkt online – die Rechnung kommt sofort per E-Mail. Bezahlen per Rechnung{info.payments.includes('payrexx') ? ' oder online mit TWINT und Karte' : ''}.</p>
       </section>
       <div className="wrap">
+        {both ? (
+          <nav className="tabs kinds" aria-label="Bereich">
+            {KINDS.map(([k, label]) => (
+              <a key={k} href={k === 'product' ? '#/' : '#/dienstleistungen'} className={k === kind ? 'on' : ''} aria-current={k === kind ? 'page' : undefined} data-testid={`shop-kind-${k}`}>
+                {label}
+              </a>
+            ))}
+          </nav>
+        ) : null}
         <div className="tools">
           <label className="search">
             <Icon d={I.search} />
@@ -194,20 +230,21 @@ function Catalog({ info, articles, cart, money, toast }: { info: ShopInfo; artic
           {articles === null
             ? Array.from({ length: 8 }, (_, i) => <div key={i} className="skeleton" />)
             : shown.map((a) => {
-                const one = a.variants.length === 1 ? a.variants[0]! : null;
+                // Auswahl nötig (Variante oder Person): erst auf der Artikelseite
+                const one = a.variants.length === 1 && !a.variants[0]!.people.length ? a.variants[0]! : null;
                 return (
                   <a key={a.id} className="card" href={`#/artikel/${a.id}`} data-testid="shop-card">
                     <div style={{ position: 'relative' }}>
                       <Media a={a} />
-                      {a.variants.every((v) => !v.available) ? <span className="tag warn">Zurzeit nicht lieferbar</span> : a.digital ? <span className="tag">Digital</span> : null}
+                      {a.variants.every((v) => !v.available) ? <span className="tag warn">Zurzeit nicht lieferbar</span> : a.interval ? <span className="tag">Abo</span> : null}
                     </div>
                     <div className="body">
                       {a.categories[0] ? <div className="cat">{a.categories[0]}</div> : null}
                       <div className="title">{a.title}</div>
                       <div className="row">
                         <div className="price">
-                          {a.variants.length > 1 ? <small>ab </small> : null}
-                          {money(fromPrice(a))} <small className="unit">exkl. MWST</small>
+                          {new Set(shopPrices(a)).size > 1 ? <small>ab </small> : null}
+                          {money(fromPrice(a))} <small className="unit">{a.interval ? `${per(a)}, ` : ''}exkl. MWST</small>
                         </div>
                         {one ? (
                           <button
@@ -239,9 +276,14 @@ function Detail({ a, cart, money, toast }: { a: ShopArticle; cart: Cart; money: 
   const [vid, setVid] = useState(a.variants.find((v) => v.available)?.id ?? a.variants[0]!.id);
   const [qty, setQty] = useState(1);
   const v = a.variants.find((x) => x.id === vid)!;
+  const choices = [...(v.anyone ? [{ id: SHOP_ANYONE, name: ANYONE, surcharge: null }] : []), ...v.people];
+  const [chosen, setWho] = useState<string>();
+  // jede Variante kann andere Personen haben: die Wahl bleibt, wenn es die Person dort auch gibt
+  const who = (choices.find((c) => c.id === chosen) ?? choices[0])?.id;
+  const price = (base: number, id = who) => bookingPrice(base, choices.find((c) => c.id === id)?.surcharge ?? null);
   return (
     <div className="wrap">
-      <a className="back" href="#/">
+      <a className="back" href={a.kind === 'service' ? '#/dienstleistungen' : '#/'}>
         <Icon d={I.back} /> Zum Sortiment
       </a>
       <div className="detail">
@@ -250,17 +292,30 @@ function Detail({ a, cart, money, toast }: { a: ShopArticle; cart: Cart; money: 
           {a.categories.length ? <div className="cat">{a.categories.join(' · ')}</div> : null}
           <h1>{a.title}</h1>
           <div className="big">
-            {money(v.price)} <span className="vat">exkl. MWST{v.unit ? ` / ${v.unit}` : ''}</span>
+            <span data-testid="shop-price">{money(price(v.price))}</span> <span className="vat">{a.interval ? `${per(a)}, exkl. MWST` : `exkl. MWST${v.unit ? ` / ${v.unit}` : ''}`}</span>
           </div>
           {a.variants.length > 1 ? (
             <div className="pills" role="radiogroup" aria-label="Variante">
               {a.variants.map((x) => (
                 <button key={x.id} role="radio" aria-checked={x.id === vid} className={`pill${x.id === vid ? ' on' : ''}`} disabled={!x.available} onClick={() => setVid(x.id)}>
                   {variantLabel(x)}
-                  <small>{x.available ? money(x.price) : 'nicht lieferbar'}</small>
+                  <small>{x.available ? `${new Set(shopPrices({ variants: [x] })).size > 1 ? 'ab ' : ''}${money(fromPrice({ variants: [x] }))}` : 'nicht lieferbar'}</small>
                 </button>
               ))}
             </div>
+          ) : null}
+          {choices.length ? (
+            <>
+              <h3 className="who">Mit wem?</h3>
+              <div className="pills" role="radiogroup" aria-label="Mit wem?">
+                {choices.map((c) => (
+                  <button key={c.id} role="radio" aria-checked={c.id === who} className={`pill${c.id === who ? ' on' : ''}`} onClick={() => setWho(c.id)}>
+                    {c.name}
+                    <small>{money(price(v.price, c.id))}</small>
+                  </button>
+                ))}
+              </div>
+            </>
           ) : null}
           <div className="buy">
             <div className="qty">
@@ -276,7 +331,7 @@ function Detail({ a, cart, money, toast }: { a: ShopArticle; cart: Cart; money: 
               className="btn accent"
               disabled={!v.available}
               onClick={() => {
-                cart.add(v.id, qty);
+                cart.add(v.id, qty, who);
                 toast(`${a.title} im Warenkorb`);
               }}
               data-testid="shop-add"
@@ -287,11 +342,17 @@ function Detail({ a, cart, money, toast }: { a: ShopArticle; cart: Cart; money: 
           {v.limited ? <div className="note">Nur noch wenige verfügbar.</div> : null}
           {a.description ? <div className="desc" dangerouslySetInnerHTML={{ __html: a.description }} /> : null}
           <div className="facts">
-            {a.digital ? (
+            {a.interval ? (
               <div>
-                <Icon d={I.cloud} /> <b>Digital</b> – kein Versand
+                <Icon d={I.repeat} /> <span>{aboText(a)}</span>
               </div>
-            ) : a.shippingMethod ? (
+            ) : null}
+            {a.appointment ? (
+              <div>
+                <Icon d={I.calendar} /> {APPOINTMENT}
+              </div>
+            ) : null}
+            {a.kind === 'service' ? null : a.shippingMethod ? (
               <div>
                 <Icon d={I.truck} /> Versand mit <b>{a.shippingMethod}</b>: {money(a.shippingCost ?? 0)} – je Versandart nur einmal pro Bestellung
               </div>
@@ -347,41 +408,49 @@ function CartLines({ cart, articles, money }: { cart: Cart; articles: ShopArticl
       {cart.items.map((i) => {
         const a = articles.find((x) => x.variants.some((v) => v.id === i.variantId));
         const v = a?.variants.find((x) => x.id === i.variantId);
-        if (!a || !v)
+        const person = v ? shopPerson(v, i.person) : undefined;
+        const key = `${i.variantId}|${i.person ?? ''}`;
+        if (!a || !v || person === undefined)
           return (
-            <div className="line" key={i.variantId}>
+            <div className="line" key={key}>
               <div className="thumb" />
               <div>
-                <div className="t">Nicht mehr erhältlich</div>
-                <button className="rm" onClick={() => cart.set(i.variantId, 0)}>
+                <div className="t">{a && v ? a.title : 'Nicht mehr erhältlich'}</div>
+                {a && v ? <div className="s">Die Auswahl der Person hat sich geändert. Bitte entfernen und neu wählen.</div> : null}
+                <button className="rm" onClick={() => cart.set(i, 0)}>
                   Entfernen
                 </button>
               </div>
               <div />
             </div>
           );
+        const unit = bookingPrice(v.price, person?.surcharge ?? null);
         return (
-          <div className="line" key={i.variantId}>
+          <div className="line" key={key}>
             <Media a={a} className="thumb" />
             <div>
               <div className="t">{a.title}</div>
               <div className="s">
                 {a.variants.length > 1 ? `${variantLabel(v)} · ` : ''}
-                {money(v.price)}
+                {v.people.length ? `${person ? `mit ${person.name}` : ANYONE} · ` : ''}
+                {money(unit)}
+                {a.interval ? ` ${per(a)}` : ''}
               </div>
+              {a.interval ? <div className="s">{aboText(a)}</div> : null}
+              {a.appointment ? <div className="s">{APPOINTMENT}</div> : null}
               <div className="qty sm">
-                <button aria-label="Weniger" onClick={() => cart.set(i.variantId, i.quantity - 1)}>
+                <button aria-label="Weniger" onClick={() => cart.set(i, i.quantity - 1)}>
                   −
                 </button>
                 <span>{i.quantity}</span>
-                <button aria-label="Mehr" onClick={() => cart.set(i.variantId, i.quantity + 1)}>
+                <button aria-label="Mehr" onClick={() => cart.set(i, i.quantity + 1)}>
                   +
                 </button>
               </div>
             </div>
             <div className="r">
-              <b className="price">{money(v.price * i.quantity)}</b>
-              <button className="rm" onClick={() => cart.set(i.variantId, 0)}>
+              <b className="price">{money(unit * i.quantity)}</b>
+              <button className="rm" onClick={() => cart.set(i, 0)}>
                 Entfernen
               </button>
             </div>
@@ -668,6 +737,28 @@ function Redeem({ kind, token, onDone }: { kind: 'verify' | 'login'; token: stri
   );
 }
 
+/** Seite der Terminwahl, eingebettet; sie meldet ihre Höhe selbst */
+function BookingFrame({ b }: { b: ShopBooking }) {
+  const [height, setHeight] = useState(620);
+  const ref = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (e.source !== ref.current?.contentWindow) return;
+      const d = e.data as { type?: string; height?: number } | null;
+      if (d?.type === 'cmx-termin' && typeof d.height === 'number') setHeight(Math.min(4000, Math.max(200, Math.ceil(d.height))));
+    };
+    window.addEventListener('message', on);
+    return () => window.removeEventListener('message', on);
+  }, []);
+  return <iframe ref={ref} className="booking" title={`Termin wählen: ${b.title}`} src={b.embedUrl} style={{ height }} />;
+}
+
+/** Stand einer Bestellung, so wie ihn der Kunde sieht */
+function OrderState({ o }: { o: ShopOrderSummary }) {
+  if (o.delivery === 'delivered') return <span className="st paid">Geliefert</span>;
+  return o.paid ? <span className="st paid">Bezahlt</span> : <span className="st open">Offen</span>;
+}
+
 function Orders({ money, focus }: { money: (n: number) => string; focus?: string }) {
   const [list, setList] = useState<ShopOrderSummary[] | null>(null);
   const [err, setErr] = useState('');
@@ -675,6 +766,17 @@ function Orders({ money, focus }: { money: (n: number) => string; focus?: string
     (focus ? call<ShopOrderSummary>('GET', `/orders/${focus}`).then(() => call<ShopOrderSummary[]>('GET', '/orders')) : call<ShopOrderSummary[]>('GET', '/orders')).then(setList).catch((e: Error) => setErr(e.message));
   }, [focus]);
   const f = focus ? list?.find((o) => o.id === focus) : undefined;
+  // Payrexx bestätigt manchmal erst einige Sekunden nach der Rückkehr: kurz weiterfragen
+  const waiting = !!f && f.payment === 'payrexx' && !f.paid;
+  useEffect(() => {
+    if (!waiting) return;
+    let left = 10;
+    const t = setInterval(() => {
+      if (--left <= 0) clearInterval(t);
+      call<ShopOrderSummary>('GET', `/orders/${focus}`).then((o) => o.paid && setList((l) => l?.map((x) => (x.id === o.id ? o : x)) ?? l)).catch(() => undefined);
+    }, 4000);
+    return () => clearInterval(t);
+  }, [waiting, focus]);
   return (
     <div className="wrap page">
       {f ? (
@@ -684,7 +786,7 @@ function Orders({ money, focus }: { money: (n: number) => string; focus?: string
           </div>
           <h1>{f.paid ? 'Bezahlt – vielen Dank!' : 'Vielen Dank für Ihre Bestellung!'}</h1>
           <p className="lead" style={{ margin: '0 auto' }}>
-            Rechnung {f.number} über {money(f.total)} {f.paid ? 'ist bezahlt.' : 'kommt per E-Mail.'}
+            Rechnung {f.number} über {money(f.total)} {f.paid ? 'ist bezahlt.' : 'kommt per E-Mail. Wir liefern, sobald sie bezahlt ist.'}
           </p>
           {f.payUrl ? (
             <a className="btn accent" style={{ marginTop: 22 }} href={f.payUrl}>
@@ -693,6 +795,15 @@ function Orders({ money, focus }: { money: (n: number) => string; focus?: string
           ) : null}
         </div>
       ) : null}
+      {f?.bookings.map((b) => (
+        <div className="panel" style={{ marginBottom: 28 }} key={b.url} data-testid="shop-booking">
+          <h2>{b.booked >= b.quantity ? 'Ihr Termin' : b.quantity > 1 ? `Wählen Sie Ihre ${b.quantity} Termine` : 'Wählen Sie Ihren Termin'}: {b.title}</h2>
+          <BookingFrame b={b} />
+          <p className="hint">
+            Lieber später? Den Link zur <a className="link" href={b.url}>Terminwahl</a> haben Sie auch per E-Mail erhalten.
+          </p>
+        </div>
+      ))}
       <h1>Bestellungen</h1>
       <p className="lead">Alle Ihre Bestellungen und deren Zahlungsstand.</p>
       {err ? <div className="note err">{err}</div> : null}
@@ -719,12 +830,17 @@ function Orders({ money, focus }: { money: (n: number) => string; focus?: string
                   <td>{o.payment === 'payrexx' ? 'Online' : 'Rechnung'}</td>
                   <td style={{ textAlign: 'right' }}>{money(o.total)}</td>
                   <td>
-                    {o.paid ? <span className="st paid">Bezahlt</span> : <span className="st open">Offen</span>}
+                    <OrderState o={o} />
                     {o.payUrl ? (
                       <a className="link" style={{ marginLeft: 10 }} href={o.payUrl}>
                         Bezahlen
                       </a>
                     ) : null}
+                    {o.bookings.map((b) => (
+                      <a key={b.url} className="link" style={{ marginLeft: 10 }} href={b.url}>
+                        {b.booked >= b.quantity ? 'Termin ansehen' : 'Termin wählen'}
+                      </a>
+                    ))}
                   </td>
                 </tr>
               ))}
@@ -813,7 +929,7 @@ export function ShopApp() {
       </div>
     );
   else if (path === '/bestellungen' || o) page = info.customer ? <Orders money={money} focus={o?.[1]} /> : <div className="wrap page narrow"><Account /></div>;
-  else page = <Catalog info={info} articles={articles} cart={cart} money={money} toast={setToastText} />;
+  else page = <Catalog key={path} kind={path === '/dienstleistungen' ? 'service' : 'product'} info={info} articles={articles} cart={cart} money={money} toast={setToastText} />;
 
   return shell(
     <>
@@ -824,7 +940,7 @@ export function ShopApp() {
             <span>{info.name}</span>
           </a>
           <nav className="nav">
-            <a href="#/" className={path === '/' ? 'on' : ''}>
+            <a href="#/" className={path === '/' || path === '/dienstleistungen' ? 'on' : ''}>
               Sortiment
             </a>
             {info.customer ? (
@@ -855,7 +971,7 @@ export function ShopApp() {
         </div>
       </footer>
       {drawer && articles ? <Drawer cart={cart} articles={articles} money={money} onClose={() => setDrawer(false)} /> : null}
-      {toastText ? <div className="toast" role="status">{toastText}</div> : null}
+      {toastText ? <div className="shop-toast" role="status">{toastText}</div> : null}
     </>,
   );
 }

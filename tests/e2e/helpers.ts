@@ -26,8 +26,9 @@ export async function backendSql(sql: string, values: unknown[] = []) {
   const base = (process.env.CMX_TEST_PG_URL ?? 'postgres://cmx@127.0.0.1:55432').replace(/\/$/, '');
   const c = new pg.Client({ connectionString: `${base}/cmx_e2e` });
   await c.connect();
-  await c.query(sql, values);
+  const { rows } = await c.query(sql, values);
   await c.end();
+  return rows as Record<string, unknown>[];
 }
 
 /** Startet mit frischen Daten (Mock: sessionStorage; Backend: neue DB + Anmeldung), fester Uhrzeit und optionaler Mock-Steuerung. */

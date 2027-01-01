@@ -38,6 +38,7 @@ import type { Actor, EntityDef } from './engine/types';
 import { agreements, contacts, receipts } from './entities';
 import { agreementSendTarget, queueAgreementInvoice, type AgreementSendOpts } from './agreement-send';
 import { loadSettings } from './routes/system';
+import { shopAccount } from './mail/senders';
 
 export const AG = agreements as unknown as EntityDef<never, never>;
 
@@ -178,7 +179,9 @@ export async function runAgreementTick(db: Db, todayOverride?: IsoDate, send?: A
       const drafts: Receipt[] = [];
       let problem = '';
       // Automatisch versenden: ohne E-Mail beim Kunden oder ohne Versandeinstellungen → Entwurf mit Hinweis
-      const target = a.autoSend ? (send ? await agreementSendTarget(tx, a.contactId!, actor) : 'Versand im Rechnungslauf nicht verfügbar') : null;
+      // Verträge aus dem Online-Shop (Regel 191) gehen wie die erste Rechnung vom Absender-Konto des Shops raus
+      const fromShop = !!(await tx.query('SELECT 1 FROM shop_order_item WHERE agreement_id = $1 LIMIT 1', [id])).rowCount;
+      const target = a.autoSend ? (send ? await agreementSendTarget(tx, a.contactId!, actor, fromShop ? await shopAccount(tx, actor.user.id) : null) : 'Versand im Rechnungslauf nicht verfügbar') : null;
       if (typeof target === 'string') problem = target;
       let next: IsoDate | null = a.nextInvoiceDate;
       for (const p of duePeriods(a, today)) {

@@ -7,6 +7,7 @@
  * - Verkauft werden nur Artikel: Varianten mit „Online-Shop“ aktiver Artikel in der Belegwährung, mit Verkaufspreis.
  * - Bestellung = Rechnung im Namen des Absenders aus den Shop-Einstellungen. CMX versendet sie automatisch über die
  *   Versandwarteschlange der Belege (wie Verträge); geht das nicht, bleibt sie Entwurf und der Absender wird informiert.
+ * - Regel 191 (1.1.2027): Produkte und Dienstleistungen, auch Abos; was nach der Zahlung geschieht, steht in shop/orders.ts.
  * - Payrexx: Zahlungsseite je Bestellung; bezahlt wird erst, wenn Payrexx auf Nachfrage „confirmed“ meldet.
  *
  * Einstellungen (nur Administration) unter /api/v1/shop-settings – bewusst ausserhalb von /api/v1/shop/.
@@ -20,6 +21,10 @@ import {
   sanitizeRichText,
   shippingGroups,
   shopCartIssues,
+  shopDelivery,
+  shopFirstPeriod,
+  shopInterval,
+  shopPositionTitle,
   shopRegisterIssues,
   SHOP_EMAIL_RE,
   SHOP_PAYMENT_TEXT,
@@ -51,6 +56,8 @@ import {
   variantName,
   zoneDay,
   zoneTime,
+  bookingPrice,
+  shopPerson,
 } from '@cmx/contracts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -67,6 +74,8 @@ import { isRecord } from '../engine/values';
 import { contacts, receipts } from '../entities';
 import { RawResponse, type Req, type Router } from '../http/http';
 import { sendMail } from '../mail/smtp';
+import { shopBookings, shopPeople } from '../booking/shop';
+import { bookingKey, settleShopOrder } from '../shop/orders';
 import { createGateway, PayrexxError } from '../shop/payrexx';
 import { bookGateway, payrexxConfigOf, payrexxHooks, systemActor, userActor } from './payrexx';
 import { shopAccount, shopMailbox } from '../mail/senders';
@@ -123,13 +132,14 @@ async function requireOpen(q: Queryable): Promise<SettingsRow> {
 /* ------------------------------------------------------------------------------- Katalog */
 interface CatalogEntry extends ShopArticle {
   imageFileId: string | null;
-  variantRows: Map<string, { unitId: string | null; title: string }>;
+  /** onlyPersonId = einzige Person, die den Termin anbietet: ohne Wahl, ihr Zuschlag steckt im Preis */
+  variantRows: Map<string, { onlyPersonId: string | null; unitId: string | null; title: string }>;
 }
 
 async function catalog(q: Queryable, currency: string): Promise<CatalogEntry[]> {
   const arts = (
     await q.query(
-      `SELECT a.id::text, a.title, a.description, a.currency, a.vat_percent, a.kind, a.digital, a.image_file_id::text AS image, a.shipping_cost,
+      `SELECT a.id::text, a.title, a.description, a.currency, a.vat_percent, a.kind, a.billing, a.billing_unit, a.digital, a.image_file_id::text AS image, a.shipping_cost,
               sm.label AS shipping_method
          FROM article a LEFT JOIN lookup_value sm ON sm.id = a.shipping_method_id
         WHERE a.deleted_at IS NULL AND NOT a.archived AND a.active AND a.currency = $1
@@ -155,8 +165,11 @@ async function catalog(q: Queryable, currency: string): Promise<CatalogEntry[]> 
       [ids],
     )
   ).rows;
+  const offers = await shopPeople(q, vars.map((v) => v.id as string));
   return arts.map((a) => {
     const vs = vars.filter((v) => v.article === a.id);
+    const offer = (v: { id: string }) => offers.get(v.id);
+    const only = (v: { id: string }) => (offer(v)?.people.length === 1 ? offer(v)!.people[0]! : null);
     const physical = a.kind === 'product' && !a.digital;
     return {
       id: a.id,
@@ -167,21 +180,26 @@ async function catalog(q: Queryable, currency: string): Promise<CatalogEntry[]> 
       imageFileId: a.image ?? null,
       currency: a.currency,
       vatPercent: a.vat_percent != null ? Number(a.vat_percent) : DEFAULT_VAT_PERCENT,
+      kind: a.kind,
+      interval: shopInterval({ billing: a.billing, billingUnit: a.billing_unit }),
+      appointment: vs.some((v) => offers.has(v.id)),
       digital: !physical,
       shippingMethod: physical ? (a.shipping_method ?? null) : null,
       shippingCost: physical && a.shipping_method ? Number(a.shipping_cost ?? 0) : null,
       variants: vs.map((v) => ({
+        people: only(v) ? [] : (offer(v)?.people ?? []),
+        anyone: !only(v) && !!offer(v)?.anyone,
         id: v.id,
         name: v.name,
         number: v.number,
         size: v.size,
         color: v.color,
         unit: v.unit,
-        price: Number(v.sales_price),
+        price: bookingPrice(Number(v.sales_price), only(v)?.surcharge ?? null),
         available: v.status !== 'unavailable',
         limited: v.status === 'limited',
       })),
-      variantRows: new Map(vs.map((v) => [v.id as string, { unitId: (v.unit_id as string | null) ?? null, title: [a.title, variantName(v)].filter(Boolean).join(' – ') }])),
+      variantRows: new Map(vs.map((v) => [v.id as string, { onlyPersonId: only(v)?.id ?? null, unitId: (v.unit_id as string | null) ?? null, title: [a.title, variantName(v)].filter(Boolean).join(' – ') }])),
     };
   });
 }
@@ -189,25 +207,35 @@ async function catalog(q: Queryable, currency: string): Promise<CatalogEntry[]> 
 const publicArticle = ({ imageFileId: _i, variantRows: _v, ...a }: CatalogEntry): ShopArticle => a;
 
 /** Preise, Versand und Summen – dieselbe Rechnung wie später auf dem Beleg (receiptTotals, 5-Rappen-Rundung) */
-function quote(cat: CatalogEntry[], items: ShopCartItem[], currency: string): { quote: ShopQuote; positions: ReceiptPosition[] } {
+function quote(cat: CatalogEntry[], items: ShopCartItem[], currency: string, today: IsoDate): { quote: ShopQuote; positions: ReceiptPosition[]; people: { id: string | null; name: string }[] } {
   const lines: ShopQuote['lines'] = [];
   const unavailable: string[] = [];
   const shipItems: { shippingMethod: string | null; shippingCost: number | null; digital: boolean }[] = [];
   const positions: ReceiptPosition[] = [];
-  const merged = new Map<string, number>();
-  for (const i of items) merged.set(i.variantId, (merged.get(i.variantId) ?? 0) + i.quantity);
-  for (const [variantId, quantity] of merged) {
+  // Person je Zeile (gleiche Reihenfolge wie lines)
+  const people: { id: string | null; name: string }[] = [];
+  const merged = new Map<string, ShopCartItem>();
+  for (const i of items) {
+    const key = `${i.variantId}|${i.person ?? ''}`;
+    merged.set(key, { ...i, quantity: (merged.get(key)?.quantity ?? 0) + i.quantity });
+  }
+  for (const { variantId, quantity, person: choice } of merged.values()) {
     const art = cat.find((a) => a.variants.some((v) => v.id === variantId));
     const v = art?.variants.find((x) => x.id === variantId);
-    if (!art || !v || !v.available) {
+    const person = v ? shopPerson(v, choice) : undefined;
+    if (!art || !v || !v.available || person === undefined) {
       unavailable.push(variantId);
       continue;
     }
-    const total = round2(v.price * quantity);
+    const unitPrice = bookingPrice(v.price, person?.surcharge ?? null);
+    const total = round2(unitPrice * quantity);
     const meta = art.variantRows.get(variantId)!;
-    lines.push({ articleId: art.id, variantId, title: meta.title, quantity, unitPrice: v.price, total, vatPercent: art.vatPercent });
+    const title = person ? `${meta.title} mit ${person.name}` : meta.title;
+    people.push({ id: person?.id ?? meta.onlyPersonId, name: person?.name ?? '' });
+    const subscription = art.interval ? shopFirstPeriod(art.interval, today) : null;
+    lines.push({ articleId: art.id, variantId, title, quantity, unitPrice, total, vatPercent: art.vatPercent, subscription });
     shipItems.push({ shippingMethod: art.shippingMethod, shippingCost: art.shippingCost, digital: art.digital });
-    positions.push({ id: randomUUID(), kind: 'article', title: meta.title.slice(0, 300), articleId: art.id, variantId, serverId: null, quantity, unitPrice: v.price, discountPercent: null, unitId: meta.unitId, vatPercent: art.vatPercent, note: '' });
+    positions.push({ id: randomUUID(), kind: 'article', title: shopPositionTitle(title, subscription).slice(0, 300), articleId: art.id, variantId, serverId: null, quantity, unitPrice, discountPercent: null, unitId: meta.unitId, vatPercent: art.vatPercent, note: '' });
   }
   const shipping = shippingGroups(shipItems);
   for (const g of shipping) {
@@ -216,7 +244,7 @@ function quote(cat: CatalogEntry[], items: ShopCartItem[], currency: string): { 
     if (g.cost > 0) positions.push({ id: randomUUID(), kind: 'article', title: `Versand (${g.method})`, articleId: null, variantId: null, serverId: null, quantity: 1, unitPrice: g.cost, discountPercent: null, vatPercent: rate, note: '' });
   }
   const t = receiptTotals({ positions, partialPayments: [], currency, vatIncluded: false });
-  return { quote: { currency, lines, shipping, net: t.net, vat: t.vat, total: t.gross, unavailable }, positions };
+  return { quote: { currency, lines, shipping, net: t.net, vat: t.vat, total: t.gross, unavailable }, positions, people };
 }
 
 /* ------------------------------------------------------------------------------- Kunden und Sitzung */
@@ -354,6 +382,8 @@ export async function refreshPayrexx(db: Db, config: AppDeps['config'], keys: Ke
   const actor = await userActor(db, s.sender_user_id);
   const res = await bookGateway(db, cfg, o.receipt, Number(o.gw), { actor, label: 'Online-Shop' });
   if (res.status !== o.payrexx_status) await db.query('UPDATE shop_order SET payrexx_status = $2 WHERE id = $1', [orderId, res.status.slice(0, 40)]);
+  // Vertrag, Terminwahl und Liefermeldung gleich nach der Zahlung (Danke-Seite)
+  if (res.booked) await settleShopOrder(db, orderId);
   return res.booked;
 }
 
@@ -370,7 +400,7 @@ function addDays(d: IsoDate, n: number): IsoDate {
 async function orderSummary(q: Queryable, customerId: string, where = '', params: unknown[] = []): Promise<ShopOrderSummary[]> {
   const rows = (
     await q.query(
-      `SELECT o.id::text, o.payment, o.payrexx_link, coalesce(r.number, '') AS number, r.receipt_date::text AS date, r.currency, r.payment_status, r.id::text AS receipt
+      `SELECT o.id::text, o.payment, o.payrexx_link, coalesce(r.number, '') AS number, r.receipt_date::text AS date, r.currency, r.payment_status, r.status, r.id::text AS receipt, o.delivered_at IS NOT NULL AS delivered
          FROM shop_order o JOIN receipt r ON r.id = o.receipt_id WHERE o.customer_id = $1 ${where} ORDER BY o.created_at DESC LIMIT 100`,
       [customerId, ...params],
     )
@@ -378,10 +408,19 @@ async function orderSummary(q: Queryable, customerId: string, where = '', params
   if (!rows.length) return [];
   const sys = await systemActor(q);
   const recs = await loadRecords<Receipt>(q, receipts as never, rows.map((r) => r.receipt as string), sys);
+  const items = (await q.query('SELECT id::text, order_id::text AS "order", title, quantity, booking_url, booking_embed_url FROM shop_order_item WHERE order_id = ANY($1::uuid[]) ORDER BY position', [rows.map((r) => r.id)])).rows;
+  const booked = new Map<string, number>();
+  for (const r of rows) if (items.some((i) => i.order === r.id && i.booking_url)) for (const b of await shopBookings(q, r.receipt as string)) booked.set(b.key, b.booked);
   return rows.map((r) => {
     const rec = recs.find((x) => x.id === r.receipt);
     const paid = r.payment_status === 'paid';
-    return { id: r.id, number: r.number, date: r.date, total: rec ? receiptTotals(rec).gross : 0, currency: r.currency, payment: r.payment as ShopPayment, paid, payUrl: !paid && r.payment === 'payrexx' ? (r.payrexx_link ?? null) : null };
+    const mine = items.filter((i) => i.order === r.id);
+    return {
+      id: r.id, number: r.number, date: r.date, total: rec ? receiptTotals(rec).gross : 0, currency: r.currency, payment: r.payment as ShopPayment, paid, payUrl: !paid && r.payment === 'payrexx' ? (r.payrexx_link ?? null) : null,
+      delivery: r.status === 'cancelled' && !r.delivered ? null : shopDelivery({ paid, delivered: r.delivered, onlyAppointments: mine.length > 0 && mine.every((i) => i.booking_url) }),
+      // storniert oder zurückgebucht: keine Termine mehr anbieten
+      bookings: paid && r.status !== 'cancelled' ? mine.filter((i) => i.booking_url).map((i) => ({ title: i.title, quantity: i.quantity, booked: booked.get(bookingKey(i.id)) ?? 0, url: i.booking_url, embedUrl: i.booking_embed_url })) : [],
+    };
   });
 }
 
@@ -407,7 +446,7 @@ function orderInput(b: unknown): ShopOrderInput {
   const note = typeof b.note === 'string' ? b.note.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim() : '';
   const clean = shopNote(note);
   if (note.length > SHOP_NOTE_MAX * 5 || lightToPlain(clean).length > SHOP_NOTE_MAX) throw new ApiError('validation', 'Die Bemerkung ist zu lang.');
-  return { items: (b.items as ShopCartItem[]).map((i) => ({ variantId: i.variantId, quantity: i.quantity })), payment: b.payment, note: clean, requestId: b.requestId };
+  return { items: (b.items as ShopCartItem[]).map((i) => ({ variantId: i.variantId, quantity: i.quantity, ...(i.person ? { person: i.person } : {}) })), payment: b.payment, note: clean, requestId: b.requestId };
 }
 
 /* ------------------------------------------------------------------------------- Routen */
@@ -490,7 +529,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
       const err = shopCartIssues(items);
       if (err) throw new ApiError('validation', err);
       const cur = await currencyOf(db);
-      return quote(await catalog(db, cur), items as ShopCartItem[], cur).quote;
+      return quote(await catalog(db, cur), items as ShopCartItem[], cur, await zurichToday(db)).quote;
     },
     { public: true, noCsrf: true },
   );
@@ -626,6 +665,8 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
       if ((await db.query("SELECT 1 FROM shop_order WHERE id = $1 AND customer_id = $2 AND payment = 'payrexx'", [id, c.id])).rowCount) {
         await refreshPayrexx(db, config, keys, id).catch((e) => log(`[shop] Payrexx-Abfrage: ${(e as Error).message}`));
       }
+      // schon bezahlt, aber noch nicht verarbeitet (der Lauf kommt jede Minute): gleich erledigen
+      if ((await db.query("SELECT 1 FROM shop_order o JOIN receipt r ON r.id = o.receipt_id WHERE o.id = $1 AND o.customer_id = $2 AND o.paid_at IS NULL AND r.payment_status = 'paid'", [id, c.id])).rowCount) await settleShopOrder(db, id, log);
       const [o] = await orderSummary(db, c.id, 'AND o.id = $2', [id]);
       if (!o) throw new ApiError('not_found', 'Bestellung nicht gefunden.');
       return o;
@@ -652,9 +693,10 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
         await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`shop_customer:${customer.id}`]);
         const dup = (await tx.query('SELECT id::text FROM shop_order WHERE customer_id = $1 AND request_id = $2', [customer.id, input.requestId])).rows[0];
         if (dup) return { orderId: dup.id as string, receipt: null as Receipt | null, sent: true, duplicate: true };
-        const { quote: q, positions } = quote(await catalog(tx, currency), input.items, currency);
-        if (q.unavailable.length || !q.lines.length) throw new ApiError('conflict', 'Einige Artikel sind nicht mehr erhältlich. Bitte den Warenkorb prüfen.');
         const today = await zurichToday(tx);
+        const cat = await catalog(tx, currency);
+        const { quote: q, positions, people } = quote(cat, input.items, currency, today);
+        if (q.unavailable.length || !q.lines.length) throw new ApiError('conflict', 'Einige Artikel sind nicht mehr erhältlich. Bitte den Warenkorb prüfen.');
         const rcpt = await recipient(tx, customer.contact_id!, actor);
         const target = await agreementSendTarget(tx, customer.contact_id!, actor, await shopAccount(tx, actor.user.id));
         const bank = (await tx.query('SELECT id::text FROM bank_account WHERE is_default AND active AND deleted_at IS NULL AND currency = $1 LIMIT 1', [currency])).rows[0]?.id ?? null;
@@ -683,8 +725,9 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
           currency,
           bankAccountId: bank,
           qrStandard: 'auto',
-          paidOn: null,
-          paymentStatus: 'open',
+          // nichts zu bezahlen: gilt gleich als bezahlt
+          paidOn: q.total > 0 ? null : today,
+          paymentStatus: q.total > 0 ? 'open' : 'paid',
           paymentMethod: input.payment === 'payrexx' ? 'Payrexx' : '',
           paymentReason: '',
           paymentTerms: '',
@@ -697,6 +740,11 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
         const saved = await saveRecordTx(tx, receipts, { data }, actor);
         const orderId = randomUUID();
         await tx.query('INSERT INTO shop_order (id, customer_id, receipt_id, request_id, payment) VALUES ($1, $2, $3, $4, $5)', [orderId, customer.id, saved.id, input.requestId, input.payment]);
+        for (const [n, l] of q.lines.entries())
+          await tx.query(
+            `INSERT INTO shop_order_item (id, order_id, position, article_id, title, kind, quantity, unit_price, billing_interval, period_from, period_to, person_id, person_name, variant_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+            [randomUUID(), orderId, n, l.articleId, l.title, cat.find((a) => a.id === l.articleId)!.kind, l.quantity, l.unitPrice, l.subscription?.interval ?? null, l.subscription?.from ?? null, l.subscription?.to ?? null, people[n]!.id, people[n]!.name, l.variantId],
+          );
         let problem = typeof target === 'string' ? target : null;
         if (!problem) problem = await queueAgreementInvoice(tx, saved, actor, sendOpts, target as Exclude<typeof target, string>, `shop:${orderId}`, 'Online-Shop');
         if (problem) await tx.query('UPDATE shop_order SET send_error = $2 WHERE id = $1', [orderId, problem.slice(0, 300)]);
@@ -714,7 +762,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
       let payUrl: string | null = null;
       const existing = (await db.query('SELECT payrexx_link FROM shop_order WHERE id = $1', [created.orderId])).rows[0];
       payUrl = existing?.payrexx_link ?? null;
-      if (input.payment === 'payrexx' && !payUrl && pcfg && created.receipt) {
+      if (input.payment === 'payrexx' && !payUrl && pcfg && created.receipt && (created.total ?? 0) > 0) {
         const url = shopUrl(config);
         try {
           const gw = await createGateway(pcfg, {
@@ -738,6 +786,7 @@ export function registerShopRoutes(r: Router, { db, config, log: logIn }: AppDep
           log(`[shop] Payrexx-Zahlungsseite nicht angelegt: ${e instanceof PayrexxError ? e.message : (e as Error).message}`);
         }
       }
+      if (created.receipt?.paymentStatus === 'paid') await settleShopOrder(db, created.orderId, log);
       const [o] = await orderSummary(db, customer.id, 'AND o.id = $2', [created.orderId]);
       return { orderId: created.orderId, number: o?.number ?? '', total: o?.total ?? 0, currency: o?.currency ?? currency, payment: input.payment, payUrl, sent: created.sent };
     },

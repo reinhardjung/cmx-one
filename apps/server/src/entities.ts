@@ -1,6 +1,7 @@
 /**
  * Relationale Abbildung aller Ressourcen des Vertrags `CmxApi` inkl. Fachregeln (identisch zum Mock-Adapter).
  */
+import { decorateShopDelivery, DELIVERY_LIST_SQL } from './shop/delivery';
 import { webscanIssues, webscanTexts } from './webscan/input';
 import { loadModuleCountries } from './engine/countries';
 import {
@@ -606,8 +607,10 @@ export const receipts: EntityDef<Receipt, ReceiptInput> = {
     );
     if (chain.rows.some((x) => x.sourceId)) for (const rec of recs) Object.assign(rec, receiptLinks(rec.id, chain.rows));
     await decorateFiling(recs, tx);
+    await decorateShopDelivery(recs, tx);
   },
   listExpr: {
+    shopDelivery: DELIVERY_LIST_SQL,
     customer: contactNameOf('t.contact_id'),
     notes: lightTextSql('t.intro_text'),
     status: labelExpr('t.status', RECEIPT_STATUS_TEXT),

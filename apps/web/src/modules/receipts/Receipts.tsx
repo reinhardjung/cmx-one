@@ -11,6 +11,7 @@ import {
   receiptEmails,
   isReceiptOverdue,
   PAYMENT_STATUS_TEXT,
+  SHOP_DELIVERY_TEXT,
   RECEIPT_TYPE_TEXT,
   retypeReceiptNumber,
   RECEIPT_RENUMBER_STATUS,
@@ -100,6 +101,7 @@ import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { errorMessage, useDashboardTiles, useReturnToTab } from '../../app/hooks';
 import { DashboardMenu } from '../shared/DashboardMenu';
+import { ShopOrderCard } from './ShopOrderCard';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
 import { RECEIPT_DASHBOARD_TILES, ReceiptDashboard } from './ReceiptDashboard';
 import { IntakeHints, ReceiptFiling } from './ReceiptIntake';
@@ -220,10 +222,12 @@ export function ReceiptsList() {
       primary: true,
       // Vorlage einer wiederkehrenden Rechnung (22.12.2026): erkennbar, damit man den Versand dort wieder abstellt
       render: (r) =>
-        r.recurringTemplate ? (
+        r.recurringTemplate || r.shopDelivery === 'ready' ? (
           <span className="inline-flex items-center gap-2">
             {r.subject || r.number}
-            <StatusChip tone="accent">wiederkehrend</StatusChip>
+            {r.recurringTemplate ? <StatusChip tone="accent">wiederkehrend</StatusChip> : null}
+            {/* Regel 191: bezahlte Bestellung aus dem Online-Shop, noch nicht geliefert */}
+            {r.shopDelivery === 'ready' ? <StatusChip tone="warning">{SHOP_DELIVERY_TEXT.ready}</StatusChip> : null}
           </span>
         ) : (
           r.subject || r.number
@@ -260,6 +264,7 @@ export function ReceiptsList() {
     { key: 'createdAt', label: 'Erstellt', width: 160, defaultVisible: false, filter: 'none', render: (r) => fmt.dateTime(r.createdAt) },
     { key: 'updatedAt', label: 'Geändert', width: 160, defaultVisible: false, filter: 'none', render: (r) => fmt.dateTime(r.updatedAt) },
     { key: 'origin', label: 'Belegherkunft', width: 130, defaultVisible: false, filter: 'suggest', filterOptions: exactOptions(RECEIPT_ORIGIN_TEXT), render: (r) => RECEIPT_ORIGIN_TEXT[r.origin ?? 'created'] },
+    { key: 'shopDelivery', label: 'Lieferung (Online-Shop)', width: 200, defaultVisible: false, filter: 'suggest', filterOptions: exactOptions(SHOP_DELIVERY_TEXT), render: (r) => (r.shopDelivery ? SHOP_DELIVERY_TEXT[r.shopDelivery] : '–') },
     { key: 'serviceFrom', label: 'Leistung von', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceFrom) },
     { key: 'serviceTo', label: 'Leistung bis', width: 140, defaultVisible: false, render: (r) => fmt.date(r.serviceTo) },
     // Aktionen als Symbole (ohne Filter/Sortierung): PDF anzeigen, per E-Mail senden – Empfänger im Tooltip
@@ -722,6 +727,7 @@ export function ReceiptEditor({ id }: { id: string }) {
           <RecordFiles fileIds={d.fileIds} onChange={(fileIds) => set({ fileIds })} link={ed.record ? `receipt:${ed.record.id}` : undefined} disabled={ro} />
           {d.origin === 'received' ? <ReceiptOriginal intake={ed.record?.intake} fileId={d.originalFileId} receiptId={ed.record?.id ?? null} onChange={(originalFileId) => set({ originalFileId })} disabled={ro} error={ed.fieldErrors.originalFileId} /> : null}
           {ed.record?.filedIn ? <ReceiptFiling draft={d} path={ed.record.filedIn} onChange={(filingYear) => set({ filingYear })} disabled={ro} error={ed.fieldErrors.filingYear} /> : null}
+          {ed.record?.shopDelivery ? <ShopOrderCard key={`${ed.record.id}:${ed.record.version}`} receiptId={ed.record.id} disabled={ro} /> : null}
           <SectionCard title="Gesamtsumme" icon={Wallet}>
             <SearchSelect
               label="MWST für alle Positionen"

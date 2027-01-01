@@ -355,6 +355,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     shop: {
       settings: () => call('GET', '/shop-settings'),
       saveSettings: (input) => call('PUT', '/shop-settings', input),
+      order: (id) => call('GET', `/receipts/${encodeURIComponent(id)}/shop-order`),
+      setDelivered: (id, delivered) => call('PUT', `/receipts/${encodeURIComponent(id)}/shop-order`, { delivered }),
     },
     payrexx: {
       settings: () => call('GET', '/payrexx-settings'),
