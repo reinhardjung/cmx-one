@@ -35,8 +35,8 @@ describe('E-Mails und Seite (Regel 190)', () => {
     expect(bookingMail('confirm', facts).text).toContain('Dienstag, 05.01.2027, 14:00 bis 15:00 Uhr');
   });
   const days = ['2027-01-05', '2027-01-07', '2027-02-02'].map((day) => ({ day, times: [`${day}T08:00:00.000Z`, `${day}T13:00:00.000Z`] }));
-  const view = { title: '<b>x</b>', minutes: 30, meet: false, company: 'A & B', logo: false, quantity: 3, person: '', people: [] as { id: string; name: string }[], anyone: false, slots: [{ position: 1, start: '2026-12-30T08:00:00.000Z', joinUrl: '', movable: false, cancellable: false, past: true }] };
-  const page = (o: Partial<Parameters<typeof bookingPageHtml>[1]> = {}) => bookingPageHtml(o.person === undefined ? view : { ...view, slots: [], quantity: 1, anyone: true, people: [{ id: 'a', name: 'Ricco' }, { id: 'b', name: 'Kim' }], person: o.person === 'a' ? 'Ricco' : '' }, { base: '/termin/x', embed: false, person: null, days, day: null, month: null, time: null, move: null, cancel: null, contact: null, done: null, ...o });
+  const view = { title: '<b>x</b>', minutes: 30, meet: false, company: 'A & B', logo: false, quantity: 3, person: '', variants: [] as { id: string; name: string }[], people: [] as { id: string; name: string }[], anyone: false, slots: [{ position: 1, start: '2026-12-30T08:00:00.000Z', joinUrl: '', movable: false, cancellable: false, past: true }] };
+  const page = (o: Partial<Parameters<typeof bookingPageHtml>[1]> = {}) => bookingPageHtml(o.person === undefined ? view : { ...view, slots: [], quantity: 1, anyone: true, people: [{ id: 'a', name: 'Ricco' }, { id: 'b', name: 'Kim' }], person: o.person === 'a' ? 'Ricco' : '' }, { base: '/termin/x', embed: false, variant: null, person: null, days, day: null, month: null, time: null, move: null, cancel: null, contact: null, done: null, ...o });
   it('Kalender: nur freie Tage anwählbar, Zeiten nur für den gewählten Tag, Monate nur soweit etwas frei ist', () => {
     expect(page()).not.toContain('<b>x</b>');
     expect(page()).toContain('Termin 2 von 3 wählen');
@@ -59,6 +59,15 @@ describe('E-Mails und Seite (Regel 190)', () => {
     expect(ricco).toContain('action="/termin/x?person=a"');
     expect(page({ person: 'a' })).toContain('?person=a&amp;tag=2027-01-07');
     expect(page({ person: 'egal' })).not.toContain('mit Ricco');
+  });
+  it('bei mehreren Varianten zuerst die Variante, dann die Person', () => {
+    const v = { ...view, slots: [], quantity: 1, anyone: false, variants: [{ id: 'v1', name: 'Anfänger' }, { id: 'v2', name: 'Profi' }] };
+    const o = { base: '/termin/x', embed: false, days, day: null, month: null, time: null, move: null, cancel: null, contact: null, done: null };
+    const first = bookingPageHtml(v, { ...o, variant: null, person: null });
+    expect(first).toContain('?variante=v2"');
+    expect(first).not.toMatch(/Mit wem\?|tag=/);
+    const next = bookingPageHtml({ ...v, people: [{ id: 'a', name: 'Ricco' }, { id: 'b', name: 'Kim' }] }, { ...o, variant: 'v2', person: null });
+    expect(next).toContain('?variante=v2&amp;person=a"');
   });
   it('Bestätigen nur mit einer freien Zeit', () => {
     expect(page({ time: '2027-01-05T08:00:00.000Z' })).toContain('name="start" value="2027-01-05T08:00:00.000Z"');

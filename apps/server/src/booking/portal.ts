@@ -2,7 +2,7 @@
 import { articleLabelNumber, bookingUrl, bookingWhen, type PortalBooking } from '@cmx/contracts';
 import type { Queryable } from '../db/pool';
 import { codeOf } from '../routes/article-pages';
-import { BOOKABLE_SQL, bookingById, bookingNow, bookingPeople, canMove, hostsFor, leadHoursOf, slotsOf } from './core';
+import { BOOKABLE_SQL, bookingById, bookingNow, bookingPeople, bookingVariants, canMove, hostsFor, leadHoursOf, slotsOf } from './core';
 
 export async function portalBookings(q: Queryable, origin: string, contactId: string): Promise<PortalBooking[]> {
   const out: PortalBooking[] = [];
@@ -26,7 +26,9 @@ export async function portalBookings(q: Queryable, origin: string, contactId: st
     )
   ).rows;
   for (const a of open) {
-    if (!(await bookingPeople(q, a.id)).some((p) => p.ready)) continue;
+    let ready = false;
+    for (const v of await bookingVariants(q, a.id)) ready ||= (await bookingPeople(q, a.id, v.id)).some((p) => p.ready);
+    if (!ready) continue;
     const code = await codeOf(q, a.id, articleLabelNumber(a));
     if (code) out.push({ title: a.title, when: '', url: bookingUrl(origin, code), action: 'Termin buchen' });
   }

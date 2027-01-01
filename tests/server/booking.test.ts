@@ -54,10 +54,10 @@ async function service(api: CmxApi, o: Partial<ArticleInput> = {}): Promise<Arti
   const v = { ...rest.variants[0]!, id: crypto.randomUUID(), number: '', parts: [], isDefault: true };
   return api.articles.save({ data: { ...rest, title: 'Beratung', number: `BER-${Math.floor(Math.random() * 1e6)}`, kind: 'service', structure: 'variants', brandId: null, categoryIds: [], suppliers: [], fileIds: [], publicFileIds: [], links: [], notes: [], customFields: [], variants: [v], billing: 'once', bookingMinutes: 60, bookingMeet: true, bookingOpen: false, bookingUserIds: [ME], responsibleUserId: ME, ...o } as ArticleInput });
 }
-async function purchase(s: TestServer, api: CmxApi, article: Article, quantity = 1, key = `shop:${crypto.randomUUID()}`, personId: string | null = null) {
+async function purchase(s: TestServer, api: CmxApi, article: Article, quantity = 1, key = `shop:${crypto.randomUUID()}`, personId: string | null = null, variantId: string | null = null) {
   const contact = await api.contacts.save({ data: { ...emptyContactInput(null, 'person'), firstName: 'Petra', lastName: 'Muster', persons: [{ id: crypto.randomUUID(), isDefault: true, salutationId: null, firstName: 'Petra', lastName: 'Muster', jobTitle: '', department: '', role: '', greeting: '', birthday: null, label: '', channels: [{ id: crypto.randomUUID(), type: 'email', value: 'petra@example.ch', isDefault: true }] }] } as never });
   const receipt = '00000000-0005-4000-8000-000000000002';
-  const book = () => withTx(s.db, async (tx) => createShopBooking(tx, { key, contactId: contact.id, articleId: article.id, quantity, receiptId: receipt, title: article.title, personId }, await systemActor(tx)));
+  const book = () => withTx(s.db, async (tx) => createShopBooking(tx, { key, contactId: contact.id, articleId: article.id, quantity, receiptId: receipt, title: article.title, personId, variantId }, await systemActor(tx)));
   const link = (await book())!;
   return { ...link, book, contact, receipt, path: new URL(link.url).pathname };
 }
@@ -423,10 +423,10 @@ describe('Terminbuchung: mehrere Mitarbeiter', () => {
     const { s, api, article } = await team();
     const list = await api.booking.saveSurcharges([{ userId: ME, surcharge: '50%' }, { userId: ALEX, surcharge: '50' }]);
     expect(list.find((p) => p.id === ME)).toMatchObject({ ready: true, surcharge: { kind: 'percent', value: 50 } });
-    expect((await shopPeople(s.db, [article.id])).get(article.id)).toMatchObject({ anyone: false, people: [{ id: ME, surcharge: { kind: 'percent', value: 50 } }, { id: ALEX, surcharge: { kind: 'amount', value: 50 } }, { id: KIM, surcharge: null }] });
+    expect((await shopPeople(s.db, [article.variants[0]!.id])).get(article.variants[0]!.id)).toMatchObject({ anyone: false, people: [{ id: ME, surcharge: { kind: 'percent', value: 50 } }, { id: ALEX, surcharge: { kind: 'amount', value: 50 } }, { id: KIM, surcharge: null }] });
     await expect(api.booking.saveSurcharges([{ userId: ME, surcharge: 'viel' }])).rejects.toMatchObject({ fieldErrors: [{ field: `surcharge.${ME}` }] });
     await api.booking.saveSurcharges([{ userId: ALEX, surcharge: '' }]);
-    expect((await shopPeople(s.db, [article.id])).get(article.id)!.anyone).toBe(true);
+    expect((await shopPeople(s.db, [article.variants[0]!.id])).get(article.variants[0]!.id)!.anyone).toBe(true);
     const other = new Client(s.url);
     await other.login('readonly');
     await expect(other.api().booking.saveSurcharges([])).rejects.toMatchObject({ code: 'forbidden' });
@@ -478,6 +478,38 @@ describe('Terminbuchung: mehrere Mitarbeiter', () => {
     expect(times((await get(s, mine.path)).html, '2027-06-08')).not.toContain('09:00');
     await post(s, mine.path, { start: at('2027-06-08', '11:00') });
     expect((await s.db.query('SELECT count(DISTINCT u.user_id)::int AS n FROM booking_slot x JOIN booking b ON b.id = x.booking_id JOIN appointment_user u ON u.appointment_id = x.appointment_id WHERE b.token = $1', [mine.path.split('/').pop()])).rows[0].n).toBe(1);
+  });
+
+  it('je Variante eigene Personen, ohne Angabe wie im Artikel; der offene Link fragt zuerst nach der Variante', async () => {
+    const { s, api, article } = await team({ bookingUserIds: [ALEX], bookingOpen: true });
+    const { id, version, createdAt: _a, updatedAt: _b, createdBy: _c, updatedBy: _d, deletedAt: _e, archived: _f, numberLocked: _n, ...data } = article;
+    const [v1] = article.variants;
+    const v2 = { ...v1!, id: crypto.randomUUID(), number: '', name: 'Profi', isDefault: false, bookingUsers: [{ id: crypto.randomUUID(), userId: KIM }, { id: crypto.randomUUID(), userId: ME }] };
+    const a = await api.articles.save({ id, expectedVersion: version, data: { ...data, variants: [{ ...v1!, name: 'Anfänger' }, v2] } as ArticleInput });
+    expect(a.variants.map((v) => v.bookingUsers!.map((u) => u.userId))).toEqual([[], [KIM, ME]]);
+    const shop = await shopPeople(s.db, a.variants.map((v) => v.id));
+    expect(a.variants.map((v) => shop.get(v.id)!.people.map((p) => p.id))).toEqual([[ALEX], [KIM, ME]]);
+
+    const p = await purchase(s, api, a, 1, undefined, null, a.variants[1]!.id);
+    await post(s, p.path, { start: at('2027-06-08', '09:00') });
+    expect(await who(s)).toEqual([KIM]);
+    const first = await purchase(s, api, a, 1, undefined, null, a.variants[0]!.id);
+    await post(s, first.path, { start: at('2027-06-08', '09:00') });
+    expect((await who(s)).sort()).toEqual([ALEX, KIM]);
+
+    const path = `/termin/${(await api.articlePages.codes([a.id]))[0]!.code!}`;
+    expect((await get(s, path)).html).toContain('Was soll es sein?');
+    const pro = `${path}?variante=${a.variants[1]!.id}`;
+    expect((await get(s, pro)).html).toMatch(/Beratung – Profi<[\s\S]*Mit wem\?/);
+    const form = { name: 'Vera Test', email: 'vera@example.ch', _t: helpStamp(Date.now() - 60_000), start: at('2027-06-09', '09:00') };
+    expect((await post(s, path, form)).status).toBe(422);
+    expect((await post(s, `${pro}&person=${ALEX}`, form)).status).toBe(422);
+    const r = await post(s, `${pro}&person=${ME}`, form);
+    expect(r.status).toBe(303);
+    expect((await api.appointments.list({ page: 1, pageSize: 10, search: 'Profi' } as never)).items.some((x) => x.title === 'Beratung – Profi: Vera Test' && x.userIds[0] === ME)).toBe(true);
+
+    // eine Kopie des Artikels behält die Auswahl
+    expect((await api.articles.duplicate(a.id)).variants[1]!.bookingUsers!.map((u) => u.userId)).toEqual([KIM, ME]);
   });
 
   it('offener Link: zuerst die Person wählen, ohne Wahl keine Buchung', async () => {

@@ -5,7 +5,7 @@
  * dieselbe Zeit bekommen. Nach aussen dringt von belegten Zeiten nichts, sie fehlen einfach.
  */
 import {
-  ApiError, BOOKING_DAYS, BOOKING_DEFAULTS, bookingWhen, busyFromIcs, busyIcs, freeSlots, lightFromPlain, mergeBusy, meetingJoinUrl, regionTimeZone, slaHolidayDates, zoneDay, zoneTime, zurichLocalToIso,
+  ApiError, BOOKING_DAYS, BOOKING_DEFAULTS, bookingWhen, busyFromIcs, busyIcs, freeSlots, lightFromPlain, mergeBusy, meetingJoinUrl, regionTimeZone, slaHolidayDates, variantLabel, zoneDay, zoneTime, zurichLocalToIso,
   type Appointment, type AppointmentInput, type BookingPerson, type BookingHours, type Busy, type FreeDay,
 } from '@cmx/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -30,16 +30,17 @@ export const BOOKABLE_SQL = `a.kind = 'service' AND a.booking_minutes IS NOT NUL
 export const newRoom = () => `cmx-${randomBytes(16).toString('hex')}`;
 
 /* ------------------------------------------------------------------------------- Personen, bei denen gebucht wird */
-/** Wer den Artikel anbietet, in der Reihenfolge des Artikels; articleId null = alle Benutzer */
-export async function bookingPeople(q: Queryable, articleId: string | null): Promise<BookingPerson[]> {
+/** Wer den Artikel anbietet, in seiner Reihenfolge; hat die Variante eigene Personen, gelten nur diese. articleId null = alle Benutzer */
+export async function bookingPeople(q: Queryable, articleId: string | null, variantId: string | null = null): Promise<BookingPerson[]> {
   const rows = (
     await q.query(
       `SELECT u.id::text, u.role, u.display_name, p.percent::float8, p.amount::float8,
               (s.enabled AND EXISTS (SELECT 1 FROM booking_hours h WHERE h.user_id = u.id)) IS TRUE AS ready
          FROM app_user u LEFT JOIN booking_settings s ON s.user_id = u.id LEFT JOIN booking_surcharge p ON p.user_id = u.id
-         LEFT JOIN article_booking_user o ON o.user_id = u.id AND o.article_id = $1::uuid
+         LEFT JOIN (SELECT user_id, position FROM article_variant_booking_user WHERE variant_id = $2::uuid
+                    UNION ALL SELECT user_id, position FROM article_booking_user WHERE article_id = $1::uuid AND NOT EXISTS (SELECT 1 FROM article_variant_booking_user WHERE variant_id = $2::uuid)) o ON o.user_id = u.id
         WHERE u.active AND ($1::uuid IS NULL OR o.user_id IS NOT NULL) ORDER BY o.position, lower(u.display_name), u.id`,
-      [articleId],
+      [articleId, variantId],
     )
   ).rows;
   const out: BookingPerson[] = [];
@@ -56,13 +57,23 @@ export async function bookingPeople(q: Queryable, articleId: string | null): Pro
  * Bei wem sich dieser Termin buchen lässt: die gewählte Person, sonst wer schon Termine dieser Buchung hat, sonst alle, die den
  * Artikel ohne Zuschlag anbieten. Leer = im Moment niemand; es springt nie jemand anders ein.
  */
-export async function hostsFor(q: Queryable, b: { article_id: string | null; person_id: string | null; user_id: string | null }, slots: unknown[] = []): Promise<string[]> {
+export async function hostsFor(q: Queryable, b: { article_id: string | null; variant_id: string | null; person_id: string | null; user_id: string | null }, slots: unknown[] = []): Promise<string[]> {
   const fixed = b.person_id ?? (slots.length ? b.user_id : null);
   if (fixed) return (await bookingPeople(q, null)).filter((p) => p.ready && p.id === fixed).map((p) => p.id);
   if (!b.article_id) return [];
-  const all = await bookingPeople(q, b.article_id);
+  const all = await bookingPeople(q, b.article_id, b.variant_id);
   const normal = all.filter((p) => !p.surcharge);
   return (normal.length ? normal : all).filter((p) => p.ready).map((p) => p.id);
+}
+export interface BookingVariant {
+  id: string;
+  /** Name der Variante, bei nur einer leer */
+  name: string;
+}
+/** Varianten, die nicht ausgelaufen sind */
+export async function bookingVariants(q: Queryable, articleId: string): Promise<BookingVariant[]> {
+  const rows = (await q.query(`SELECT id::text, name, number, size, color FROM article_variant WHERE article_id = $1 AND status <> 'discontinued' ORDER BY position, id`, [articleId])).rows;
+  return rows.map((v) => ({ id: v.id, name: rows.length > 1 ? variantLabel({ name: v.name ?? '', number: v.number ?? '', size: v.size ?? '', color: v.color ?? '' }) || 'Variante' : '' }));
 }
 /** Freie Zeiten aller dieser Personen zusammen */
 export async function freeOf(q: Queryable, hosts: string[], minutes: number, except: string | null = null): Promise<HostTimes & { by: Map<string, FreeDay[]> }> {
@@ -193,6 +204,7 @@ export interface Booking {
   token: string;
   source: 'purchase' | 'open';
   article_id: string | null;
+  variant_id: string | null;
   title: string;
   minutes: number;
   meet: boolean;
@@ -214,7 +226,7 @@ export interface Booking {
   /** Beleg storniert oder gelöscht: keine neuen Termine mehr */
   closed: boolean;
 }
-const BOOKING_SQL = `SELECT b.id::text, b.token::text, b.source, b.article_id::text, b.title, b.minutes, b.meet, b.room, b.quantity, b.contact_id::text, b.receipt_id::text, b.person_id::text, b.user_id::text, coalesce((SELECT u.display_name FROM app_user u WHERE u.id = coalesce(b.person_id, b.user_id)), '') AS person, b.name, b.email, b.message,
+const BOOKING_SQL = `SELECT b.id::text, b.token::text, b.source, b.article_id::text, b.variant_id::text, b.title, b.minutes, b.meet, b.room, b.quantity, b.contact_id::text, b.receipt_id::text, b.person_id::text, b.user_id::text, coalesce((SELECT u.display_name FROM app_user u WHERE u.id = coalesce(b.person_id, b.user_id)), '') AS person, b.name, b.email, b.message,
     coalesce((SELECT ${contactNameSql('c')} FROM contact c WHERE c.id = b.contact_id), nullif(b.name, ''), b.email) AS customer,
     coalesce((SELECT r.status = 'cancelled' OR r.deleted_at IS NOT NULL FROM receipt r WHERE r.id = b.receipt_id), false) AS closed FROM booking b`;
 export const bookingByToken = async (q: Queryable, token: string): Promise<Booking | null> => (await q.query(`${BOOKING_SQL} WHERE b.token = $1`, [token])).rows[0] ?? null;

@@ -9,6 +9,7 @@ import { eventToIcs } from './calendar-sync';
 import type { FieldError, Id, IsoDate, IsoDateTime } from './common';
 import { escapeHtml } from './light-text';
 import { zoneDay, zoneTime } from './region';
+import type { ArticleVariant } from './domain';
 import { zurichLocalToIso } from './work';
 
 /* ------------------------------------------------------------------------------------------ Einstellungen */
@@ -123,6 +124,9 @@ export function normalizeBookingFields<T extends { kind: string; bookingMinutes?
   const on = isBookable(a);
   return { bookingMinutes: on ? a.bookingMinutes! : null, bookingMeet: on && a.bookingMeet === true, bookingOpen: on && a.bookingOpen === true, bookingUserIds: on ? [...new Set(a.bookingUserIds ?? [])] : [] };
 }
+/** Eigene Personen je Variante gibt es nur ab zwei Varianten, jede Person einmal */
+export const normalizeBookingVariants = (a: { kind: string; bookingMinutes?: number | null; variants: ArticleVariant[] }): ArticleVariant[] =>
+  a.variants.map((v) => ({ ...v, bookingUsers: isBookable(a) && a.variants.length > 1 ? (v.bookingUsers ?? []).filter((u, i, l) => u.userId && l.findIndex((x) => x.userId === u.userId) === i) : [] }));
 export const bookingFieldIssues = (a: { kind: string; bookingMinutes?: number | null; bookingUserIds?: Id[] }): FieldError[] => (isBookable(a) && !a.bookingUserIds?.length ? [{ field: 'bookingUserIds', message: 'Bitte mindestens eine Person wählen.' }] : []);
 
 /* ------------------------------------------------------------------------------------------ Freie Zeiten */
@@ -249,7 +253,9 @@ export interface BookingPageView {
   quantity: number;
   /** bei wem; leer = noch offen oder „Egal wer“ */
   person: string;
-  /** Auswahl ohne Kauf: wer es anbietet (ab zwei Personen), sonst leer */
+  /** Auswahl ohne Kauf: Varianten des Artikels (ab zwei), sonst leer */
+  variants: { id: Id; name: string }[];
+  /** danach, wer es anbietet (ab zwei Personen), sonst leer */
   people: { id: Id; name: string }[];
   anyone: boolean;
   /** gebuchte Termine */
@@ -264,6 +270,8 @@ export interface BookingPageOptions {
   day: IsoDate | null;
   month: string | null;
   time: IsoDateTime | null;
+  /** gewählte Variante; null = noch nicht gewählt */
+  variant: string | null;
   /** gewählte Person (Kennung) oder „egal“; null = noch nicht gewählt */
   person: string | null;
   /** diesen gebuchten Termin verschieben */
@@ -324,7 +332,7 @@ const shiftMonth = (m: string, n: number) => new Date(Date.UTC(Number(m.slice(0,
  */
 export function bookingPageHtml(v: BookingPageView, o: BookingPageOptions): string {
   const q = (p: Record<string, string | number | null | undefined>) => {
-    const s = Object.entries({ person: o.person, ...p, einbetten: o.embed ? 1 : null }).filter(([, x]) => x !== null && x !== undefined).map(([k, x]) => `${k}=${x}`).join('&amp;');
+    const s = Object.entries({ variante: o.variant, person: o.person, ...p, einbetten: o.embed ? 1 : null }).filter(([, x]) => x !== null && x !== undefined).map(([k, x]) => `${k}=${x}`).join('&amp;');
     return `${attr(o.base)}${s ? `?${s}` : ''}`;
   };
   const head = `<div class="band">${v.logo ? `<span class="logo"><img src="${attr(o.base)}/logo" alt="${attr(v.company || 'Logo')}"></span>` : escapeHtml(v.company)}</div>`;
@@ -357,9 +365,10 @@ export function bookingPageHtml(v: BookingPageView, o: BookingPageOptions): stri
   else if (moving || openCount > 0) {
     const before = moving ? `<p class="sub">Bisher: ${escapeHtml(bookingWhen(moving.start, v.minutes))}</p>` : '';
     const back = moving ? `<p class="staff"><a href="${q({})}">Nicht verschieben</a></p>` : '';
-    if (v.people.length && !o.person) {
-      const row = (k: 'person' | 'people', id: string, name: string) => `<a href="${q({ person: id })}" rel="nofollow"><span>${icon(k)}</span>${escapeHtml(name)}<i>${icon('right')}</i></a>`;
-      choose = `<section class="step"><h2>Mit wem?</h2>${err}<div class="who">${v.people.map((p) => row('person', p.id, p.name)).join('')}${v.anyone ? row('people', 'egal', 'Egal, wer zuerst Zeit hat') : ''}</div></section>`;
+    const row = (k: 'person' | 'people' | 'calendar', p: Record<string, string>, name: string) => `<a href="${q(p)}" rel="nofollow"><span>${icon(k)}</span>${escapeHtml(name)}<i>${icon('right')}</i></a>`;
+    if (v.variants.length && !o.variant) choose = `<section class="step"><h2>Was soll es sein?</h2>${err}<div class="who">${v.variants.map((x) => row('calendar', { variante: x.id }, x.name)).join('')}</div></section>`;
+    else if (v.people.length && !o.person) {
+      choose = `<section class="step"><h2>Mit wem?</h2>${err}<div class="who">${v.people.map((p) => row('person', { person: p.id }, p.name)).join('')}${v.anyone ? row('people', { person: 'egal' }, 'Egal, wer zuerst Zeit hat') : ''}</div></section>`;
     } else if (!o.days.length) choose = `<section class="step"><h2>${moving ? 'Neue Zeit wählen' : 'Termin wählen'}</h2>${before}${err}<p class="sub">Im Moment ist keine Zeit frei. Bitte später noch einmal nachsehen.</p>${back}</section>`;
     else if (time) {
       const c = o.contact?.values;
@@ -391,7 +400,7 @@ export function bookingPageHtml(v: BookingPageView, o: BookingPageOptions): stri
       }</div></div>${back}</section>`;
     }
   }
-  const info = `<p class="meta"><span>${icon('clock')}${bookingLength(v.minutes)}</span>${v.meet ? `<span>${icon('video')}Online-Meeting</span>` : ''}${v.person ? `<span>${icon('person')}mit ${escapeHtml(v.person)}</span>` : ''}</p>${v.people.length && o.person && !cancelling ? `<p class="go"><a href="${q({ person: null })}">Andere Person wählen</a></p>` : ''}`;
+  const info = `<p class="meta"><span>${icon('clock')}${bookingLength(v.minutes)}</span>${v.meet ? `<span>${icon('video')}Online-Meeting</span>` : ''}${v.person ? `<span>${icon('person')}mit ${escapeHtml(v.person)}</span>` : ''}</p>${(v.variants.length && o.variant) || (v.people.length && o.person) ? `<p class="go">${v.variants.length && o.variant ? `<a href="${q({ variante: null, person: null })}">Anderes Angebot wählen</a>` : ''}${v.people.length && o.person ? `<a href="${q({ person: null })}">Andere Person wählen</a>` : ''}</p>` : ''}`;
   return shell(v.title, v.company, o.embed, head, `${done}<h1>${escapeHtml(v.title)}</h1>${info}${moving || cancelling || time ? '' : slots}${choose}`, css);
 }
 export const bookingMessageHtml = (title: string, text: string, o: { embed?: boolean } = {}): string => shell(title, '', !!o.embed, '', `<h1>${escapeHtml(title)}</h1><p class="sub">${escapeHtml(text)}</p>`);

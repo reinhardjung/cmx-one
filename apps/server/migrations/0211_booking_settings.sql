@@ -12,6 +12,15 @@ CREATE TABLE article_booking_user (
   PRIMARY KEY (article_id, user_id)
 );
 CREATE INDEX article_booking_user_user ON article_booking_user (user_id);
+-- je Variante abweichend; ohne Zeilen gelten die Personen des Artikels
+CREATE TABLE article_variant_booking_user (
+  id uuid PRIMARY KEY,
+  variant_id uuid NOT NULL REFERENCES article_variant(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  position integer NOT NULL DEFAULT 0,
+  UNIQUE (variant_id, user_id)
+);
+CREATE INDEX article_variant_booking_user_user ON article_variant_booking_user (user_id);
 -- Zuschlag je Mitarbeiter auf alle Dienstleistungen mit Termin: Prozentsatz oder Betrag je Termin. Keine Zeile = normaler Preis
 CREATE TABLE booking_surcharge (
   user_id uuid PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,

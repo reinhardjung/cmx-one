@@ -24,14 +24,15 @@ export interface ShopBookingOffer {
   /** „Egal wer“ zum normalen Preis anbieten */
   anyone: boolean;
 }
-/** Wer diese Artikel anbietet; Preis je Person mit bookingPrice(). Ohne buchbare Zeiten fehlt jemand, ausser es hat niemand welche */
-export async function shopPeople(q: Queryable, articleIds: string[]): Promise<Map<string, ShopBookingOffer>> {
+/** Wer diese Varianten anbietet (nur Artikel mit Termin); Preis je Person mit bookingPrice(). Ohne buchbare Zeiten fehlt jemand, ausser es hat niemand welche */
+export async function shopPeople(q: Queryable, variantIds: string[]): Promise<Map<string, ShopBookingOffer>> {
   const out = new Map<string, ShopBookingOffer>();
-  for (const id of await shopBookable(q, articleIds)) {
-    const all = await bookingPeople(q, id);
+  const rows = (await q.query(`SELECT v.id::text, v.article_id::text AS article FROM article_variant v JOIN article a ON a.id = v.article_id WHERE v.id = ANY($1::uuid[]) AND ${BOOKABLE_SQL}`, [variantIds])).rows;
+  for (const v of rows) {
+    const all = await bookingPeople(q, v.article, v.id);
     const ready = all.filter((p) => p.ready);
     const people = (ready.length ? ready : all).map(({ id, name, surcharge }) => ({ id, name, surcharge }));
-    out.set(id, { people, anyone: bookingAnyone(people) });
+    out.set(v.id, { people, anyone: bookingAnyone(people) });
   }
   return out;
 }
@@ -40,7 +41,7 @@ export async function shopPeople(q: Queryable, articleIds: string[]): Promise<Ma
  * Terminwahl zu einer bezahlten Bestellposition anlegen. `key` zählt nur einmal: ein zweiter Aufruf gibt denselben Link zurück
  * und verschickt nichts. Menge 3 = drei Termine. personId = gewählte Person, ohne sie „Egal wer“. null = der Artikel braucht keinen Termin.
  */
-export async function createShopBooking(tx: Tx, i: { key: string; contactId: string; articleId: string; quantity: number; receiptId: string; title: string; personId?: string | null }, actor: Actor): Promise<{ url: string; embedUrl: string } | null> {
+export async function createShopBooking(tx: Tx, i: { key: string; contactId: string; articleId: string; quantity: number; receiptId: string; title: string; variantId?: string | null; personId?: string | null }, actor: Actor): Promise<{ url: string; embedUrl: string } | null> {
   const links = (token: string) => ({ url: bookingUrl(origin(), token), embedUrl: bookingUrl(origin(), token, true) });
   const known = (await tx.query('SELECT token::text FROM booking WHERE shop_key = $1', [i.key])).rows[0];
   if (known) return links(known.token);
@@ -53,9 +54,9 @@ export async function createShopBooking(tx: Tx, i: { key: string; contactId: str
   const id = randomUUID();
   const made = (
     await tx.query(
-      `INSERT INTO booking (id, shop_key, source, article_id, title, minutes, meet, room, quantity, contact_id, receipt_id, name, email, person_id) VALUES ($1, $2, 'purchase', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, (SELECT u.id FROM app_user u WHERE u.id = $13))
+      `INSERT INTO booking (id, shop_key, source, article_id, title, minutes, meet, room, quantity, contact_id, receipt_id, name, email, person_id, variant_id) VALUES ($1, $2, 'purchase', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, (SELECT u.id FROM app_user u WHERE u.id = $13), (SELECT v.id FROM article_variant v WHERE v.id = $14 AND v.article_id = $3))
          ON CONFLICT (shop_key) DO NOTHING RETURNING token::text`,
-      [id, i.key, i.articleId, (i.title || a.title).slice(0, 300), a.booking_minutes, a.booking_meet, newRoom(), Math.min(100, Math.max(1, Math.round(i.quantity) || 1)), i.contactId, i.receiptId, name, email, i.personId ?? null],
+      [id, i.key, i.articleId, (i.title || a.title).slice(0, 300), a.booking_minutes, a.booking_meet, newRoom(), Math.min(100, Math.max(1, Math.round(i.quantity) || 1)), i.contactId, i.receiptId, name, email, i.personId ?? null, i.variantId ?? null],
     )
   ).rows[0];
   if (!made) return links((await tx.query('SELECT token::text FROM booking WHERE shop_key = $1', [i.key])).rows[0].token);
