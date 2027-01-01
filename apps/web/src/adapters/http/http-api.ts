@@ -713,6 +713,11 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
       run: () => call('POST', '/calendar-sync/run', {}),
       resolveConflict: (appointmentId, resolution) => call('POST', `/appointments/${encodeURIComponent(appointmentId)}/sync-resolve`, { resolution }),
     },
+    booking: {
+      settings: () => call('GET', '/booking/settings'),
+      save: (input) => call('PUT', '/booking/settings', input),
+      available: async () => (await call<{ available: boolean }>('GET', '/booking/available')).available,
+    },
     addressBooks: {
       list: () => call('GET', '/address-books'),
       save: (id, input, expectedVersion) =>

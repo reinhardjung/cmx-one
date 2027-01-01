@@ -57,6 +57,7 @@ import { registerDisplayDeviceRoutes } from './routes/display-devices';
 import { registerDisplayTileRoutes } from './routes/display-tiles';
 import { refreshPayrexx, registerShopRoutes } from './routes/shop';
 import { registerShopOrderRoutes } from './shop/orders';
+import { registerBookingRoutes } from './routes/booking';
 import { registerPortalRoutes } from './routes/portal';
 import { registerPayrexxRoutes } from './routes/payrexx';
 import { registerReceiptCopyRoutes } from './routes/receipt-copy';
@@ -168,6 +169,7 @@ export function createApp(deps: AppDeps) {
   registerShopOrderRoutes(router, deps);
   registerPayrexxRoutes(router, { ...deps, log }, (orderId) => refreshPayrexx(deps.db, deps.config, new KeyRing(deps.config.instanceKey), orderId));
   registerPortalRoutes(router, { ...deps, log });
+  registerBookingRoutes(router, deps);
   registerFleetRoutes(router, deps);
   registerDeviceWatchRoutes(router, deps);
   registerBackupRoutes(router, deps);

@@ -20,6 +20,7 @@ import { createPool } from './db/pool';
 import { KeyRing } from './auth/keys';
 import { startDeliveryWorker } from './mail/delivery';
 import { startReminderWorker } from './work-reminders';
+import { startBookingWorker } from './booking/mail';
 import { startNetscanWorker } from './netscan/requests';
 import { startAgreementWorker } from './agreements';
 import { startShopWorker } from './shop/orders';
@@ -126,6 +127,8 @@ async function main(): Promise<void> {
   const stopSites = config.env === 'test' || process.env.CMX_WEBSITE_WORKER === '0' ? () => undefined : startWebsiteDeployWorker(db, config, (m) => console.log(m));
   // G25 Terminerinnerungen (Benachrichtigungen)
   const stopReminders = config.env === 'test' ? () => undefined : startReminderWorker(db, (m) => console.log(m));
+  // Terminbuchung (Regel 190): weitere Kalender lesen, einmal erinnern, E-Mails; im Minutentakt und gleich nach einer Buchung
+  const stopBooking = config.env === 'test' ? () => undefined : startBookingWorker(db, config, ring, (m) => console.log(m));
   const stopAgreements = config.env === 'test' ? () => undefined : startAgreementWorker(db, { storageDir: config.storageDir, keys: ring, config }, (m) => console.log(m));
   // Online-Shop (Regel 191): Verträge, Terminwahl und Liefermeldung, sobald eine Bestellung bezahlt ist
   const stopShop = config.env === 'test' ? () => undefined : startShopWorker(db, (m) => console.log(m));
@@ -168,6 +171,7 @@ async function main(): Promise<void> {
     stopCal();
     stopNews();
     stopReminders();
+    stopBooking();
     stopAgreements();
     stopShop();
     stopNetscan();

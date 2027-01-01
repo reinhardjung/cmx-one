@@ -147,8 +147,8 @@ export async function refreshCalendars(db: Db, keys: KeyRing, seconds: number, u
 }
 /** Vor dem Buchen: alles lesen, was älter als eine Minute ist; der Kunde wartet höchstens acht Sekunden */
 export async function refreshHost(db: Db, keys: KeyRing, userId: string): Promise<void> {
-  const stale = (await db.query("SELECT 1 FROM calendar_sync WHERE user_id = $1 AND enabled AND (last_success_at IS NULL OR last_success_at < now() - interval '1 minute')", [userId])).rowCount;
-  const work = Promise.all([stale ? runCalendarSync(db, keys, userId) : null, refreshCalendars(db, keys, 60, userId)]).catch(() => undefined);
+  const synced = (await db.query("SELECT 1 FROM calendar_sync WHERE user_id = $1 AND enabled", [userId])).rowCount;
+  const work = Promise.all([synced ? runCalendarSync(db, keys, userId) : null, refreshCalendars(db, keys, 60, userId)]).catch(() => undefined);
   let timer: NodeJS.Timeout | undefined;
   await Promise.race([work, new Promise((r) => (timer = setTimeout(r, 8000)))]);
   clearTimeout(timer);
