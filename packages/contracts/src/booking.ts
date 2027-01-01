@@ -89,13 +89,41 @@ export function bookingCalendarUrl(raw: string): string | null {
   }
 }
 
+/* ------------------------------------------------------------------------------------------ Wer bietet es an, zu welchem Preis */
+/** Zuschlag eines Mitarbeiters auf den Artikelpreis: Prozentsatz oder Betrag je Termin in der Währung des Artikels */
+export interface BookingSurcharge {
+  kind: 'percent' | 'amount';
+  value: number;
+}
+export interface BookingPerson {
+  id: Id;
+  name: string;
+  /** hat buchbare Zeiten festgelegt */
+  ready: boolean;
+  surcharge: BookingSurcharge | null;
+}
+/** „50%“ = Prozentsatz, „50“ = Betrag, leer oder 0 = kein Zuschlag; undefined = keine gültige Eingabe */
+export function parseSurcharge(text: string): BookingSurcharge | null | undefined {
+  const m = /^(\d{1,9})(?:[.,](\d{1,2}))?(%?)$/.exec(text.replace(/[\s'’]/g, ''));
+  if (!m) return text.trim() === '' ? null : undefined;
+  const value = Number(`${m[1]}.${m[2] ?? 0}`);
+  if (m[3] && value > 1000) return undefined;
+  return value ? { kind: m[3] ? 'percent' : 'amount', value } : null;
+}
+export const surchargeText = (s: BookingSurcharge | null): string => (!s ? '' : s.kind === 'percent' ? `${s.value}%` : Number.isInteger(s.value) ? String(s.value) : s.value.toFixed(2));
+/** Preis je Termin bei dieser Person, auf Rappen gerundet */
+export const bookingPrice = (price: number, s: BookingSurcharge | null): number => Math.round((s?.kind === 'percent' ? price * (1 + s.value / 100) : price + (s?.value ?? 0)) * 100 + 1e-6) / 100;
+/** „Egal wer“ gilt zum normalen Preis, also nur unter Personen ohne Zuschlag, und erst ab zwei davon */
+export const bookingAnyone = (people: Pick<BookingPerson, 'surcharge'>[]): boolean => people.filter((p) => !p.surcharge).length > 1;
+
 /** Artikel, für den Kunden einen Termin wählen; dieselbe Bedingung steht in apps/server/src/booking/core.ts in SQL */
 export const isBookable = (a: { kind: string; bookingMinutes?: number | null }): boolean => a.kind === 'service' && !!a.bookingMinutes;
 /** Die Felder gibt es nur bei Dienstleistungen mit Dauer */
-export function normalizeBookingFields<T extends { kind: string; bookingMinutes?: number | null; bookingMeet?: boolean; bookingOpen?: boolean }>(a: T): Pick<T, 'bookingMinutes' | 'bookingMeet' | 'bookingOpen'> {
+export function normalizeBookingFields<T extends { kind: string; bookingMinutes?: number | null; bookingMeet?: boolean; bookingOpen?: boolean; bookingUserIds?: Id[] }>(a: T): Pick<T, 'bookingMinutes' | 'bookingMeet' | 'bookingOpen' | 'bookingUserIds'> {
   const on = isBookable(a);
-  return { bookingMinutes: on ? a.bookingMinutes! : null, bookingMeet: on && a.bookingMeet === true, bookingOpen: on && a.bookingOpen === true };
+  return { bookingMinutes: on ? a.bookingMinutes! : null, bookingMeet: on && a.bookingMeet === true, bookingOpen: on && a.bookingOpen === true, bookingUserIds: on ? [...new Set(a.bookingUserIds ?? [])] : [] };
 }
+export const bookingFieldIssues = (a: { kind: string; bookingMinutes?: number | null; bookingUserIds?: Id[] }): FieldError[] => (isBookable(a) && !a.bookingUserIds?.length ? [{ field: 'bookingUserIds', message: 'Bitte mindestens eine Person wählen.' }] : []);
 
 /* ------------------------------------------------------------------------------------------ Freie Zeiten */
 const MIN = 60_000;
@@ -154,19 +182,22 @@ export interface BookingMailFacts {
   /** bestätigter Termin */
   start: IsoDateTime | null;
   joinUrl: string;
+  /** Person, bei der der Termin stattfindet; leer = noch offen */
+  person: string;
 }
 const hello = (name: string) => `Guten Tag${name ? ` ${name}` : ''}`;
 const bye = (company: string) => `Freundliche Grüsse${company ? `\n${company}` : ''}`;
 export function bookingMail(kind: BookingMailKind, f: BookingMailFacts): { subject: string; text: string } {
-  const what = `${f.title}, ${bookingLength(f.minutes)}${f.meet ? ', online' : ''}`;
+  const by = f.person ? `\nmit ${f.person}` : '';
+  const what = `${f.title}, ${bookingLength(f.minutes)}${f.meet ? ', online' : ''}${by}`;
   const parts = (subject: string, ...lines: string[]) => ({ subject, text: [hello(f.name), ...lines, bye(f.company)].join('\n\n') });
   if (kind === 'invite') return parts(`Termin wählen: ${f.title}`, `Vielen Dank für den Kauf. Jetzt ${f.open === 1 ? 'lässt sich der Termin' : `lassen sich die ${f.open} Termine`} wählen:\n${what}`, f.url, 'Über denselben Link lässt sich ein Termin später verschieben oder absagen.');
   if (kind === 'reminder') return parts(`Termin noch offen: ${f.title}`, `Es ist noch kein Termin gewählt:\n${what}`, `Hier stehen die freien Zeiten:\n${f.url}`);
   const when = f.start ? bookingWhen(f.start, f.minutes) : '';
-  if (kind === 'cancelled') return parts(`Termin abgesagt: ${f.title}`, `Dieser Termin ist abgesagt:\n${f.title}\n${when}`, ...(f.open > 0 ? [`Hier lässt sich ein neuer Termin wählen:\n${f.url}`] : []));
+  if (kind === 'cancelled') return parts(`Termin abgesagt: ${f.title}`, `Dieser Termin ist abgesagt:\n${f.title}${by}\n${when}`, ...(f.open > 0 ? [`Hier lässt sich ein neuer Termin wählen:\n${f.url}`] : []));
   return parts(
     `${kind === 'moved' ? 'Termin verschoben' : 'Termin gebucht'}: ${f.title}`,
-    `${kind === 'moved' ? 'Der neue Termin:' : 'Der Termin:'}\n${f.title}\n${when}`,
+    `${kind === 'moved' ? 'Der neue Termin:' : 'Der Termin:'}\n${f.title}${by}\n${when}`,
     ...(f.joinUrl ? [`Das Gespräch findet online statt. Bitte zur vereinbarten Zeit diesen Link öffnen:\n${f.joinUrl}`] : []),
     ...(f.open > 0 ? [`Noch zu wählen: ${f.open === 1 ? 'ein Termin' : `${f.open} Termine`}\n${f.url}`] : []),
     `Passt die Zeit nicht mehr? Hier lässt sich der Termin verschieben oder absagen:\n${f.url}`,
@@ -181,12 +212,12 @@ export function bookingHostMail(f: { title: string; minutes: number; start: IsoD
   };
 }
 /** Kalendereintrag für den Kunden; eine höhere Folgenummer ersetzt den früheren Eintrag */
-export function bookingIcs(f: { uid: string; sequence: number; title: string; company: string; start: IsoDateTime; minutes: number; joinUrl: string; url: string; now: IsoDateTime; cancelled?: boolean }): string {
+export function bookingIcs(f: { person: string; uid: string; sequence: number; title: string; company: string; start: IsoDateTime; minutes: number; joinUrl: string; url: string; now: IsoDateTime; cancelled?: boolean }): string {
   const end = Date.parse(f.start) + f.minutes * MIN;
   const ics = eventToIcs(
     {
       title: [f.title, f.company].filter(Boolean).join(' · '),
-      description: [f.joinUrl ? `Am Meeting teilnehmen: ${f.joinUrl}` : '', `Termin verschieben oder absagen: ${f.url}`].filter(Boolean).join('\n'),
+      description: [f.person ? `Mit ${f.person}` : '', f.joinUrl ? `Am Meeting teilnehmen: ${f.joinUrl}` : '', `Termin verschieben oder absagen: ${f.url}`].filter(Boolean).join('\n'),
       location: f.joinUrl,
       allDay: false,
       startDate: zoneDay(f.start),
@@ -216,6 +247,11 @@ export interface BookingPageView {
   company: string;
   logo: boolean;
   quantity: number;
+  /** bei wem; leer = noch offen oder „Egal wer“ */
+  person: string;
+  /** Auswahl ohne Kauf: wer es anbietet (ab zwei Personen), sonst leer */
+  people: { id: Id; name: string }[];
+  anyone: boolean;
   /** gebuchte Termine */
   slots: { position: number; start: IsoDateTime; joinUrl: string; movable: boolean; cancellable: boolean; past: boolean }[];
 }
@@ -228,6 +264,8 @@ export interface BookingPageOptions {
   day: IsoDate | null;
   month: string | null;
   time: IsoDateTime | null;
+  /** gewählte Person (Kennung) oder „egal“; null = noch nicht gewählt */
+  person: string | null;
   /** diesen gebuchten Termin verschieben */
   move: number | null;
   /** Rückfrage vor dem Absagen dieses gebuchten Termins */
@@ -248,6 +286,8 @@ const ICONS = {
   left: 'M15 6l-6 6 6 6',
   right: 'M9 6l6 6-6 6',
   check: 'M5 12l5 5 9-10',
+  person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM5 20c0-3.5 3-6 7-6s7 2.5 7 6',
+  people: 'M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM3 19c0-3 2.6-5 6-5s6 2 6 5M16 5.3a3.5 3.5 0 0 1 0 6.4M17.5 14.3c2.1.7 3.5 2.4 3.5 4.7',
 } as const;
 const icon = (k: keyof typeof ICONS) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`;
 const CSS = `:root{--soft:color-mix(in srgb,var(--brand) 11%,var(--card));--on:color-mix(in srgb,var(--brand) 82%,var(--text))}
@@ -261,6 +301,7 @@ const CSS = `:root{--soft:color-mix(in srgb,var(--brand) 11%,var(--card));--on:c
 .day{scroll-margin-top:12px}.day h3{font-size:16px;margin:22px 0 0}.day h4{font-size:13px;font-weight:600;color:var(--sub);margin:14px 0 8px}
 .times{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.times a{display:grid;place-items:center;min-height:46px;border-radius:12px;border:1px solid color-mix(in srgb,var(--brand) 40%,var(--line));color:var(--on);font-weight:650;text-decoration:none;font-variant-numeric:tabular-nums}.times a:hover{background:var(--brand);border-color:var(--brand);color:var(--ink)}
 .pickd,.slot{display:flex;gap:14px;align-items:flex-start;background:var(--soft);border-radius:16px;padding:14px 16px;margin-top:14px}.pickd>svg,.slot>svg{color:var(--on);margin-top:2px;width:22px;height:22px}.pickd b,.slot b{display:block}.pickd a,.go a{color:var(--on);font-weight:600;font-size:15px;display:inline-block;padding:6px 0}
+.who{display:grid;gap:10px;margin-top:14px}.who a{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:16px;border:1px solid var(--line);color:var(--text);font-weight:650;text-decoration:none}.who a:hover{border-color:var(--brand);background:var(--soft)}.who span{width:40px;height:40px;border-radius:50%;background:var(--soft);color:var(--on);display:grid;place-items:center;flex:none}.who i{margin-left:auto;color:var(--sub)}.who svg{width:22px;height:22px;display:block}
 .go{display:flex;flex-wrap:wrap;gap:0 18px}
 .ok{display:flex;align-items:center;gap:10px;background:#e2f5e9;color:#17663a;border-radius:14px;padding:12px 14px;margin:0 0 18px;font-weight:600}
 @media(prefers-color-scheme:dark){.ok{background:#17352a;color:#8fe0ae}:root{--on:color-mix(in srgb,var(--brand) 45%,#fff);--soft:color-mix(in srgb,var(--brand) 24%,var(--card))}}`;
@@ -283,7 +324,7 @@ const shiftMonth = (m: string, n: number) => new Date(Date.UTC(Number(m.slice(0,
  */
 export function bookingPageHtml(v: BookingPageView, o: BookingPageOptions): string {
   const q = (p: Record<string, string | number | null | undefined>) => {
-    const s = Object.entries({ ...p, einbetten: o.embed ? 1 : null }).filter(([, x]) => x !== null && x !== undefined).map(([k, x]) => `${k}=${x}`).join('&amp;');
+    const s = Object.entries({ person: o.person, ...p, einbetten: o.embed ? 1 : null }).filter(([, x]) => x !== null && x !== undefined).map(([k, x]) => `${k}=${x}`).join('&amp;');
     return `${attr(o.base)}${s ? `?${s}` : ''}`;
   };
   const head = `<div class="band">${v.logo ? `<span class="logo"><img src="${attr(o.base)}/logo" alt="${attr(v.company || 'Logo')}"></span>` : escapeHtml(v.company)}</div>`;
@@ -316,7 +357,10 @@ export function bookingPageHtml(v: BookingPageView, o: BookingPageOptions): stri
   else if (moving || openCount > 0) {
     const before = moving ? `<p class="sub">Bisher: ${escapeHtml(bookingWhen(moving.start, v.minutes))}</p>` : '';
     const back = moving ? `<p class="staff"><a href="${q({})}">Nicht verschieben</a></p>` : '';
-    if (!o.days.length) choose = `<section class="step"><h2>${moving ? 'Neue Zeit wählen' : 'Termin wählen'}</h2>${before}${err}<p class="sub">Im Moment ist keine Zeit frei. Bitte später noch einmal nachsehen.</p>${back}</section>`;
+    if (v.people.length && !o.person) {
+      const row = (k: 'person' | 'people', id: string, name: string) => `<a href="${q({ person: id })}" rel="nofollow"><span>${icon(k)}</span>${escapeHtml(name)}<i>${icon('right')}</i></a>`;
+      choose = `<section class="step"><h2>Mit wem?</h2>${err}<div class="who">${v.people.map((p) => row('person', p.id, p.name)).join('')}${v.anyone ? row('people', 'egal', 'Egal, wer zuerst Zeit hat') : ''}</div></section>`;
+    } else if (!o.days.length) choose = `<section class="step"><h2>${moving ? 'Neue Zeit wählen' : 'Termin wählen'}</h2>${before}${err}<p class="sub">Im Moment ist keine Zeit frei. Bitte später noch einmal nachsehen.</p>${back}</section>`;
     else if (time) {
       const c = o.contact?.values;
       const field = (k: keyof BookingContactInput, label: string, extra: string) => `<label>${label}<input name="${k}" maxlength="${BOOKING_INPUT_MAX[k]}" value="${attr(c?.[k] ?? '')}" ${extra}></label>`;
@@ -347,7 +391,7 @@ export function bookingPageHtml(v: BookingPageView, o: BookingPageOptions): stri
       }</div></div>${back}</section>`;
     }
   }
-  const info = `<p class="meta"><span>${icon('clock')}${bookingLength(v.minutes)}</span>${v.meet ? `<span>${icon('video')}Online-Meeting</span>` : ''}</p>`;
+  const info = `<p class="meta"><span>${icon('clock')}${bookingLength(v.minutes)}</span>${v.meet ? `<span>${icon('video')}Online-Meeting</span>` : ''}${v.person ? `<span>${icon('person')}mit ${escapeHtml(v.person)}</span>` : ''}</p>${v.people.length && o.person && !cancelling ? `<p class="go"><a href="${q({ person: null })}">Andere Person wählen</a></p>` : ''}`;
   return shell(v.title, v.company, o.embed, head, `${done}<h1>${escapeHtml(v.title)}</h1>${info}${moving || cancelling || time ? '' : slots}${choose}`, css);
 }
 export const bookingMessageHtml = (title: string, text: string, o: { embed?: boolean } = {}): string => shell(title, '', !!o.embed, '', `<h1>${escapeHtml(title)}</h1><p class="sub">${escapeHtml(text)}</p>`);

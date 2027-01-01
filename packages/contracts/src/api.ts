@@ -14,7 +14,7 @@ import type { RemoteSupportInfo } from './remote-support';
 import type { PlatformAction, PlatformIntent, PlatformOverview, PlatformReport, PlatformRun, PlatformRunPreview, SupportGrant, SupportGrantCreated, SupportGrantInput } from './platform';
 import type { SnippetExecution, SnippetExecutionStart, TerminalObject, TerminalStatus, TerminalTarget } from './terminal';
 import type { BackupSettings, BackupSettingsInput } from './backup';
-import type { BookingSettings, BookingSettingsInput } from './booking';
+import type { BookingPerson, BookingSettings, BookingSettingsInput } from './booking';
 import type { Appointment, AppointmentInput, TimeEntry, TimeEntryInput, TimeTarget } from './work';
 import type { OpenServices, OpenServicesQuery, ServicePick, WorkItem, WorkItemInput } from './services';
 import type { Agreement, AgreementInput, AgreementInvoice } from './agreements';
@@ -706,8 +706,10 @@ export interface CmxApi {
   booking: {
     settings(): Promise<BookingSettings>;
     save(input: BookingSettingsInput): Promise<BookingSettings>;
-    /** Hat überhaupt jemand buchbare Zeiten festgelegt? */
-    available(): Promise<boolean>;
+    /** alle Benutzer mit ihrem Zuschlag und ob sie buchbare Zeiten haben */
+    people(): Promise<BookingPerson[]>;
+    /** Zuschläge je Benutzer, als Text wie eingegeben („50%“ oder „50“, leer = keiner); nur Administration */
+    saveSurcharges(input: { userId: Id; surcharge: string }[]): Promise<BookingPerson[]>;
   };
   /** G26 Zeiterfassung je Aufgabe, Ticket oder Projekt */
   timeEntries: ResourceService<TimeEntry, TimeEntryInput> & {

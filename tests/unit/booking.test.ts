@@ -1,4 +1,4 @@
-import { bookingIcs, bookingMail, bookingPageHtml, bookingSettingsIssues, BOOKING_DEFAULTS, freeSlots, zurichLocalOf, type BookingMailFacts } from '@cmx/contracts';
+import { bookingAnyone, bookingPrice, parseSurcharge, surchargeText, bookingIcs, bookingMail, bookingPageHtml, bookingSettingsIssues, BOOKING_DEFAULTS, freeSlots, zurichLocalOf, type BookingMailFacts } from '@cmx/contracts';
 import { describe, expect, it } from 'vitest';
 
 const local = (day: { times: string[] } | undefined) => (day?.times ?? []).map((t) => zurichLocalOf(Date.parse(t)).time);
@@ -35,8 +35,8 @@ describe('E-Mails und Seite (Regel 190)', () => {
     expect(bookingMail('confirm', facts).text).toContain('Dienstag, 05.01.2027, 14:00 bis 15:00 Uhr');
   });
   const days = ['2027-01-05', '2027-01-07', '2027-02-02'].map((day) => ({ day, times: [`${day}T08:00:00.000Z`, `${day}T13:00:00.000Z`] }));
-  const view = { title: '<b>x</b>', minutes: 30, meet: false, company: 'A & B', logo: false, quantity: 3, slots: [{ position: 1, start: '2026-12-30T08:00:00.000Z', joinUrl: '', movable: false, cancellable: false, past: true }] };
-  const page = (o: Partial<Parameters<typeof bookingPageHtml>[1]> = {}) => bookingPageHtml(view, { base: '/termin/x', embed: false, days, day: null, month: null, time: null, move: null, cancel: null, contact: null, done: null, ...o });
+  const view = { title: '<b>x</b>', minutes: 30, meet: false, company: 'A & B', logo: false, quantity: 3, person: '', people: [] as { id: string; name: string }[], anyone: false, slots: [{ position: 1, start: '2026-12-30T08:00:00.000Z', joinUrl: '', movable: false, cancellable: false, past: true }] };
+  const page = (o: Partial<Parameters<typeof bookingPageHtml>[1]> = {}) => bookingPageHtml(o.person === undefined ? view : { ...view, slots: [], quantity: 1, anyone: true, people: [{ id: 'a', name: 'Ricco' }, { id: 'b', name: 'Kim' }], person: o.person === 'a' ? 'Ricco' : '' }, { base: '/termin/x', embed: false, person: null, days, day: null, month: null, time: null, move: null, cancel: null, contact: null, done: null, ...o });
   it('Kalender: nur freie Tage anwählbar, Zeiten nur für den gewählten Tag, Monate nur soweit etwas frei ist', () => {
     expect(page()).not.toContain('<b>x</b>');
     expect(page()).toContain('Termin 2 von 3 wählen');
@@ -49,12 +49,44 @@ describe('E-Mails und Seite (Regel 190)', () => {
     // 1. Januar 2027 ist ein Freitag
     expect(page()).toContain('<span style="grid-column:5">1</span>');
   });
+  it('zuerst die Person, danach bleibt sie in jedem Link erhalten', () => {
+    const choose = page({ person: null });
+    expect(choose).toContain('Mit wem?');
+    expect([...choose.matchAll(/\?person=(\w+)"/g)].map((m) => m[1])).toEqual(['a', 'b', 'egal']);
+    expect(choose).not.toContain('tag=');
+    const ricco = page({ person: 'a', time: '2027-01-05T08:00:00.000Z' });
+    expect(ricco).toContain('mit Ricco');
+    expect(ricco).toContain('action="/termin/x?person=a"');
+    expect(page({ person: 'a' })).toContain('?person=a&amp;tag=2027-01-07');
+    expect(page({ person: 'egal' })).not.toContain('mit Ricco');
+  });
   it('Bestätigen nur mit einer freien Zeit', () => {
     expect(page({ time: '2027-01-05T08:00:00.000Z' })).toContain('name="start" value="2027-01-05T08:00:00.000Z"');
     expect(page({ time: '2027-01-05T09:00:00.000Z' })).not.toContain('name="start"');
   });
   it('Kalendereintrag: ein verschobener Termin ersetzt den früheren', () => {
-    const ics = bookingIcs({ uid: 'u1', sequence: 2, title: 'Beratung', company: 'Muster AG', start: '2027-01-05T13:00:00.000Z', minutes: 60, joinUrl: '', url: 'https://one.example/termin/x', now: '2027-01-01T00:00:00.000Z' });
+    const ics = bookingIcs({ person: 'Reiny', uid: 'u1', sequence: 2, title: 'Beratung', company: 'Muster AG', start: '2027-01-05T13:00:00.000Z', minutes: 60, joinUrl: '', url: 'https://one.example/termin/x', now: '2027-01-01T00:00:00.000Z' });
     expect(ics).toMatch(/METHOD:PUBLISH[\s\S]*SEQUENCE:2[\s\S]*UID:u1[\s\S]*DTSTART;TZID=Europe\/Zurich:20270105T140000/);
+  });
+});
+
+describe('Zuschlag je Mitarbeiter (Regel 190)', () => {
+  it('mit Prozentzeichen ein Prozentsatz, ohne ein Betrag', () => {
+    expect(parseSurcharge('50%')).toEqual({ kind: 'percent', value: 50 });
+    expect(parseSurcharge(' 12,5 % ')).toEqual({ kind: 'percent', value: 12.5 });
+    expect(parseSurcharge('50')).toEqual({ kind: 'amount', value: 50 });
+    expect(parseSurcharge("1'000.50")).toEqual({ kind: 'amount', value: 1000.5 });
+    for (const t of ['', ' ', '0', '0%']) expect(parseSurcharge(t)).toBeNull();
+    for (const t of ['abc', '-5', '50%%', '%', '5 CHF', '1001%', '1.234']) expect(parseSurcharge(t)).toBeUndefined();
+    for (const t of ['50%', '12.5%', '50', '50.50']) expect(surchargeText(parseSurcharge(t)!)).toBe(t);
+  });
+  it('Preis auf Rappen, „Egal wer“ nur unter mindestens zwei Personen zum normalen Preis', () => {
+    expect(bookingPrice(200, parseSurcharge('50%')!)).toBe(300);
+    expect(bookingPrice(200, parseSurcharge('50')!)).toBe(250);
+    expect(bookingPrice(99.95, parseSurcharge('10%')!)).toBe(109.95);
+    expect(bookingPrice(1.35, parseSurcharge('10%')!)).toBe(1.49);
+    expect(bookingPrice(200, null)).toBe(200);
+    const s = parseSurcharge('50%')!;
+    expect([[null, null], [null, s], [s, s]].map((l) => bookingAnyone(l.map((surcharge) => ({ surcharge }))))).toEqual([true, false, false]);
   });
 });

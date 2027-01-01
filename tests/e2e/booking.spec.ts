@@ -16,8 +16,17 @@ test('Terminbuchung: Einstellungen, Artikel, Buchungsseite, Verschieben', async 
   await expect(page.getByText('Ungespeichert')).toHaveCount(0);
   await expect(card).toContainText('/termin/A-110');
 
+  // wer bietet das an: beim Einschalten die zuständige Person, mindestens eine ist Pflicht
+  const people = card.getByTestId('article-booking-people');
+  await expect(people.getByTestId('article-booking-people-chip')).toHaveCount(1);
+  const me = (await people.getByTestId('article-booking-people-chip').textContent())!.trim();
+  await selectOption(page, 'article-booking-people-add', 'Kim Berger');
+  await expect(people.getByTestId('article-booking-people-chip')).toHaveCount(2);
+  await people.getByRole('button', { name: 'Kim Berger entfernen' }).click();
+  await expect(people.getByTestId('article-booking-people-chip')).toHaveCount(1);
+
   // der Hinweis führt an die richtige Stelle
-  await card.getByRole('button', { name: 'buchbare Zeiten' }).click();
+  await card.getByRole('button', { name: 'buchbaren Zeiten' }).click();
   const panel = page.getByTestId('booking-settings');
   await panel.getByText('Kunden können bei mir Termine buchen').click();
   for (const d of ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag']) if (!(await panel.getByRole('checkbox', { name: d, exact: true }).isChecked())) await panel.getByText(d, { exact: true }).click();
@@ -28,7 +37,17 @@ test('Terminbuchung: Einstellungen, Artikel, Buchungsseite, Verschieben', async 
   await panel.getByLabel('Kalender 1 entfernen').click();
   await panel.getByTestId('booking-save').click();
   await expect(page.getByText('Buchbare Zeiten gespeichert').first()).toBeVisible();
+  // Zuschlag: mit Prozentzeichen ein Prozentsatz, ohne ein Betrag
+  const extra = page.getByTestId('booking-surcharges');
+  await extra.getByLabel(`Zuschlag ${me}`).fill('viel');
+  await extra.getByTestId('booking-surcharge-save').click();
+  await expect(extra).toContainText('Zum Beispiel 50% oder 50.');
+  await extra.getByLabel(`Zuschlag ${me}`).fill('50 %');
+  await extra.getByTestId('booking-surcharge-save').click();
+  await expect(page.getByText('Zuschläge gespeichert').first()).toBeVisible();
+  await expect(extra.getByLabel(`Zuschlag ${me}`)).toHaveValue('50%');
   await page.reload();
+  await expect(page.getByTestId('article-booking-surcharge')).toContainText(`${me} 50%`);
   await expect(page.getByTestId('article-booking-card').getByTestId('field-article-booking-minutes')).toContainText('30 Minuten');
   await expect(page.getByTestId('article-booking-hint')).toHaveCount(0);
   if (!BACKEND) return;

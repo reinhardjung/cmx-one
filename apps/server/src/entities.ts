@@ -9,7 +9,7 @@ import {
   SEPA_IBAN_COUNTRIES,
   articleLinkIssues,
   BOOKING_MINUTES_MAX,
-  normalizeBookingFields,
+  normalizeBookingFields, bookingFieldIssues,
   partOrderOk,
   cleanLight,
   addressPointIssues,
@@ -409,6 +409,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
     { f: 'typeIds', table: 'article_type', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.type' },
     { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'article' }, position: 'position' },
     { f: 'publicFileIds', table: 'article_public_file', fk: 'article_id', vc: 'file_id', t: 'uuid' },
+    { f: 'bookingUserIds', table: 'article_booking_user', fk: 'article_id', vc: 'user_id', t: 'uuid', position: 'position' },
   ],
   customFieldsModule: 'articles',
   listExpr: {
@@ -436,7 +437,11 @@ export const articles: EntityDef<Article, ArticleInput> = {
   // Nummern, Kreise und Preise hängen von anderen Artikeln ab
   serialize: 'article',
   decorate: (recs, { tx }) => decorateNumberLock(tx, recs),
-  complete: (a, existing, ctx) => completeArticleInput(articles as never, a, existing, ctx),
+  complete: (a, existing, ctx) => {
+    // Terminbuchung ohne Angabe, wer sie anbietet (z. B. über die Schnittstelle): bisherige, sonst die zuständige Person
+    if (a.bookingUserIds === undefined) a.bookingUserIds = existing?.bookingUserIds?.length ? existing.bookingUserIds : [a.responsibleUserId ?? ctx.actor.user.id];
+    return completeArticleInput(articles as never, a, existing, ctx);
+  },
   validate: async (a, existing, ctx) => {
     const { tx } = ctx;
     const e = required(!!a.title.trim(), 'title', 'Titel ist erforderlich.');
@@ -449,6 +454,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
     if (a.shippingCost != null && !(a.shippingCost >= 0 && a.shippingCost <= 1_000_000)) e.push({ field: 'shippingCost', message: 'Versandkosten müssen 0 oder mehr sein.' });
     e.push(...articleLinkIssues(a.links));
     if (a.bookingMinutes != null && !(a.bookingMinutes >= 5 && a.bookingMinutes <= BOOKING_MINUTES_MAX)) e.push({ field: 'bookingMinutes', message: `Dauer zwischen 5 und ${BOOKING_MINUTES_MAX} Minuten.` });
+    e.push(...bookingFieldIssues(a));
     return e;
   },
   // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text

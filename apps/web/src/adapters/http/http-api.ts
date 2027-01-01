@@ -716,7 +716,8 @@ export function createHttpApi(opts: HttpApiOptions = {}): CmxApi {
     booking: {
       settings: () => call('GET', '/booking/settings'),
       save: (input) => call('PUT', '/booking/settings', input),
-      available: async () => (await call<{ available: boolean }>('GET', '/booking/available')).available,
+      people: () => call('GET', '/booking/people'),
+      saveSurcharges: (input) => call('PUT', '/booking/surcharges', input),
     },
     addressBooks: {
       list: () => call('GET', '/address-books'),

@@ -6,7 +6,7 @@
  */
 import {
   ApiError, BOOKING_DAYS, BOOKING_DEFAULTS, bookingWhen, busyFromIcs, busyIcs, freeSlots, lightFromPlain, mergeBusy, meetingJoinUrl, regionTimeZone, slaHolidayDates, zoneDay, zoneTime, zurichLocalToIso,
-  type Appointment, type AppointmentInput, type BookingHours, type Busy, type FreeDay,
+  type Appointment, type AppointmentInput, type BookingPerson, type BookingHours, type Busy, type FreeDay,
 } from '@cmx/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { audit } from '../audit';
@@ -29,22 +29,53 @@ export const bookingNow = () => bookingHooks.now?.() ?? Date.now();
 export const BOOKABLE_SQL = `a.kind = 'service' AND a.booking_minutes IS NOT NULL`;
 export const newRoom = () => `cmx-${randomBytes(16).toString('hex')}`;
 
-/* ------------------------------------------------------------------------------- Person, bei der gebucht wird */
-/**
- * Wer schon einen Termin dieser Buchung hat, sonst wer für den Artikel zuständig ist, sonst die erste Person mit buchbaren
- * Zeiten. null = niemand hat buchbare Zeiten festgelegt.
- */
-export async function hostFor(q: Queryable, articleId: string | null, current: string | null = null): Promise<string | null> {
+/* ------------------------------------------------------------------------------- Personen, bei denen gebucht wird */
+/** Wer den Artikel anbietet, in der Reihenfolge des Artikels; articleId null = alle Benutzer */
+export async function bookingPeople(q: Queryable, articleId: string | null): Promise<BookingPerson[]> {
   const rows = (
     await q.query(
-      `SELECT u.id::text, u.role FROM booking_settings s JOIN app_user u ON u.id = s.user_id AND u.active
-        WHERE s.enabled AND EXISTS (SELECT 1 FROM booking_hours h WHERE h.user_id = s.user_id)
-        ORDER BY (u.id = $2::uuid) DESC NULLS LAST, (u.id = (SELECT responsible_user_id FROM article WHERE id = $1::uuid)) DESC NULLS LAST, u.created_at, u.id`,
-      [articleId, current],
+      `SELECT u.id::text, u.role, u.display_name, p.percent::float8, p.amount::float8,
+              (s.enabled AND EXISTS (SELECT 1 FROM booking_hours h WHERE h.user_id = u.id)) IS TRUE AS ready
+         FROM app_user u LEFT JOIN booking_settings s ON s.user_id = u.id LEFT JOIN booking_surcharge p ON p.user_id = u.id
+         LEFT JOIN article_booking_user o ON o.user_id = u.id AND o.article_id = $1::uuid
+        WHERE u.active AND ($1::uuid IS NULL OR o.user_id IS NOT NULL) ORDER BY o.position, lower(u.display_name), u.id`,
+      [articleId],
     )
   ).rows;
-  for (const u of rows) if ((await permissionsFor(q, u.id, u.role)).includes('tasks.write')) return u.id as string;
-  return null;
+  const out: BookingPerson[] = [];
+  for (const u of rows)
+    out.push({
+      id: u.id,
+      name: u.display_name,
+      ready: u.ready && (await permissionsFor(q, u.id, u.role)).includes('tasks.write'),
+      surcharge: u.percent ? { kind: 'percent', value: u.percent } : u.amount ? { kind: 'amount', value: u.amount } : null,
+    });
+  return out;
+}
+/**
+ * Bei wem sich dieser Termin buchen lässt: die gewählte Person, sonst wer schon Termine dieser Buchung hat, sonst alle, die den
+ * Artikel ohne Zuschlag anbieten. Leer = im Moment niemand; es springt nie jemand anders ein.
+ */
+export async function hostsFor(q: Queryable, b: { article_id: string | null; person_id: string | null; user_id: string | null }, slots: unknown[] = []): Promise<string[]> {
+  const fixed = b.person_id ?? (slots.length ? b.user_id : null);
+  if (fixed) return (await bookingPeople(q, null)).filter((p) => p.ready && p.id === fixed).map((p) => p.id);
+  if (!b.article_id) return [];
+  const all = await bookingPeople(q, b.article_id);
+  const normal = all.filter((p) => !p.surcharge);
+  return (normal.length ? normal : all).filter((p) => p.ready).map((p) => p.id);
+}
+/** Freie Zeiten aller dieser Personen zusammen */
+export async function freeOf(q: Queryable, hosts: string[], minutes: number, except: string | null = null): Promise<HostTimes & { by: Map<string, FreeDay[]> }> {
+  const by = new Map<string, FreeDay[]>();
+  const days = new Map<string, Set<string>>();
+  let leadHours = BOOKING_DEFAULTS.leadHours as number;
+  for (const id of hosts) {
+    const f = await freeDays(q, id, minutes, except);
+    leadHours = f.leadHours;
+    by.set(id, f.days);
+    for (const d of f.days) days.set(d.day, new Set([...(days.get(d.day) ?? []), ...d.times]));
+  }
+  return { leadHours, by, days: [...days].sort(([a], [z]) => a.localeCompare(z)).map(([day, times]) => ({ day, times: [...times].sort() })) };
 }
 
 /* ------------------------------------------------------------------------------- Belegt */
@@ -169,7 +200,12 @@ export interface Booking {
   quantity: number;
   contact_id: string | null;
   receipt_id: string | null;
+  /** vom Kunden gewählt */
+  person_id: string | null;
+  /** bei wem die Termine stehen */
   user_id: string | null;
+  /** Name dazu */
+  person: string;
   name: string;
   email: string;
   message: string;
@@ -178,7 +214,7 @@ export interface Booking {
   /** Beleg storniert oder gelöscht: keine neuen Termine mehr */
   closed: boolean;
 }
-const BOOKING_SQL = `SELECT b.id::text, b.token::text, b.source, b.article_id::text, b.title, b.minutes, b.meet, b.room, b.quantity, b.contact_id::text, b.receipt_id::text, b.user_id::text, b.name, b.email, b.message,
+const BOOKING_SQL = `SELECT b.id::text, b.token::text, b.source, b.article_id::text, b.title, b.minutes, b.meet, b.room, b.quantity, b.contact_id::text, b.receipt_id::text, b.person_id::text, b.user_id::text, coalesce((SELECT u.display_name FROM app_user u WHERE u.id = coalesce(b.person_id, b.user_id)), '') AS person, b.name, b.email, b.message,
     coalesce((SELECT ${contactNameSql('c')} FROM contact c WHERE c.id = b.contact_id), nullif(b.name, ''), b.email) AS customer,
     coalesce((SELECT r.status = 'cancelled' OR r.deleted_at IS NOT NULL FROM receipt r WHERE r.id = b.receipt_id), false) AS closed FROM booking b`;
 export const bookingByToken = async (q: Queryable, token: string): Promise<Booking | null> => (await q.query(`${BOOKING_SQL} WHERE b.token = $1`, [token])).rows[0] ?? null;
@@ -220,17 +256,19 @@ export async function bookSlot(db: Db, config: { publicOrigin: string; meetUrl: 
     await tx.query('SELECT 1 FROM booking WHERE id = $1 FOR UPDATE', [id]);
     const b = (await bookingById(tx, id))!;
     if (b.closed) throw new NotBookable('Für diesen Kauf lassen sich keine Termine mehr wählen.');
-    const host = await hostFor(tx, b.article_id, b.user_id);
-    const actor = host && (await userActor(tx, host));
-    if (!host || !actor) throw new NotBookable('Im Moment lassen sich keine Termine buchen.');
-    // ab hier bucht bei dieser Person niemand sonst
-    await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('cmx-booking:' || $1, 0))", [host]);
     const slots = await slotsOf(tx, id);
+    const hosts = await hostsFor(tx, b, slots);
+    if (!hosts.length) throw new NotBookable('Im Moment lassen sich keine Termine buchen.');
+    // ab hier bucht bei diesen Personen niemand sonst; immer in derselben Reihenfolge, damit sich zwei Kunden nie gegenseitig sperren
+    for (const h of [...hosts].sort()) await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('cmx-booking:' || $1, 0))", [h]);
     const moving = i.move === null ? null : slots.find((s) => s.position === i.move);
     if (moving === undefined) throw new NotBookable('Diesen Termin gibt es nicht mehr.');
-    const free = await freeDays(tx, host, b.minutes, moving?.appointmentId ?? null);
+    const free = await freeOf(tx, hosts, b.minutes, moving?.appointmentId ?? null);
     if (moving && !canMove(moving.start, free.leadHours)) throw new NotBookable('Dieser Termin lässt sich nicht mehr verschieben. Bitte direkt bei uns melden.');
-    if (!free.days.some((d) => d.times.includes(i.start))) throw new SlotTaken('Diese Zeit ist inzwischen vergeben. Bitte eine andere wählen.');
+    const able = hosts.filter((h) => free.by.get(h)!.some((d) => d.times.includes(i.start)));
+    const host = able.length > 1 ? await leastBooked(tx, able) : able[0];
+    const actor = host && (await userActor(tx, host));
+    if (!host || !actor) throw new SlotTaken('Diese Zeit ist inzwischen vergeben. Bitte eine andere wählen.');
 
     const taken = new Set(slots.map((s) => s.position));
     const position = moving?.position ?? Array.from({ length: b.quantity }, (_, n) => n + 1).find((n) => !taken.has(n));
@@ -279,6 +317,19 @@ export async function bookSlot(db: Db, config: { publicOrigin: string; meetUrl: 
     await notifyUser(tx, host, moving ? 'Termin verschoben' : 'Neuer Termin gebucht', `${title}: ${when.startDate.split('-').reverse().join('.')}, ${when.startTime}`, `#/appointments/${appointmentId}?module=projects`);
     return { ...b, user_id: host };
   });
+}
+/** „Egal wer“: wer am wenigsten kommende Kundentermine hat, sonst die Reihenfolge im Artikel */
+async function leastBooked(q: Queryable, ids: string[]): Promise<string> {
+  const n = new Map(
+    (
+      await q.query(
+        `SELECT b.user_id::text AS id, count(*)::int AS n FROM booking b JOIN booking_slot s ON s.booking_id = b.id JOIN appointment a ON a.id = s.appointment_id AND a.deleted_at IS NULL
+          WHERE b.user_id = ANY($1::uuid[]) AND a.start_date >= $2::date GROUP BY 1`,
+        [ids, zoneDay(bookingNow())],
+      )
+    ).rows.map((r) => [r.id as string, r.n as number]),
+  );
+  return [...ids].sort((a, z) => (n.get(a) ?? 0) - (n.get(z) ?? 0))[0]!;
 }
 /**
  * Kunde sagt ab: Termin in den Papierkorb, Meeting weg, E-Mails an beide. Die Stelle ist danach wieder frei, zu einem Kauf

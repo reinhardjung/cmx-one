@@ -379,6 +379,8 @@ export interface Article extends RecordMeta {
   bookingMinutes?: number | null;
   bookingMeet?: boolean;
   bookingOpen?: boolean;
+  /** wer die Dienstleistung anbietet (Benutzer) */
+  bookingUserIds?: Id[];
   /** SLAs (20.12.2026): Service-Level bei Abo-Artikeln (Nachschlagetabelle „Service-Level“, Tickets) */
   slaLevelId?: Id | null;
   structure?: ArticleStructure;

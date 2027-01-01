@@ -1,4 +1,4 @@
-import { ApiError, BOOKING_CALENDARS_MAX, BOOKING_LEAD_HOURS, type BookingHours, type BookingSettings } from '@cmx/contracts';
+import { ApiError, BOOKING_CALENDARS_MAX, BOOKING_LEAD_HOURS, surchargeText, type BookingHours, type BookingPerson, type BookingSettings } from '@cmx/contracts';
 import { Button, CalendarDays, Checkbox, IconButton, notify, Plus, SelectField, TextField, Trash2, useFormat } from '@cmx/core';
 import { useEffect, useState } from 'react';
 import { useApp, useCan } from '../../app/context';
@@ -143,6 +143,64 @@ export function BookingSettingsPanel() {
           Speichern
         </Button>
       ) : null}
+    </section>
+  );
+}
+
+/**
+ * Zuschlag je Mitarbeiter (1.1.2027, Reiny: „einen Wert eingeben kann mit und ohne Prozentzeichen“), nur Administration: gilt für
+ * alle Dienstleistungen mit Termin, damit kein Artikel doppelt nötig ist.
+ */
+export function BookingSurchargePanel() {
+  const { api } = useApp();
+  const can = useCan();
+  const [people, setPeople] = useState<BookingPerson[]>([]);
+  const [d, setD] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [saveErr, setErr] = useState<unknown>(null);
+  const err = useLiveErrors(saveErr, { d });
+  const admin = can('settings.manage') && can('articles.read');
+  const load = (list: BookingPerson[]) => {
+    setPeople(list);
+    setD(Object.fromEntries(list.map((p) => [p.id, surchargeText(p.surcharge)])));
+  };
+  useEffect(() => {
+    let live = true;
+    if (admin) api.booking.people().then((v) => live && load(v), (e) => notify.error('Zuschläge nicht geladen', errorMessage(e)));
+    return () => {
+      live = false;
+    };
+  }, [api, admin]);
+  if (!admin || !people.length) return null;
+  const changed = people.filter((p) => d[p.id] !== surchargeText(p.surcharge));
+  const save = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      load(await api.booking.saveSurcharges(changed.map((p) => ({ userId: p.id, surcharge: d[p.id] ?? '' }))));
+      notify.success('Zuschläge gespeichert');
+    } catch (e) {
+      setErr(e);
+      notify.error('Nicht gespeichert', errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="space-y-3 border-t border-[var(--border)] pt-4" data-testid="booking-surcharges">
+      <h3 className="font-semibold">Zuschlag je Mitarbeiter</h3>
+      <p className="text-sm text-[var(--muted)]">Kostet ein Termin bei jemandem mehr als der Artikelpreis? «50%» rechnet einen Prozentsatz dazu, «50» einen Betrag je Termin. Leer = normaler Preis.</p>
+      <div className="space-y-2">
+        {people.map((p) => (
+          <div key={p.id} className="flex items-start gap-3">
+            <span className="w-48 min-w-0 truncate pt-2 text-sm">{p.name}</span>
+            <TextField aria-label={`Zuschlag ${p.name}`} className="w-32" value={d[p.id] ?? ''} onChange={(v) => setD({ ...d, [p.id]: v })} placeholder="50% oder 50" error={err instanceof ApiError ? err.fieldErrors.find((f) => f.field === `surcharge.${p.id}`)?.message : undefined} data-testid={`booking-surcharge-${p.id}`} />
+          </div>
+        ))}
+      </div>
+      <Button variant="primary" isPending={busy} isDisabled={!changed.length} onPress={() => void save()} data-testid="booking-surcharge-save">
+        Speichern
+      </Button>
     </section>
   );
 }

@@ -1,13 +1,13 @@
 /**
  * Terminbuchung durch Kunden (1.1.2027, Reiny, Regel 190):
  * - GET/PUT /api/v1/booking/settings: eigene buchbare Zeiten und weitere Kalender (Einstellungen → Kalender)
- * - GET /api/v1/booking/available: hat überhaupt jemand buchbare Zeiten? (Hinweis im Artikel)
+ * - GET /api/v1/booking/people: Benutzer mit Zuschlag und ob sie buchbare Zeiten haben; PUT /api/v1/booking/surcharges
  * - /termin/<Code> mit /logo: öffentliche Terminwahl, auch bei aktiver NetBird-Sperre (deploy/Caddyfile gibt genau diese Wege
  *   weiter, ohne Protokoll). <Code> ist die Kennung einer Buchung oder, bei Artikeln „auch ohne Kauf“, die Artikelnummer.
  * Belegte Zeiten fehlen einfach; die Seite verrät nie, warum. Schutz der offenen Buchung wie bei „Hilfe anfordern“ (Regel 148).
  */
 import {
-  ApiError, ARTICLE_CODE_RE, BOOKING_DEFAULTS, BOOKING_EMBED_SCRIPT, BOOKING_INPUT_MAX, BOOKING_TOKEN_RE, bookingCalendarUrl, bookingMessageHtml, bookingPageHtml, bookingSettingsIssues, DEFAULT_ADDRESS_BOOK_ID, emptyContactInput, isEmail, zoneDay, zoneTime,
+  ApiError, ARTICLE_CODE_RE, BOOKING_DEFAULTS, BOOKING_EMBED_SCRIPT, BOOKING_INPUT_MAX, BOOKING_TOKEN_RE, bookingAnyone, bookingCalendarUrl, bookingMessageHtml, bookingPageHtml, bookingSettingsIssues, DEFAULT_ADDRESS_BOOK_ID, emptyContactInput, isEmail, parseSurcharge, zoneDay, zoneTime,
   type BookingContactInput, type BookingPageOptions, type BookingPageView, type BookingSettings, type BookingSettingsInput,
 } from '@cmx/contracts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -16,7 +16,7 @@ import { stat } from 'node:fs/promises';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { encField, KeyRing } from '../auth/keys';
-import { BOOKABLE_SQL, bookingByToken, bookingNow, bookSlot, cancelSlot, canMove, leadHoursOf, freeDays, hostFor, joinUrlOf, newRoom, NotBookable, readCalendar, refreshHost, slotsOf, SlotTaken, type Booking } from '../booking/core';
+import { BOOKABLE_SQL, bookingByToken, bookingNow, bookingPeople, bookSlot, cancelSlot, canMove, leadHoursOf, freeOf, hostsFor, joinUrlOf, newRoom, NotBookable, readCalendar, refreshHost, slotsOf, SlotTaken, type Booking } from '../booking/core';
 import { companyName } from '../booking/mail';
 import { runCalendarSync } from '../dav/calendar-sync';
 import { withTx, type Queryable, type Tx } from '../db/pool';
@@ -43,6 +43,7 @@ function allow(key: string, max: number): boolean {
   hits.set(key, [...at, now]);
   return true;
 }
+const PERSON_RE = /^(egal|[0-9a-f-]{36})$/;
 const START_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 export const resetBookingLimits = () => hits.clear();
 
@@ -79,9 +80,26 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     requirePerm(actor, 'tasks.read');
     return settingsOf(db, actor.user.id);
   });
-  r.get('/api/v1/booking/available', async (req) => {
+  r.get('/api/v1/booking/people', async (req) => {
     requirePerm(actorOf(req), 'articles.read');
-    return { available: !!(await hostFor(db, null)) };
+    return bookingPeople(db, null);
+  });
+  r.put('/api/v1/booking/surcharges', async (req) => {
+    const actor = actorOf(req);
+    requirePerm(actor, 'settings.manage');
+    const body = await req.body();
+    if (!Array.isArray(body) || body.length > 1000 || !body.every((x) => isRecord(x) && UUID_RE.test(String(x.userId)) && typeof x.surcharge === 'string')) throw new ApiError('validation', 'Zuschläge erwartet.');
+    const list = (body as { userId: string; surcharge: string }[]).map((x) => ({ id: x.userId.toLowerCase(), value: parseSurcharge(x.surcharge) }));
+    const bad = list.filter((x) => x.value === undefined);
+    if (bad.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', bad.map((x) => ({ field: `surcharge.${x.id}`, message: 'Zum Beispiel 50% oder 50.' })));
+    await withTx(db, async (tx) => {
+      for (const { id, value } of list) {
+        await tx.query('DELETE FROM booking_surcharge WHERE user_id = $1', [id]);
+        if (value) await tx.query(`INSERT INTO booking_surcharge (user_id, ${value.kind}) SELECT id, $2 FROM app_user WHERE id = $1`, [id, value.value]);
+      }
+      await audit(tx, actor, 'booking_settings', actor.user.id, 'update', 'Zuschläge je Mitarbeiter gespeichert');
+    });
+    return bookingPeople(db, null);
   });
   r.put('/api/v1/booking/settings', async (req) => {
     const actor = actorOf(req);
@@ -166,30 +184,43 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
   };
   type Found = NonNullable<Awaited<ReturnType<typeof find>>>;
 
-  const render = async (f: Found, o: Pick<BookingPageOptions, 'embed' | 'day' | 'month' | 'time' | 'move' | 'cancel' | 'done' | 'error'> & { values?: BookingContactInput }, status = 200): Promise<RawResponse> => {
+  const render = async (f: Found, o: Pick<BookingPageOptions, 'embed' | 'person' | 'day' | 'month' | 'time' | 'move' | 'cancel' | 'done' | 'error'> & { values?: BookingContactInput }, status = 200): Promise<RawResponse> => {
     const b = f.booking;
     const slots = b ? await slotsOf(db, b.id) : [];
     const minutes = b?.minutes ?? f.article!.booking_minutes;
     const moving = o.move === null ? undefined : slots.find((s) => s.position === o.move);
-    const host = await hostFor(db, b?.article_id ?? f.article!.id, b?.user_id ?? null);
+    const choice = f.article ? await choiceOf(f.article.id, o.person) : null;
+    const hosts = choice ? choice.hosts : await hostsFor(db, b!, slots);
     const need = !b?.closed && (!!moving || slots.length < (b?.quantity ?? 1));
-    const free = host ? await freeDays(db, host, minutes, moving?.appointmentId ?? null) : { leadHours: 24, days: [] };
+    const free = await freeOf(db, hosts, minutes, moving?.appointmentId ?? null);
     const lead = b ? await leadHoursOf(db, b.user_id) : 0;
-    const movable = (start: string) => !!host && !b?.closed && canMove(start, free.leadHours);
+    const movable = (start: string) => hosts.length > 0 && !b?.closed && canMove(start, free.leadHours);
     const view: BookingPageView = {
       title: b?.title ?? f.article!.title,
       minutes,
       meet: b?.meet ?? f.article!.booking_meet,
       company: await companyName(db),
       logo: !!(await logoFile()),
+      person: choice ? choice.name : b!.person_id || slots.length ? b!.person : '',
+      people: choice?.people ?? [],
+      anyone: !!choice?.anyone,
       quantity: b?.closed ? slots.length : (b?.quantity ?? 1),
       slots: slots.map((s) => ({ position: s.position, start: s.start, joinUrl: joinUrlOf(config, b!, s), movable: movable(s.start), cancellable: canMove(s.start, lead), past: Date.parse(s.start) + minutes * 60_000 < bookingNow() })),
     };
     return page(
-      bookingPageHtml(view, { base: f.base, embed: o.embed, days: need ? free.days : [], day: o.day, month: o.month, time: o.time, move: moving && movable(moving.start) ? moving.position : null, cancel: slots.some((s) => s.position === o.cancel && canMove(s.start, lead)) ? o.cancel : null, contact: b ? null : { stamp: helpStamp(), values: o.values }, done: o.done, error: o.error }),
+      bookingPageHtml(view, { base: f.base, embed: o.embed, person: choice?.person ?? null, days: need ? free.days : [], day: o.day, month: o.month, time: o.time, move: moving && movable(moving.start) ? moving.position : null, cancel: slots.some((s) => s.position === o.cancel && canMove(s.start, lead)) ? o.cancel : null, contact: b ? null : { stamp: helpStamp(), values: o.values }, done: o.done, error: o.error }),
       o.embed,
       status,
     );
+  };
+  /** Offener Link: wer zur Wahl steht und wer gewählt ist. Bei nur einer Person gibt es nichts zu wählen. */
+  const choiceOf = async (articleId: string, wanted: string | null) => {
+    const people = (await bookingPeople(db, articleId)).filter((p) => p.ready);
+    if (people.length < 2) return { people: [], anyone: false, person: null, name: people[0]?.name ?? '', hosts: people.map((p) => p.id) };
+    const anyone = bookingAnyone(people);
+    const one = people.find((p) => p.id === wanted);
+    const any = !one && anyone && wanted === 'egal';
+    return { people, anyone, person: one?.id ?? (any ? 'egal' : null), name: one?.name ?? '', hosts: one ? [one.id] : any ? people.filter((p) => !p.surcharge).map((p) => p.id) : [] };
   };
   const position = (v: string | null) => (v && /^\d{1,3}$/.test(v) ? Number(v) : null);
 
@@ -199,7 +230,7 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     if (!f) return gone(embed);
     const pick = (k: string, re: RegExp) => ((v) => (re.test(v) ? v : null))(req.query.get(k) ?? '');
     const done = req.query.get('ok');
-    return render(f, { embed, day: pick('tag', /^\d{4}-\d{2}-\d{2}$/), month: pick('monat', /^\d{4}-(0[1-9]|1[0-2])$/), time: pick('zeit', START_RE), move: position(req.query.get('termin')), cancel: position(req.query.get('absagen')), done: done === 'gebucht' ? 'booked' : done === 'verschoben' ? 'moved' : done === 'abgesagt' ? 'cancelled' : null });
+    return render(f, { embed, person: pick('person', PERSON_RE), day: pick('tag', /^\d{4}-\d{2}-\d{2}$/), month: pick('monat', /^\d{4}-(0[1-9]|1[0-2])$/), time: pick('zeit', START_RE), move: position(req.query.get('termin')), cancel: position(req.query.get('absagen')), done: done === 'gebucht' ? 'booked' : done === 'verschoben' ? 'moved' : done === 'abgesagt' ? 'cancelled' : null });
   }, { public: true });
 
   r.get('/termin/:code/logo', async () => {
@@ -220,10 +251,11 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     const ip = req.ip ?? '-';
     if (!allow(`ip:${ip}`, f.booking ? 30 : 8) || (f.article && !allow('offen', 60))) return page(bookingMessageHtml('Gerade nicht möglich', 'Es kamen viele Anfragen auf einmal. Bitte in einigen Minuten noch einmal versuchen.', { embed }), embed, 429, { 'Retry-After': '600' });
     const start = form.get('start') ?? '';
+    const person = ((v) => (PERSON_RE.test(v) ? v : null))(req.query.get('person') ?? '');
     const move = f.booking ? position(form.get('termin')) : null;
     const day = START_RE.test(start) && !Number.isNaN(Date.parse(start)) ? zoneDay(start) : null;
     let values: BookingContactInput | undefined;
-    const again = (error: string, status = 422) => render(f, { embed, day, month: null, time: day && start, move, cancel: null, done: null, error, values }, status);
+    const again = (error: string, status = 422) => render(f, { embed, person, day, month: null, time: day && start, move, cancel: null, done: null, error, values }, status);
 
     const cancel = f.booking ? position(form.get('absagen')) : null;
     if (f.booking && cancel !== null) {
@@ -253,11 +285,13 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     }
     if (!day) return again('Bitte eine Zeit wählen.');
 
-    const host = await hostFor(db, f.booking?.article_id ?? f.article!.id, f.booking?.user_id ?? null);
-    if (host) await refreshHost(db, keys, host);
+    const choice = f.article && (await choiceOf(f.article.id, person));
+    if (choice?.people.length && !choice.person) return again('Bitte wählen, mit wem der Termin stattfinden soll.');
+    const hosts = choice ? choice.hosts : await hostsFor(db, f.booking!, await slotsOf(db, f.booking!.id));
+    await Promise.all(hosts.map((h) => refreshHost(db, keys, h)));
     let b: Booking;
     try {
-      b = await bookSlot(db, config, { booking: f.booking ? f.booking.id : (tx) => openBooking(tx, f.article!, values!), start, move });
+      b = await bookSlot(db, config, { booking: f.booking ? f.booking.id : (tx) => openBooking(tx, f.article!, values!, choice!.hosts.length === 1 ? choice!.hosts[0]! : null), start, move });
     } catch (e) {
       if (e instanceof SlotTaken) return again(e.message, 409);
       if (e instanceof NotBookable) return again(e.message);
@@ -269,7 +303,7 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
   }, { public: true, noCsrf: true });
 
   /** Buchung ohne Kauf: Kontakt über die E-Mail-Adresse finden, sonst anlegen */
-  async function openBooking(tx: Tx, a: Open, v: BookingContactInput): Promise<string> {
+  async function openBooking(tx: Tx, a: Open, v: BookingContactInput, personId: string | null): Promise<string> {
     // gleichzeitige Buchungen derselben Adresse nacheinander: sonst zwei gleiche Kontakte
     await tx.query("SELECT pg_advisory_xact_lock(hashtextextended('cmx-booking-mail:' || $1, 0))", [v.email]);
     const open = (
@@ -281,8 +315,8 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     if (open >= MAX_OPEN) throw new NotBookable(`Für diese E-Mail-Adresse sind schon ${MAX_OPEN} Termine gebucht. Über den Link in der Bestätigung lassen sie sich verschieben oder absagen.`);
     const id = randomUUID();
     await tx.query(
-      `INSERT INTO booking (id, source, article_id, title, minutes, meet, room, contact_id, name, email, message) VALUES ($1, 'open', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [id, a.id, a.title.slice(0, 300), a.booking_minutes, a.booking_meet, newRoom(), await contactFor(tx, v), v.name, v.email, [v.message, v.phone ? `Telefon: ${v.phone}` : ''].filter(Boolean).join('\n\n')],
+      `INSERT INTO booking (id, source, article_id, title, minutes, meet, room, contact_id, name, email, message, person_id) VALUES ($1, 'open', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [id, a.id, a.title.slice(0, 300), a.booking_minutes, a.booking_meet, newRoom(), await contactFor(tx, v), v.name, v.email, [v.message, v.phone ? `Telefon: ${v.phone}` : ''].filter(Boolean).join('\n\n'), personId],
     );
     return id;
   }

@@ -369,6 +369,8 @@ import {
   BOOKING_DEFAULTS,
   bookingCalendarUrl,
   bookingSettingsIssues,
+  bookingFieldIssues,
+  parseSurcharge,
   LOOKUP_KIND_TEXT,
   resolveStatus,
   STATUS_CATEGORY_TEXT,
@@ -1559,6 +1561,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       ...numberIssues,
       ...partOwners(st, ctx.id).filter((x) => x.currency !== a.currency).slice(0, 1).map((x) => ({ field: 'currency', message: `Dieser Artikel ist Teil der Stückliste von «${x.title}» in ${x.currency}.` })),
       ...articleLinkIssues(a.links),
+      ...bookingFieldIssues(a),
     ],
     prepare: (a, existing, st) => {
       for (const v of existing?.variants ?? []) if (!a.variants.some((x) => x.id === v.id)) checkVariantUnused(st, existing!, v.id);
@@ -1585,6 +1588,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (issue) throw new ApiError('conflict', `Stückliste: ${issue.message}`);
     },
   });
+
+  const bookingPeople = () => users.map((u) => ({ id: u.id, name: u.displayName, ready: !!db.state.booking?.[u.id]?.enabled && db.state.booking[u.id]!.hours.length > 0, surcharge: db.state.bookingSurcharges?.[u.id] ?? null }));
 
   /** Zugeordnete Bankzahlungen eines Belegs (wie Backend decorate; Zahlungen im Papierkorb zählen nicht). */
   const assignedOf = (st: DbState, receiptId: Id) =>
@@ -6248,9 +6253,23 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
         db.persist();
         return structuredClone(db.state.booking![user().id]!);
       },
-      async available() {
+      async people() {
         await gate('articles.read', 'read');
-        return Object.values(db.state.booking ?? {}).some((b) => b.enabled && b.hours.length > 0);
+        return bookingPeople();
+      },
+      async saveSurcharges(input) {
+        await gate('settings.manage', 'write');
+        const parsed = input.map((x) => ({ ...x, value: parseSurcharge(x.surcharge) }));
+        const bad = parsed.filter((x) => x.value === undefined);
+        if (bad.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', bad.map((x) => ({ field: `surcharge.${x.userId}`, message: 'Zum Beispiel 50% oder 50.' })));
+        for (const x of parsed) {
+          db.state.bookingSurcharges ??= {};
+          if (x.value) db.state.bookingSurcharges[x.userId] = x.value;
+          else delete db.state.bookingSurcharges[x.userId];
+        }
+        audit('booking_settings', user().id, 'update', 'Zuschläge je Mitarbeiter gespeichert');
+        db.persist();
+        return bookingPeople();
       },
     },
     addressBooks: {

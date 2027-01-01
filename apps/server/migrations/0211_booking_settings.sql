@@ -4,6 +4,21 @@
 ALTER TABLE article ADD COLUMN booking_minutes integer CHECK (booking_minutes BETWEEN 5 AND 480);
 ALTER TABLE article ADD COLUMN booking_meet boolean NOT NULL DEFAULT false;
 ALTER TABLE article ADD COLUMN booking_open boolean NOT NULL DEFAULT false;
+-- wer die Dienstleistung anbietet; nur bei diesen Personen sehen Kunden freie Zeiten
+CREATE TABLE article_booking_user (
+  article_id uuid NOT NULL REFERENCES article(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+  position integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (article_id, user_id)
+);
+CREATE INDEX article_booking_user_user ON article_booking_user (user_id);
+-- Zuschlag je Mitarbeiter auf alle Dienstleistungen mit Termin: Prozentsatz oder Betrag je Termin. Keine Zeile = normaler Preis
+CREATE TABLE booking_surcharge (
+  user_id uuid PRIMARY KEY REFERENCES app_user(id) ON DELETE CASCADE,
+  percent numeric(6,2) CHECK (percent > 0),
+  amount numeric(12,2) CHECK (amount > 0),
+  CHECK (num_nonnulls(percent, amount) = 1)
+);
 
 -- Serientermine aus dem eigenen Kalender werden nicht als Termine übernommen, zählen aber als belegt: nur Zeitangaben, nie
 -- Titel oder Orte. Schon übersprungene Serien beim nächsten Abgleich noch einmal lesen.
