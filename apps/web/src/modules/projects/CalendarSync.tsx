@@ -197,7 +197,7 @@ function CalendarSyncDialog({ open, current, onClose, onSaved }: { open: boolean
           <li>Ändert sich ein Termin nur auf einer Seite, wird er übertragen. Wurde er auf beiden Seiten unterschiedlich geändert, entscheidest du im Termin.</li>
           <li>Löschst du einen Termin im Kalender, nimmst du in CMX nicht mehr teil (warst du der einzige, liegt er im Papierkorb). Neue Kalendereinträge erscheinen in CMX.</li>
           <li>Teilnehmende, Kontakt, Projekt, Meeting und Erinnerung bleiben in CMX; Alarme und Teilnehmende im Kalender bleiben dort erhalten. Es werden keine Einladungen verschickt.</li>
-          <li>Serientermine und Einträge, die länger als 90 Tage zurückliegen, werden nicht übernommen.</li>
+          <li>Serientermine und Einträge, die länger als 90 Tage zurückliegen, werden nicht übernommen. Serientermine zählen bei der Terminbuchung trotzdem als belegt.</li>
         </ul>
       </div>
     </Dialog>

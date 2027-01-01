@@ -189,6 +189,25 @@ describe('Rechnung online ansehen (Regel 151) – /beleg/<Code> öffnet nur die 
   });
   it('weder Zugriffsprotokoll noch Web-Firewall schreiben IP-Adresse und Link mit', () => {
     expect(site).toContain('log_skip /beleg/*');
-    expect(site).toMatch(/SecRule REQUEST_URI "@beginsWith \/beleg\/" "[^"]*ctl:ruleEngine=Off"\n\t+Include @coraza/);
+    expect(site).toMatch(/SecRule REQUEST_URI "@beginsWith \/beleg\/" "[^"]*ctl:ruleEngine=Off"\n(?:\t+(?:#|SecRule).*\n)*\t+Include @coraza/);
+  });
+});
+
+describe('Terminbuchung (Regel 190) – /termin/<Code> öffnet nur die Buchungsseite, ohne Protokoll', () => {
+  const site = readFileSync('deploy/Caddyfile', 'utf8');
+  const get = new RegExp(site.match(/path_regexp termin (\S+)/)![1]!);
+  const post = new RegExp(site.match(/path_regexp buchen (\S+)/)![1]!);
+  const id = '0b8f7c1e-1111-4222-8333-444455556666';
+  it('nur Seite, Logo und Absenden; alles andere 404', () => {
+    for (const p of [`/termin/${id}`, `/termin/${id}/logo`, '/termin/A-0001']) expect(get.test(p), p).toBe(true);
+    for (const p of ['/termin/', `/termin/${id}/`, `/termin/${id}/x`, `/termin/${id}/../x`, '/termin/../api', '/termin/a%2fb', '/api/v1/contacts']) expect(get.test(p), p).toBe(false);
+    expect(post.test(`/termin/${id}`)).toBe(true);
+    expect(post.test(`/termin/${id}/logo`)).toBe(false);
+    expect(site).toMatch(/handle \/termin\/\* \{\n\t\trespond 404/);
+    expect(site).toMatch(/handle @terminBuchen \{[^@]*max_size 32KB/);
+  });
+  it('weder Zugriffsprotokoll noch Web-Firewall schreiben IP-Adresse und Link mit', () => {
+    expect(site).toContain('log_skip /termin/*');
+    expect(site).toMatch(/SecRule REQUEST_URI "@beginsWith \/termin\/" "[^"]*ctl:ruleEngine=Off"\n(?:\t+(?:#|SecRule).*\n)*\t+Include @coraza/);
   });
 });

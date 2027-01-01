@@ -44,6 +44,7 @@ import { ARTICLE_DASHBOARD_TILES, ArticleDashboard } from './ArticleDashboard';
 import { useEditor } from '../shared/useEditor';
 import { EditorActions } from '../shared/EditorActions';
 import { ArticlePageCard, ArticleStickerDialog, customerView, useArticlePages } from './ArticlePage';
+import { ArticleBookingCard, useBookingPeople } from './ArticleBooking';
 import { listAll } from '../shared/backup';
 import { AsideCard, EditorAside } from '../shared/EditorAside';
 
@@ -229,6 +230,10 @@ export function ArticleEditor({ id }: { id: string }) {
     digital: false,
     shippingMethodId: null,
     shippingCost: null,
+    bookingMinutes: null,
+    bookingMeet: false,
+    bookingOpen: false,
+    bookingUserIds: [],
     // Regel 147: jeder Artikel hat mindestens eine Variante
     structure: 'variants',
     variants: [newArticleVariant(newId(), { unitId: units[0]?.id ?? null })],
@@ -251,6 +256,7 @@ export function ArticleEditor({ id }: { id: string }) {
   const partHref = partId ? href(`articles/${partOwner?.id ?? partId}`, mod) : null;
   const back = () => navigate(partHref ?? href('articles', mod));
   const [convert, setConvert] = useState<ArticleStructure | null>(null);
+  const bookingPeople = useBookingPeople(!!ed.draft?.bookingMinutes);
   if (ed.status === 'loading') return <LoadingState rows={8} />;
   if (ed.status === 'forbidden') return <ForbiddenState what="diesen Artikel" />;
   if (ed.status === 'error') return <ErrorState message={ed.loadError} onRetry={ed.reload} />;
@@ -371,7 +377,7 @@ export function ArticleEditor({ id }: { id: string }) {
               </div>
             </div>
           </SectionCard>
-          <ArticleStructureCards record={ed.record} draft={d} set={set} units={units} articles={partArticles} removing={partId && partOwner && partHref ? { id: partId, title: partOwner.title, href: partHref } : undefined} openAt={route.params.get('variant')} errors={ed.fieldErrors} ro={ro} />
+          <ArticleStructureCards record={ed.record} draft={d} set={set} units={units} articles={partArticles} booking={d.bookingMinutes ? { people: bookingPeople, general: d.bookingUserIds ?? [] } : undefined} removing={partId && partOwner && partHref ? { id: partId, title: partOwner.title, href: partHref } : undefined} openAt={route.params.get('variant')} errors={ed.fieldErrors} ro={ro} />
           <SectionCard title="Lieferanten" icon={Truck} onAdd={ro ? undefined : () => set({ suppliers: [...d.suppliers, newSupplier()] })} addLabel="Lieferant hinzufügen">
             {d.suppliers.length === 0 ? <p className="text-sm text-[var(--muted)]">Keine Lieferanten.</p> : null}
             <div className="space-y-3">
@@ -433,7 +439,7 @@ export function ArticleEditor({ id }: { id: string }) {
                       const k = lookups.find((l) => l.id === c)?.category;
                       return !k || k === v;
                     }),
-                    ...(v === 'service' ? { brandId: null } : {}),
+                    ...(v === 'service' ? { brandId: null } : { bookingMinutes: null, bookingMeet: false, bookingOpen: false, bookingUserIds: [] }),
                   })
                 }
                 isDisabled={ro}
@@ -497,6 +503,24 @@ export function ArticleEditor({ id }: { id: string }) {
                 ) : null}
               </div>
             </SectionCard>
+          ) : null}
+          {/* Terminbuchung (Regel 190): nur bei Dienstleistungen */}
+          {d.kind === 'service' ? (
+            <ArticleBookingCard
+              minutes={d.bookingMinutes ?? null}
+              meet={d.bookingMeet ?? false}
+              open={d.bookingOpen ?? false}
+              userIds={d.bookingUserIds ?? []}
+              people={bookingPeople}
+              variants={d.variants}
+              defaultUserId={d.responsibleUserId ?? session.user.id}
+              currency={d.currency}
+              onChange={set}
+              url={ed.record?.bookingOpen && pageUrl ? pageUrl.replace('/artikel/', '/termin/') : null}
+              error={fe('bookingMinutes')}
+              userError={fe('bookingUserIds')}
+              disabled={ro}
+            />
           ) : null}
           {/* Entscheid 07.12.2026: Zusatzfelder in der rechten Spalte */}
           <CustomFieldsCard module="articles" values={d.customFields} onChange={(customFields) => set({ customFields })} disabled={ro} />

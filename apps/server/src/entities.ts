@@ -7,6 +7,8 @@ import {
   regionTimeZone,
   SEPA_IBAN_COUNTRIES,
   articleLinkIssues,
+  BOOKING_MINUTES_MAX,
+  normalizeBookingFields, normalizeBookingVariants, bookingFieldIssues,
   partOrderOk,
   cleanLight,
   addressPointIssues,
@@ -387,7 +389,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   entity: 'article',
   module: 'articles',
   table: 'article',
-  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), bool('pageEnabled', 'page_enabled'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), oneOf('structure', 'structure', ['variants', 'parts']), ref('responsibleUserId', 'responsible_user_id')],
+  cols: [text('title', 'title'), text('number', 'number'), text('description', 'description'), oneOf('kind', 'kind', ['product', 'service']), oneOf('billing', 'billing', ['once', 'subscription', 'effort']), { f: 'billingUnit', c: 'billing_unit', t: 'textnull', oneOf: ['month', 'year', 'hour'] }, text('currency', 'currency'), num('vatPercent', 'vat_percent'), bool('active', 'active'), bool('pageEnabled', 'page_enabled'), ref('imageFileId', 'image_file_id'), ref('brandId', 'brand_id', { lookup: 'article.brand' }), bool('digital', 'digital'), ref('shippingMethodId', 'shipping_method_id', { lookup: 'article.shipping' }), ref('slaLevelId', 'sla_level_id', { lookup: 'ticket.slaLevel' }), num('shippingCost', 'shipping_cost'), int('bookingMinutes', 'booking_minutes'), bool('bookingMeet', 'booking_meet'), bool('bookingOpen', 'booking_open'), oneOf('structure', 'structure', ['variants', 'parts']), ref('responsibleUserId', 'responsible_user_id')],
   children: [
     {
       f: 'variants',
@@ -395,7 +397,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
       fk: 'article_id',
       position: 'position',
       cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop'), oneOf('partsPrice', 'parts_price', ['calculated', 'fixed'])],
-      children: [{ f: 'parts', table: 'article_part', fk: 'variant_id', position: 'position', cols: [ID, ref('articleId', 'part_article_id'), ref('variantId', 'part_variant_id'), num('quantity', 'quantity')] }],
+      children: [{ f: 'parts', table: 'article_part', fk: 'variant_id', position: 'position', cols: [ID, ref('articleId', 'part_article_id'), ref('variantId', 'part_variant_id'), num('quantity', 'quantity')] }, { f: 'bookingUsers', table: 'article_variant_booking_user', fk: 'variant_id', position: 'position', cols: [ID, ref('userId', 'user_id')] }],
     },
     { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), light('note', 'note')] },
     { f: 'links', table: 'article_link', fk: 'article_id', position: 'position', keepIfMissing: true, cols: [ID, text('title', 'title'), text('url', 'url'), bool('public', 'public')] },
@@ -406,6 +408,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
     { f: 'typeIds', table: 'article_type', fk: 'article_id', vc: 'lookup_id', t: 'uuid', lookup: 'article.type' },
     { f: 'fileIds', table: 'file_link', fk: 'entity_id', vc: 'file_id', t: 'uuid', fixed: { entity_type: 'article' }, position: 'position' },
     { f: 'publicFileIds', table: 'article_public_file', fk: 'article_id', vc: 'file_id', t: 'uuid' },
+    { f: 'bookingUserIds', table: 'article_booking_user', fk: 'article_id', vc: 'user_id', t: 'uuid', position: 'position' },
   ],
   customFieldsModule: 'articles',
   listExpr: {
@@ -433,7 +436,11 @@ export const articles: EntityDef<Article, ArticleInput> = {
   // Nummern, Kreise und Preise hängen von anderen Artikeln ab
   serialize: 'article',
   decorate: (recs, { tx }) => decorateNumberLock(tx, recs),
-  complete: (a, existing, ctx) => completeArticleInput(articles as never, a, existing, ctx),
+  complete: (a, existing, ctx) => {
+    // Terminbuchung ohne Angabe, wer sie anbietet (z. B. über die Schnittstelle): bisherige, sonst die zuständige Person
+    if (a.bookingUserIds === undefined) a.bookingUserIds = existing?.bookingUserIds?.length ? existing.bookingUserIds : [a.responsibleUserId ?? ctx.actor.user.id];
+    return completeArticleInput(articles as never, a, existing, ctx);
+  },
   validate: async (a, existing, ctx) => {
     const { tx } = ctx;
     const e = required(!!a.title.trim(), 'title', 'Titel ist erforderlich.');
@@ -445,6 +452,8 @@ export const articles: EntityDef<Article, ArticleInput> = {
     if (a.description.length > RICH_TEXT_MAX) e.push({ field: 'description', message: 'Beschreibung ist zu lang.' });
     if (a.shippingCost != null && !(a.shippingCost >= 0 && a.shippingCost <= 1_000_000)) e.push({ field: 'shippingCost', message: 'Versandkosten müssen 0 oder mehr sein.' });
     e.push(...articleLinkIssues(a.links));
+    if (a.bookingMinutes != null && !(a.bookingMinutes >= 5 && a.bookingMinutes <= BOOKING_MINUTES_MAX)) e.push({ field: 'bookingMinutes', message: `Dauer zwischen 5 und ${BOOKING_MINUTES_MAX} Minuten.` });
+    e.push(...bookingFieldIssues(a));
     return e;
   },
   // Altversion: SK = EK + Aufwand; Beschreibung als bereinigter formatierter Text
@@ -454,6 +463,9 @@ export const articles: EntityDef<Article, ArticleInput> = {
     // Versand nur bei Produkten, die nicht digital sind (Online-Shop 20.12.2026)
     if (a.kind !== 'product' || a.digital) Object.assign(a, { shippingMethodId: null, shippingCost: null });
     if (a.kind !== 'product') a.digital = false;
+    // Terminbuchung (Regel 190) nur bei Dienstleistungen mit Dauer
+    Object.assign(a, normalizeBookingFields(a));
+    a.variants = normalizeBookingVariants(a);
     // SLAs (20.12.2026): Service-Level nur bei Abo-Artikeln
     if (a.billing !== 'subscription') a.slaLevelId = null;
     if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);
@@ -464,6 +476,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
   // ein Duplikat zeigt Kunden erst etwas, wenn man es einschaltet
   duplicate: (d) => {
     d.pageEnabled = false;
+    d.bookingOpen = false;
     d.number = ''; // Nummern sind eindeutig: das Duplikat erhält eigene
     for (const v of d.variants as ArticleVariant[]) v.number = '';
   },

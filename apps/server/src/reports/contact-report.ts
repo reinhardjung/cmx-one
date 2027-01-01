@@ -458,7 +458,7 @@ const safeName = (s: string) => s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replac
 export const contactReportFileName = (customer: string, p: Period) => `Kundenbericht ${safeName(customer)} ${p.start} bis ${addDays(p.end, -1)}.pdf`;
 
 /** Standard-E-Mail des Kontakts (wie Spalte E-Mail der Kontaktliste: Kontakt, sonst Hauptansprechpartner) */
-async function contactEmail(db: Queryable, contactId: string): Promise<string | null> {
+export async function contactEmail(db: Queryable, contactId: string): Promise<string | null> {
   const r = (
     await db.query(
       `SELECT COALESCE(

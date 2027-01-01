@@ -70,9 +70,10 @@ ul{list-style:none;margin:0;padding:0}li+li{border-top:1px solid var(--line)}
 .rec li{display:grid;grid-template-columns:96px minmax(0,1fr) 140px 150px auto;gap:2px 14px;align-items:center;padding:11px 0}
 .no{font-weight:600;overflow-wrap:anywhere}.date{color:var(--sub)}.sum{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .chip{display:inline-block;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:600;background:var(--warnbg);color:var(--warn)}.chip.paid{background:var(--okbg);color:var(--ok)}
-.rest{display:block;color:var(--sub);font-size:13px;margin-top:2px}
+.apt li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:11px 0}.rest{display:block;color:var(--sub);font-size:13px;margin-top:2px}
 .do{display:flex;gap:8px}.do a{padding:9px 13px;border-radius:11px;background:var(--tile);color:inherit;text-decoration:none;font-size:14px;font-weight:600}
 @media(max-width:760px){.rec li{grid-template-columns:minmax(0,1fr) auto;padding:14px 0}.no{order:1}.sum{order:2;font-weight:600}.date{order:3}.st{order:4;text-align:right}.do{order:5;grid-column:1/-1;margin-top:8px}.do a{flex:1;text-align:center;padding:12px}}
+.apt .do a{white-space:nowrap}
 a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--text);outline-offset:2px}`;
 
 const page = (f: PortalFrame, title: string, body: string, o: { wide?: boolean; signedIn?: boolean; script?: boolean } = {}) =>
@@ -101,7 +102,16 @@ const row = (f: PortalFrame, r: PortalReceipt) => {
   const url = `${html(f.base)}/rechnung/${r.id}`;
   return `<li><span class="date">${dateText(r.date)}</span><span class="no">${html(r.number)}</span><span class="sum">${html(r.amount)}</span><span class="st"><span class="chip ${r.status}">${STATUS[r.status]}</span>${r.rest ? `<span class="rest">offen ${html(r.rest)}</span>` : ''}</span><span class="do"><a href="${url}" target="_blank" rel="noopener" aria-label="${html(r.number)} ansehen">Ansehen</a><a href="${url}/pdf" aria-label="${html(r.number)} als PDF herunterladen">Download</a></span></li>`;
 };
-export function portalOverviewHtml(f: PortalFrame, o: { firm: string; more: boolean; receipts: PortalReceipt[] }): string {
+/** Termine (Regel 190): offene Terminwahl, kommende Termine und Dienstleistungen, die ohne Kauf buchbar sind */
+export interface PortalBooking {
+  title: string;
+  /** „Dienstag, 05.01.2027, 14:00 bis 14:30 Uhr“; '' = noch zu wählen */
+  when: string;
+  url: string;
+  action: 'Termin wählen' | 'Ändern' | 'Ansehen' | 'Termin buchen';
+}
+const bookingRow = (b: PortalBooking) => `<li><span><span class="no">${html(b.title)}</span>${b.when ? `<span class="rest">${html(b.when)}</span>` : ''}</span><span class="do"><a href="${html(b.url)}" aria-label="${html(b.title)}: ${b.action}">${b.action}</a></span></li>`;
+export function portalOverviewHtml(f: PortalFrame, o: { firm: string; more: boolean; receipts: PortalReceipt[]; bookings?: PortalBooking[] }): string {
   const one = PORTAL_RECEIPT_TYPES.length === 1;
   const sections = PORTAL_RECEIPT_TYPES.map((t) => {
     const list = o.receipts.filter((r) => r.type === t);
@@ -109,7 +119,7 @@ export function portalOverviewHtml(f: PortalFrame, o: { firm: string; more: bool
     return `${one ? '' : `<h2>${SECTION[t]}</h2>`}<ul class="rec">${list.map((r) => row(f, r)).join('')}</ul>`;
   }).join('');
   const title = one ? SECTION[PORTAL_RECEIPT_TYPES[0]!] : 'Belege';
-  return page(f, title, `<h1>${title}</h1><p class="sub">${html(o.firm)}${o.more ? ` · <a href="${html(f.base)}/">Andere Firma</a>` : ''}</p>${sections}`, { wide: true, signedIn: true });
+  return page(f, title, `<h1>${title}</h1><p class="sub">${html(o.firm)}${o.more ? ` · <a href="${html(f.base)}/">Andere Firma</a>` : ''}</p>${sections}${o.bookings?.length ? `<h2>Termine</h2><ul class="apt">${o.bookings.map(bookingRow).join('')}</ul>` : ''}`, { wide: true, signedIn: true });
 }
 
 export const portalMail = (company: string, url: string): { subject: string; text: string } => ({

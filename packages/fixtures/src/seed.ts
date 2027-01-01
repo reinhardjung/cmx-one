@@ -300,6 +300,7 @@ const variant = (n: number, number: string, vk: number, unit: string): Article['
   onlineShop: n !== 2,
   parts: [],
   partsPrice: 'calculated',
+  bookingUsers: [],
 });
 
 const article = (n: number, title: string, number: string, cat: string, desc: string, vk: number, unit: string, kind: Article['kind']): Article => ({
@@ -326,6 +327,10 @@ const article = (n: number, title: string, number: string, cat: string, desc: st
   suppliers: [],
   fileIds: [],
   pageEnabled: false,
+  bookingMinutes: null,
+  bookingMeet: false,
+  bookingOpen: false,
+  bookingUserIds: [],
   publicFileIds: [],
   links: [],
   notes: [],

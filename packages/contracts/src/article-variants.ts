@@ -16,12 +16,12 @@ export const articleShapeLabel = (a: Pick<Article, 'structure' | 'variants'>): s
 
 export const newArticleVariant = (id: Id, init: Partial<ArticleVariant> = {}): ArticleVariant => ({
   id, isDefault: true, name: '', number: '', quantity: null, size: '', color: '', unitId: null, purchasePrice: null, effort: null, salesPrice: null, costPrice: null,
-  status: 'available', receiptDescription: '', onlineShop: false, parts: [], partsPrice: 'calculated', ...init,
+  status: 'available', receiptDescription: '', onlineShop: false, parts: [], partsPrice: 'calculated', bookingUsers: [], ...init,
 });
 
 /** Kopie einer Variante samt Stückliste: neue IDs, Nummer vergibt der Server, nicht Standard und nicht im Shop */
 export const duplicateVariant = (v: ArticleVariant, name: string, newId: () => Id): ArticleVariant => ({
-  ...structuredClone(v), id: newId(), number: '', name: [name, 'Kopie'].filter(Boolean).join(' '), isDefault: false, onlineShop: false, parts: (v.parts ?? []).map((p) => ({ ...p, id: newId() })),
+  ...structuredClone(v), id: newId(), number: '', name: [name, 'Kopie'].filter(Boolean).join(' '), isDefault: false, onlineShop: false, parts: (v.parts ?? []).map((p) => ({ ...p, id: newId() })), bookingUsers: (v.bookingUsers ?? []).map((u) => ({ ...u, id: newId() })),
 });
 
 /** «Umwandeln»: Grund, warum es nicht geht; null = möglich */
@@ -53,6 +53,7 @@ export function completeArticle(input: Partial<ArticleInput>, existing: Pick<Art
     if (legacy) v.parts = legacy.map((p) => ({ ...p, id: i ? newId() : p.id }));
     v.partsPrice ??= (legacy && a.partsPrice) || old?.partsPrice || 'calculated';
     v.parts ??= structuredClone(old?.parts) ?? [];
+    v.bookingUsers ??= structuredClone(old?.bookingUsers) ?? [];
   });
   a.structure ??= legacy && a.variants.length === 1 ? 'parts' : (existing?.structure ?? 'variants');
   for (const v of a.variants) {

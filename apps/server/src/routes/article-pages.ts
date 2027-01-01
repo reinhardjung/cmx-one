@@ -60,7 +60,7 @@ const add = (m: Map<string, number[]>, k: string, w: number) => {
 const secret = randomBytes(32);
 const sign = (t: string) => createHmac('sha256', secret).update(t).digest('base64url');
 export const helpStamp = (at = Date.now()) => `${at}.${sign(String(at))}`;
-function stampAge(raw: string): number | null {
+export function stampAge(raw: string): number | null {
   const m = /^(\d{13})\.([A-Za-z0-9_-]{43})$/.exec(raw);
   if (!m || !timingSafeEqual(Buffer.from(m[2]!), Buffer.from(sign(m[1]!)))) return null;
   return Date.now() - Number(m[1]);

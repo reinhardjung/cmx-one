@@ -3,6 +3,7 @@ import {
   lightFromPlain,
   lightToPlain,
   ApiError,
+  busyIcs,
   eventCanonical,
   eventInWindow,
   eventToIcs,
@@ -190,8 +191,15 @@ async function syncCalendar(db: Db, dav: CalDavClient, actor: Actor, n: Counter)
     if (n.notes.length < 3) n.notes.push(errText(e));
     if (b) await set(b, { state: 'failed', error: errText(e) });
   };
-  const skip = (href: string, etag: string, reason: 'recurring' | 'invalid' | 'old' | 'orphan') =>
-    db.query('INSERT INTO calendar_sync_skip (user_id, href, etag, reason) VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, href) DO UPDATE SET etag = EXCLUDED.etag, reason = EXCLUDED.reason', [userId, href, etag, reason]);
+  // Serientermine zählen für die Terminbuchung als belegt (Regel 190): nur ihre Zeitangaben merken, nie Titel oder Orte
+  const skip = (href: string, etag: string, reason: 'recurring' | 'invalid' | 'old' | 'orphan', ics = '') =>
+    db.query('INSERT INTO calendar_sync_skip (user_id, href, etag, reason, busy_ics) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (user_id, href) DO UPDATE SET etag = EXCLUDED.etag, reason = EXCLUDED.reason, busy_ics = EXCLUDED.busy_ics', [
+      userId,
+      href,
+      etag,
+      reason,
+      reason === 'recurring' ? (busyIcs(ics) ?? '') : '',
+    ]);
 
   /* ---- gebundene Einträge */
   for (const b of binds) {
@@ -230,6 +238,8 @@ async function syncCalendar(db: Db, dav: CalDavClient, actor: Actor, n: Counter)
       if (rEtag !== b.etag) {
         if (!fetched) throw new DavError('Eintrag konnte nicht aus dem Kalender gelesen werden.', 404);
         const p = parseEventIcs(fetched.card);
+        if (!p.ok && p.reason === 'recurring') await skip(b.href, rEtag, 'recurring', fetched.card);
+        else if (skips.has(b.href)) await db.query('DELETE FROM calendar_sync_skip WHERE user_id = $1 AND href = $2', [userId, b.href]);
         if (!p.ok) throw new DavError(p.reason === 'recurring' ? 'Der Eintrag ist im Kalender ein Serientermin geworden und wird nicht mehr abgeglichen.' : 'Der Eintrag im Kalender ist ungültig.', 422);
         ev = p.event;
         remoteCanon = eventCanonical(ev);
@@ -295,7 +305,7 @@ async function syncCalendar(db: Db, dav: CalDavClient, actor: Actor, n: Counter)
       if (!item) throw new DavError('Eintrag konnte nicht aus dem Kalender gelesen werden.', 404);
       const p = parseEventIcs(item.card);
       if (!p.ok) {
-        await skip(href, etag, p.reason);
+        await skip(href, etag, p.reason, item.card);
         n.skipped++;
         continue;
       }

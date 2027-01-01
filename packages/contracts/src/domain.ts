@@ -319,6 +319,8 @@ export interface ArticleVariant {
   /** Stückliste dieser Variante (Regel 147); EK, Aufwand und bei `calculated` auch der VK folgen aus den Komponenten */
   parts?: ArticlePart[];
   partsPrice?: PartsPrice;
+  /** wer diese Variante anbietet (Regel 190), leer = wie im Artikel */
+  bookingUsers?: { id: Id; userId: Id | null }[];
 }
 
 export interface ArticleSupplier {
@@ -375,6 +377,12 @@ export interface Article extends RecordMeta {
   digital: boolean;
   shippingMethodId: Id | null;
   shippingCost: number | null;
+  /** Terminbuchung (Regel 190), nur bei Dienstleistungen: Dauer in Minuten (null = kein Termin), Online-Meeting, auch ohne Kauf buchbar */
+  bookingMinutes?: number | null;
+  bookingMeet?: boolean;
+  bookingOpen?: boolean;
+  /** wer die Dienstleistung anbietet (Benutzer) */
+  bookingUserIds?: Id[];
   /** SLAs (20.12.2026): Service-Level bei Abo-Artikeln (Nachschlagetabelle „Service-Level“, Tickets) */
   slaLevelId?: Id | null;
   structure?: ArticleStructure;

@@ -365,6 +365,13 @@ import {
   isStatusLookup,
   isKindLookup,
   normalizeArticleBilling,
+  normalizeBookingFields,
+  normalizeBookingVariants,
+  BOOKING_DEFAULTS,
+  bookingCalendarUrl,
+  bookingSettingsIssues,
+  bookingFieldIssues,
+  parseSurcharge,
   LOOKUP_KIND_TEXT,
   resolveStatus,
   STATUS_CATEGORY_TEXT,
@@ -1555,13 +1562,14 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       ...numberIssues,
       ...partOwners(st, ctx.id).filter((x) => x.currency !== a.currency).slice(0, 1).map((x) => ({ field: 'currency', message: `Dieser Artikel ist Teil der Stückliste von «${x.title}» in ${x.currency}.` })),
       ...articleLinkIssues(a.links),
+      ...bookingFieldIssues(a),
     ],
     prepare: (a, existing, st) => {
       for (const v of existing?.variants ?? []) if (!a.variants.some((x) => x.id === v.id)) checkVariantUnused(st, existing!, v.id);
       st.articleNumbers = numberBook(st).map(({ title: _t, ...r }) => r); // auch die bisherigen Nummern bleiben vergeben
       delete (a as { parts?: unknown }).parts;
       delete (a as { partsPrice?: unknown }).partsPrice;
-      return { publicFileIds: (a.publicFileIds ?? []).filter((f) => a.fileIds.includes(f)), variants: a.variants.map(withVariantCost), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a) };
+      return { publicFileIds: (a.publicFileIds ?? []).filter((f) => a.fileIds.includes(f)), variants: normalizeBookingVariants(a).map(withVariantCost), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a), ...normalizeBookingFields(a) };
     },
     // neue Preise: alle Artikel darüber nachführen, über alle Stufen (wie Backend refreshPartOwners)
     after: (a, st) => {
@@ -1581,6 +1589,8 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       if (issue) throw new ApiError('conflict', `Stückliste: ${issue.message}`);
     },
   });
+
+  const bookingPeople = () => users.map((u) => ({ id: u.id, name: u.displayName, ready: !!db.state.booking?.[u.id]?.enabled && db.state.booking[u.id]!.hours.length > 0, surcharge: db.state.bookingSurcharges?.[u.id] ?? null }));
 
   /** Zugeordnete Bankzahlungen eines Belegs (wie Backend decorate; Zahlungen im Papierkorb zählen nicht). */
   const assignedOf = (st: DbState, receiptId: Id) =>
@@ -6213,6 +6223,45 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       async resolveConflict() {
         await gate('tasks.write', 'write');
         throw new ApiError('not_found', 'Kein offener Konflikt für diesen Termin.');
+      },
+    },
+    booking: {
+      async settings() {
+        await gate('tasks.read', 'read');
+        return structuredClone(db.state.booking?.[user().id] ?? BOOKING_DEFAULTS);
+      },
+      async save(input) {
+        await gate('tasks.write', 'write');
+        const errs = bookingSettingsIssues(input);
+        if (errs.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', errs);
+        const cur = db.state.booking?.[user().id]?.calendars ?? [];
+        const calendars = input.calendars.map((c) => {
+          const old = cur.find((x) => x.id === c.id);
+          return { id: old?.id ?? uuid(), label: c.label.trim(), host: c.url !== undefined ? new URL(bookingCalendarUrl(c.url)!).hostname : (old?.host ?? ''), lastSuccessAt: c.url !== undefined ? new Date().toISOString() : (old?.lastSuccessAt ?? null), error: null };
+        });
+        const hours = [...input.hours].sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
+        (db.state.booking ??= {})[user().id] = { enabled: input.enabled, leadHours: input.leadHours, hours, calendars };
+        audit('booking_settings', user().id, 'update', `Terminbuchung ${input.enabled ? 'eingeschaltet' : 'ausgeschaltet'}, buchbare Zeiten gespeichert`);
+        db.persist();
+        return structuredClone(db.state.booking![user().id]!);
+      },
+      async people() {
+        await gate('articles.read', 'read');
+        return bookingPeople();
+      },
+      async saveSurcharges(input) {
+        await gate('settings.manage', 'write');
+        const parsed = input.map((x) => ({ ...x, value: parseSurcharge(x.surcharge) }));
+        const bad = parsed.filter((x) => x.value === undefined);
+        if (bad.length) throw new ApiError('validation', 'Bitte Eingaben prüfen.', bad.map((x) => ({ field: `surcharge.${x.userId}`, message: 'Zum Beispiel 50% oder 50.' })));
+        for (const x of parsed) {
+          db.state.bookingSurcharges ??= {};
+          if (x.value) db.state.bookingSurcharges[x.userId] = x.value;
+          else delete db.state.bookingSurcharges[x.userId];
+        }
+        audit('booking_settings', user().id, 'update', 'Zuschläge je Mitarbeiter gespeichert');
+        db.persist();
+        return bookingPeople();
       },
     },
     addressBooks: {
