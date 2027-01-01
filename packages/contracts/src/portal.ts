@@ -108,7 +108,7 @@ export interface PortalBooking {
   /** „Dienstag, 05.01.2027, 14:00 bis 14:30 Uhr“; '' = noch zu wählen */
   when: string;
   url: string;
-  action: 'Termin wählen' | 'Verschieben' | 'Ansehen' | 'Termin buchen';
+  action: 'Termin wählen' | 'Ändern' | 'Ansehen' | 'Termin buchen';
 }
 const bookingRow = (b: PortalBooking) => `<li><span><span class="no">${html(b.title)}</span>${b.when ? `<span class="rest">${html(b.when)}</span>` : ''}</span><span class="do"><a href="${html(b.url)}" aria-label="${html(b.title)}: ${b.action}">${b.action}</a></span></li>`;
 export function portalOverviewHtml(f: PortalFrame, o: { firm: string; more: boolean; receipts: PortalReceipt[]; bookings?: PortalBooking[] }): string {

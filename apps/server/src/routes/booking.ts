@@ -16,7 +16,7 @@ import { stat } from 'node:fs/promises';
 import { actorOf, type AppDeps } from '../app';
 import { audit } from '../audit';
 import { encField, KeyRing } from '../auth/keys';
-import { BOOKABLE_SQL, bookingByToken, bookingNow, bookSlot, canMove, freeDays, hostFor, joinUrlOf, newRoom, NotBookable, readCalendar, refreshHost, slotsOf, SlotTaken, type Booking } from '../booking/core';
+import { BOOKABLE_SQL, bookingByToken, bookingNow, bookSlot, cancelSlot, canMove, leadHoursOf, freeDays, hostFor, joinUrlOf, newRoom, NotBookable, readCalendar, refreshHost, slotsOf, SlotTaken, type Booking } from '../booking/core';
 import { companyName } from '../booking/mail';
 import { runCalendarSync } from '../dav/calendar-sync';
 import { withTx, type Queryable, type Tx } from '../db/pool';
@@ -43,6 +43,7 @@ function allow(key: string, max: number): boolean {
   hits.set(key, [...at, now]);
   return true;
 }
+const START_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 export const resetBookingLimits = () => hits.clear();
 
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
@@ -165,7 +166,7 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
   };
   type Found = NonNullable<Awaited<ReturnType<typeof find>>>;
 
-  const render = async (f: Found, o: Pick<BookingPageOptions, 'embed' | 'from' | 'move' | 'done' | 'error'> & { values?: BookingContactInput }, status = 200): Promise<RawResponse> => {
+  const render = async (f: Found, o: Pick<BookingPageOptions, 'embed' | 'day' | 'month' | 'time' | 'move' | 'cancel' | 'done' | 'error'> & { values?: BookingContactInput }, status = 200): Promise<RawResponse> => {
     const b = f.booking;
     const slots = b ? await slotsOf(db, b.id) : [];
     const minutes = b?.minutes ?? f.article!.booking_minutes;
@@ -173,6 +174,7 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     const host = await hostFor(db, b?.article_id ?? f.article!.id, b?.user_id ?? null);
     const need = !b?.closed && (!!moving || slots.length < (b?.quantity ?? 1));
     const free = host ? await freeDays(db, host, minutes, moving?.appointmentId ?? null) : { leadHours: 24, days: [] };
+    const lead = b ? await leadHoursOf(db, b.user_id) : 0;
     const movable = (start: string) => !!host && !b?.closed && canMove(start, free.leadHours);
     const view: BookingPageView = {
       title: b?.title ?? f.article!.title,
@@ -181,10 +183,10 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
       company: await companyName(db),
       logo: !!(await logoFile()),
       quantity: b?.closed ? slots.length : (b?.quantity ?? 1),
-      slots: slots.map((s) => ({ position: s.position, start: s.start, joinUrl: joinUrlOf(config, b!, s), movable: movable(s.start), past: Date.parse(s.start) + minutes * 60_000 < bookingNow() })),
+      slots: slots.map((s) => ({ position: s.position, start: s.start, joinUrl: joinUrlOf(config, b!, s), movable: movable(s.start), cancellable: canMove(s.start, lead), past: Date.parse(s.start) + minutes * 60_000 < bookingNow() })),
     };
     return page(
-      bookingPageHtml(view, { base: f.base, embed: o.embed, days: need ? free.days : [], from: o.from, move: moving && movable(moving.start) ? moving.position : null, contact: b ? null : { stamp: helpStamp(), values: o.values }, done: o.done, error: o.error }),
+      bookingPageHtml(view, { base: f.base, embed: o.embed, days: need ? free.days : [], day: o.day, month: o.month, time: o.time, move: moving && movable(moving.start) ? moving.position : null, cancel: slots.some((s) => s.position === o.cancel && canMove(s.start, lead)) ? o.cancel : null, contact: b ? null : { stamp: helpStamp(), values: o.values }, done: o.done, error: o.error }),
       o.embed,
       status,
     );
@@ -195,9 +197,9 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     const embed = req.query.get('einbetten') === '1';
     const f = await find(req.params.code ?? '');
     if (!f) return gone(embed);
-    const ab = req.query.get('ab') ?? '';
+    const pick = (k: string, re: RegExp) => ((v) => (re.test(v) ? v : null))(req.query.get(k) ?? '');
     const done = req.query.get('ok');
-    return render(f, { embed, from: /^\d{4}-\d{2}-\d{2}$/.test(ab) ? ab : null, move: position(req.query.get('termin')), done: done === 'gebucht' ? 'booked' : done === 'verschoben' ? 'moved' : null });
+    return render(f, { embed, day: pick('tag', /^\d{4}-\d{2}-\d{2}$/), month: pick('monat', /^\d{4}-(0[1-9]|1[0-2])$/), time: pick('zeit', START_RE), move: position(req.query.get('termin')), cancel: position(req.query.get('absagen')), done: done === 'gebucht' ? 'booked' : done === 'verschoben' ? 'moved' : done === 'abgesagt' ? 'cancelled' : null });
   }, { public: true });
 
   r.get('/termin/:code/logo', async () => {
@@ -219,9 +221,21 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
     if (!allow(`ip:${ip}`, f.booking ? 30 : 8) || (f.article && !allow('offen', 60))) return page(bookingMessageHtml('Gerade nicht möglich', 'Es kamen viele Anfragen auf einmal. Bitte in einigen Minuten noch einmal versuchen.', { embed }), embed, 429, { 'Retry-After': '600' });
     const start = form.get('start') ?? '';
     const move = f.booking ? position(form.get('termin')) : null;
-    const from = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(start) && !Number.isNaN(Date.parse(start)) ? zoneDay(start) : null;
+    const day = START_RE.test(start) && !Number.isNaN(Date.parse(start)) ? zoneDay(start) : null;
     let values: BookingContactInput | undefined;
-    const again = (error: string, status = 422) => render(f, { embed, from, move, done: null, error, values }, status);
+    const again = (error: string, status = 422) => render(f, { embed, day, month: null, time: day && start, move, cancel: null, done: null, error, values }, status);
+
+    const cancel = f.booking ? position(form.get('absagen')) : null;
+    if (f.booking && cancel !== null) {
+      try {
+        await cancelSlot(db, f.booking.id, cancel, systemActor);
+      } catch (e) {
+        if (e instanceof NotBookable) return again(e.message);
+        throw e;
+      }
+      if (f.booking.user_id) void runCalendarSync(db, keys, f.booking.user_id, log).catch(() => undefined);
+      return new RawResponse(303, { ...HEAD, Location: `/termin/${f.booking.token}?ok=abgesagt${embed ? '&einbetten=1' : ''}` }, null);
+    }
 
     if (f.article) {
       const get = (k: keyof BookingContactInput, multi = false) => {
@@ -237,7 +251,7 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
       if (!values.name) return again('Bitte den Namen eintragen.');
       if (!isEmail(values.email)) return again('Bitte eine gültige E-Mail-Adresse eintragen.');
     }
-    if (!from) return again('Bitte eine Zeit wählen.');
+    if (!day) return again('Bitte eine Zeit wählen.');
 
     const host = await hostFor(db, f.booking?.article_id ?? f.article!.id, f.booking?.user_id ?? null);
     if (host) await refreshHost(db, keys, host);
@@ -264,7 +278,7 @@ export function registerBookingRoutes(r: Router, { db, config, log = () => undef
         [v.email, zoneDay(bookingNow())],
       )
     ).rows[0].n as number;
-    if (open >= MAX_OPEN) throw new NotBookable(`Für diese E-Mail-Adresse sind schon ${MAX_OPEN} Termine gebucht. Über den Link in der Bestätigung lassen sie sich verschieben.`);
+    if (open >= MAX_OPEN) throw new NotBookable(`Für diese E-Mail-Adresse sind schon ${MAX_OPEN} Termine gebucht. Über den Link in der Bestätigung lassen sie sich verschieben oder absagen.`);
     const id = randomUUID();
     await tx.query(
       `INSERT INTO booking (id, source, article_id, title, minutes, meet, room, contact_id, name, email, message) VALUES ($1, 'open', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,

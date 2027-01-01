@@ -141,7 +141,7 @@ export const BOOKING_TOKEN_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 /** Adresse der Terminwahl: nach dem Kauf mit eigener Kennung, offen mit der Artikelnummer */
 export const bookingUrl = (origin: string, code: string, embed = false): string => `${origin.replace(/\/$/, '')}/termin/${code}${embed ? '?einbetten=1' : ''}`;
 
-export type BookingMailKind = 'invite' | 'reminder' | 'confirm' | 'moved';
+export type BookingMailKind = 'invite' | 'reminder' | 'confirm' | 'moved' | 'cancelled';
 export interface BookingMailFacts {
   title: string;
   minutes: number;
@@ -160,31 +160,33 @@ const bye = (company: string) => `Freundliche Grüsse${company ? `\n${company}` 
 export function bookingMail(kind: BookingMailKind, f: BookingMailFacts): { subject: string; text: string } {
   const what = `${f.title}, ${bookingLength(f.minutes)}${f.meet ? ', online' : ''}`;
   const parts = (subject: string, ...lines: string[]) => ({ subject, text: [hello(f.name), ...lines, bye(f.company)].join('\n\n') });
-  if (kind === 'invite') return parts(`Termin wählen: ${f.title}`, `Vielen Dank für den Kauf. Jetzt ${f.open === 1 ? 'lässt sich der Termin' : `lassen sich die ${f.open} Termine`} wählen:\n${what}`, f.url, 'Über denselben Link lässt sich ein Termin später verschieben.');
+  if (kind === 'invite') return parts(`Termin wählen: ${f.title}`, `Vielen Dank für den Kauf. Jetzt ${f.open === 1 ? 'lässt sich der Termin' : `lassen sich die ${f.open} Termine`} wählen:\n${what}`, f.url, 'Über denselben Link lässt sich ein Termin später verschieben oder absagen.');
   if (kind === 'reminder') return parts(`Termin noch offen: ${f.title}`, `Es ist noch kein Termin gewählt:\n${what}`, `Hier stehen die freien Zeiten:\n${f.url}`);
   const when = f.start ? bookingWhen(f.start, f.minutes) : '';
+  if (kind === 'cancelled') return parts(`Termin abgesagt: ${f.title}`, `Dieser Termin ist abgesagt:\n${f.title}\n${when}`, ...(f.open > 0 ? [`Hier lässt sich ein neuer Termin wählen:\n${f.url}`] : []));
   return parts(
     `${kind === 'moved' ? 'Termin verschoben' : 'Termin gebucht'}: ${f.title}`,
     `${kind === 'moved' ? 'Der neue Termin:' : 'Der Termin:'}\n${f.title}\n${when}`,
     ...(f.joinUrl ? [`Das Gespräch findet online statt. Bitte zur vereinbarten Zeit diesen Link öffnen:\n${f.joinUrl}`] : []),
     ...(f.open > 0 ? [`Noch zu wählen: ${f.open === 1 ? 'ein Termin' : `${f.open} Termine`}\n${f.url}`] : []),
-    `Passt die Zeit nicht mehr? Hier lässt sich der Termin verschieben:\n${f.url}`,
+    `Passt die Zeit nicht mehr? Hier lässt sich der Termin verschieben oder absagen:\n${f.url}`,
   );
 }
 /** E-Mail an die Person, bei der gebucht wurde */
-export function bookingHostMail(f: { title: string; minutes: number; start: IsoDateTime; customer: string; email: string; moved: boolean; url: string; noMeet: boolean }): { subject: string; text: string } {
+export function bookingHostMail(f: { title: string; minutes: number; start: IsoDateTime; customer: string; email: string; change: 'booked' | 'moved' | 'cancelled'; url: string; noMeet: boolean }): { subject: string; text: string } {
+  const [subject, verb] = { booked: ['Neuer Termin', 'gebucht'], moved: ['Termin verschoben', 'verschoben'], cancelled: ['Termin abgesagt', 'abgesagt'] }[f.change] as [string, string];
   return {
-    subject: `${f.moved ? 'Termin verschoben' : 'Neuer Termin'}: ${f.title} mit ${f.customer}`,
-    text: [`${f.customer}${f.email ? ` (${f.email})` : ''} hat einen Termin ${f.moved ? 'verschoben' : 'gebucht'}:\n${f.title}\n${bookingWhen(f.start, f.minutes)}`, `Termin in CMX One:\n${f.url}`, ...(f.noMeet ? ['Der Meet-Link fehlt, weil Online-Meetings in dieser Installation nicht eingerichtet sind. Bitte gib dem Kunden selbst Bescheid, wie ihr euch trefft.'] : [])].join('\n\n'),
+    subject: `${subject}: ${f.title} mit ${f.customer}`,
+    text: [`${f.customer}${f.email ? ` (${f.email})` : ''} hat einen Termin ${verb}:\n${f.title}\n${bookingWhen(f.start, f.minutes)}`, ...(f.url ? [`Termin in CMX One:\n${f.url}`] : []), ...(f.noMeet ? ['Der Meet-Link fehlt, weil Online-Meetings in dieser Installation nicht eingerichtet sind. Bitte gib dem Kunden selbst Bescheid, wie ihr euch trefft.'] : [])].join('\n\n'),
   };
 }
 /** Kalendereintrag für den Kunden; eine höhere Folgenummer ersetzt den früheren Eintrag */
-export function bookingIcs(f: { uid: string; sequence: number; title: string; company: string; start: IsoDateTime; minutes: number; joinUrl: string; url: string; now: IsoDateTime }): string {
+export function bookingIcs(f: { uid: string; sequence: number; title: string; company: string; start: IsoDateTime; minutes: number; joinUrl: string; url: string; now: IsoDateTime; cancelled?: boolean }): string {
   const end = Date.parse(f.start) + f.minutes * MIN;
   const ics = eventToIcs(
     {
       title: [f.title, f.company].filter(Boolean).join(' · '),
-      description: [f.joinUrl ? `Am Meeting teilnehmen: ${f.joinUrl}` : '', `Termin verschieben: ${f.url}`].filter(Boolean).join('\n'),
+      description: [f.joinUrl ? `Am Meeting teilnehmen: ${f.joinUrl}` : '', `Termin verschieben oder absagen: ${f.url}`].filter(Boolean).join('\n'),
       location: f.joinUrl,
       allDay: false,
       startDate: zoneDay(f.start),
@@ -195,7 +197,7 @@ export function bookingIcs(f: { uid: string; sequence: number; title: string; co
     f.uid,
     f.now,
   );
-  return ics.replace('CALSCALE:GREGORIAN', 'CALSCALE:GREGORIAN\r\nMETHOD:PUBLISH').replace('BEGIN:VEVENT', `BEGIN:VEVENT\r\nSEQUENCE:${f.sequence}`);
+  return ics.replace('CALSCALE:GREGORIAN', 'CALSCALE:GREGORIAN\r\nMETHOD:PUBLISH').replace('BEGIN:VEVENT', `BEGIN:VEVENT\r\nSEQUENCE:${f.sequence}${f.cancelled ? '\r\nSTATUS:CANCELLED' : ''}`);
 }
 
 /* ------------------------------------------------------------------------------------------ Seite */
@@ -215,81 +217,137 @@ export interface BookingPageView {
   logo: boolean;
   quantity: number;
   /** gebuchte Termine */
-  slots: { position: number; start: IsoDateTime; joinUrl: string; movable: boolean; past: boolean }[];
+  slots: { position: number; start: IsoDateTime; joinUrl: string; movable: boolean; cancellable: boolean; past: boolean }[];
 }
 export interface BookingPageOptions {
   /** /termin/<Code> */
   base: string;
   embed: boolean;
   days: FreeDay[];
-  /** ab diesem Tag anzeigen */
-  from: IsoDate | null;
+  /** gewählter Tag, angezeigter Monat (JJJJ-MM) und gewählte Zeit; null = erster freier Tag, noch keine Zeit */
+  day: IsoDate | null;
+  month: string | null;
+  time: IsoDateTime | null;
   /** diesen gebuchten Termin verschieben */
   move: number | null;
+  /** Rückfrage vor dem Absagen dieses gebuchten Termins */
+  cancel: number | null;
   /** offene Buchung ohne Kauf: Angaben zur Person, signierter Zeitpunkt des Ladens */
   contact: { stamp: string; values?: BookingContactInput } | null;
-  /** gerade gebucht oder verschoben */
-  done: 'booked' | 'moved' | null;
+  /** gerade gebucht, verschoben oder abgesagt */
+  done: 'booked' | 'moved' | 'cancelled' | null;
   error?: string;
 }
 
 const attr = (s: string) => escapeHtml(s).replace(/"/g, '&quot;');
-const PAGE_DAYS = 5;
-const CSS = `.times{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:8px}
-fieldset{border:0;margin:18px 0 0;padding:0;min-width:0}legend{font-weight:650;font-size:15px;padding:0;margin-bottom:8px}
-.t{position:relative;margin:0}.t input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.t span{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--tile);font-variant-numeric:tabular-nums}
-.t input:checked+span{background:var(--brand);color:var(--ink);border-color:var(--brand)}.t input:focus-visible+span{outline:3px solid var(--text);outline-offset:2px}
-.nav{display:flex;justify-content:space-between;gap:12px;margin-top:16px}.nav a,.go a{color:inherit;font-weight:600;font-size:15px;display:inline-block;padding:8px 0}
-.slot{background:var(--tile);border-radius:14px;padding:12px 16px;margin-top:12px}.slot b{display:block}.go{display:flex;flex-wrap:wrap;gap:0 18px}
-.ok{background:#e2f5e9;color:#17663a;border-radius:12px;padding:10px 14px;margin:0 0 14px;font-weight:600}
-@media(prefers-color-scheme:dark){.ok{background:#17352a;color:#8fe0ae}}
-input[type=radio]{padding:0}`;
+const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const ICONS = {
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7v5l3 2',
+  video: 'M4 7h10a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1ZM15 11l6-3v8l-6-3',
+  calendar: 'M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM4 10h16M8 3v4M16 3v4',
+  left: 'M15 6l-6 6 6 6',
+  right: 'M9 6l6 6-6 6',
+  check: 'M5 12l5 5 9-10',
+} as const;
+const icon = (k: keyof typeof ICONS) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[k]}"/></svg>`;
+const CSS = `:root{--soft:color-mix(in srgb,var(--brand) 11%,var(--card));--on:color-mix(in srgb,var(--brand) 82%,var(--text))}
+.body{padding:22px 22px 24px}.meta{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;color:var(--sub);font-size:15px}.meta span{display:inline-flex;align-items:center;gap:6px}.meta svg{width:18px;height:18px}
+.step{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}.step h2{font-size:17px;margin:0}
+.mon{display:flex;align-items:center;justify-content:space-between;margin:12px 0 6px;font-weight:650}
+.mon a,.mon i{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:var(--on)}.mon a:hover{background:var(--soft)}.mon i{color:var(--line)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-variant-numeric:tabular-nums}
+.cal small{color:var(--sub);font-size:12px;padding:4px 0}.cal a,.cal span{justify-self:center;width:100%;max-width:44px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;text-decoration:none}
+.cal span{color:var(--sub);opacity:.45}.cal a{background:var(--soft);color:var(--on);font-weight:650}.cal a:hover{box-shadow:inset 0 0 0 2px var(--brand)}.cal a[aria-current]{background:var(--brand);color:var(--ink)}
+.day{scroll-margin-top:12px}.day h3{font-size:16px;margin:22px 0 0}.day h4{font-size:13px;font-weight:600;color:var(--sub);margin:14px 0 8px}
+.times{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.times a{display:grid;place-items:center;min-height:46px;border-radius:12px;border:1px solid color-mix(in srgb,var(--brand) 40%,var(--line));color:var(--on);font-weight:650;text-decoration:none;font-variant-numeric:tabular-nums}.times a:hover{background:var(--brand);border-color:var(--brand);color:var(--ink)}
+.pickd,.slot{display:flex;gap:14px;align-items:flex-start;background:var(--soft);border-radius:16px;padding:14px 16px;margin-top:14px}.pickd>svg,.slot>svg{color:var(--on);margin-top:2px;width:22px;height:22px}.pickd b,.slot b{display:block}.pickd a,.go a{color:var(--on);font-weight:600;font-size:15px;display:inline-block;padding:6px 0}
+.go{display:flex;flex-wrap:wrap;gap:0 18px}
+.ok{display:flex;align-items:center;gap:10px;background:#e2f5e9;color:#17663a;border-radius:14px;padding:12px 14px;margin:0 0 18px;font-weight:600}
+@media(prefers-color-scheme:dark){.ok{background:#17352a;color:#8fe0ae}:root{--on:color-mix(in srgb,var(--brand) 45%,#fff);--soft:color-mix(in srgb,var(--brand) 24%,var(--card))}}`;
+/** breiter Bildschirm: Kalender links, Uhrzeiten rechts */
+const PICK_CSS = `@media(min-width:720px){main{max-width:780px}.pick{display:grid;grid-template-columns:1fr 1fr;gap:36px}.day h3{margin-top:22px}.body{padding:28px 32px 32px}}`;
 /** in den Shop oder eine Website eingebettet: ohne Rahmen und Kopf, die Seite aussen gibt den Platz */
 const EMBED_CSS = `body{background:transparent;min-height:0}main{max-width:none;padding:0}.card{border-radius:0;box-shadow:none;background:transparent}.body{padding:4px}`;
 /** meldet der einbettenden Seite die Höhe */
 export const BOOKING_EMBED_SCRIPT = `(function(){function s(){parent.postMessage({type:'cmx-termin',height:document.documentElement.offsetHeight},'*')}new ResizeObserver(s).observe(document.documentElement);s()})()`;
 
-const shell = (title: string, company: string, embed: boolean, head: string, body: string) =>
-  publicPage([title, company].filter(Boolean).join(' · '), `${embed ? '' : head}<div class="body">${body}</div>`, { css: CSS + (embed ? EMBED_CSS : ''), script: embed ? BOOKING_EMBED_SCRIPT : undefined });
+const shell = (title: string, company: string, embed: boolean, head: string, body: string, css = '') =>
+  publicPage([title, company].filter(Boolean).join(' · '), `${embed ? '' : head}<div class="body">${body}</div>`, { css: CSS + css + (embed ? EMBED_CSS : ''), script: embed ? BOOKING_EMBED_SCRIPT : undefined });
 
+const monthOf = (day: IsoDate) => day.slice(0, 7);
+const shiftMonth = (m: string, n: number) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.slice(5)) - 1 + n, 1)).toISOString().slice(0, 7);
+
+/**
+ * Seite für Kunden, ohne JavaScript: Tag im Monatskalender wählen, dann die Uhrzeit, dann bestätigen. Jeder Schritt ist ein Link,
+ * gebucht wird erst mit dem Absenden des Formulars.
+ */
 export function bookingPageHtml(v: BookingPageView, o: BookingPageOptions): string {
-  const q = (p: Record<string, string | number | null>) => {
-    const s = Object.entries({ ...p, einbetten: o.embed ? 1 : null }).filter(([, x]) => x !== null).map(([k, x]) => `${k}=${x}`).join('&amp;');
+  const q = (p: Record<string, string | number | null | undefined>) => {
+    const s = Object.entries({ ...p, einbetten: o.embed ? 1 : null }).filter(([, x]) => x !== null && x !== undefined).map(([k, x]) => `${k}=${x}`).join('&amp;');
     return `${attr(o.base)}${s ? `?${s}` : ''}`;
   };
   const head = `<div class="band">${v.logo ? `<span class="logo"><img src="${attr(o.base)}/logo" alt="${attr(v.company || 'Logo')}"></span>` : escapeHtml(v.company)}</div>`;
   const moving = o.move === null ? undefined : v.slots.find((s) => s.position === o.move);
+  const cancelling = o.cancel === null ? undefined : v.slots.find((s) => s.position === o.cancel);
+  const termin = moving?.position;
   const openCount = v.quantity - v.slots.length;
-  const done = o.done ? `<p class="ok" role="status">${o.done === 'moved' ? 'Der Termin ist verschoben.' : 'Der Termin ist gebucht.'} Die Bestätigung kommt gleich per E-Mail.</p>` : '';
-  const slots = moving
-    ? ''
-    : v.slots
-        .map(
-          (s) =>
-            `<section class="slot">${v.quantity > 1 ? `<span class="sub">Termin ${s.position} von ${v.quantity}</span>` : ''}<b>${escapeHtml(bookingWhen(s.start, v.minutes))}</b>${s.past ? '<span class="sub">vorbei</span>' : ''}<div class="go">${!s.past && s.joinUrl ? `<a href="${attr(s.joinUrl)}" target="_blank" rel="noopener noreferrer">Am Meeting teilnehmen</a>` : ''}${s.movable ? `<a href="${q({ termin: s.position })}">Verschieben</a>` : ''}</div></section>`,
-        )
-        .join('');
+  const err = o.error ? `<p class="err" role="alert">${escapeHtml(o.error)}</p>` : '';
+  const box = (k: keyof typeof ICONS, start: IsoDateTime, before: string, after: string, cls: string) =>
+    `<div class="${cls}">${icon(k)}<div>${before}<b>${escapeHtml(dayText(zoneDay(start)))}</b>${zoneTime(start)} bis ${zoneTime(Date.parse(start) + v.minutes * MIN)} Uhr${after}</div></div>`;
+  const nth = (n: number) => (v.quantity > 1 ? `<span class="sub">Termin ${n} von ${v.quantity}</span>` : '');
+  const done = o.done ? `<p class="ok" role="status">${icon('check')}<span>${{ booked: 'Der Termin ist gebucht.', moved: 'Der Termin ist verschoben.', cancelled: 'Der Termin ist abgesagt.' }[o.done]} Die Bestätigung kommt gleich per <span style="white-space:nowrap">E-Mail</span>.</span></p>` : '';
+  const slots = v.slots
+    .map((s) =>
+      box(
+        'calendar',
+        s.start,
+        nth(s.position),
+        `${s.past ? '<br><span class="sub">vorbei</span>' : ''}<div class="go">${!s.past && s.joinUrl ? `<a href="${attr(s.joinUrl)}" target="_blank" rel="noopener noreferrer">Am Meeting teilnehmen</a>` : ''}${s.movable ? `<a href="${q({ termin: s.position })}">Verschieben</a>` : ''}${s.cancellable ? `<a href="${q({ absagen: s.position })}">Absagen</a>` : ''}</div>`,
+        'slot',
+      ),
+    )
+    .join('');
 
   let choose = '';
-  if (moving || openCount > 0) {
-    const heading = moving ? `<p class="sub">Bisher: ${escapeHtml(bookingWhen(moving.start, v.minutes))}</p><h2 style="margin-top:16px">Neue Zeit wählen</h2>` : `<h2 style="margin-top:18px">${v.quantity > 1 ? `Termin ${v.slots.length + 1} von ${v.quantity} wählen` : 'Zeit wählen'}</h2>`;
-    const i = Math.max(0, o.from ? o.days.findIndex((d) => d.day >= o.from!) : 0);
-    const shown = o.days.slice(i, i + PAGE_DAYS);
-    const nav = (d: FreeDay | undefined, text: string) => (d ? `<a href="${q({ ab: d.day, termin: moving ? moving.position : null })}">${text}</a>` : '<span></span>');
-    const err = o.error ? `<p class="err" role="alert">${escapeHtml(o.error)}</p>` : '';
-    if (!shown.length) choose = `${heading}${err}<p class="sub">Im Moment ist keine Zeit frei. Bitte später noch einmal nachsehen.</p>`;
-    else {
+  let css = '';
+  const time = o.time && o.days.some((d) => d.times.includes(o.time!)) ? o.time : null;
+  if (cancelling)
+    choose = `<section class="step"><h2>Diesen Termin absagen?</h2>${box('calendar', cancelling.start, nth(cancelling.position), '', 'pickd')}${err}<form method="post" action="${q({})}"><input type="hidden" name="absagen" value="${cancelling.position}"><button class="btn" type="submit">Termin absagen</button></form><p class="staff"><a href="${q({})}">Nicht absagen</a></p></section>`;
+  else if (moving || openCount > 0) {
+    const before = moving ? `<p class="sub">Bisher: ${escapeHtml(bookingWhen(moving.start, v.minutes))}</p>` : '';
+    const back = moving ? `<p class="staff"><a href="${q({})}">Nicht verschieben</a></p>` : '';
+    if (!o.days.length) choose = `<section class="step"><h2>${moving ? 'Neue Zeit wählen' : 'Termin wählen'}</h2>${before}${err}<p class="sub">Im Moment ist keine Zeit frei. Bitte später noch einmal nachsehen.</p>${back}</section>`;
+    else if (time) {
       const c = o.contact?.values;
       const field = (k: keyof BookingContactInput, label: string, extra: string) => `<label>${label}<input name="${k}" maxlength="${BOOKING_INPUT_MAX[k]}" value="${attr(c?.[k] ?? '')}" ${extra}></label>`;
       const contact = o.contact
         ? `${field('name', 'Vor- und Nachname', 'autocomplete="name" required')}${field('company', 'Firma (freiwillig)', 'autocomplete="organization"')}${field('email', 'E-Mail', 'type="email" autocomplete="email" inputmode="email" required')}${field('phone', 'Telefon (freiwillig)', 'type="tel" autocomplete="tel"')}<label>Worum geht es? (freiwillig)<textarea name="message" maxlength="${BOOKING_INPUT_MAX.message}">${escapeHtml(c?.message ?? '')}</textarea></label><div class="x" aria-hidden="true"><label>Bitte leer lassen<input name="_falle" tabindex="-1" autocomplete="off"></label></div><input type="hidden" name="_t" value="${attr(o.contact.stamp)}">`
         : '';
-      choose = `${heading}${err}<form method="post" action="${q({})}">${moving ? `<input type="hidden" name="termin" value="${moving.position}">` : ''}${shown
-        .map((d) => `<fieldset><legend>${escapeHtml(dayText(d.day))}</legend><div class="times">${d.times.map((t) => `<label class="t"><input type="radio" name="start" value="${t}" required><span>${zoneTime(t)}</span></label>`).join('')}</div></fieldset>`)
-        .join('')}<nav class="nav" aria-label="Weitere Tage">${nav(i > 0 ? o.days[Math.max(0, i - PAGE_DAYS)] : undefined, 'Frühere Tage')}${nav(o.days[i + PAGE_DAYS], 'Spätere Tage')}</nav>${contact}<button class="btn" type="submit">${moving ? 'Termin verschieben' : 'Termin buchen'}</button></form>${moving ? `<p class="staff"><a href="${q({})}">Nicht verschieben</a></p>` : ''}`;
+      choose = `<section class="step"><h2>${moving ? 'Termin verschieben' : 'Termin bestätigen'}</h2>${before}${box('calendar', time, moving ? '' : nth(v.slots.length + 1), `<br><a href="${q({ tag: zoneDay(time), termin })}">Andere Zeit wählen</a>`, 'pickd')}${err}<form method="post" action="${q({})}"><input type="hidden" name="start" value="${time}">${moving ? `<input type="hidden" name="termin" value="${moving.position}">` : ''}${contact}<button class="btn" type="submit">${moving ? 'Termin verschieben' : 'Termin buchen'}</button></form>${back}</section>`;
+    } else {
+      css = PICK_CSS;
+      const first = monthOf(o.days[0]!.day);
+      const last = monthOf(o.days[o.days.length - 1]!.day);
+      const wanted = o.month ?? (o.day ? monthOf(o.day) : first);
+      const month = wanted < first ? first : wanted > last ? last : wanted;
+      const inMonth = new Map(o.days.filter((d) => monthOf(d.day) === month).map((d) => [d.day, d]));
+      const chosen = (o.day && inMonth.get(o.day)) || [...inMonth.values()][0];
+      const arrow = (to: string, ok: boolean, k: 'left' | 'right', label: string) => (ok ? `<a href="${q({ monat: to, termin })}" aria-label="${label}" rel="nofollow">${icon(k)}</a>` : `<i>${icon(k)}</i>`);
+      const lead = (new Date(`${month}-01T12:00:00Z`).getUTCDay() + 6) % 7;
+      const count = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+      const cells = Array.from({ length: count }, (_, n) => {
+        const day = `${month}-${String(n + 1).padStart(2, '0')}`;
+        const at = n ? '' : ` style="grid-column:${lead + 1}"`;
+        // eingebettet ohne Sprungmarke: Sie würde die Seite aussen mitbewegen
+        return inMonth.has(day) ? `<a href="${q({ tag: day, termin })}${o.embed ? '' : '#zeiten'}" aria-label="${dayText(day)}"${chosen?.day === day ? ' aria-current="date"' : ''} rel="nofollow"${at}>${n + 1}</a>` : `<span${at}>${n + 1}</span>`;
+      }).join('');
+      const group = (name: string, list: IsoDateTime[]) => (list.length ? `<h4>${name}</h4><div class="times">${list.map((t) => `<a href="${q({ zeit: t, termin })}" rel="nofollow">${zoneTime(t)}</a>`).join('')}</div>` : '');
+      choose = `<section class="step"><h2>${moving ? 'Neue Zeit wählen' : v.quantity > 1 ? `Termin ${v.slots.length + 1} von ${v.quantity} wählen` : 'Termin wählen'}</h2>${before}${err}<div class="pick"><div><div class="mon">${arrow(shiftMonth(month, -1), month > first, 'left', 'Früherer Monat')}<span>${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}</span>${arrow(shiftMonth(month, 1), month < last, 'right', 'Späterer Monat')}</div><div class="cal">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((d) => `<small>${d}</small>`).join('')}${cells}</div></div><div class="day" id="zeiten">${
+        chosen ? `<h3>${escapeHtml(dayText(chosen.day))}</h3>${group('Vormittag', chosen.times.filter((t) => zoneTime(t) < '12:00'))}${group('Nachmittag', chosen.times.filter((t) => zoneTime(t) >= '12:00'))}` : '<h3>In diesem Monat ist nichts frei</h3>'
+      }</div></div>${back}</section>`;
     }
   }
-  return shell(v.title, v.company, o.embed, head, `${done}<h1>${escapeHtml(v.title)}</h1><p class="sub">${bookingLength(v.minutes)}${v.meet ? ' · Online-Meeting' : ''}</p>${slots}${choose}`);
+  const info = `<p class="meta"><span>${icon('clock')}${bookingLength(v.minutes)}</span>${v.meet ? `<span>${icon('video')}Online-Meeting</span>` : ''}</p>`;
+  return shell(v.title, v.company, o.embed, head, `${done}<h1>${escapeHtml(v.title)}</h1>${info}${moving || cancelling || time ? '' : slots}${choose}`, css);
 }
 export const bookingMessageHtml = (title: string, text: string, o: { embed?: boolean } = {}): string => shell(title, '', !!o.embed, '', `<h1>${escapeHtml(title)}</h1><p class="sub">${escapeHtml(text)}</p>`);

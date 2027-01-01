@@ -5,7 +5,7 @@
  * dieselbe Zeit bekommen. Nach aussen dringt von belegten Zeiten nichts, sie fehlen einfach.
  */
 import {
-  ApiError, BOOKING_DAYS, busyFromIcs, busyIcs, freeSlots, lightFromPlain, mergeBusy, meetingJoinUrl, slaHolidayDates, zoneDay, zoneTime, zurichLocalToIso,
+  ApiError, BOOKING_DAYS, BOOKING_DEFAULTS, bookingWhen, busyFromIcs, busyIcs, freeSlots, lightFromPlain, mergeBusy, meetingJoinUrl, slaHolidayDates, zoneDay, zoneTime, zurichLocalToIso,
   type Appointment, type AppointmentInput, type BookingHours, type Busy, type FreeDay,
 } from '@cmx/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -14,7 +14,9 @@ import { decField, type KeyRing } from '../auth/keys';
 import { permissionsFor } from '../auth/session';
 import { runCalendarSync, userActor } from '../dav/calendar-sync';
 import { withTx, type Db, type Queryable, type Tx } from '../db/pool';
-import { loadRecords, saveRecordTx } from '../engine/repo';
+
+import type { Actor } from '../engine/types';
+import { loadRecords, removeRecordTx, saveRecordTx } from '../engine/repo';
 import { appointments, contactNameSql } from '../entities';
 import { notifyUser } from '../mail/ticket-inbound';
 import { fetchPublic, type FetchPublic } from '../site-logo/fetch';
@@ -228,7 +230,7 @@ export async function bookSlot(db: Db, config: { publicOrigin: string; meetUrl: 
     if (moving === undefined) throw new NotBookable('Diesen Termin gibt es nicht mehr.');
     const free = await freeDays(tx, host, b.minutes, moving?.appointmentId ?? null);
     if (moving && !canMove(moving.start, free.leadHours)) throw new NotBookable('Dieser Termin lässt sich nicht mehr verschieben. Bitte direkt bei uns melden.');
-    if (!free.days.some((d) => d.times.includes(i.start))) throw new SlotTaken('Diese Zeit ist inzwischen vergeben. Bitte wähle eine andere.');
+    if (!free.days.some((d) => d.times.includes(i.start))) throw new SlotTaken('Diese Zeit ist inzwischen vergeben. Bitte eine andere wählen.');
 
     const taken = new Set(slots.map((s) => s.position));
     const position = moving?.position ?? Array.from({ length: b.quantity }, (_, n) => n + 1).find((n) => !taken.has(n));
@@ -265,9 +267,9 @@ export async function bookSlot(db: Db, config: { publicOrigin: string; meetUrl: 
       appointmentId = saved.id;
     }
     await tx.query(
-      `INSERT INTO booking_slot (booking_id, position, appointment_id, meeting_id) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (booking_id, position) DO UPDATE SET appointment_id = EXCLUDED.appointment_id, meeting_id = EXCLUDED.meeting_id, sequence = booking_slot.sequence + 1`,
-      [id, position, appointmentId, meetingId],
+      `INSERT INTO booking_slot (booking_id, position, appointment_id, meeting_id, told_start) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (booking_id, position) DO UPDATE SET appointment_id = EXCLUDED.appointment_id, meeting_id = EXCLUDED.meeting_id, told_start = EXCLUDED.told_start, sequence = booking_slot.sequence + 1`,
+      [id, position, appointmentId, meetingId, i.start],
     );
     await tx.query('UPDATE booking SET user_id = $2 WHERE id = $1', [id, host]);
     // mehrmals hintereinander verschoben: nur der letzte Stand geht hinaus
@@ -278,14 +280,70 @@ export async function bookSlot(db: Db, config: { publicOrigin: string; meetUrl: 
     return { ...b, user_id: host };
   });
 }
-/** Verschieben geht, solange der bisherige Termin weiter weg ist als der Vorlauf */
+/**
+ * Kunde sagt ab: Termin in den Papierkorb, Meeting weg, E-Mails an beide. Die Stelle ist danach wieder frei, zu einem Kauf
+ * lässt sich also ein neuer Termin wählen. Geht auch bei storniertem Beleg.
+ */
+export async function cancelSlot(db: Db, bookingId: string, position: number, actorFor: (tx: Tx) => Promise<Actor>): Promise<void> {
+  await withTx(db, async (tx) => {
+    await tx.query('SELECT 1 FROM booking WHERE id = $1 FOR UPDATE', [bookingId]);
+    const b = (await bookingById(tx, bookingId))!;
+    const slot = (await slotsOf(tx, bookingId)).find((s) => s.position === position);
+    if (!slot) throw new NotBookable('Diesen Termin gibt es nicht mehr.');
+    if (!canMove(slot.start, await leadHoursOf(tx, b.user_id))) throw new NotBookable('Dieser Termin lässt sich nicht mehr absagen. Bitte direkt bei uns melden.');
+    await removeRecordTx(tx, appointments as never, slot.appointmentId, await actorFor(tx));
+    await tx.query("UPDATE video_meeting SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 AND state = 'planned' AND deleted_at IS NULL", [slot.meetingId]);
+    await tx.query('UPDATE booking_slot SET told_start = NULL, sequence = sequence + 1 WHERE booking_id = $1 AND position = $2', [bookingId, position]);
+    // wer selbst absagt, braucht keine Erinnerung an die Terminwahl
+    await tx.query('UPDATE booking SET reminded_at = coalesce(reminded_at, now()) WHERE id = $1', [bookingId]);
+    await tx.query("UPDATE booking_mail SET state = 'skipped' WHERE booking_id = $1 AND position = $2 AND state = 'pending'", [bookingId, position]);
+    await queueMail(tx, bookingId, 'cancelled', position, slot.start);
+    await queueMail(tx, bookingId, 'host_cancelled', position, slot.start);
+    if (b.user_id) await notifyUser(tx, b.user_id, 'Termin abgesagt', `${b.title}: ${b.customer}, ${bookingWhen(slot.start, b.minutes)}`, b.contact_id ? `#/contacts/${b.contact_id}?module=business` : null);
+  });
+}
+/** Vorlauf der Person, bei der gebucht ist */
+export const leadHoursOf = async (q: Queryable, userId: string | null): Promise<number> => Number((await q.query('SELECT lead_hours FROM booking_settings WHERE user_id = $1', [userId])).rows[0]?.lead_hours ?? BOOKING_DEFAULTS.leadHours);
+/**
+ * Jemand hat einen gebuchten Termin im Kalender verschoben, gelöscht oder zurückgeholt (CMX One, Apple Kalender, Papierkorb): Der
+ * Kunde erfährt es per E-Mail. Verglichen wird mit dem Beginn, den er zuletzt erfahren hat, so entgeht kein Weg. Zwei Minuten
+ * Ruhe nach der letzten Änderung: Wer sich vertippt und gleich korrigiert, löst nur eine E-Mail aus. Vergangenes bleibt still.
+ */
+export async function tellCalendarChanges(db: Db): Promise<void> {
+  await withTx(db, async (tx) => {
+    const now = new Date(bookingNow()).toISOString();
+    const rows = (
+      await tx.query(
+        `SELECT s.booking_id::text, s.position, s.meeting_id::text, s.told_start, (a.id IS NOT NULL AND a.deleted_at IS NULL) AS live, x.start
+           FROM booking_slot s JOIN booking b ON b.id = s.booking_id LEFT JOIN appointment a ON a.id = s.appointment_id
+           CROSS JOIN LATERAL (SELECT (a.start_date + coalesce(a.start_time, '00:00'::time)) AT TIME ZONE 'Europe/Zurich' AS start) x
+          WHERE (a.id IS NULL OR a.updated_at < now() - interval '2 minutes')
+            AND CASE WHEN a.id IS NOT NULL AND a.deleted_at IS NULL THEN x.start IS DISTINCT FROM s.told_start AND (s.told_start > $1 OR (s.told_start IS NULL AND x.start > $1)) ELSE s.told_start > $1 END
+          ORDER BY s.booking_id, s.position LIMIT 200 FOR UPDATE OF b, s SKIP LOCKED`,
+        [now],
+      )
+    ).rows;
+    for (const r of rows) {
+      const start = r.live ? new Date(r.start).toISOString() : null;
+      await tx.query('UPDATE booking_slot SET told_start = $3, sequence = sequence + 1 WHERE booking_id = $1 AND position = $2', [r.booking_id, r.position, start]);
+      if (r.live) await tx.query("UPDATE video_meeting SET planned_at = $2, deleted_at = NULL, version = version + 1, updated_at = now() WHERE id = $1 AND state = 'planned'", [r.meeting_id, start]);
+      else {
+        await tx.query("UPDATE video_meeting SET deleted_at = now(), version = version + 1, updated_at = now() WHERE id = $1 AND state = 'planned' AND deleted_at IS NULL", [r.meeting_id]);
+        await tx.query('UPDATE booking SET reminded_at = coalesce(reminded_at, now()) WHERE id = $1', [r.booking_id]);
+      }
+      await tx.query("UPDATE booking_mail SET state = 'skipped' WHERE booking_id = $1 AND position = $2 AND state = 'pending' AND kind NOT LIKE 'host%'", [r.booking_id, r.position]);
+      await queueMail(tx, r.booking_id, r.live ? (r.told_start ? 'moved' : 'confirm') : 'cancelled', r.position, r.live ? null : new Date(r.told_start).toISOString());
+    }
+  });
+}
+/** Verschieben und Absagen gehen, solange der bisherige Termin weiter weg ist als der Vorlauf */
 export const canMove = (start: string, leadHours: number) => Date.parse(start) > bookingNow() + leadHours * 3600_000;
 export const joinUrlOf = (config: { meetUrl: string }, b: Pick<Booking, 'room'>, s: Pick<Slot, 'meetingId'>) => (s.meetingId ? meetingJoinUrl(config.meetUrl, b.room) : '');
 
 /* ------------------------------------------------------------------------------- E-Mails vormerken */
-export type MailKind = 'invite' | 'reminder' | 'confirm' | 'moved' | 'host' | 'host_moved';
-export async function queueMail(q: Queryable, bookingId: string, kind: MailKind, position: number | null = null): Promise<void> {
-  await q.query('INSERT INTO booking_mail (id, booking_id, kind, position) VALUES ($1, $2, $3, $4)', [randomUUID(), bookingId, kind, position]);
+export type MailKind = 'invite' | 'reminder' | 'confirm' | 'moved' | 'cancelled' | 'host' | 'host_moved' | 'host_cancelled';
+export async function queueMail(q: Queryable, bookingId: string, kind: MailKind, position: number | null = null, start: string | null = null): Promise<void> {
+  await q.query('INSERT INTO booking_mail (id, booking_id, kind, position, start) VALUES ($1, $2, $3, $4, $5)', [randomUUID(), bookingId, kind, position, start]);
   kickBookingMail();
 }
 /** vom Worker gesetzt: bald nach dem Abschluss der Transaktion verschicken statt erst beim nächsten Takt */

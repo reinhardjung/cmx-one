@@ -33,6 +33,8 @@ CREATE TABLE booking_slot (
   appointment_id uuid REFERENCES appointment(id) ON DELETE SET NULL,
   meeting_id uuid REFERENCES video_meeting(id) ON DELETE SET NULL,
   sequence integer NOT NULL DEFAULT 0,
+  -- Beginn, den der Kunde zuletzt erfahren hat; weicht der Kalender davon ab, geht eine E-Mail hinaus. NULL = abgesagt
+  told_start timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (booking_id, position)
 );
@@ -42,8 +44,10 @@ CREATE INDEX booking_slot_meeting ON booking_slot (meeting_id);
 CREATE TABLE booking_mail (
   id uuid PRIMARY KEY,
   booking_id uuid NOT NULL REFERENCES booking(id) ON DELETE CASCADE,
-  kind text NOT NULL CHECK (kind IN ('invite', 'reminder', 'confirm', 'moved', 'host', 'host_moved')),
+  kind text NOT NULL CHECK (kind IN ('invite', 'reminder', 'confirm', 'moved', 'cancelled', 'host', 'host_moved', 'host_cancelled')),
   position integer,
+  -- nur bei einer Absage: der abgesagte Beginn
+  start timestamptz,
   state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'sending', 'sent', 'failed', 'skipped')),
   attempts integer NOT NULL DEFAULT 0,
   next_at timestamptz NOT NULL DEFAULT now(),

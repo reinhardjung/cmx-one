@@ -582,8 +582,9 @@ async function touchTx(tx: Tx, def: EntityDef<never, never>, id: string, actor: 
   return rec as RecordMeta;
 }
 
-export const removeRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor, expectedVersion?: number) =>
-  withTx(db, (tx) => touchTx(tx, def, id, actor, `${def.module}.delete`, 'deleted_at = now()', expectedVersion, 'delete', (t) => `${t} in den Papierkorb verschoben`, false));
+export const removeRecordTx = (tx: Tx, def: EntityDef<never, never>, id: string, actor: Actor, expectedVersion?: number) =>
+  touchTx(tx, def, id, actor, `${def.module}.delete`, 'deleted_at = now()', expectedVersion, 'delete', (t) => `${t} in den Papierkorb verschoben`, false);
+export const removeRecord = (db: Db, def: EntityDef<never, never>, id: string, actor: Actor, expectedVersion?: number) => withTx(db, (tx) => removeRecordTx(tx, def, id, actor, expectedVersion));
 
 export const restoreRecordTx = (tx: Tx, def: EntityDef<never, never>, id: string, actor: Actor) =>
   touchTx(tx, def, id, actor, `${def.module}.write`, 'deleted_at = NULL', undefined, 'restore', (t) => `${t} wiederhergestellt`, true);

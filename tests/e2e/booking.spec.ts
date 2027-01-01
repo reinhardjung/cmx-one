@@ -36,7 +36,7 @@ test('Terminbuchung: Einstellungen, Artikel, Buchungsseite, Verschieben', async 
   const guest = await (await browser.newContext({ baseURL: 'http://localhost:5174', viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })).newPage();
   await guest.goto('/termin/A-110');
   await expect(guest.getByRole('heading', { name: 'Managed Hosting' })).toBeVisible();
-  await guest.locator('label.t').first().click();
+  await guest.locator('.times a').first().click();
   await guest.getByLabel('Vor- und Nachname').fill('Berta Beispiel');
   await guest.getByLabel('E-Mail').fill('berta@kunde.example');
   await guest.waitForTimeout(3100); // Mindestzeit gegen Spam
@@ -45,10 +45,15 @@ test('Terminbuchung: Einstellungen, Artikel, Buchungsseite, Verschieben', async 
   await expect(guest.getByRole('link', { name: 'Am Meeting teilnehmen' })).toBeVisible();
   const before = await guest.locator('.slot b').textContent();
   await guest.getByRole('link', { name: 'Verschieben' }).click();
-  await guest.locator('label.t').nth(3).click();
+  await guest.locator('.cal a').nth(1).click();
+  await guest.locator('.times a').nth(3).click();
   await guest.getByRole('button', { name: 'Termin verschieben' }).click();
   await expect(guest.getByText('Der Termin ist verschoben.')).toBeVisible();
   expect(await guest.locator('.slot b').textContent()).not.toBe(before);
+  await guest.getByRole('link', { name: 'Absagen' }).click();
+  await guest.getByRole('button', { name: 'Termin absagen' }).click();
+  await expect(guest.getByText('Der Termin ist abgesagt.')).toBeVisible();
+  await expect(guest.locator('.slot')).toHaveCount(0);
   // schmaler Bildschirm: nichts ragt hinaus
   expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await guest.context().close();

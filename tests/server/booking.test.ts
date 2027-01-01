@@ -1,7 +1,7 @@
 import { emptyContactInput, type Article, type ArticleInput, type BookingSettingsInput, type CmxApi } from '@cmx/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KeyRing } from '../../apps/server/src/auth/keys';
-import { bookingHooks, refreshCalendars } from '../../apps/server/src/booking/core';
+import { bookingHooks, refreshCalendars, tellCalendarChanges } from '../../apps/server/src/booking/core';
 import { bookingMailHooks, queueReminders, resetBookingMail, runBookingMail } from '../../apps/server/src/booking/mail';
 import { createShopBooking, shopBookable, shopBookings } from '../../apps/server/src/booking/shop';
 import { calendarHooks } from '../../apps/server/src/dav/calendar-sync';
@@ -70,7 +70,7 @@ const post = async (s: TestServer, path: string, body: Record<string, string>, h
   return { status: r.status, location: r.headers.get('location') ?? '', html: await r.text() };
 };
 /** freie Zeiten auf der Seite in Ortszeit (Sommerzeit) */
-const times = (html: string, day: string) => [...html.matchAll(/value="(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):00\.000Z"/g)].filter((m) => m[1] === day).map((m) => `${String(Number(m[2]) + 2).padStart(2, '0')}:${m[3]}`);
+const times = (html: string, day: string) => [...html.matchAll(/zeit=(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):00\.000Z/g)].filter((m) => m[1] === day).map((m) => `${String(Number(m[2]) + 2).padStart(2, '0')}:${m[3]}`);
 const at = (day: string, time: string) => new Date(`${day}T${time}:00+02:00`).toISOString();
 
 describe('Terminbuchung: nach dem Kauf', () => {
@@ -87,7 +87,7 @@ describe('Terminbuchung: nach dem Kauf', () => {
     const page = await get(s, p.path);
     expect(page.status).toBe(200);
     expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
-    expect(page.html).toContain('1 Stunde · Online-Meeting');
+    expect(page.html).toMatch(/1 Stunde<.*Online-Meeting</);
     // 24 Stunden Vorlauf: heute nichts
     expect(times(page.html, '2027-06-07')).toEqual([]);
     expect(times(page.html, '2027-06-08')).toEqual(['09:00', '09:30', '10:00', '10:30', '11:00']);
@@ -145,6 +145,97 @@ describe('Terminbuchung: nach dem Kauf', () => {
     const again = await get(s, p.path);
     expect(again.html).toContain('Termin 3 von 3 wählen');
     expect((await post(s, p.path, { start: at('2027-06-09', '09:00') })).status).toBe(303);
+  });
+
+  it('Absagen: nach Rückfrage, E-Mail an beide, Zeit wieder frei, neu wählbar, kurz vorher nicht mehr', async () => {
+    const { s, api, article, send } = await setup();
+    const p = await purchase(s, api, article);
+    await post(s, p.path, { start: at('2027-06-08', '10:00') });
+    const [a] = (await api.appointments.list({ page: 1, pageSize: 10 })).items;
+    await send();
+    mails = [];
+    expect((await get(s, p.path)).html).toContain('absagen=1');
+    // der Link allein sagt noch nichts ab
+    expect((await get(s, `${p.path}?absagen=1`)).html).toContain('Diesen Termin absagen?');
+    expect((await api.appointments.list({ page: 1, pageSize: 10 })).total).toBe(1);
+    expect((await post(s, p.path, { absagen: '1' }, { Origin: 'https://fremd.example' })).status).toBe(403);
+    const r = await post(s, p.path, { absagen: '1' });
+    expect([r.status, r.location]).toEqual([303, `${p.path}?ok=abgesagt`]);
+    expect((await api.appointments.list({ page: 1, pageSize: 10 })).total).toBe(0);
+    await expect(api.meetings.get(a!.meetingId!)).rejects.toMatchObject({ code: 'not_found' });
+    await send();
+    expect(mails.map((m) => m.subject)).toEqual(['Termin abgesagt: Beratung', 'Termin abgesagt: Beratung mit Petra Muster']);
+    expect(mails[0]!.text).toContain('Dienstag, 08.06.2027, 10:00 bis 11:00 Uhr');
+    expect(mails[0]!.text).not.toContain(MEET);
+    expect(mails[0]!.ics).toMatch(/SEQUENCE:1[\s\S]*STATUS:CANCELLED|STATUS:CANCELLED[\s\S]*SEQUENCE:1/);
+    // zweimal abgesagt: nichts Weiteres
+    expect((await post(s, p.path, { absagen: '1' })).status).toBe(422);
+    // keine Erinnerung nach eigener Absage
+    await s.db.query("UPDATE booking SET invited_at = now() - interval '4 days'");
+    await queueReminders(s.db);
+    expect(await send()).toBe(0);
+    const page = await get(s, r.location);
+    expect(page.html).toContain('Der Termin ist abgesagt.');
+    expect(times(page.html, '2027-06-08')).toContain('10:00');
+    expect((await post(s, p.path, { start: at('2027-06-08', '10:00') })).status).toBe(303);
+    bookingHooks.now = () => Date.parse(at('2027-06-08', '08:00'));
+    expect((await get(s, p.path)).html).not.toContain('absagen=1');
+    expect((await post(s, p.path, { absagen: '1' })).status).toBe(422);
+    expect((await api.appointments.list({ page: 1, pageSize: 10 })).total).toBe(1);
+  });
+
+  it('im Kalender verschoben, gelöscht oder zurückgeholt: Der Kunde bekommt je eine E-Mail, auch bei mehreren Änderungen', async () => {
+    const { s, api, article, send } = await setup();
+    const p = await purchase(s, api, article);
+    await post(s, p.path, { start: at('2027-06-08', '10:00') });
+    await send();
+    mails = [];
+    const later = () => s.db.query("UPDATE appointment SET updated_at = now() - interval '3 minutes'");
+    const change = async (time: string, end: string, title?: string) => {
+      const { id, version, createdAt: _a, updatedAt: _b, createdBy: _c, updatedBy: _d, deletedAt: _e, archived: _f, ...data } = (await api.appointments.list({ page: 1, pageSize: 10 })).items[0]!;
+      await api.appointments.save({ id, expectedVersion: version, data: { ...data, startTime: time, endTime: end, ...(title ? { title } : {}) } as never });
+      return id;
+    };
+    await change('11:00', '12:00');
+    await tellCalendarChanges(s.db);
+    expect(await send()).toBe(0); // noch keine zwei Minuten Ruhe
+    const id = await change('14:00', '15:00');
+    await later();
+    await tellCalendarChanges(s.db);
+    await tellCalendarChanges(s.db);
+    await send();
+    expect(mails.map((m) => [m.to, m.subject])).toEqual([['petra@example.ch', 'Termin verschoben: Beratung']]);
+    expect(mails[0]!.text).toContain('Dienstag, 08.06.2027, 14:00 bis 15:00 Uhr');
+    expect(mails[0]!.ics).toContain('SEQUENCE:1');
+    expect((await api.meetings.get((await api.appointments.get(id)).meetingId!)).plannedAt).toBe(at('2027-06-08', '14:00'));
+    // nur der Titel: keine E-Mail
+    mails = [];
+    await change('14:00', '15:00', 'Beratung intern');
+    await later();
+    await tellCalendarChanges(s.db);
+    expect(await send()).toBe(0);
+
+    await api.appointments.remove(id);
+    await later();
+    await tellCalendarChanges(s.db);
+    await send();
+    expect(mails.map((m) => [m.to, m.subject])).toEqual([['petra@example.ch', 'Termin abgesagt: Beratung']]);
+    expect(mails[0]!.text).toContain('14:00 bis 15:00 Uhr');
+    expect(mails[0]!.text).toContain(p.url);
+    mails = [];
+    await api.appointments.restore(id);
+    await later();
+    await tellCalendarChanges(s.db);
+    await send();
+    expect(mails.map((m) => m.subject)).toEqual(['Termin gebucht: Beratung']);
+    expect(mails[0]!.text).toContain(MEET);
+    // vergangene Termine: aufräumen löst nichts aus
+    mails = [];
+    bookingHooks.now = () => Date.parse(at('2027-06-09', '08:00'));
+    await api.appointments.remove(id);
+    await later();
+    await tellCalendarChanges(s.db);
+    expect(await send()).toBe(0);
   });
 
   it('erinnert genau einmal und nur, wenn kein Termin gewählt ist', async () => {
@@ -206,12 +297,13 @@ describe('Terminbuchung: belegt ist belegt', () => {
     await api.appointments.save(appointment({ allDay: true, title: 'Ferien', startDate: '2027-06-09', endDate: '2027-06-10', startTime: '', endTime: '' }));
     await api.meetings.save(null, { title: 'Intern', plannedAt: at('2027-06-11', '10:00'), contactIds: [] } as never);
     const p = await purchase(s, api, article);
-    const { html } = await get(s, `${p.path}?ab=2027-06-08`);
+    const { html } = await get(s, `${p.path}?tag=2027-06-08`);
+    const friday = (await get(s, `${p.path}?tag=2027-06-11`)).html;
     expect(times(html, '2027-06-08')).toEqual(['10:00', '10:30', '11:00']);
-    expect(times(html, '2027-06-09')).toEqual([]);
-    expect(times(html, '2027-06-10')).toEqual([]);
-    expect(times(html, '2027-06-11')).toEqual(['09:00', '11:00']);
-    expect(html).not.toMatch(/Geheim|Ferien|Intern|belegt/);
+    expect(html).not.toContain('tag=2027-06-09');
+    expect(html).not.toContain('tag=2027-06-10');
+    expect(times(friday, '2027-06-11')).toEqual(['09:00', '11:00']);
+    expect(html + friday).not.toMatch(/Geheim|Ferien|Intern|belegt/);
     expect((await post(s, p.path, { start: at('2027-06-08', '09:30') })).status).toBe(409);
     expect((await post(s, p.path, { start: at('2027-06-08', '10:10') })).status).toBe(409);
   });
@@ -269,7 +361,8 @@ describe('Terminbuchung: ohne Kauf über den Link', () => {
   };
   it('legt Kontakt und Termin an, führt auf die eigene Seite; eine bekannte Adresse bleibt ein Kontakt', async () => {
     const { s, api, path, send } = await open();
-    expect((await get(s, path)).html).toContain('name="email"');
+    expect((await get(s, path)).html).not.toContain('name="email"');
+    expect((await get(s, `${path}?zeit=${at('2027-06-08', '09:00')}`)).html).toContain('name="email"');
     const r = await post(s, path, form({ start: at('2027-06-08', '09:00') }));
     expect(r.status).toBe(303);
     expect(r.location).toMatch(/^\/termin\/[0-9a-f-]{36}\?ok=gebucht$/);
@@ -327,7 +420,7 @@ describe('Terminbuchung: Rechte und Portal', () => {
     await post(s, p.path, { start: at('2027-06-08', '09:00') });
     expect(await portalBookings(s.db, ORIGIN, p.contact.id)).toMatchObject([
       { title: 'Beratung', when: '', url: p.url, action: 'Termin wählen' },
-      { title: 'Beratung', when: 'Dienstag, 08.06.2027, 09:00 bis 10:00 Uhr', action: 'Verschieben' },
+      { title: 'Beratung', when: 'Dienstag, 08.06.2027, 09:00 bis 10:00 Uhr', action: 'Ändern' },
       { title: 'Beratung', action: 'Termin buchen' },
     ]);
     const other = await purchase(s, api, article);

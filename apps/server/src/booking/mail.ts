@@ -8,7 +8,7 @@ import { withTx, type Db } from '../db/pool';
 import { shopMailbox } from '../mail/senders';
 import { sendMail, SmtpError } from '../mail/smtp';
 import { notifyAdmins, notifyUser } from '../mail/ticket-inbound';
-import { bookingById, bookingKick, bookingNow, hostFor, joinUrlOf, queueMail, refreshCalendars, slotsOf, type MailKind } from './core';
+import { bookingById, bookingKick, bookingNow, hostFor, joinUrlOf, queueMail, refreshCalendars, slotsOf, tellCalendarChanges, type MailKind, type Slot } from './core';
 
 /** nur Tests: Versand ersetzen */
 export const bookingMailHooks: { transport?: typeof sendMail } = {};
@@ -22,6 +22,7 @@ interface MailRow {
   booking_id: string;
   kind: MailKind;
   position: number | null;
+  start: string | null;
   attempts: number;
 }
 /** höchstens eine Meldung je Grund und Tag */
@@ -48,7 +49,10 @@ async function sendOne(db: Db, config: Config, keys: KeyRing, m: MailRow): Promi
   const url = bookingUrl(config.publicOrigin, b.token);
   const open = b.closed ? 0 : b.quantity - slots.length;
   const choice = m.kind === 'invite' || m.kind === 'reminder';
-  const slot = slots.find((s) => s.position === m.position);
+  const cancelled = m.kind === 'cancelled' || m.kind === 'host_cancelled';
+  const live = slots.find((s) => s.position === m.position);
+  // abgesagt und gleich neu gewählt: Die neue Bestätigung genügt
+  const slot: Slot | undefined = !cancelled ? live : live || !m.start ? undefined : { position: m.position!, appointmentId: '', meetingId: null, sequence: (await db.query('SELECT sequence FROM booking_slot WHERE booking_id = $1 AND position = $2', [b.id, m.position])).rows[0]?.sequence ?? 1, start: new Date(m.start).toISOString() };
   if (choice ? open <= 0 || (m.kind === 'reminder' && slots.length > 0) : !slot) return false;
   const host = await hostFor(db, b.article_id, b.user_id);
   // ohne buchbare Zeiten stünde der Kunde vor einer leeren Seite: E-Mail zurückhalten, bis jemand Zeiten festlegt
@@ -56,7 +60,7 @@ async function sendOne(db: Db, config: Config, keys: KeyRing, m: MailRow): Promi
     await tellAdmins(db, 'Terminbuchung: keine buchbaren Zeiten', `${b.customer} wartet auf die Terminwahl für „${b.title}“. Lege deine buchbaren Zeiten unter Einstellungen → Kalender fest, dann geht die E-Mail von selbst hinaus.`);
     throw new Later('Niemand hat buchbare Zeiten festgelegt.');
   }
-  const toHost = m.kind === 'host' || m.kind === 'host_moved';
+  const toHost = m.kind.startsWith('host');
   const person = b.user_id ?? host;
   const to = toHost ? ((await db.query('SELECT email FROM app_user WHERE id = $1 AND active', [person])).rows[0]?.email as string | undefined) : b.email;
   if (!to || !isEmail(to)) throw new SmtpError(toHost ? 'Keine E-Mail-Adresse am Benutzerkonto.' : 'Der Kunde hat keine E-Mail-Adresse.', 'before_data', undefined, true);
@@ -66,9 +70,9 @@ async function sendOne(db: Db, config: Config, keys: KeyRing, m: MailRow): Promi
     throw new Later('Kein Postfach für den Versand eingerichtet.');
   }
   const company = await companyName(db);
-  const joinUrl = slot ? joinUrlOf(config, b, slot) : '';
+  const joinUrl = slot && !cancelled ? joinUrlOf(config, b, slot) : '';
   const text = toHost
-    ? bookingHostMail({ title: b.title, minutes: b.minutes, start: slot!.start, customer: b.customer, email: b.email, moved: m.kind === 'host_moved', url: `${config.publicOrigin}/#/appointments/${slot!.appointmentId}?module=projects`, noMeet: b.meet && !joinUrl })
+    ? bookingHostMail({ title: b.title, minutes: b.minutes, start: slot!.start, customer: b.customer, email: b.email, change: m.kind === 'host_moved' ? 'moved' : cancelled ? 'cancelled' : 'booked', url: cancelled ? '' : `${config.publicOrigin}/#/appointments/${slot!.appointmentId}?module=projects`, noMeet: b.meet && !joinUrl && !cancelled })
     : bookingMail(m.kind as 'invite', { title: b.title, minutes: b.minutes, meet: b.meet, company, name: b.name, url, open, start: slot?.start ?? null, joinUrl });
   const attachments =
     slot && !toHost
@@ -76,7 +80,7 @@ async function sendOne(db: Db, config: Config, keys: KeyRing, m: MailRow): Promi
           {
             name: 'Termin.ics',
             mime: 'text/calendar; charset=utf-8; method=PUBLISH',
-            content: Buffer.from(bookingIcs({ uid: `termin-${b.id}-${slot.position}@${new URL(config.publicOrigin).hostname}`, sequence: slot.sequence, title: b.title, company, start: slot.start, minutes: b.minutes, joinUrl, url, now: new Date(bookingNow()).toISOString() })),
+            content: Buffer.from(bookingIcs({ uid: `termin-${b.id}-${slot.position}@${new URL(config.publicOrigin).hostname}`, sequence: slot.sequence, cancelled, title: b.title, company, start: slot.start, minutes: b.minutes, joinUrl, url, now: new Date(bookingNow()).toISOString() })),
           },
         ]
       : [];
@@ -91,7 +95,7 @@ export async function runBookingMail(db: Db, config: Config, keys: KeyRing): Pro
     const m = (
       await db.query(
         `UPDATE booking_mail SET state = 'sending', attempts = attempts + 1, next_at = now() + interval '10 minutes'
-          WHERE id = (SELECT id FROM booking_mail WHERE state IN ('pending', 'sending') AND next_at <= now() ORDER BY next_at, created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id::text, booking_id::text, kind, position, attempts`,
+          WHERE id = (SELECT id FROM booking_mail WHERE state IN ('pending', 'sending') AND next_at <= now() ORDER BY next_at, created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id::text, booking_id::text, kind, position, start, attempts`,
       )
     ).rows[0] as MailRow | undefined;
     if (!m) break;
@@ -143,6 +147,7 @@ export function startBookingWorker(db: Db, config: Config, keys: KeyRing, log: (
     running = true;
     try {
       await refreshCalendars(db, keys, 15 * 60);
+      await tellCalendarChanges(db);
       await queueReminders(db);
       const n = await runBookingMail(db, config, keys);
       if (n) log(`[termine] ${n} E-Mail(s) verschickt`);
