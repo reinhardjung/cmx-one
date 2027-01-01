@@ -7,6 +7,7 @@ CREATE TABLE booking (
   shop_key text UNIQUE,
   source text NOT NULL CHECK (source IN ('purchase', 'open')),
   article_id uuid REFERENCES article(id) ON DELETE SET NULL,
+  variant_id uuid REFERENCES article_variant(id) ON DELETE SET NULL,
   title text NOT NULL,
   minutes integer NOT NULL CHECK (minutes BETWEEN 5 AND 480),
   meet boolean NOT NULL DEFAULT false,

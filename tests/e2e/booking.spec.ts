@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { BACKEND, boot, selectOption, waitList } from './helpers';
+import { BACKEND, boot, chooseIn, selectOption, waitList } from './helpers';
 
 /** Terminbuchung (Regel 190): Zeiten festlegen, Dienstleistung buchbar machen, Kunde bucht und verschiebt, Termin im Kalender */
 test('Terminbuchung: Einstellungen, Artikel, Buchungsseite, Verschieben', async ({ page, browser }) => {
@@ -24,6 +24,15 @@ test('Terminbuchung: Einstellungen, Artikel, Buchungsseite, Verschieben', async 
   await expect(people.getByTestId('article-booking-people-chip')).toHaveCount(2);
   await people.getByRole('button', { name: 'Kim Berger entfernen' }).click();
   await expect(people.getByTestId('article-booking-people-chip')).toHaveCount(1);
+
+  // bei mehreren Varianten je Variante abweichend
+  await page.getByTestId('variant-add-below').first().click();
+  const variant = page.getByTestId('variant-card').nth(1);
+  await expect(variant.getByTestId('variant-booking-people')).toContainText(`Wie im Artikel: ${me}`);
+  await chooseIn(page, variant.getByTestId('variant-booking-people-add'), 'Kim Berger');
+  await expect(variant.getByTestId('variant-booking-people-chip')).toHaveText(['Kim Berger']);
+  await variant.locator('button[aria-label="Variante entfernen"]').click();
+  await expect(page.getByTestId('variant-booking-people')).toHaveCount(0);
 
   // der Hinweis führt an die richtige Stelle
   await card.getByRole('button', { name: 'buchbaren Zeiten' }).click();

@@ -249,7 +249,7 @@ async function mergeRules(q: Queryable): Promise<(t: string) => { where: string;
     if (!pk) where.push(`NOT EXISTS (SELECT 1 FROM ${qi(t)} cmx_row WHERE cmx_row::text = r::text)`);
     else if (deferrable) where.push(`NOT EXISTS (SELECT 1 FROM ${qi(t)} x WHERE ${pk.map((c) => `x.${qi(c)} = r.${qi(c)}`).join(' AND ')})`);
     if (t === 'receipt_position') where.push('NOT EXISTS (SELECT 1 FROM imp_receipt i WHERE i.receipt_id = r.receipt_id)');
-    if (t === 'article_part') where.push('EXISTS (SELECT 1 FROM article_variant v WHERE v.id = r.variant_id) AND NOT EXISTS (SELECT 1 FROM imp_variant i WHERE i.id = r.variant_id)');
+    if (t === 'article_part' || t === 'article_variant_booking_user') where.push('EXISTS (SELECT 1 FROM article_variant v WHERE v.id = r.variant_id) AND NOT EXISTS (SELECT 1 FROM imp_variant i WHERE i.id = r.variant_id)');
     if (t === 'receipt_position_part') where.push('EXISTS (SELECT 1 FROM receipt_position p WHERE p.id = r.receipt_position_id) AND NOT EXISTS (SELECT 1 FROM imp_position i WHERE i.id = r.receipt_position_id)');
     return { where: where.length ? ` WHERE ${where.join(' AND ')}` : '', conflict: deferrable ? '' : ' ON CONFLICT DO NOTHING' };
   };

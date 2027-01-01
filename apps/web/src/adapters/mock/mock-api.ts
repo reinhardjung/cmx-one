@@ -366,6 +366,7 @@ import {
   isKindLookup,
   normalizeArticleBilling,
   normalizeBookingFields,
+  normalizeBookingVariants,
   BOOKING_DEFAULTS,
   bookingCalendarUrl,
   bookingSettingsIssues,
@@ -1568,7 +1569,7 @@ export function createMockApi(db: MockDb = new MockDb()): CmxApi & { db: MockDb 
       st.articleNumbers = numberBook(st).map(({ title: _t, ...r }) => r); // auch die bisherigen Nummern bleiben vergeben
       delete (a as { parts?: unknown }).parts;
       delete (a as { partsPrice?: unknown }).partsPrice;
-      return { publicFileIds: (a.publicFileIds ?? []).filter((f) => a.fileIds.includes(f)), variants: a.variants.map(withVariantCost), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a), ...normalizeBookingFields(a) };
+      return { publicFileIds: (a.publicFileIds ?? []).filter((f) => a.fileIds.includes(f)), variants: normalizeBookingVariants(a).map(withVariantCost), description: sanitizeRichText(a.description), ...normalizeArticleBilling(a), ...normalizeBookingFields(a) };
     },
     // neue Preise: alle Artikel darüber nachführen, über alle Stufen (wie Backend refreshPartOwners)
     after: (a, st) => {

@@ -9,7 +9,7 @@ import {
   SEPA_IBAN_COUNTRIES,
   articleLinkIssues,
   BOOKING_MINUTES_MAX,
-  normalizeBookingFields, bookingFieldIssues,
+  normalizeBookingFields, normalizeBookingVariants, bookingFieldIssues,
   partOrderOk,
   cleanLight,
   addressPointIssues,
@@ -398,7 +398,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
       fk: 'article_id',
       position: 'position',
       cols: [ID, bool('isDefault', 'is_default'), text('name', 'name'), text('number', 'number'), num('quantity', 'quantity'), text('size', 'size'), text('color', 'color'), ref('unitId', 'unit_id', { lookup: 'article.unit' }), num('purchasePrice', 'purchase_price'), num('effort', 'effort'), num('salesPrice', 'sales_price'), num('costPrice', 'cost_price'), oneOf('status', 'status', ['available', 'limited', 'unavailable', 'discontinued']), light('receiptDescription', 'receipt_description'), bool('onlineShop', 'online_shop'), oneOf('partsPrice', 'parts_price', ['calculated', 'fixed'])],
-      children: [{ f: 'parts', table: 'article_part', fk: 'variant_id', position: 'position', cols: [ID, ref('articleId', 'part_article_id'), ref('variantId', 'part_variant_id'), num('quantity', 'quantity')] }],
+      children: [{ f: 'parts', table: 'article_part', fk: 'variant_id', position: 'position', cols: [ID, ref('articleId', 'part_article_id'), ref('variantId', 'part_variant_id'), num('quantity', 'quantity')] }, { f: 'bookingUsers', table: 'article_variant_booking_user', fk: 'variant_id', position: 'position', cols: [ID, ref('userId', 'user_id')] }],
     },
     { f: 'suppliers', table: 'article_supplier', fk: 'article_id', position: 'position', cols: [ID, ref('supplierContactId', 'supplier_contact_id'), text('supplierArticleNumber', 'supplier_article_number'), num('supplierPrice', 'supplier_price'), text('source', 'source'), int('leadTimeDays', 'lead_time_days'), num('stock', 'stock'), light('note', 'note')] },
     { f: 'links', table: 'article_link', fk: 'article_id', position: 'position', keepIfMissing: true, cols: [ID, text('title', 'title'), text('url', 'url'), bool('public', 'public')] },
@@ -466,6 +466,7 @@ export const articles: EntityDef<Article, ArticleInput> = {
     if (a.kind !== 'product') a.digital = false;
     // Terminbuchung (Regel 190) nur bei Dienstleistungen mit Dauer
     Object.assign(a, normalizeBookingFields(a));
+    a.variants = normalizeBookingVariants(a);
     // SLAs (20.12.2026): Service-Level nur bei Abo-Artikeln
     if (a.billing !== 'subscription') a.slaLevelId = null;
     if (typeof a.description === 'string') a.description = sanitizeRichText(a.description);

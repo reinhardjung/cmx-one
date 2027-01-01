@@ -1,10 +1,11 @@
-import { duplicateVariant, hasParts, newArticleVariant, NUMBER_LOCKED_TEXT, partArticleIds, variantLabel, variantName, variantPrices, variantWithParts, type Article, type ArticleInput, type ArticleStructure, type ArticleVariant, type Id, type LookupType, type PartsPrice, type VariantStatus, VARIANT_STATUS_TEXT } from '@cmx/contracts';
+import { duplicateVariant, hasParts, newArticleVariant, NUMBER_LOCKED_TEXT, partArticleIds, variantLabel, variantName, variantPrices, variantWithParts, type Article, type ArticleInput, type ArticleStructure, type ArticleVariant, type BookingPerson, type Id, type LookupType, type PartsPrice, type VariantStatus, VARIANT_STATUS_TEXT } from '@cmx/contracts';
 import { Checkbox, ConfirmDialog, Copy, FormGrid, IconButton, Layers, newId, NumberField, Package, Plus, RadioGroup, SectionCard, SelectField, SubCard, TextField } from '@cmx/core';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useApp } from '../../app/context';
 import { useRoute } from '../../app/router';
 import { LookupField, LookupLabelField } from '../shared/fields';
 import { LightTextField } from '../shared/RichTextField';
+import { VariantBookingPeople } from './ArticleBooking';
 import { ArticleParts, type PartArticles } from './ArticleParts';
 
 export const VARIANT_STATUS: { value: VariantStatus; label: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }[] = [
@@ -22,6 +23,8 @@ interface Props {
   set: (p: Partial<Draft>) => void;
   units: { id: Id }[];
   articles: PartArticles;
+  /** Dienstleistung mit Termin (Regel 190): wer sie anbietet */
+  booking?: { people: BookingPerson[]; general: string[] };
   /** Komponente, die hier entfernt werden soll (?part=…) mit dem Weg zurück */
   removing?: { id: Id; title: string; href: string };
   /** Variante, bei der die Ansicht beginnt (Klick in der Artikelliste) */
@@ -202,7 +205,7 @@ const StatusField = ({ v, i, setV, errors, ro }: { v: ArticleVariant; i: number;
 );
 
 /** Original CMX One (kompakte Varianten): Menge, Einheit, EK, Aufwand / VK, SK, DB, Marge, Status; darüber Bezeichnung und Nummer */
-function VariantFields({ record, draft: d, set, errors, ro, v, i, setV }: Props & { v: ArticleVariant; i: number; setV: SetV }) {
+function VariantFields({ record, draft: d, set, errors, ro, booking, v, i, setV }: Props & { v: ArticleVariant; i: number; setV: SetV }) {
   const { lookups } = useApp();
   const hasValues = (t: LookupType) => lookups.some((l) => l.type === t && l.active);
   const fe = (f: string) => errors[`variants.${i}.${f}`];
@@ -237,6 +240,7 @@ function VariantFields({ record, draft: d, set, errors, ro, v, i, setV }: Props 
       </FormGrid>
       {/* «Bezeichnung» heisst neu der Name der Variante; dieser Text kommt als Notiz in die Belegposition */}
       <LightTextField label="Text auf dem Beleg" className="mt-3" rows={3} value={v.receiptDescription} onChange={(x) => setV(v.id, { receiptDescription: x })} error={fe('receiptDescription')} disabled={ro} data-testid="variant-description" />
+      {booking && d.variants.length > 1 ? <VariantBookingPeople variant={v} people={booking.people} general={booking.general} onChange={(bookingUsers) => setV(v.id, { bookingUsers })} disabled={ro} /> : null}
       <div className="mt-3 flex gap-4">
         <Checkbox label="Online-Shop" checked={v.onlineShop} onChange={(x) => setV(v.id, { onlineShop: x })} isDisabled={ro} />
         {!v.isDefault && !ro ? <Checkbox label="Standardvariante" checked={false} onChange={() => set({ variants: d.variants.map((x) => ({ ...x, isDefault: x.id === v.id })) })} /> : null}
