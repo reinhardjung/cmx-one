@@ -123,7 +123,10 @@ test('Schaufenster: Beratung mit Termin, Terminwahl nach der Zahlung auf der Dan
     VALUES ('00000000-0191-4000-8000-000000000003', 'Beratung', 'SH-3', 'service', 'once', 'CHF', 8.1, false, true, 60, true, $1)`, [staff[0]!.id]);
   for (const [n, u] of staff.entries()) await backendSql("INSERT INTO article_booking_user (article_id, user_id, position) VALUES ('00000000-0191-4000-8000-000000000003', $1, $2)", [u.id, n]);
   await backendSql(`INSERT INTO article_variant (id, article_id, position, is_default, name, number, sales_price, status, online_shop) VALUES
-    ('00000000-0191-4000-8000-000000000013', '00000000-0191-4000-8000-000000000003', 0, true, '', 'SH-3', 150, 'available', true)`);
+    ('00000000-0191-4000-8000-000000000013', '00000000-0191-4000-8000-000000000003', 0, true, 'Kurz', 'SH-3', 150, 'available', true),
+    ('00000000-0191-4000-8000-000000000014', '00000000-0191-4000-8000-000000000003', 1, false, 'Gross', 'SH-4', 400, 'available', true)`);
+  // die grosse Variante bietet nur die Person mit Zuschlag an: keine Wahl, ihr Preis gilt
+  await backendSql("INSERT INTO article_variant_booking_user (id, variant_id, user_id, position) VALUES (gen_random_uuid(), '00000000-0191-4000-8000-000000000014', $1, 0)", [staff[1]!.id]);
   await shopLogin(context);
 
   await page.goto('/shop');
@@ -131,6 +134,10 @@ test('Schaufenster: Beratung mit Termin, Terminwahl nach der Zahlung auf der Dan
   await expect(page.getByTestId('shop-card')).toContainText(/ab CHF\s150\.00/);
   await page.getByTestId('shop-card').click();
   await expect(page.getByTestId('shop-price')).toContainText('150.00');
+  await page.getByRole('radio', { name: /Gross/ }).click();
+  await expect(page.getByTestId('shop-price')).toContainText('600.00');
+  await expect(page.getByRole('radiogroup', { name: 'Mit wem?' })).toHaveCount(0);
+  await page.getByRole('radio', { name: /Kurz/ }).click();
   await page.getByRole('radio', { name: String(staff[1]!.name) }).click();
   await expect(page.getByTestId('shop-price')).toContainText('225.00');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/11-person.png` });
