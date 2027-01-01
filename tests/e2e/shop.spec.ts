@@ -143,10 +143,10 @@ test('Schaufenster: Beratung mit Termin, Terminwahl nach der Zahlung auf der Dan
   await expect(frame.getByText('Beratung').first()).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/9-termin.png`, fullPage: true });
   for (const n of [1, 2]) {
-    await frame.locator('label.t').first().click();
-    await frame.locator('button[type=submit]').click();
+    await frame.locator('.times a').first().click();
+    await frame.getByRole('button', { name: 'Termin buchen' }).click();
     await expect.poll(() => backendSql('SELECT count(*)::int AS n FROM booking_slot')).toEqual([{ n }]);
   }
-  await expect(frame.locator('label.t')).toHaveCount(0);
+  await expect(frame.locator('.times a')).toHaveCount(0);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/10-gebucht.png`, fullPage: true });
 });
