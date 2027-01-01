@@ -96,7 +96,7 @@ export function BookingSettingsPanel() {
             {fe('hours') ? <p className="text-xs text-[var(--danger)]">{fe('hours')}</p> : null}
           </div>
           <SelectField
-            label="Spätestens buchen oder verschieben"
+            label="Spätestens buchen, verschieben oder absagen"
             className="max-w-xs"
             allowEmpty={false}
             required

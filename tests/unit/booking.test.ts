@@ -34,16 +34,24 @@ describe('E-Mails und Seite (Regel 190)', () => {
     expect(bookingMail('confirm', facts).text).toContain('meet.example');
     expect(bookingMail('confirm', facts).text).toContain('Dienstag, 05.01.2027, 14:00 bis 15:00 Uhr');
   });
-  it('Seite maskiert Texte, zeigt je fünf Tage und nennt den Stand bei mehreren Terminen', () => {
-    const days = Array.from({ length: 7 }, (_, i) => ({ day: `2027-01-0${i + 1}`, times: [`2027-01-0${i + 1}T08:00:00.000Z`] }));
-    const view = { title: '<b>x</b>', minutes: 30, meet: false, company: 'A & B', logo: false, quantity: 3, slots: [{ position: 1, start: '2026-12-30T08:00:00.000Z', joinUrl: '', movable: false, past: true }] };
-    const page = (from: string | null) => bookingPageHtml(view, { base: '/termin/x', embed: false, days, from, move: null, contact: null, done: null });
-    expect(page(null)).not.toContain('<b>x</b>');
-    expect(page(null)).toContain('Termin 2 von 3 wählen');
-    expect(page(null)).not.toContain('Frühere Tage');
-    expect([...page(null).matchAll(/<fieldset>/g)]).toHaveLength(5);
-    expect(page('2027-01-06')).toContain('Frühere Tage');
-    expect([...page('2027-01-06').matchAll(/<fieldset>/g)]).toHaveLength(2);
+  const days = ['2027-01-05', '2027-01-07', '2027-02-02'].map((day) => ({ day, times: [`${day}T08:00:00.000Z`, `${day}T13:00:00.000Z`] }));
+  const view = { title: '<b>x</b>', minutes: 30, meet: false, company: 'A & B', logo: false, quantity: 3, slots: [{ position: 1, start: '2026-12-30T08:00:00.000Z', joinUrl: '', movable: false, cancellable: false, past: true }] };
+  const page = (o: Partial<Parameters<typeof bookingPageHtml>[1]> = {}) => bookingPageHtml(view, { base: '/termin/x', embed: false, days, day: null, month: null, time: null, move: null, cancel: null, contact: null, done: null, ...o });
+  it('Kalender: nur freie Tage anwählbar, Zeiten nur für den gewählten Tag, Monate nur soweit etwas frei ist', () => {
+    expect(page()).not.toContain('<b>x</b>');
+    expect(page()).toContain('Termin 2 von 3 wählen');
+    expect([...page().matchAll(/\?tag=([\d-]+)/g)].map((m) => m[1])).toEqual(['2027-01-05', '2027-01-07']);
+    expect([...page({ day: '2027-01-07' }).matchAll(/zeit=([\d-]+)T/g)].map((m) => m[1])).toEqual(['2027-01-07', '2027-01-07']);
+    expect(page()).toContain('monat=2027-02');
+    expect(page()).not.toContain('monat=2026-12');
+    expect(page({ month: '2027-02' })).toContain('Februar 2027');
+    expect(page({ month: '2099-01' })).toContain('Februar 2027');
+    // 1. Januar 2027 ist ein Freitag
+    expect(page()).toContain('<span style="grid-column:5">1</span>');
+  });
+  it('Bestätigen nur mit einer freien Zeit', () => {
+    expect(page({ time: '2027-01-05T08:00:00.000Z' })).toContain('name="start" value="2027-01-05T08:00:00.000Z"');
+    expect(page({ time: '2027-01-05T09:00:00.000Z' })).not.toContain('name="start"');
   });
   it('Kalendereintrag: ein verschobener Termin ersetzt den früheren', () => {
     const ics = bookingIcs({ uid: 'u1', sequence: 2, title: 'Beratung', company: 'Muster AG', start: '2027-01-05T13:00:00.000Z', minutes: 60, joinUrl: '', url: 'https://one.example/termin/x', now: '2027-01-01T00:00:00.000Z' });
