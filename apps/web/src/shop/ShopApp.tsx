@@ -941,7 +941,7 @@ export function ShopApp() {
         </div>
       </footer>
       {drawer && articles ? <Drawer cart={cart} articles={articles} money={money} onClose={() => setDrawer(false)} /> : null}
-      {toastText ? <div className="toast" role="status">{toastText}</div> : null}
+      {toastText ? <div className="shop-toast" role="status">{toastText}</div> : null}
     </>,
   );
 }

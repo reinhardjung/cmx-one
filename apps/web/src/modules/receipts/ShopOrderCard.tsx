@@ -7,7 +7,7 @@ import { href } from '../../app/router';
 
 const TONE: Record<ShopDelivery, Tone> = { waiting: 'neutral', ready: 'warning', appointment: 'accent', delivered: 'success' };
 
-/** Karte „Online-Shop“ am Beleg (Regel 191): was bestellt wurde und ob geliefert ist. Speichert sofort. */
+/** Karte „Shop“ am Beleg (Regel 191): was bestellt wurde und ob geliefert ist. Speichert sofort. */
 export function ShopOrderCard({ receiptId, disabled }: { receiptId: string; disabled: boolean }) {
   const { api } = useApp();
   const fmt = useFormat();
@@ -29,7 +29,7 @@ export function ShopOrderCard({ receiptId, disabled }: { receiptId: string; disa
     }
   };
   return (
-    <SectionCard title="Online-Shop" icon={ShoppingCart} actions={<StatusChip tone={TONE[o.delivery]}>{SHOP_DELIVERY_TEXT[o.delivery]}</StatusChip>}>
+    <SectionCard title="Shop" icon={ShoppingCart} actions={<StatusChip tone={TONE[o.delivery]}>{SHOP_DELIVERY_TEXT[o.delivery]}</StatusChip>}>
       <div data-testid="shop-order-card">
         <ul>
           {o.items.map((i, n) => (

@@ -66,6 +66,12 @@ test('Schaufenster: Produkt und Abo zusammen bestellen, nach der Zahlung liefern
   await expect(page.getByTestId('shop-card')).toHaveCount(1);
   await expect(page.getByTestId('shop-card')).toContainText('pro Monat');
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/1-bereiche.png` });
+  // Handy: nichts ragt hinaus, Text klebt nicht am Rand
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect((await page.locator('.hero h1').boundingBox())!.x).toBeGreaterThanOrEqual(16);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/8-handy.png` });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByTestId('shop-card').click();
   await expect(page.getByText('Kündbar auf Ende Monat')).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/2-abo.png` });
