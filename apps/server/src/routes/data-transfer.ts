@@ -45,6 +45,7 @@ const KEEP = new Set([
   'booking_settings',
   'booking_hours',
   'booking_calendar',
+  'booking_surcharge',
   'spam_settings',
   // Meldungen des BACS: jederzeit neu abrufbar
   'security_notice',

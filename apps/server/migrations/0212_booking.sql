@@ -15,6 +15,9 @@ CREATE TABLE booking (
   quantity integer NOT NULL DEFAULT 1 CHECK (quantity BETWEEN 1 AND 100),
   contact_id uuid REFERENCES contact(id) ON DELETE SET NULL,
   receipt_id uuid REFERENCES receipt(id) ON DELETE SET NULL,
+  -- vom Kunden gewählte Person; NULL = „Egal wer“ oder keine Auswahl
+  person_id uuid REFERENCES app_user(id) ON DELETE SET NULL,
+  -- Person, bei der die Termine stehen
   user_id uuid REFERENCES app_user(id) ON DELETE SET NULL,
   name text NOT NULL DEFAULT '',
   email text NOT NULL DEFAULT '',

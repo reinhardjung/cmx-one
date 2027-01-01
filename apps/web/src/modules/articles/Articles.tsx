@@ -233,6 +233,7 @@ export function ArticleEditor({ id }: { id: string }) {
     bookingMinutes: null,
     bookingMeet: false,
     bookingOpen: false,
+    bookingUserIds: [],
     // Regel 147: jeder Artikel hat mindestens eine Variante
     structure: 'variants',
     variants: [newArticleVariant(newId(), { unitId: units[0]?.id ?? null })],
@@ -437,7 +438,7 @@ export function ArticleEditor({ id }: { id: string }) {
                       const k = lookups.find((l) => l.id === c)?.category;
                       return !k || k === v;
                     }),
-                    ...(v === 'service' ? { brandId: null } : { bookingMinutes: null, bookingMeet: false, bookingOpen: false }),
+                    ...(v === 'service' ? { brandId: null } : { bookingMinutes: null, bookingMeet: false, bookingOpen: false, bookingUserIds: [] }),
                   })
                 }
                 isDisabled={ro}
@@ -508,9 +509,13 @@ export function ArticleEditor({ id }: { id: string }) {
               minutes={d.bookingMinutes ?? null}
               meet={d.bookingMeet ?? false}
               open={d.bookingOpen ?? false}
+              userIds={d.bookingUserIds ?? []}
+              defaultUserId={d.responsibleUserId ?? session.user.id}
+              currency={d.currency}
               onChange={set}
               url={ed.record?.bookingOpen && pageUrl ? pageUrl.replace('/artikel/', '/termin/') : null}
               error={fe('bookingMinutes')}
+              userError={fe('bookingUserIds')}
               disabled={ro}
             />
           ) : null}

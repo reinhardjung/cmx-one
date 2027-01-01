@@ -163,6 +163,7 @@ export interface DbState {
   addressBooks?: MockAddressBook[];
   /** Phase 6 Kalender-Abgleich je Benutzer (Mock): nur simuliert, ohne Passwort */
   booking?: Record<string, import('@cmx/contracts').BookingSettings>;
+  bookingSurcharges?: Record<string, import('@cmx/contracts').BookingSurcharge>;
   calendarSync?: Record<string, import('@cmx/contracts').CalendarSync>;
   counters: { inventory: number; sets?: number; agreements?: number; receipt: Record<string, number> };
   /** SLAs (Mock): Zeiten je Service-Level */

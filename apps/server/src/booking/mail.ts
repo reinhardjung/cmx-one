@@ -8,7 +8,7 @@ import { withTx, type Db } from '../db/pool';
 import { shopMailbox } from '../mail/senders';
 import { sendMail, SmtpError } from '../mail/smtp';
 import { notifyAdmins, notifyUser } from '../mail/ticket-inbound';
-import { bookingById, bookingKick, bookingNow, hostFor, joinUrlOf, queueMail, refreshCalendars, slotsOf, tellCalendarChanges, type MailKind, type Slot } from './core';
+import { bookingById, bookingKick, bookingNow, hostsFor, joinUrlOf, queueMail, refreshCalendars, slotsOf, tellCalendarChanges, type MailKind, type Slot } from './core';
 
 /** nur Tests: Versand ersetzen */
 export const bookingMailHooks: { transport?: typeof sendMail } = {};
@@ -54,14 +54,14 @@ async function sendOne(db: Db, config: Config, keys: KeyRing, m: MailRow): Promi
   // abgesagt und gleich neu gewählt: Die neue Bestätigung genügt
   const slot: Slot | undefined = !cancelled ? live : live || !m.start ? undefined : { position: m.position!, appointmentId: '', meetingId: null, sequence: (await db.query('SELECT sequence FROM booking_slot WHERE booking_id = $1 AND position = $2', [b.id, m.position])).rows[0]?.sequence ?? 1, start: new Date(m.start).toISOString() };
   if (choice ? open <= 0 || (m.kind === 'reminder' && slots.length > 0) : !slot) return false;
-  const host = await hostFor(db, b.article_id, b.user_id);
+  const host = (await hostsFor(db, b, slots))[0];
   // ohne buchbare Zeiten stünde der Kunde vor einer leeren Seite: E-Mail zurückhalten, bis jemand Zeiten festlegt
   if (choice && !host) {
-    await tellAdmins(db, 'Terminbuchung: keine buchbaren Zeiten', `${b.customer} wartet auf die Terminwahl für „${b.title}“. Lege deine buchbaren Zeiten unter Einstellungen → Kalender fest, dann geht die E-Mail von selbst hinaus.`);
+    await tellAdmins(db, 'Terminbuchung: keine buchbaren Zeiten', `${b.customer} wartet auf die Terminwahl für „${b.title}“. ${b.person || 'Wer die Dienstleistung anbietet'} braucht dafür buchbare Zeiten (Einstellungen → Kalender), dann geht die E-Mail von selbst hinaus.`);
     throw new Later('Niemand hat buchbare Zeiten festgelegt.');
   }
   const toHost = m.kind.startsWith('host');
-  const person = b.user_id ?? host;
+  const person = b.user_id ?? b.person_id ?? host ?? null;
   const to = toHost ? ((await db.query('SELECT email FROM app_user WHERE id = $1 AND active', [person])).rows[0]?.email as string | undefined) : b.email;
   if (!to || !isEmail(to)) throw new SmtpError(toHost ? 'Keine E-Mail-Adresse am Benutzerkonto.' : 'Der Kunde hat keine E-Mail-Adresse.', 'before_data', undefined, true);
   const box = await shopMailbox(db, keys, person);
@@ -73,14 +73,14 @@ async function sendOne(db: Db, config: Config, keys: KeyRing, m: MailRow): Promi
   const joinUrl = slot && !cancelled ? joinUrlOf(config, b, slot) : '';
   const text = toHost
     ? bookingHostMail({ title: b.title, minutes: b.minutes, start: slot!.start, customer: b.customer, email: b.email, change: m.kind === 'host_moved' ? 'moved' : cancelled ? 'cancelled' : 'booked', url: cancelled ? '' : `${config.publicOrigin}/#/appointments/${slot!.appointmentId}?module=projects`, noMeet: b.meet && !joinUrl && !cancelled })
-    : bookingMail(m.kind as 'invite', { title: b.title, minutes: b.minutes, meet: b.meet, company, name: b.name, url, open, start: slot?.start ?? null, joinUrl });
+    : bookingMail(m.kind as 'invite', { title: b.title, minutes: b.minutes, meet: b.meet, company, name: b.name, url, open, start: slot?.start ?? null, joinUrl, person: choice && !b.person_id && !slots.length ? '' : b.person });
   const attachments =
     slot && !toHost
       ? [
           {
             name: 'Termin.ics',
             mime: 'text/calendar; charset=utf-8; method=PUBLISH',
-            content: Buffer.from(bookingIcs({ uid: `termin-${b.id}-${slot.position}@${new URL(config.publicOrigin).hostname}`, sequence: slot.sequence, cancelled, title: b.title, company, start: slot.start, minutes: b.minutes, joinUrl, url, now: new Date(bookingNow()).toISOString() })),
+            content: Buffer.from(bookingIcs({ person: b.person, uid: `termin-${b.id}-${slot.position}@${new URL(config.publicOrigin).hostname}`, sequence: slot.sequence, cancelled, title: b.title, company, start: slot.start, minutes: b.minutes, joinUrl, url, now: new Date(bookingNow()).toISOString() })),
           },
         ]
       : [];
@@ -115,7 +115,7 @@ export async function runBookingMail(db: Db, config: Config, keys: KeyRing): Pro
         const b = await bookingById(db, m.booking_id);
         const what = `E-Mail zu „${b?.title ?? 'Termin'}“ an ${m.kind.startsWith('host') ? 'dich' : (b?.customer ?? 'den Kunden')}: ${error}`;
         const href = b?.contact_id ? `#/contacts/${b.contact_id}?module=business` : null;
-        const host = b && (b.user_id ?? (await hostFor(db, b.article_id)));
+        const host = b && (b.user_id ?? (await hostsFor(db, b))[0]);
         if (host) await notifyUser(db, host, 'Terminbuchung: E-Mail nicht verschickt', what, href);
         else await notifyAdmins(db, 'Terminbuchung: E-Mail nicht verschickt', what, href);
       }

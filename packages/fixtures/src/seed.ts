@@ -329,6 +329,7 @@ const article = (n: number, title: string, number: string, cat: string, desc: st
   bookingMinutes: null,
   bookingMeet: false,
   bookingOpen: false,
+  bookingUserIds: [],
   publicFileIds: [],
   links: [],
   notes: [],

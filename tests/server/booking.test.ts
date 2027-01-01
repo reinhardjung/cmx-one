@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { KeyRing } from '../../apps/server/src/auth/keys';
 import { bookingHooks, refreshCalendars, tellCalendarChanges } from '../../apps/server/src/booking/core';
 import { bookingMailHooks, queueReminders, resetBookingMail, runBookingMail } from '../../apps/server/src/booking/mail';
-import { createShopBooking, shopBookable, shopBookings } from '../../apps/server/src/booking/shop';
+import { createShopBooking, shopBookable, shopBookings, shopPeople } from '../../apps/server/src/booking/shop';
 import { calendarHooks } from '../../apps/server/src/dav/calendar-sync';
 import { withTx } from '../../apps/server/src/db/pool';
 import { resetBookingLimits } from '../../apps/server/src/routes/booking';
@@ -52,12 +52,12 @@ async function service(api: CmxApi, o: Partial<ArticleInput> = {}): Promise<Arti
   const src = await api.articles.list({ page: 1, pageSize: 1 });
   const { id: _i, version: _v, createdAt: _a, updatedAt: _b, createdBy: _c, updatedBy: _d, deletedAt: _e, archived: _f, numberLocked: _n, ...rest } = await api.articles.get(src.items[0]!.id);
   const v = { ...rest.variants[0]!, id: crypto.randomUUID(), number: '', parts: [], isDefault: true };
-  return api.articles.save({ data: { ...rest, title: 'Beratung', number: `BER-${Math.floor(Math.random() * 1e6)}`, kind: 'service', structure: 'variants', brandId: null, categoryIds: [], suppliers: [], fileIds: [], publicFileIds: [], links: [], notes: [], customFields: [], variants: [v], billing: 'once', bookingMinutes: 60, bookingMeet: true, bookingOpen: false, responsibleUserId: ME, ...o } as ArticleInput });
+  return api.articles.save({ data: { ...rest, title: 'Beratung', number: `BER-${Math.floor(Math.random() * 1e6)}`, kind: 'service', structure: 'variants', brandId: null, categoryIds: [], suppliers: [], fileIds: [], publicFileIds: [], links: [], notes: [], customFields: [], variants: [v], billing: 'once', bookingMinutes: 60, bookingMeet: true, bookingOpen: false, bookingUserIds: [ME], responsibleUserId: ME, ...o } as ArticleInput });
 }
-async function purchase(s: TestServer, api: CmxApi, article: Article, quantity = 1, key = `shop:${crypto.randomUUID()}`) {
+async function purchase(s: TestServer, api: CmxApi, article: Article, quantity = 1, key = `shop:${crypto.randomUUID()}`, personId: string | null = null) {
   const contact = await api.contacts.save({ data: { ...emptyContactInput(null, 'person'), firstName: 'Petra', lastName: 'Muster', persons: [{ id: crypto.randomUUID(), isDefault: true, salutationId: null, firstName: 'Petra', lastName: 'Muster', jobTitle: '', department: '', role: '', greeting: '', birthday: null, label: '', channels: [{ id: crypto.randomUUID(), type: 'email', value: 'petra@example.ch', isDefault: true }] }] } as never });
   const receipt = '00000000-0005-4000-8000-000000000002';
-  const book = () => withTx(s.db, async (tx) => createShopBooking(tx, { key, contactId: contact.id, articleId: article.id, quantity, receiptId: receipt, title: article.title }, await systemActor(tx)));
+  const book = () => withTx(s.db, async (tx) => createShopBooking(tx, { key, contactId: contact.id, articleId: article.id, quantity, receiptId: receipt, title: article.title, personId }, await systemActor(tx)));
   const link = (await book())!;
   return { ...link, book, contact, receipt, path: new URL(link.url).pathname };
 }
@@ -401,6 +401,99 @@ describe('Terminbuchung: ohne Kauf über den Link', () => {
     expect(page.headers.get('content-security-policy')).toContain('frame-ancestors https://shop.example.test');
     expect(page.html).toContain('cmx-termin');
     expect((await post(s, e.pathname + e.search, { start: at('2027-06-08', '09:00') })).location).toContain('einbetten=1');
+  });
+});
+
+describe('Terminbuchung: mehrere Mitarbeiter', () => {
+  const ALEX = '00000000-0001-4000-8000-000000000002';
+  const KIM = '00000000-0001-4000-8000-000000000003';
+  /** Alex und Kim arbeiten ebenfalls 9 bis 12 Uhr */
+  async function team(o: Partial<ArticleInput> = {}) {
+    const x = await setup({ article: { bookingUserIds: [ME, ALEX, KIM], ...o } });
+    for (const id of [ALEX, KIM]) {
+      await x.s.db.query("UPDATE app_user SET role = 'admin', active = true WHERE id = $1", [id]);
+      await x.s.db.query('INSERT INTO booking_settings (user_id, enabled) VALUES ($1, true)', [id]);
+      await x.s.db.query("INSERT INTO booking_hours (user_id, day, start_time, end_time) SELECT $1, d, '09:00', '12:00' FROM generate_series(1, 5) d", [id]);
+    }
+    return x;
+  }
+  const who = async (s: TestServer) => (await s.db.query('SELECT u.user_id::text AS id FROM appointment a JOIN appointment_user u ON u.appointment_id = a.id WHERE a.deleted_at IS NULL ORDER BY a.created_at, a.id')).rows.map((r) => r.id);
+
+  it('Zuschlag als Prozentsatz oder Betrag, nur Administration; der Shop sieht Personen und Zuschlag', async () => {
+    const { s, api, article } = await team();
+    const list = await api.booking.saveSurcharges([{ userId: ME, surcharge: '50%' }, { userId: ALEX, surcharge: '50' }]);
+    expect(list.find((p) => p.id === ME)).toMatchObject({ ready: true, surcharge: { kind: 'percent', value: 50 } });
+    expect((await shopPeople(s.db, [article.id])).get(article.id)).toMatchObject({ anyone: false, people: [{ id: ME, surcharge: { kind: 'percent', value: 50 } }, { id: ALEX, surcharge: { kind: 'amount', value: 50 } }, { id: KIM, surcharge: null }] });
+    await expect(api.booking.saveSurcharges([{ userId: ME, surcharge: 'viel' }])).rejects.toMatchObject({ fieldErrors: [{ field: `surcharge.${ME}` }] });
+    await api.booking.saveSurcharges([{ userId: ALEX, surcharge: '' }]);
+    expect((await shopPeople(s.db, [article.id])).get(article.id)!.anyone).toBe(true);
+    const other = new Client(s.url);
+    await other.login('readonly');
+    await expect(other.api().booking.saveSurcharges([])).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('im Artikel mindestens eine Person, ohne Angabe die zuständige; nur wer dort steht, wird gebucht', async () => {
+    const { s, api, article } = await team({ bookingUserIds: [ALEX] });
+    expect(article.bookingUserIds).toEqual([ALEX]);
+    await expect(service(api, { bookingUserIds: [] })).rejects.toMatchObject({ fieldErrors: [{ field: 'bookingUserIds' }] });
+    expect((await service(api, { bookingUserIds: undefined })).bookingUserIds).toEqual([ME]);
+    const p = await purchase(s, api, article);
+    expect((await get(s, p.path)).html).not.toContain('Mit wem?');
+    await s.db.query('UPDATE booking_settings SET enabled = false WHERE user_id = $1', [ALEX]);
+    expect((await get(s, p.path)).html).toContain('keine Zeit frei');
+    expect((await post(s, p.path, { start: at('2027-06-08', '09:00') })).status).toBe(422);
+    await s.db.query('UPDATE booking_settings SET enabled = true WHERE user_id = $1', [ALEX]);
+    await post(s, p.path, { start: at('2027-06-08', '09:00') });
+    expect(await who(s)).toEqual([ALEX]);
+  });
+
+  it('gewählte Person: nur ihre Zeiten, in E-Mail und Kalendereintrag genannt, auch beim Verschieben', async () => {
+    const { s, api, article, send } = await team();
+    await api.appointments.save(appointment({ userIds: [KIM] }));
+    const p = await purchase(s, api, article, 1, undefined, KIM);
+    const page = await get(s, p.path);
+    expect(page.html).toContain('mit Kim Berger');
+    expect(times(page.html, '2027-06-08')).toEqual(['10:00', '10:30', '11:00']);
+    expect((await post(s, p.path, { start: at('2027-06-08', '09:00') })).status).toBe(409);
+    await post(s, p.path, { start: at('2027-06-08', '10:00') });
+    await post(s, p.path, { start: at('2027-06-08', '11:00'), termin: '1' });
+    expect((await who(s)).sort()).toEqual([KIM, KIM]);
+    await send();
+    const mail = mails.find((m) => m.subject === 'Termin verschoben: Beratung')!;
+    expect(mail.text).toContain('mit Kim Berger');
+    expect(mail.ics).toContain('Mit Kim Berger');
+  });
+
+  it('„Egal wer“: alle ohne Zuschlag, gleiche Zeit so oft wie Personen frei sind, danach bleibt die Person', async () => {
+    const { s, api, article } = await team();
+    await api.booking.saveSurcharges([{ userId: ME, surcharge: '50%' }]);
+    const at9 = { start: at('2027-06-08', '09:00') };
+    const buys = [];
+    for (let i = 0; i < 3; i++) buys.push(await purchase(s, api, article, 2));
+    // gleichzeitig: zwei Personen, zwei Termine, der dritte Kunde muss ausweichen; Testbenutzer mit Zuschlag springt nicht ein
+    const r = await Promise.all(buys.map((p) => post(s, p.path, at9)));
+    expect(r.map((x) => x.status).sort()).toEqual([303, 303, 409]);
+    expect((await who(s)).sort()).toEqual([ALEX, KIM]);
+    const mine = buys[r.findIndex((x) => x.status === 303)]!;
+    expect(times((await get(s, mine.path)).html, '2027-06-08')).not.toContain('09:00');
+    await post(s, mine.path, { start: at('2027-06-08', '11:00') });
+    expect((await s.db.query('SELECT count(DISTINCT u.user_id)::int AS n FROM booking_slot x JOIN booking b ON b.id = x.booking_id JOIN appointment_user u ON u.appointment_id = x.appointment_id WHERE b.token = $1', [mine.path.split('/').pop()])).rows[0].n).toBe(1);
+  });
+
+  it('offener Link: zuerst die Person wählen, ohne Wahl keine Buchung', async () => {
+    const { s, api, article } = await team({ bookingOpen: true });
+    const path = `/termin/${(await api.articlePages.codes([article.id]))[0]!.code!}`;
+    const first = (await get(s, path)).html;
+    expect(first).toContain('Mit wem?');
+    expect(first).toContain('Egal, wer zuerst Zeit hat');
+    const v = { name: 'Vera Test', email: 'vera@example.ch', _t: helpStamp(Date.now() - 60_000), start: at('2027-06-08', '09:00') };
+    expect((await post(s, path, v)).status).toBe(422);
+    expect((await get(s, `${path}?person=${KIM}`)).html).toContain('mit Kim Berger');
+    expect((await get(s, `${path}?person=00000000-0000-4000-8000-000000000099`)).html).toContain('Mit wem?');
+    const r = await post(s, `${path}?person=${KIM}`, v);
+    expect(r.status).toBe(303);
+    expect(await who(s)).toEqual([KIM]);
+    expect((await get(s, r.location.split('?')[0]!)).html).toContain('mit Kim Berger');
   });
 });
 
