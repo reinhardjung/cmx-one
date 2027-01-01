@@ -14,6 +14,8 @@ CREATE TABLE shop_order_item (
   order_id uuid NOT NULL REFERENCES shop_order(id) ON DELETE CASCADE,
   position int NOT NULL DEFAULT 0,
   article_id uuid REFERENCES article(id) ON DELETE SET NULL,
+  -- bestellte Variante: bestimmt, wer den Termin anbietet
+  variant_id uuid REFERENCES article_variant(id) ON DELETE SET NULL,
   title text NOT NULL,
   kind text NOT NULL CHECK (kind IN ('product','service')),
   quantity int NOT NULL CHECK (quantity > 0),
@@ -33,11 +35,12 @@ CREATE TABLE shop_order_item (
 );
 CREATE INDEX shop_order_item_order_idx ON shop_order_item (order_id, position);
 CREATE INDEX shop_order_item_article_idx ON shop_order_item (article_id);
+CREATE INDEX shop_order_item_variant_idx ON shop_order_item (variant_id);
 CREATE INDEX shop_order_item_agreement_idx ON shop_order_item (agreement_id);
 CREATE INDEX shop_order_item_person_idx ON shop_order_item (person_id);
 
 -- Bestellungen von früher: schon bezahlte lösen nichts mehr aus
 UPDATE shop_order o SET paid_at = now() FROM receipt r WHERE r.id = o.receipt_id AND r.payment_status = 'paid';
-INSERT INTO shop_order_item (id, order_id, position, article_id, title, kind, quantity, unit_price)
-  SELECT gen_random_uuid(), o.id, p.position, p.article_id, coalesce(p.title, a.title), a.kind, greatest(1, round(coalesce(p.quantity, 1)))::int, greatest(0, coalesce(p.unit_price, 0))
+INSERT INTO shop_order_item (id, order_id, position, article_id, variant_id, title, kind, quantity, unit_price)
+  SELECT gen_random_uuid(), o.id, p.position, p.article_id, p.variant_id, coalesce(p.title, a.title), a.kind, greatest(1, round(coalesce(p.quantity, 1)))::int, greatest(0, coalesce(p.unit_price, 0))
     FROM shop_order o JOIN receipt_position p ON p.receipt_id = o.receipt_id JOIN article a ON a.id = p.article_id;

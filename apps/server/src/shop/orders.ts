@@ -40,6 +40,7 @@ import { ONLY_APPOINTMENTS } from './delivery';
 interface Item {
   id: string;
   article_id: string | null;
+  variant_id: string | null;
   title: string;
   quantity: number;
   unit_price: number;
@@ -95,7 +96,7 @@ async function settle(tx: Tx, orderId: string): Promise<boolean> {
   ).rows[0];
   if (!o) return false;
   const actor = (await userActor(tx, o.sender)) ?? (await systemActor(tx));
-  const items = (await tx.query('SELECT id::text, article_id::text, title, quantity, unit_price, billing_interval, period_from, period_to, person_id::text, person_name FROM shop_order_item WHERE order_id = $1 ORDER BY position', [orderId])).rows as Item[];
+  const items = (await tx.query('SELECT id::text, article_id::text, variant_id::text, title, quantity, unit_price, billing_interval, period_from, period_to, person_id::text, person_name FROM shop_order_item WHERE order_id = $1 ORDER BY position', [orderId])).rows as Item[];
   const done: string[] = [];
   for (const interval of ['month', 'year'] as const) {
     const mine = items.filter((i) => i.billing_interval === interval);
@@ -106,7 +107,7 @@ async function settle(tx: Tx, orderId: string): Promise<boolean> {
   }
   const deliver: string[] = [];
   for (const i of items) {
-    const b = i.article_id && o.contact ? await createShopBooking(tx, { key: bookingKey(i.id), contactId: o.contact, articleId: i.article_id, quantity: i.quantity, receiptId: o.receipt, title: plainTitle(i), personId: i.person_id }, actor) : null;
+    const b = i.article_id && o.contact ? await createShopBooking(tx, { key: bookingKey(i.id), contactId: o.contact, articleId: i.article_id, quantity: i.quantity, receiptId: o.receipt, title: plainTitle(i), personId: i.person_id, variantId: i.variant_id }, actor) : null;
     if (b) {
       await tx.query('UPDATE shop_order_item SET booking_url = $2, booking_embed_url = $3 WHERE id = $1', [i.id, b.url, b.embedUrl]);
       done.push(`Terminwahl für ${i.title} ist beim Kunden`);

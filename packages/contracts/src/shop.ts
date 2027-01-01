@@ -38,6 +38,10 @@ export interface ShopVariant {
   price: number;
   available: boolean;
   limited: boolean;
+  /** Wer die Dienstleistung anbietet; leer = nichts zu wählen (bei nur einer Person steckt ihr Zuschlag schon im Preis) */
+  people: ShopPerson[];
+  /** „Egal wer“ zum normalen Preis ist möglich */
+  anyone: boolean;
 }
 export interface ShopArticle {
   id: Id;
@@ -54,10 +58,6 @@ export interface ShopArticle {
   interval: AgreementInterval | null;
   /** Dienstleistung mit Termin, den der Kunde nach der Bezahlung wählt */
   appointment: boolean;
-  /** Wer die Dienstleistung anbietet; leer = nichts zu wählen (bei nur einer Person steckt ihr Zuschlag schon im Preis) */
-  people: ShopPerson[];
-  /** „Egal wer“ zum normalen Preis ist möglich */
-  anyone: boolean;
   /** kein Versand (Dienstleistung oder Produkt ohne Lieferung wie eine Lizenz) */
   digital: boolean;
   shippingMethod: string | null;
@@ -261,16 +261,14 @@ export const shopInterval = (a: Pick<Article, 'billing' | 'billingUnit'>): Agree
  * Gewählte Person einer Warenkorbzeile: null = „Egal wer“ oder nichts zu wählen, undefined = so nicht (mehr) bestellbar.
  * Ohne gültige Wahl gibt es keinen Preis, damit niemand still zu einem anderen Preis oder zu jemand anderem wechselt.
  */
-export function shopPerson(a: Pick<ShopArticle, 'people' | 'anyone'>, person: string | undefined): ShopPerson | null | undefined {
-  if (!a.people.length) return person === undefined ? null : undefined;
-  if (person === SHOP_ANYONE) return a.anyone ? null : undefined;
-  return a.people.find((p) => p.id === person);
+export function shopPerson(v: Pick<ShopVariant, 'people' | 'anyone'>, person: string | undefined): ShopPerson | null | undefined {
+  if (!v.people.length) return person === undefined ? null : undefined;
+  if (person === SHOP_ANYONE) return v.anyone ? null : undefined;
+  return v.people.find((p) => p.id === person);
 }
 /** Alle Preise je Einheit, die ein Artikel im Shop haben kann (Varianten und Personen) */
-export function shopPrices(a: Pick<ShopArticle, 'people' | 'anyone' | 'variants'>): number[] {
-  const extra = a.people.length ? [...(a.anyone ? [null] : []), ...a.people.map((p) => p.surcharge)] : [null];
-  return a.variants.flatMap((v) => extra.map((s) => bookingPrice(v.price, s)));
-}
+export const shopPrices = (a: Pick<ShopArticle, 'variants'>): number[] =>
+  a.variants.flatMap((v) => (v.people.length ? [...(v.anyone ? [null] : []), ...v.people.map((p) => p.surcharge)] : [null]).map((x) => bookingPrice(v.price, x)));
 
 /** Erste Periode eines bestellten Abos: ab dem nächsten 1., der angebrochene Monat ist gratis. */
 export const shopFirstPeriod = (interval: AgreementInterval, today: IsoDate): ShopSubscription => ({ interval, ...periodOf({ interval, endDate: null }, firstBilledDate(today, 'month')) });
