@@ -1,0 +1,84 @@
+<!-- CLOUD Meister: Landingpage 5 Grundlagen -->
+<style>
+@font-face{font-family:'Space Grotesk';font-weight:300 700;font-display:swap;src:url(https://cloudmeister.ch/wp-content/uploads/elementor/google-fonts/fonts/spacegrotesk-4ecc7e89.woff2) format('woff2')}
+@font-face{font-family:'Inter';font-weight:100 900;font-display:swap;src:url(https://cloudmeister.ch/wp-content/uploads/elementor/google-fonts/fonts/inter-6ab57b19.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-weight:100 800;font-display:swap;src:url(https://cloudmeister.ch/wp-content/uploads/elementor/google-fonts/fonts/jetbrainsmono-0f529d46.woff2) format('woff2')}
+.cmx-gc{font-family:Inter,system-ui,sans-serif;color:#0F172A;background:#EDF2FA}
+.cmx-gc,.cmx-gc *{box-sizing:border-box}
+.cmx-gc h1,.cmx-gc h2,.cmx-gc h3{color:inherit;font-family:'Space Grotesk',Inter,sans-serif;margin:0;letter-spacing:-.025em}
+.cmx-gc p{margin:0}
+.cmx-gc figure{margin:0}
+.cmx-gc h2{font-size:clamp(32px,4.2vw,52px);line-height:1.12;font-weight:700;max-width:760px;margin-top:12px}
+.cmx-gc h3{font-size:23px;line-height:1.25;font-weight:600}
+.cmx-gc a{color:#1D4ED8}
+.cmx-gc .in{max-width:1280px;margin:0 auto;padding:0 40px}
+.cmx-gc section{padding-top:88px}
+.cmx-gc .mono{font-family:'JetBrains Mono',monospace;font-size:13px;letter-spacing:.08em;color:#1D4ED8;text-transform:uppercase}
+.cmx-gc .grau{color:#55657E;font-size:16px;line-height:1.56}
+.cmx-gc .hero{background:#0A1730;color:#fff;overflow:hidden;padding:72px 0 88px}
+.cmx-gc .hero .in{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center}
+.cmx-gc .hero h1{font-size:clamp(42px,5.4vw,74px);line-height:1.04;font-weight:700;letter-spacing:-.035em;margin-top:26px}
+.cmx-gc .hero .lead{margin-top:24px;font-size:20px;line-height:1.55;color:#C7D6F2;max-width:560px}
+.cmx-gc .pille{display:inline-flex;align-items:center;gap:10px;padding:7px 14px;border:1px solid #2563EB;border-radius:999px;color:#93C5FD}
+.cmx-gc .pille i{width:8px;height:8px;border-radius:50%;background:#4ADE80}
+.cmx-gc .btns{margin-top:34px;display:flex;gap:14px;flex-wrap:wrap}
+.cmx-gc a.btn{display:inline-flex;align-items:center;min-height:52px;padding:0 24px;border-radius:14px;font-weight:600;font-size:16px;text-decoration:none;background:#2563EB;color:#fff;border:1.5px solid #2563EB}
+.cmx-gc a.btn:hover{background:#1D4ED8;border-color:#1D4ED8}
+.cmx-gc a.btn.rand{background:transparent;border-color:#60A5FA}
+.cmx-gc a.btn.rand:hover{background:#13254A}
+.cmx-gc a.btn.hell{background:#fff;border-color:#fff;color:#1D4ED8;flex:none}
+.cmx-gc a.btn.hell:hover{background:#EAF1FF}
+.cmx-gc .klein{margin-top:18px;font-size:14px;line-height:1.5;color:#A9BADB}
+.cmx-gc .blatt img{display:block;width:100%;height:auto;border-radius:14px;border:1px solid #D6DFEC;box-shadow:0 18px 40px rgba(10,23,48,.14)}
+.cmx-gc .hero .blatt img{transform:rotate(-2deg);border-color:#2B4A80;box-shadow:0 40px 80px rgba(0,0,0,.45)}
+.cmx-gc .k3{margin-top:44px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.cmx-gc .karte{background:#fff;border:1px solid #D6DFEC;border-radius:20px;padding:28px}
+.cmx-gc .karte.blau{border-top:4px solid #2563EB}
+.cmx-gc .karte.navy{background:#0A1730;border-color:#0A1730;color:#fff}
+.cmx-gc .karte.navy .grau{color:#C7D6F2}
+.cmx-gc .nr{font-family:'Space Grotesk',Inter,sans-serif;font-size:60px;line-height:1;font-weight:700;color:#DCE7FB;margin-bottom:14px}
+.cmx-gc .navy .nr{color:#2B4A80}
+.cmx-gc .karte h3{margin-bottom:8px}
+.cmx-gc .preis{font-family:'Space Grotesk',Inter,sans-serif;font-size:38px;line-height:1.1;font-weight:700;margin:10px 0 10px;letter-spacing:-.02em}
+.cmx-gc .navy .mono{color:#93C5FD}
+.cmx-gc figcaption{margin-top:14px;font-size:15px;line-height:1.5;font-style:normal}
+.cmx-gc .kopf{display:flex;gap:40px;align-items:flex-end;justify-content:space-between}
+.cmx-gc .kopf a{flex:none;font-weight:600}
+.cmx-gc .dunkel{background:#0A1730;color:#fff;border-radius:28px;padding:52px 48px;display:grid;grid-template-columns:2fr 3fr;gap:48px}
+.cmx-gc .dunkel h2{font-size:clamp(28px,3.2vw,40px)}
+.cmx-gc .dunkel .mono{color:#93C5FD}
+.cmx-gc .dunkel .grau{color:#C7D6F2;margin-top:18px}
+.cmx-gc .liste{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-content:start;margin:0;padding:0;list-style:none}
+.cmx-gc .liste li{border:1px solid #2B4A80;border-radius:14px;padding:14px 16px;font-size:15px;line-height:1.45;margin:0}
+.cmx-gc .k2{margin-top:24px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cmx-gc .k2 h3{font-size:20px}
+.cmx-gc .ende{background:#2563EB;color:#fff;border-radius:28px;padding:48px;display:flex;gap:32px;align-items:center;justify-content:space-between}
+.cmx-gc .ende h2{margin:0;font-size:clamp(30px,3.6vw,44px)}
+.cmx-gc .ende p{margin-top:12px;font-size:17px;line-height:1.5;color:#E4EDFF}
+.cmx-gc .ende p a{color:#fff}
+.cmx-gc .letzte{padding-bottom:96px}
+@media(max-width:900px){.cmx-gc .hero .in,.cmx-gc .dunkel,.cmx-gc .k3{grid-template-columns:minmax(0,1fr)}.cmx-gc .kopf,.cmx-gc .ende{flex-direction:column;align-items:flex-start}.cmx-gc section{padding-top:64px}}
+@media(max-width:600px){.cmx-gc .in{padding:0 20px}.cmx-gc .k2,.cmx-gc .liste{grid-template-columns:minmax(0,1fr)}.cmx-gc .dunkel,.cmx-gc .ende{padding:32px 24px;border-radius:22px}.cmx-gc .hero{padding:48px 0 64px}}
+.cmx-gc .hero .blaetter{position:relative;max-width:470px;margin:0 auto;width:100%;padding:0 0 30px 70px}
+.cmx-gc .hero .blaetter img:first-child{position:absolute;left:0;top:44px;width:68%;transform:rotate(-7deg)}
+.cmx-gc .hero .blaetter img:last-child{position:relative;transform:rotate(2deg)}
+.cmx-gc .fuenf{margin:44px 0 0;padding:0;list-style:none}
+.cmx-gc .fuenf li{display:grid;grid-template-columns:64px 4fr 6fr;gap:20px;align-items:center;margin:0;padding:22px 0;border-top:1px solid #C9D6EA}
+.cmx-gc .fuenf .nr{font-size:44px;color:#2563EB;margin:0}
+.cmx-gc .vier{grid-template-columns:repeat(4,minmax(0,1fr))}
+.cmx-gc .vier .karte{display:flex;flex-direction:column}
+.cmx-gc .vier .preis{font-size:30px;margin:4px 0 2px}
+.cmx-gc .vier a{margin-top:auto;padding-top:18px;font-weight:600}
+@media(max-width:1100px){.cmx-gc .vier{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.cmx-gc .vier{grid-template-columns:minmax(0,1fr)}.cmx-gc .fuenf li{grid-template-columns:44px 1fr;gap:6px 12px}.cmx-gc .fuenf .nr{font-size:34px}.cmx-gc .fuenf p{grid-column:2}.cmx-gc .hero .blaetter{padding-left:44px}}
+</style>
+<div class="cmx-gc">
+<div class="hero"><div class="in"><div><div class="mono pille"><i></i>PDF · geschenkt</div><h1>Wie sicher ist deine Firma?</h1><p class="lead">Oft fängt es mit etwas Kleinem an: einem vergessenen Update oder einem alten Konto. In unserem PDF liest du, was passieren kann, und prüfst deine Firma mit 15 Fragen selbst. Ohne Fachwörter.</p>
+<div class="btns"><a class="btn" href="https://cloudmeister.ch/wp-content/uploads/5-grundlagen-it-sicherheit-kmu.pdf" download>PDF herunterladen</a></div>
+<p class="klein">7 Seiten, kostenlos. Du musst keine E-Mail-Adresse angeben.</p></div>
+<div class="blatt blaetter"><img src="https://cloudmeister.ch/wp-content/uploads/5-grundlagen-seite-2.webp" alt="" width="910" height="1287"><img src="https://cloudmeister.ch/wp-content/uploads/5-grundlagen-titel.webp" alt="Titelseite des PDFs: Die 5 Grundlagen der IT-Sicherheit für KMU" width="910" height="1287"></div></div></div>
+<section><div class="in"><div class="mono">Das steht drin</div><h2>Die 5 Grundlagen der IT&#8209;Sicherheit für KMU.</h2><ol class="fuenf"><li><div class="nr" aria-hidden="true">1</div><h3>Wissen, was du hast</h3><p class="grau">Abschliessen kannst du nur die Türen, von denen du weisst.</p></li><li><div class="nr" aria-hidden="true">2</div><h3>Updates nicht aufschieben</h3><p class="grau">Ein Update schliesst eine Lücke, die auch Angreifer schon kennen.</p></li><li><div class="nr" aria-hidden="true">3</div><h3>Aufräumen, was niemand braucht</h3><p class="grau">Alte Konten und vergessene Programme sind Eingänge, die niemand bewacht.</p></li><li><div class="nr" aria-hidden="true">4</div><h3>Backups machen und testen</h3><p class="grau">Ein Backup ist erst etwas wert, wenn du die Daten auch wieder zurückbekommst.</p></li><li><div class="nr" aria-hidden="true">5</div><h3>Schützen und wachsam bleiben</h3><p class="grau">Technik fängt vieles ab. Den Rest merkt ein Mensch, der kurz stutzig wird.</p></li></ol></div></section>
+<section><div class="in"><div class="dunkel"><div><div class="mono">So nutzt du es</div><h2>Ankreuzen statt raten.</h2></div><div><p class="grau" style="margin-top:0;font-size:18px">Zu jeder Grundlage gibt es drei Fragen mit Ja, Nein und Weiss nicht. Druck das PDF aus und geh es mit deinem Team durch. Wo am wenigsten «Ja» steht, fängst du an.</p><div class="btns"><a class="btn hell" href="https://cloudmeister.ch/wp-content/uploads/5-grundlagen-it-sicherheit-kmu.pdf" download>PDF herunterladen</a></div></div></div></div></section>
+<section><div class="in"><div class="mono">Scans</div><h2>Willst du es genau wissen?</h2><div class="k3 vier"><div class="karte blau"><h3>NetScan</h3><div class="preis">CHF 460</div><p class="grau" style="font-size:14px">einmalig, pro Netzwerk</p><p class="grau" style="margin-top:12px">Dein Netzwerk von innen: welche Geräte darin hängen und wo es unsicher ist.</p><a href="/netz-check/">NetScan ansehen</a></div><div class="karte blau"><h3>WebScan</h3><div class="preis">CHF 580</div><p class="grau" style="font-size:14px">einmalig, pro Anschluss mit Website</p><p class="grau" style="margin-top:12px">Internetanschluss und Website von aussen: was offen steht und wie dringend es ist.</p><a href="/webscan/">WebScan ansehen</a></div><div class="karte blau"><h3>SiteScan</h3><div class="preis">CHF 210</div><p class="grau" style="font-size:14px">einmalig, pro Website</p><p class="grau" style="margin-top:12px">Deine Website aus Sicht der Besucher: ob sie verständlich und schnell ist und Kunden bringt.</p><a href="/sitescan/">SiteScan ansehen</a></div><div class="karte blau"><h3>MailScan</h3><div class="preis">CHF 5</div><p class="grau" style="font-size:14px">pro Postfach und Monat</p><p class="grau" style="margin-top:12px">Dein Postfach: laufend geprüft auf Spam und Phishing, mit Bericht jeden Monat.</p><a href="/mailscan/">MailScan ansehen</a></div></div><p class="grau" style="margin-top:18px;font-size:14px">Alle Preise exkl. MWST.</p></div></section>
+<section class="letzte"><div class="in"><div class="ende"><div><h2>Reden wir darüber.</h2><p>Das Erstgespräch ist kostenlos. Ruf an unter <a href="tel:+41443418000">044 341 80 00</a> oder schreib an <a href="mailto:hallo@cloudmeister.ch">hallo@cloudmeister.ch</a>.</p></div><a class="btn hell" href="/#kontakt">Erstgespräch buchen</a></div></div></section>
+</div>
